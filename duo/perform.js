@@ -484,7 +484,7 @@ window.stageAct=(()=>{
       /晚安|拜拜|挥挥?手|再见|明天见|明儿见|下次见|回头见|睡个好觉/
     ]
   };
-  const wardrobes={base:{play:"play",cozy:"cozy"}};
+  const wardrobes={base:{play:"play",cozy:"cozy"},echo:{play:"echo-play"},sakura:{cozy:"sakura-cozy"}};
   const sheets=new Map();
   function outfitStill(name,i){
     const skin=portrait.dataset.skin,atlas=wardrobes[skin]?.[name];

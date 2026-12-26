@@ -1,22 +1,47 @@
-[简体中文](README.md) · **English**
+[简体中文](README.md)　·　**English**
 
-<a href="https://sanssssssssssssssss.github.io/xiaojing/"><img src="docs/cover.png" width="100%" alt="Xiaojing celebrating a win alongside a tiny version of herself in a thought bubble"></a>
+<a href="https://sanssssssssssssssss.github.io/ai-game-companion/"><img src="docs/one-heart.webp" width="100%" alt="A crowned pixel whale makes the jump with one heart left. Little Whale cheers beside the handheld and on its lower screen."></a>
 
-# Xiaojing · 小鲸
+# AI Game Companion
 
-Xiaojing is an AI game companion who speaks Chinese. Play a PSP game in PPSSPP on the top screen of your Android handheld. She watches from the lower screen, remembers the bet you made and sometimes gets more nervous than you do.
+You play on the top screen. Little Whale keeps you company below. With one HP left, she's more nervous than you are. Once you win, she swears she knew all along.
 
-**[Play ten scenes](https://sanssssssssssssssss.github.io/xiaojing/)** · [Android build](docs/android.md) · [Agent map](AGENTS.md) · [Art credits](docs/art.md)
+Little Whale (小鲸) is a Chinese AI game companion for dual screen Android handhelds. She can watch PPSSPP, remember a bet you made and look up a guide when you ask.
 
-## 🎮 Meet her in the browser
+**[▶ Play](https://sanssssssssssssssss.github.io/ai-game-companion/)**　[Wardrobe](https://sanssssssssssssssss.github.io/ai-game-companion/?panel=looks)　[Art](docs/art.md)　[Android](docs/android.md)　[Agents](AGENTS.md)
 
-Click the scene name or use the arrow keys. Try the close win, the caramel pudding and the nap. Watch the smaller Xiaojing in her thought bubble.
+## 🎮 One HP left, or a long day
 
-> “You won with one HP left! I was already looking for the load button.” — Xiaojing, in the opening scene
+<p align="center">
+<a href="https://sanssssssssssssssss.github.io/ai-game-companion/?outfit=echo&amp;room=retro&amp;filter=clean#1"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/last-heart.webp"><img src="docs/last-heart.gif" width="392" alt="Little Whale celebrates a one HP win with a bouncing pixel heart in the retro game room"></picture></a>
+<a href="https://sanssssssssssssssss.github.io/ai-game-companion/?outfit=sakura&amp;room=bay&amp;filter=clean#6"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/quiet.webp"><img src="docs/quiet.gif" width="392" alt="Little Whale in a yukata hugs her plush whale by the lighthouse"></picture></a>
+</p>
 
-The silent demo uses scripted Chinese dialogue and a simulated speech clock. It works without an account. Open [duo/index.html](duo/index.html) directly, or run `python scripts/preview.py` in the repository and open the printed loopback URL.
+“I won! Look at my health bar!” The miniature Little Whale in the bubble cheers first. Two beats of a pixel heart land on her reply. “You won with one HP left! I was already looking for the load button.”
 
-## 🐳 Use a handheld
+Tell her you're tired and she offers to hold your controller. She finishes the line, then hugs her plush whale.
+
+Click either GIF to replay that scene. The browser demo uses ten scripted Chinese exchanges with silent mouth animation. Choose a scene at the top left or use the arrow keys. You can also open [duo/index.html](duo/index.html) locally.
+
+## 🪞 Outfits and rooms
+
+<p align="center">
+<a href="https://sanssssssssssssssss.github.io/ai-game-companion/?panel=looks"><img src="docs/wardrobe.webp" width="392" alt="The three outfits in the wardrobe"></a>
+<a href="https://sanssssssssssssssss.github.io/ai-game-companion/?panel=rooms"><img src="docs/rooms.webp" width="392" alt="The six backdrops, from a handheld collection to Lighthouse Bay"></a>
+</p>
+
+Open **装扮** at the top right for three outfits, six backdrops and three display modes. [Take a nap in a yukata](https://sanssssssssssssssss.github.io/ai-game-companion/?outfit=sakura&room=figures#10) or [try the headphones in the handheld collection](https://sanssssssssssssssss.github.io/ai-game-companion/?outfit=echo&room=consoles#5). Outfits change the props and poses while keeping the same personality.
+
+[See the art book](docs/art.md) for the six poses, blink frames and tiny expressions in the thought bubble.
+
+## 🐳 On the handheld
+
+<p align="center">
+<img src="docs/chat.webp" width="392" alt="A reply on the lower screen about a cat following the fish in your left hand">
+<img src="docs/log.webp" width="392" alt="The dialogue log lets you quote an earlier line about the cat and the fish">
+</p>
+
+These screens show the Android text edition with sample dialogue. Tap **＋ → 本局对白** to quote an earlier line and ask a follow-up. Did that cat like you, or the grilled fish in your hand?
 
 The Android app runs the conversation loop locally and calls a configured AMD Radeon Cloud endpoint for inference. Direct window capture targets PPSSPP on the Retroid Pocket Duo running Android 14 or newer. Pick the game title manually when changing games. Compatibility with other devices varies.
 
@@ -24,9 +49,11 @@ Choose spoken comments, expressive reactions or a mode that waits for a question
 
 ## 🧠 Explore the code
 
-Start with [the character](大肥鱼.md), [request construction](android/src/PocketAgent.java), [scene memory](android/src/SceneMemory.java) and [the director](duo/perform.js). The [scene skill](.agents/skills/xiaojing-scene/SKILL.md) explains how to add a reaction. A [machine readable index](https://sanssssssssssssssss.github.io/xiaojing/llms.txt) points to the demo and source.
+Start with [the character](大肥鱼.md), [request construction](android/src/PocketAgent.java), [scene memory](android/src/SceneMemory.java) and [the director](duo/perform.js). The [scene skill](.agents/skills/game-companion-scene/SKILL.md) explains how to add a reaction. A [machine readable index](https://sanssssssssssssssss.github.io/ai-game-companion/llms.txt) points to the demo and source.
 
-Open a clone in Codex and try “Use `$xiaojing-scene` to add a beat where she freezes, then grins as I grab the last coin.” The [project index](duo/project.json) links to the stage, source and skill.
+Open a clone in Codex and try “Use `$game-companion-scene` to add a beat where she freezes, then grins as I grab the last coin.” The [project index](duo/project.json) links to the stage, source and skill.
+
+Run `python scripts/preview.py --port 0` at the repository root and open the printed address to preview a scene.
 
 With Python 3.10+ and JDK 17+, run `python scripts/check.py` for offline checks of page history, memory and request scheduling. Use `python scripts/check_site.py` to validate local references.
 

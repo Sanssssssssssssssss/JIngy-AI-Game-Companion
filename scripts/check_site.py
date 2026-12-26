@@ -23,9 +23,9 @@ class References(HTMLParser):
 
 References().feed((stage/'index.html').read_text('utf8'))
 for path in [*root.glob('*.md'), *(root/'docs').glob('*.md'), *(root/'.agents/skills').rglob('*.md')]:
-    for url in re.findall(r'\]\(([^)\n]+)\)|src="([^"]+)"', path.read_text('utf8')):
+    for url in re.findall(r'\]\(([^)\n]+)\)|(?:src|srcset|href)="([^"]+)"', path.read_text('utf8')):
         local(path.parent, url[0] or url[1])
-for name in ['docs/cover.png', 'duo/llms.txt', '.agents/skills/xiaojing-scene/SKILL.md', 'duo/portraits/base.webp']:
+for name in ['docs/one-heart.webp', 'duo/llms.txt', '.agents/skills/game-companion-scene/SKILL.md', 'duo/portraits/base.webp']:
     local(root, name)
 info = json.loads((stage/'project.json').read_text('utf8'))
 if not info['repository'].startswith('https://github.com/') or info['demo']['liveInference']:

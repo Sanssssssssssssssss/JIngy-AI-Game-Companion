@@ -70,6 +70,12 @@ function createActing(display) {
   return {start,phrase,finish,cancel};
 }
 
+// Lip registration. Costume art can shift a few pixels relative to the master.
+const faceOffsets = {
+  sakura: [[-2,-5],[-8,-5],[-9,-7],[-3,-9],[0,-14],[-3,-10]],
+  echo:   [[0,-1],[0,-1],[0,-1],[0,0],[0,0],[0,0]],
+  base:   [[0,0],[0,0],[0,0],[0,0],[0,0],[0,0]]
+};
 const lips = [[289,215],[279,213],[256,214],[295,211],[267,230],[263,210]];
 
 // Each change draws a complete 512px cel in one operation. The atlas stays
@@ -115,12 +121,12 @@ function aperture(node,amount){
   if(step!==take.step)take.draw(step);
 }
 function facial(skin,n) {
-  const [x,y]=lips[n];
+  const [dx,dy]=faceOffsets[skin][n], [x,y]=lips[n];
   const w=n===5?66:56, h=n===5?45:37, left=x-w/2, top=y-h/2;
   const unit=v=>(v/5.12)+"cqw";
   const pos=unit(-512*(n%3)-left)+" "+unit(-512*Math.floor(n/3)-top);
   const cls=n===2||n===5?"lip smile":"lip";
-  let result='<i class="'+cls+'" style="left:'+unit(left)+';top:'+unit(top)+';width:'+unit(w)+';height:'+unit(h)+';background-position:'+pos+'"></i>';
+  let result='<i class="'+cls+'" style="left:'+unit(left+dx)+';top:'+unit(top+dy)+';width:'+unit(w)+';height:'+unit(h)+';background-position:'+pos+'"></i>';
   if (n===2) result+='<svg class="doodle" viewBox="0 0 80 55" fill="none" stroke="currentColor" stroke-width="2.35" stroke-linecap="round" stroke-linejoin="round"><path pathLength="1" d="M12 37C7 26 17 15 32 18S54 41 64 25Q58 18 61 12Q68 13 69 21Q73 14 78 16Q77 26 68 28C57 56 21 51 12 37M12 35Q19 39 24 34M26 29h1M38 37q4 8 10 2"/><path pathLength="1" d="M25 12Q21 5 16 9M29 12Q29 2 35 5M34 13Q41 7 43 12"/></svg>';
   return result;
 }

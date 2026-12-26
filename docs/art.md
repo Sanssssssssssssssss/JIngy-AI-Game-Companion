@@ -1,25 +1,65 @@
-# 小鲸的舞台
+# 小鲸的衣橱与舞台
 
-直接打开 [duo/index.html](../duo/index.html) 就能看十幕无声试演。左上角选场景，右上角换背景和滤镜。点小鲸或按方向键切幕，点对白框跳到回答、停下或重播。连播可随时关闭。
+[回到首页](../README.md)　[试衣服](https://sanssssssssssssssss.github.io/ai-game-companion/?panel=looks)　[换场景](https://sanssssssssssssssss.github.io/ai-game-companion/?panel=rooms)　[切换滤镜](https://sanssssssssssssssss.github.io/ai-game-companion/?panel=filters)
 
-浏览器播放预写的短对话。台词、表情切换、思考云、口型和道具共用掌机的演出代码。网页按字和标点安排停顿，所有素材在本地加载。开启系统的「减少动态效果」后单幕直接展示回答。
+## 🪞 三套衣装，同一个小鲸
 
-| 想看什么 | 选一幕 |
-| --- | --- |
-| 弯眼握拳、像素心 | 残血反杀 |
-| 托腮、拼图合拢 | 纸上机关 |
-| 约定、甜品和追逐 | 说好了、双份焦糖、回头看 |
-| 捧心、看向上屏、打盹 | 歇会儿、看上屏、打个盹 |
-| 翻旧照片、纸船 | 旧照片、纸船 |
+<a href="https://sanssssssssssssssss.github.io/ai-game-companion/?panel=looks"><img src="wardrobe.webp" width="100%" alt="潮汐手记、花见夜和街机少女的衣橱"></a>
 
-## 改一幕
+小鲸随身带着那本画满鲸鱼的速写簿。换装时，人物设定、游戏和对话都跟着她走。点下面的立绘可以看原图，点名字直接换上。
 
-在 [preview.js](../duo/preview.js) 的 `scenes` 数组中添加场景名、玩家的话、小鲸的回答和情绪。每一行对应一幕。保存后刷新页面即可。要分享某一幕，在预览页地址结尾加 `#` 和序号，例如 [第六幕](../duo/index.html#6)。
+<a href="../duo/portraits/base.webp"><img src="../duo/portraits/base.webp" width="32%" alt="潮汐手记六格动作"></a>
+<a href="../duo/portraits/sakura.webp"><img src="../duo/portraits/sakura.webp" width="32%" alt="花见夜六格动作"></a>
+<a href="../duo/portraits/echo.webp"><img src="../duo/portraits/echo.webp" width="32%" alt="街机少女六格动作"></a>
 
-主立绘每格 512 × 512，顺序为倾听、思考、讲解、吐槽、关心、开心。[actor.js](../duo/actor.js) 按姿势载入眨眼帧。[perform.js](../duo/perform.js) 跟随当前轮次和口型时钟安排动作，切到下一幕就清除上一幕的定时器。[index.html](../duo/index.html) 的 `stickers` 模板保存矢量道具和五款思考云小表情，眼型和手势按小尺寸重画，造型方法参考 [CLIP STUDIO 的 Q 版绘制指南](https://www.clipstudio.net/how-to-draw/archives/155423)。
+| 衣装 | 可以留意的小动作 | 额外动作原图 |
+| --- | --- | --- |
+| [潮汐手记](https://sanssssssssssssssss.github.io/ai-game-companion/?outfit=base&room=den#2) | 解释线索时，翻过本子给你画一只鲸鱼 | [速记、保密、捂脸偷笑](../duo/collection/extra.webp) |
+| [花见夜](https://sanssssssssssssssss.github.io/ai-game-companion/?outfit=sakura&room=bay#6) | 樱花发簪跟着歪头，安慰人时抱起玩偶 | [揉眼、递茶、看戏](../duo/collection/sakura-cozy.webp) |
+| [街机少女](https://sanssssssssssssssss.github.io/ai-game-companion/?outfit=echo&room=retro#1) | 薄荷色耳机也会出现在头顶的小云朵里 | [举手柄、找线索、竖拇指](../duo/collection/echo-play.webp) |
 
-## 人物与美术署名
+## 🌃 六个地方，挑一个坐下
+
+<a href="https://sanssssssssssssssss.github.io/ai-game-companion/?outfit=base&amp;room=den#4"><img src="../duo/portraits/den.webp" width="32%" alt="小鲸的游戏角"></a>
+<a href="https://sanssssssssssssssss.github.io/ai-game-companion/?outfit=echo&amp;room=consoles#5"><img src="../duo/portraits/consoles.webp" width="32%" alt="掌机收藏室"></a>
+<a href="https://sanssssssssssssssss.github.io/ai-game-companion/?outfit=sakura&amp;room=figures#10"><img src="../duo/portraits/figures.webp" width="32%" alt="手办展示间"></a>
+<a href="https://sanssssssssssssssss.github.io/ai-game-companion/?outfit=echo&amp;room=retro#1"><img src="../duo/portraits/retro.webp" width="32%" alt="午夜游戏屋"></a>
+<a href="https://sanssssssssssssssss.github.io/ai-game-companion/?outfit=sakura&amp;room=bay#6"><img src="../duo/portraits/bay.webp" width="32%" alt="灯塔海湾"></a>
+<a href="https://sanssssssssssssssss.github.io/ai-game-companion/?outfit=base&amp;room=room#8"><img src="../duo/portraits/room.webp" width="32%" alt="暖灯书房"></a>
+
+从左到右，第一排是小鲸的游戏角、掌机收藏室、手办展示间。第二排是午夜游戏屋、灯塔海湾、暖灯书房。点房间进去，每个入口都配好了一套衣装和一幕对白。
+
+<a href="https://sanssssssssssssssss.github.io/ai-game-companion/?room=retro&amp;outfit=echo&amp;panel=filters"><img src="filters.webp" width="49%" alt="原画、扫描线和球面 CRT 预览"></a>
+<a href="https://sanssssssssssssssss.github.io/ai-game-companion/?room=retro&amp;outfit=echo&amp;filter=tube#1"><img src="crt.webp" width="49%" alt="午夜游戏屋的球面 CRT 演出"></a>
+
+「原画」保留线条，「扫描线」铺一层细纹，「球面 CRT」让舞台四角轻轻弯起来。对白和按钮在镜片外，字仍然是直的。
+
+## 💭 一句话里的三次变化
+
+<img src="thought-bubble.png" width="100%" alt="小鲸弯眼握拳，思考云里的迷你小鲸也在笑">
+
+拿[「残血反杀」](https://sanssssssssssssssss.github.io/ai-game-companion/?outfit=echo&room=retro#1)来试。听到「我赢了」，小鲸先攥拳，云里那位已经笑开了。说到「一滴血」，像素心才跳出来。说完台词，笑容会多留一会儿，再回到倾听。试着中途切幕，上一幕的爱心会跟着退场。
+
+说「累了」、看向上屏、想事情和打盹时，云里的小鲸会换表情。五个小表情和衣装配件都画在 [stickers 模板](../duo/index.html)里。画法参考 [CLIP STUDIO 的 Q 版绘制指南](https://www.clipstudio.net/how-to-draw/archives/155423)。
+
+每套衣装的六个动作依次是倾听、思考、讲解、吐槽、关心、开心。每格 512 × 512。用同一个动作的三张整帧完成一次眨眼，开心时眼睛已经弯起来，不再叠一次闭眼。
+
+[睁眼原图](../duo/portraits/sakura.webp)　[半闭](../duo/portraits/motion/sakura-0-1.webp)　[闭眼](../duo/portraits/motion/sakura-0-2.webp)　[眼口动作](../duo/actor.js)　[表情和道具时机](../duo/perform.js)
+
+## 🎬 自己排一幕
+
+在 [preview.js](../duo/preview.js) 的 `scenes` 中加一行，四项分别是幕名、玩家的话、小鲸的台词和情绪。
+
+```js
+["最后一枚", "最后一枚金币也捡到了！", "咦，真捡齐了……嘿嘿！", "吐槽"],
+```
+
+从仓库根目录运行 `python scripts/preview.py --port 0`，打开终端里的网址，左上角选幕。地址末尾的 `#6` 表示第六幕。试试 `?outfit=sakura&room=bay#6`，分享链接可以临时指定穿搭，手动选择的偏好仍在本机。
+
+网页用预写对白模拟发声，Android 的现场回答由模型生成。首页两段 GIF 取自网页第 1 幕和第 6 幕，每段 5.75 秒，每秒 20 帧。聊天和回看截图来自社区文字版打包的 WebView 页面，使用虚构的游戏名、对白和模拟接口。
+
+## 🎨 人物与美术署名
 
 原角色设计署名上善无形，二次设计署名 ZipZipPipe。小鲸的蓝发、鲸鳍和记事本造型参考 [ZipZipPipe 的《DeepSeek · 小肥鱼 V4F》](https://www.bilibili.com/opus/1236803362705375305)。[社区图集的来源与许可记录](https://github.com/HABAI182/ai-girls-atlas/blob/main/characters/deepseek/README.md) 将这版短裙造型标为 CC BY-NC-SA 4.0。
 
-本项目借助图像生成工具改绘半身立绘、动作和眼口过渡帧，制作背景和道具，并为小屏绘制矢量表情、调整动画时序。项目中的角色改绘及配套美术沿用 [署名－非商业性使用－相同方式共享 4.0 国际许可](https://creativecommons.org/licenses/by-nc-sa/4.0/deed.zh-hans)。范围包括 `duo/portraits/`、`duo/collection/`、页面内的角色和道具图形，以及含这些美术的演出截图。使用时请保留原作者与本项目署名、许可链接并注明改动。代码许可见仓库根目录。
+本项目借助图像生成工具改绘半身立绘、动作和眼口过渡帧，制作背景、道具和首页横幅《一颗心》，并为小屏绘制矢量表情、调整动画时序。项目中的角色改绘及配套美术沿用 [署名－非商业性使用－相同方式共享 4.0 国际许可](https://creativecommons.org/licenses/by-nc-sa/4.0/deed.zh-hans)。范围包括[首页横幅](one-heart.webp)、`duo/portraits/`、`duo/collection/`、页面内的角色和道具图形，以及含这些美术的演出截图。使用时请保留原作者与本项目署名、许可链接并注明改动。代码许可见仓库根目录。

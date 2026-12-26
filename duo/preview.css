@@ -22,7 +22,7 @@
   #stage #talk{height:max(56px,14cqw)}
   #stage #talk::after{font-size:12px;line-height:24px;top:-20px}
   #stage #mascot{top:-18px}
-  #stage #tabs button,#stage #rooms button,#stage #filters button{font-size:14px}
+  #stage #tabs button{font-size:14px}
   #examples{width:90vw}
 }
 @media (max-aspect-ratio:1/1){

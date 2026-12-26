@@ -117,5 +117,11 @@
       label("rest","重播");
     }
   });
+  // A wardrobe preview always starts the selected scene from its first beat.
+  closet.addEventListener("click",e=>{
+    if(e.target.closest("#looks button,#rooms button,#filters button"))select(index);
+  });
   show(index);
+  const panel=previewOptions.get("panel");
+  if(["looks","rooms","filters"].includes(panel))openCloset(panel);
 })();

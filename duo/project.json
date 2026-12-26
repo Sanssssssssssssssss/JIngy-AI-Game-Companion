@@ -1,16 +1,22 @@
 {
-  "name": "Xiaojing",
+  "name": "AI Game Companion",
   "alternateName": "小鲸",
-  "repository": "https://github.com/Sanssssssssssssssss/xiaojing",
+  "repository": "https://github.com/Sanssssssssssssssss/ai-game-companion",
   "demo": {
-    "url": "https://sanssssssssssssssss.github.io/xiaojing/",
+    "url": "https://sanssssssssssssssss.github.io/ai-game-companion/",
     "liveInference": false,
     "audio": false,
-    "language": "zh-CN"
+    "language": "zh-CN",
+    "wardrobe": "https://sanssssssssssssssss.github.io/ai-game-companion/?panel=looks",
+    "rooms": "https://sanssssssssssssssss.github.io/ai-game-companion/?panel=rooms",
+    "examples": [
+      "https://sanssssssssssssssss.github.io/ai-game-companion/?outfit=echo&room=retro&filter=clean#1",
+      "https://sanssssssssssssssss.github.io/ai-game-companion/?outfit=sakura&room=bay&filter=clean#6"
+    ]
   },
-  "index": "https://sanssssssssssssssss.github.io/xiaojing/llms.txt",
-  "agentGuide": "https://github.com/Sanssssssssssssssss/xiaojing/blob/main/AGENTS.md",
-  "skill": "https://github.com/Sanssssssssssssssss/xiaojing/blob/main/.agents/skills/xiaojing-scene/SKILL.md",
+  "index": "https://sanssssssssssssssss.github.io/ai-game-companion/llms.txt",
+  "agentGuide": "https://github.com/Sanssssssssssssssss/ai-game-companion/blob/main/AGENTS.md",
+  "skill": "https://github.com/Sanssssssssssssssss/ai-game-companion/blob/main/.agents/skills/game-companion-scene/SKILL.md",
   "platforms": [
     "Android",
     "Web"
@@ -36,5 +42,6 @@
     "agent-memory",
     "webview",
     "agent-skills"
-  ]
+  ],
+  "artGuide": "https://github.com/Sanssssssssssssssss/ai-game-companion/blob/main/docs/art.md"
 }

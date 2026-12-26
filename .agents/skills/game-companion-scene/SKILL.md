@@ -1,9 +1,9 @@
 ---
-name: xiaojing-scene
-description: Add, preview and test a short Chinese game companion reaction in Xiaojing. Use for Q版小鲸, thought bubbles, idle expressions, spoken cues and visual novel dialogue timing in this repository.
+name: game-companion-scene
+description: Add, preview and test a short Chinese game companion reaction in AI Game Companion. Use for Q版小鲸, thought bubbles, idle expressions, spoken cues and visual novel dialogue timing in this repository.
 ---
 
-# Xiaojing scene
+# AI Game Companion scene
 
 Locate the repository root containing `duo/preview.js` and `android/src/PocketAgent.java`. Work from there.
 
