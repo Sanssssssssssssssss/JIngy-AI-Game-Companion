@@ -1,0 +1,136 @@
+package cn.xiaojing.duo;
+
+import java.io.*;
+import java.net.*;
+import javax.net.ssl.SSLException;
+import java.util.function.BooleanSupplier;
+
+/** One logical request. A second connection is safe only before writing the body. */
+final class ReplyTransport {
+    interface Route { HttpURLConnection open() throws IOException; }
+    interface Claim { void beforeWrite() throws IOException; }
+    interface Probe {
+        void prepared(byte[] request,int frames,String model);
+        void answered(String response);
+        void memory(int count,int pairs,String context);
+        void written();
+    }
+    Probe probe;
+    final long start=System.nanoTime();
+    private final boolean aside;
+    private volatile HttpURLConnection connection;
+    private volatile boolean cancelled;
+    volatile String phase="准备";
+    volatile boolean reconnected;
+    volatile int retrySeconds;
+    volatile int connected=-1, sent=-1, headers=-1, received=-1, shown=-1, audio=-1, status;
+    // One slow text model yields to the other for two minutes. No hedged request.
+    static final class TextRoute {
+        private long until;
+        private boolean preferMini;
+        boolean choose(boolean recall,long now){
+            return now<until?preferMini:recall;
+        }
+        boolean finish(ReplyTransport t,boolean failed,long now){
+            if(t.sent<0 || (t.status!=0 && t.status!=200 && t.status<500))return false;
+            if(failed || t.headers-t.sent>=4500){
+                preferMini=!t.mini;
+                until=now+120000;
+            }
+            return failed;
+        }
+    }
+    // The local cadence never blocks a human. Honour an actual HTTP Retry-After.
+    static final long AUTO_GAP=31_000;
+    static long waitFor(boolean aside,long now,long last,long previous,long serverUntil){
+        long until=serverUntil;
+        if(aside){
+            if(last>0&&last<=now)until=Math.max(until,last+AUTO_GAP);
+            // Don't take a third slot in the rolling minute. Leave room for follow-ups.
+            if(previous>0&&previous<=now)until=Math.max(until,previous+61_000);
+        }
+        return Math.max(0,until-now);
+    }
+    static long retryDelay(String value,long now){
+        if(value==null)return 0;
+        value=value.trim();
+        try{
+            long ms;
+            if(value.matches("[0-9]{1,9}"))ms=Long.parseLong(value)*1000;
+            else ms=java.time.ZonedDateTime.parse(value,java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME)
+                    .toInstant().toEpochMilli()-now;
+            return Math.min(86_400_000L,Math.max(0,ms));
+        }catch(java.time.DateTimeException|ArithmeticException invalid){return 0;}
+    }
+    final boolean mini;
+    ReplyTransport(boolean aside,boolean mini){this.aside=aside;this.mini=mini;}
+    int elapsed(){return (int)((System.nanoTime()-start)/1000000L);}
+    String timing(){
+        StringBuilder s=new StringBuilder(mini?"MiniCPM · ":"Qwen4 · ").append(phase);
+        if(reconnected)s.append(" · 已重连");
+        if(status>0)s.append(" · HTTP ").append(status);
+        String[] names={"连接","发完","响应","读完","字幕","起声"};
+        int[] times={connected,sent,headers,received,shown,audio};
+        for(int i=0;i<times.length;i++)if(times[i]>=0)s.append(" · ").append(names[i]).append(' ').append(times[i]).append("ms");
+        return s.toString();
+    }
+    void cancel(){
+        cancelled=true;
+        HttpURLConnection c=connection;
+        if(c!=null)new Thread(c::disconnect,"whale-cancel").start();
+    }
+    private void check(BooleanSupplier valid)throws InterruptedIOException{
+        if(cancelled || !valid.getAsBoolean())throw new InterruptedIOException();
+    }
+    HttpURLConnection send(Route route, String key, byte[] bytes, BooleanSupplier valid, Claim claim) throws IOException {
+        for(int attempt=0;;attempt++){
+            check(valid);
+            phase="连接";
+            HttpURLConnection c=route.open();
+            connection=c;
+            c.setInstanceFollowRedirects(false);
+            c.setUseCaches(false);
+            c.setConnectTimeout(attempt==0?3500:2000);
+            c.setReadTimeout(aside?8800:14500);
+            c.setRequestMethod("POST");
+            c.setRequestProperty("Content-Type","application/json; charset=utf-8");
+            c.setRequestProperty("Authorization","Bearer "+key);
+            c.setDoOutput(true);
+            c.setFixedLengthStreamingMode(bytes.length);
+            OutputStream stream;
+            try {
+                check(valid);
+                stream=c.getOutputStream();
+            } catch(IOException ex) {
+                if(aside || attempt!=0 || elapsed()>=4500 || ex instanceof SSLException ||
+                    !(ex instanceof SocketException || ex instanceof SocketTimeoutException || ex instanceof UnknownHostException))throw ex;
+                check(valid);
+                close();
+                reconnected=true;
+                continue;
+            }
+            connected=elapsed();
+            phase="发送";
+            try(OutputStream out=stream){
+                check(valid);
+                claim.beforeWrite();
+                check(valid);
+                out.write(bytes);
+            }
+            sent=elapsed();
+            check(valid);
+            phase="等回复";
+            if(probe!=null)probe.written();
+            status=c.getResponseCode();
+            headers=elapsed();
+            check(valid);
+            phase=status==200?"读回复":"服务返回";
+            return c;
+        }
+    }
+    void close(){
+        HttpURLConnection c=connection;
+        connection=null;
+        if(c!=null)c.disconnect();
+    }
+}

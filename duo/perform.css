@@ -1,0 +1,295 @@
+/* The whale sits on the seam of the speaker's tab. */
+#talk {
+  --ink:#34466a;
+  padding:2.6cqw 2.55cqw 1.7cqw 3.5cqw;
+  background:linear-gradient(165deg,#fffdf5,#fff4df);
+}
+#talk::after {
+  content:"小鲸";
+  position:absolute;
+  left:2.65cqw;
+  top:-3.25cqw;
+  background:var(--ink);
+  color:#fff8df;
+  border:.23cqw solid #fff3d9;
+  box-shadow:0 .2cqw .3cqw #4a2a4252;
+  font:bold 2.2cqw/4.4cqw "Microsoft YaHei UI","PingFang SC",sans-serif;
+  border-radius:3cqw;
+  letter-spacing:.2cqw;
+  padding:0 2.1cqw 0 9.6cqw;
+  min-width:5cqw;
+  text-align:center;
+  pointer-events:none;
+}
+#mascot { z-index:1; width:9cqw; top:-3cqw; left:3.45cqw }
+#mascot path:last-child {fill:#ffe599; stroke:#ffdfa3}
+#stage:is([data-beat=wait],[data-beat=react],[data-beat=guide]) #talk {
+  --ink:#854d47;
+  background:linear-gradient(165deg,#fff8ef,#ffe5d3);
+}
+#stage:is([data-beat=wait],[data-beat=react],[data-beat=guide]) #talk::after {content:"你"}
+#caption {font-size:2.63cqw; line-height:1.38; max-height:14.64cqw; overflow-wrap:anywhere; overscroll-behavior:contain}
+#action {flex:none; padding:.94cqw 1.5cqw; gap:.5cqw; color:#2e4562; background:#d9ecf3}
+#stage:is([data-beat=listen],[data-beat=wait],[data-beat=react],[data-beat=guide],[data-beat=ready],[data-beat=speak]) #action {
+  background:#ffebd0; color:#764239; border-color:#e9c19e; box-shadow:0 .25cqw #e2b995;
+}
+#action svg {display:none}
+#action::after {content:""; width:1.45cqw; height:1.45cqw; border-radius:.32cqw; background:currentColor}
+#stage[data-beat=rest] #action::after {
+  clip-path:polygon(12% 0,100% 50%,12% 100%);
+}
+#stage:is([data-beat=idle],[data-beat=draft],[data-beat=swap],[data-beat=miss]) #action svg {display:block}
+#stage:is([data-beat=idle],[data-beat=draft],[data-beat=swap],[data-beat=miss]) #action::after {display:none}
+
+/* Keep the input and buttons on the same baseline even on a small lower screen. */
+#stage footer {height:6.55cqw; bottom:1.8cqw}
+#ask input {font-size:2.12cqw; padding:0 1.7cqw; border-color:#ffe2ca80}
+#ask input:focus {outline:.22cqw solid #ffd796; outline-offset:-.22cqw}
+#ask button {font-size:2.12cqw; gap:.55cqw; padding:0 1.35cqw; border-color:#ffdcbf77}
+#ask button::before {
+  content:""; width:2.4cqw; height:2.4cqw; background:currentColor;
+  mask:var(--symbol) center / contain no-repeat;
+}
+#tiny {--symbol:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M9 17c0-3-4-4-4-8a7 7 0 1 1 14 0c0 4-4 5-4 8zm1 4h4M9 9q0-3 3-3'/%3E%3C/svg%3E")}
+#tiny::before {color:#ffda97}
+#mic {--symbol:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Crect x='9' y='2' width='6' height='12' rx='3'/%3E%3Cpath d='M5 10a7 7 0 0 0 14 0m-7 7v4m-3 0h6'/%3E%3C/svg%3E")}
+#ask button[type=submit] {--symbol:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M2 10L22 2 14 22 10 14 18 6 8 12Z'/%3E%3C/svg%3E")}
+#here {padding:1cqw 1.35cqw; font-size:1.92cqw; gap:.85cqw; background:#2c2139c7}
+#here::before {width:1.42cqw; height:1.8cqw; border-radius:.38cqw; box-shadow:inset .4cqw 0 #ffc974}
+#here[data-ink=true]::before {background:linear-gradient(90deg,transparent 45%,#ffc974 45%)}
+#here::after {content:""; position:absolute; inset:-.7cqw 0}
+#stage :is(#ask button,.pill,#here):active {translate:0 .22cqw}
+#stage :is(#talk,#touch):active {opacity:1}
+#talk:active #action {translate:0 .23cqw; box-shadow:none}
+/* RP Duo. Keep the speaker, text and controls outside the CRT lens. */
+#stage {
+  --reading:max(16px,4cqw);--tap:max(40px,7.2cqw);--row:max(44px,8.45cqw);
+  container-type:size;width:min(100vw,246.2dvh);height:min(75vw,100dvh);
+}
+#stage[data-type=book] {--reading:max(14px,3.31cqw)}
+#stage[data-type=huge] {--reading:max(18px,4.85cqw)}
+#stage:not([data-fx=tube]) #touch {--size:min(68.8%,91.73dvh);left:calc((100% - var(--size))/2);width:var(--size);top:-.35%}
+#stage[data-fx=tube] #touch {--size:min(66%,88dvh);left:calc((100% - var(--size))/2);width:var(--size);top:2.7%}
+#stage header {inset:2.15cqw 2.65cqw auto}
+#stage header .pill {height:var(--tap);font-size:max(13px,2.53cqw);padding:0 1.65cqw}
+#stage header .round {width:var(--tap);padding:0}
+#stage header .pill svg {width:3.12cqw;height:3.12cqw}
+#title {white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:27.6cqw}
+#stage #here {top:calc(3.45cqw + var(--tap));left:2.85cqw;font-size:max(12px,2.32cqw);min-height:36px;max-width:32cqw;padding:1.32cqw 1.4cqw}
+#stage #here:before {flex:none;width:1.9cqw;height:2.35cqw}
+#here {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#stage footer {inset:auto 3.6% 1.8cqw;height:var(--row)}
+#stage #ask :is(input,button) {font-size:2.59cqw}
+#stage #ask button {padding:0 1.45cqw;font-weight:600}
+#stage #ask button:before {width:2.9cqw;height:2.9cqw}
+#stage #words {background:#231e2be6}
+#ask:has(#levels:not([hidden])) #words {pointer-events:none}
+#stage #mic {background:#fff3eb23}
+#stage #mic.active {background:#ffd5c1}
+/* The dialogue stays in the lower third. Scroll the words, not the picture. */
+#dialogue {position:absolute;z-index:1;inset:auto 3.2% calc(3.6cqw + var(--row))}
+#talk {position:relative;bottom:auto;left:auto;width:100%;height:13.5cqw;min-height:0;
+  max-height:none;padding:.65cqw 2.3cqw .25cqw 3.45cqw;gap:1.1cqw}
+#talk:after {font-size:2.46cqw;top:-4.18cqw;line-height:5.05cqw}
+#mascot {top:-3.93cqw}
+#action {font-size:max(12px,2.39cqw);min-height:max(32px,6.2cqw);justify-content:center;min-width:14.6cqw}
+#caption,#measureLine {min-width:0;letter-spacing:.012em;color:#302942;font-size:var(--reading);font-weight:600;line-height:1.22;max-height:none}
+#caption {overflow-y:auto;overflow-x:hidden;scrollbar-width:none;overscroll-behavior:contain;
+  touch-action:pan-y;scroll-snap-type:y mandatory}
+#caption>span {display:block;white-space:pre;scroll-snap-align:start}
+#measureLine {position:absolute;visibility:hidden;inset:0 auto auto 0;pointer-events:none;z-index:-1;width:max-content;white-space:pre}
+#sheet #origin {width:100%;min-height:var(--row);text-align:left;padding:1cqw 2cqw;background:#dfebf8;color:#2c426b;border-radius:1.8cqw;
+  overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:max(14px,2.45cqw)}
+@container (aspect-ratio < 5/3) and (min-aspect-ratio:1.38) {
+  #stage footer {bottom:1.6cqh;height:max(44px,7.3cqw)}
+  #dialogue {bottom:calc(3.15cqh + max(44px,7.3cqw));--reading:min(4cqw,6.35cqh)}
+  #stage[data-type=book] #dialogue {--reading:min(3.31cqw,5.45cqh)}
+  #stage[data-type=huge] #dialogue {--reading:min(4.85cqw,7.15cqh)}
+  #talk {height:calc(30.8cqh - max(44px,7.3cqw))}
+}
+@container (aspect-ratio <= 1.38) and (max-height:390px) {
+  #stage footer {bottom:1.4cqh}
+  #dialogue {bottom:calc(3cqh + var(--row))}
+  #talk {height:calc(31cqh - var(--row))}
+}
+#stage #diary {width:min(92vw,158dvh);max-height:96dvh;padding:2.4cqw 3cqw;font-size:2.7cqw}
+#diary .bar {font-size:3.2cqw}
+#diary .bar span,#diary .bottom,#diary label,#diary #provider {font-size:2.55cqw!important}
+#diary button,#diary label,#diary #provider select {min-height:6.4cqw}
+#stage #diary input {width:3.3cqw;height:3.3cqw}
+#diary p {margin:.6cqw 0 1.25cqw;min-height:0;overflow-wrap:anywhere}
+#reading {display:flex;align-items:center;gap:1.5cqw;margin:1.2cqw 0 1.8cqw;font-weight:bold}
+#reading div {display:flex;background:#f0dfcc;border-radius:1.6cqw}
+#reading button {border-radius:1.6cqw;padding:0 1.8cqw}
+#reading [aria-pressed=true] {background:#3a4a69;color:#fffaf0}
+#webHint {margin-left:auto;background:#fcdb9b;color:#493044}
+#stage .bar button {min-width:max(36px,6.8cqw);min-height:max(36px,6.8cqw)}
+#stage #tabs button {font-size:2.86cqw}
+#stage #looks button,#stage #rooms button,#stage #filters button {font-size:2.42cqw}
+#stage #looks small {font-size:2.05cqw}
+@container (max-width:520px){
+  #stage #ask input{font-size:max(16px,2.65cqw);padding:0 1cqw}
+  #stage #ask input::placeholder{font-size:2.85cqw}
+  #stage #ask button{font-size:2.8cqw}
+  #stage #ask button:before {width:3.25cqw;height:3.25cqw}
+  #diary textarea {font-size:max(16px,2.75cqw)}
+  #stage #diary {font-size:3.2cqw}
+  #stage #diary .bottom,#stage #diary #provider,#stage #diary label {font-size:2.92cqw!important}
+}
+@media(prefers-reduced-motion:no-preference){
+  #touch #thought {animation:cloudIn .21s ease-out both}
+  #touch #thought .dots circle {animation-iteration-count:2}
+  #touch[data-slow] #thought .pages path:last-child {transform-origin:55px 43px;animation:leaf 1.32s ease-in-out}
+  #touch[data-focus=rewind] #thought .pages path:last-child {animation-direction:reverse}
+  #touch[data-slow] #thought .memory {transform-origin:55px 40px;animation:sift 1.78s ease-in-out}
+  #touch[data-slow] #thought .swimmer {transform-origin:55px 32px;animation:surface 4.1s ease-in-out}
+  #touch[data-slow] #thought .spout {transform-origin:44px 20px;animation:spout 4.1s ease-out}
+  #touch[data-slow] #thought .hug {transform-origin:55px 31px;animation:snuggle 2.3s ease-in-out}
+  #touch[data-slow] #thought .needle {animation:seek 2.6s ease-in-out}
+  #touch[data-slow] #thought .key {transform-origin:73px 24px;animation:tempt 2.1s ease-in-out}
+  #stage[data-beat=ready] #mascot {animation:nod .5s ease-out}
+  #stage[data-beat=ready] #caption {animation:land .22s ease-out}
+}
+@keyframes cloudIn {from{opacity:0;translate:0 3px;scale:.92}}
+@keyframes leaf {23%{rotate:-18deg}68%{rotate:6deg}}
+@keyframes sift {35%{rotate:-8deg;translate:0 -2px}70%{rotate:3deg}}
+@keyframes surface {
+  from{opacity:0;translate:4px 4px}
+  18%{opacity:1;rotate:4deg;translate:2px 1px}
+  48%{rotate:10deg;translate:-4px -2px}
+  80%{rotate:-3deg;translate:-3px 1px}
+}
+@keyframes spout {0%,33%{scale:0}46%{scale:1.28}59%{scale:1}}
+@keyframes snuggle {25%{scale:1.13}46%{scale:1}55%{scale:1.07}}
+@keyframes seek {24%{rotate:-39deg}60%{rotate:76deg}83%{rotate:19deg}}
+@keyframes tempt {28%{rotate:23deg;translate:2px -2px}66%{rotate:-19deg;translate:-5px 5px}}
+@keyframes land {from{translate:0 -.4cqw}58%{translate:0 .12cqw}to{translate:0 0}}
+#thought :is(.pages,.memory,.swimmer,.hug,.bearings,.loot),#stage #cheer,
+#touch[data-focus] #thought .dots,#touch[data-focus=search] #thought {display:none}
+#touch:is([data-focus=rewind],[data-focus=read]) .pages,#touch[data-focus=recall] .memory,
+#touch[data-focus=drift] .swimmer,#touch[data-focus=care] .hug,
+#touch[data-focus=compass] .bearings,#touch[data-focus=treasure] .loot {display:inline}
+/* A single thought balloon follows the same tilt as the portrait. */
+#littleWhale,#touch[data-dream] #thought>g:not(#littleWhale),
+#littleWhale :is(.sakuraPin,.earphones,.miniAsk,.miniPeek,.miniHug,.miniJoy,.miniNap,.miniLids),
+#portrait:is([data-skin=sakura],[data-skin=echo])~#thought .frill,
+#touch:is([data-dream=joy],[data-dream=nap]) .miniEyes {display:none}
+#touch[data-dream] #thought {display:block;top:19%;left:77%;width:35%;overflow:visible}
+#touch[data-dream] #littleWhale,#portrait[data-skin=sakura]~#thought .sakuraPin,
+#portrait[data-skin=echo]~#thought .earphones,
+#touch[data-dream=think] .miniAsk,#touch[data-dream=peek] .miniPeek,
+#touch[data-dream=hug] .miniHug,#touch[data-dream=joy] .miniJoy,
+#touch[data-dream=nap] :is(.miniNap,.miniLids) {display:inline}
+#touch[data-dream=peek] .miniGaze {translate:-1px -1.6px}
+#touch:is([data-dream=think],[data-dream=peek],[data-dream=hug]) .miniLids {display:inline;opacity:0}
+#stage:is([data-compose],[data-keyboard]) #touch[data-dream] #thought,
+#stage:has(dialog[open],#words:focus) #touch[data-dream]:not([aria-busy]) #thought {display:none}
+@container (min-aspect-ratio:19/10){
+  #touch[data-dream] #thought {display:none}
+}
+@media(prefers-reduced-motion:no-preference){
+  #touch[data-dream]:not([aria-busy]) #thought {animation:cloudIn .32s ease-out both,cloudOut .32s 1.82s ease-in both}
+  #littleWhale .mini {transform-origin:58px 55px}
+  #touch[data-dream=think] .mini {animation:miniTilt 1.55s .22s ease-in-out}
+  #touch[data-dream=think] .miniGaze {animation:miniGlance 1.55s .16s ease-in-out}
+  #touch[data-dream=peek] .mini {animation:miniPeek 1.75s ease-in-out}
+  #touch[data-dream=joy] .mini {animation:miniCheer .43s ease-out 2}
+  #touch[data-dream=hug] .miniHug {transform-origin:58px 58px;animation:miniBeat .68s .35s ease-in-out 2}
+  #touch[data-dream=nap] .mini {animation:miniDoze 1.86s ease-in-out}
+  #touch[data-dream=nap] .miniNap g {transform-origin:62px 47px;animation:miniBeat 1.72s ease-in-out}
+}
+@keyframes cloudOut {to{opacity:0;scale:.94}}
+@keyframes miniTilt {30%,70%{rotate:7deg}}
+@keyframes miniGlance {15%,70%{translate:-1.8px -1px}}
+@keyframes miniPeek {25%,74%{translate:0 -2px;rotate:-5deg}}
+@keyframes miniCheer {46%{translate:0 -3px;rotate:-4deg}}
+@keyframes miniBeat {50%{scale:1.23}}
+@keyframes miniDoze {55%,73%{rotate:-6deg;translate:0 2px}}
+#touch .needle {transform-box:fill-box;transform-origin:center;rotate:34deg}
+#treasure .shine {scale:0}
+#charm {position:absolute;left:72%;top:33%;width:24%;aspect-ratio:1;opacity:0;pointer-events:none;background-repeat:no-repeat;filter:drop-shadow(0 .45cqw .32cqw #3520376e)}
+#stage #artbook {padding:0;border:0;width:min(100vw,133.3333dvh);height:min(75vw,100dvh);max-width:none;max-height:none;background:#292b48}
+#artbook iframe {display:block;width:100%;height:100%;border:0}
+#artbook::backdrop{background:#171122d9}
+#results summary{cursor:pointer;padding:1cqw 0;color:#694450}
+#stage #touch {transform-origin:43% 71%}
+#touch .sticker {position:absolute;inset:0;pointer-events:none;width:100%;height:100%;overflow:visible}
+#touch .decal {transform-box:fill-box;transform-origin:center;opacity:0;pointer-events:none}
+#touch .decal * {transform-box:fill-box;transform-origin:center}
+#touch #finParfait .flan {transform-origin:50% 90%}
+#touch #finParfait .cherry {transform-origin:46% 82%}
+#touch #windStep .wing {transform-origin:90% 84%}
+#touch #teamBells :is(.bellA,.bellB) {transform-origin:50% -30%}
+#keepsake .glint,#paperVoyage .spray,#teamBells .ring,#finParfait .jiggle,
+#puzzlePair .lock,#lastHeart .thump {opacity:0}
+#tickets .stub {transform-origin:14% 50%}
+#vinyl .note,#flutter .echo,#clutch .zip,#glimmer path {opacity:0}
+#gesture {display:none;position:absolute;inset:0;overflow:hidden;pointer-events:none}
+#portrait[data-gesture] {visibility:hidden}
+#portrait[data-gesture] ~ #gesture {display:block}
+/* Voice drafts stay editable until Send. The sheet holds all secondary actions. */
+#sheet {width:min(96vw,166dvh);margin:auto auto max(1.2dvh,calc((100dvh - 75vw)/2 + 1.2dvh));padding:2cqw 3.55cqw 3.1cqw;
+  background:#fff7e6;color:#392e47;border:.25cqw solid #ffebca;border-radius:3.7cqw;
+  box-shadow:0 -1cqw 6cqw #1d192549;max-height:92dvh;font:600 max(14px,3cqw)/1.4 "Microsoft YaHei UI","PingFang SC",sans-serif}
+#sheet::backdrop{background:#17112275}
+#sheet .bar {font-size:3.45cqw;margin:0 0 1.15cqw}
+#sheet .bar::before {content:"";width:8cqw;height:.62cqw;border-radius:1cqw;background:#cda890;position:absolute;top:1.45cqw;left:calc(50% - 4cqw)}
+#sheet #fold {font-size:4cqw;line-height:1}
+#sheet .row {display:flex;align-items:center;gap:1.6cqw;margin:1.65cqw 0}
+#sheet .row :is(button,select),#sheet input,#links a {
+  border-radius:1.8cqw;min-height:var(--row);flex:1;background:#f0dfc9;color:#493446;
+  font:inherit;border:0;padding:1.25cqw 1.5cqw}
+#sheet .row select,#sheet input {flex:2;min-width:0;background:#fffdfa;box-shadow:inset 0 0 0 .18cqw #ceb6a7}
+#sheet #tiny,#sheet #doSearch {background:#374766;color:#fff5dc}
+#sheet #thisWeb,#sheet #audition {background:#ffda95}
+#sheet small {display:block;font-weight:500;color:#6f5356;font-size:2.55cqw}
+#findGame label {display:grid;grid-template-columns:17cqw 1fr;align-items:center;margin:1.4cqw 0}
+#links a {display:block;margin:1cqw 0;text-decoration:none;color:#243d67;overflow-wrap:anywhere;font-size:2.7cqw}
+#sheet #evidence {line-height:1.55;font-weight:500;font-size:2.95cqw;overflow-wrap:anywhere;margin:.7cqw 0}
+#stage #ask #extra {min-width:var(--row);width:var(--row);font:400 5.65cqw/1 sans-serif;padding:0;border-radius:2.3cqw}
+#stage #ask #extra:before {display:none}
+#ask textarea {box-sizing:border-box;flex:1;min-width:0;border:1px solid #ffe6cb80;resize:none;border-radius:2cqw;
+  font:500 max(16px,2.9cqw)/1.26 "Microsoft YaHei UI","PingFang SC",sans-serif;padding:2.18cqw 1.45cqw;scrollbar-width:thin;color:#fff}
+#ask textarea::placeholder {color:#f8ede3ce}
+#ask textarea:focus{outline:.25cqw solid #ffe39e}
+#ask textarea[data-many=true]{font-size:max(15px,2.68cqw);padding:.29cqw 1.45cqw}
+#stage #ask #mic {min-width:max(78px,17cqw);background:#38476cec;color:#fffaf1;font-size:max(14px,3cqw)}
+#stage #ask #mic.active{color:#472327;background:#ffd5c1}
+#stage #ask #mic:before {width:3.65cqw;height:3.65cqw}
+#stage #ask button[type=submit]{min-width:max(60px,14cqw);font-size:max(14px,2.8cqw)}
+#levels {position:absolute;left:calc(var(--row) + 1cqw);top:0;height:100%;right:calc(max(78px,17cqw) + max(60px,14cqw) + 2cqw);display:flex;align-items:center;gap:2cqw;padding:0 2cqw;background:#241e31;border-radius:2cqw;font-size:2.48cqw;pointer-events:none}
+#levels b {height:2.8cqw;flex:1;display:block;background:linear-gradient(to right,#ffde89 var(--power,0%),#544556 var(--power,0%));mask:repeating-linear-gradient(to right,#000 0 .86cqw,transparent .86cqw 1.38cqw)}
+@media(prefers-reduced-motion:no-preference){
+  #sheet[open] {animation:slideUp .18s ease-out}
+}
+@keyframes slideUp {from{transform:translateY(18%);opacity:.25}}
+
+/* In short windows the actor and text share a row above the controls. */
+#stage[data-keyboard] {position:fixed;top:var(--pan);height:var(--visible);width:100vw}
+#stage[data-keyboard] :is(#diary,#sheet) {
+  inset:var(--pan) 0 auto;margin:1dvh auto;max-height:calc(var(--visible) - 2dvh)
+}
+#stage[data-keyboard] #diary > :is(#provider,label,#reading,#scrap) {display:none!important}
+#stage[data-keyboard] #sheet {padding-block:1.3cqw;font-size:max(14px,2.65cqw)}
+#stage[data-keyboard] #sheet :is(.bar,.row,label) {margin-block:.7cqw}
+#stage[data-keyboard] #sheet :is(input,button) {min-height:40px;padding-block:.4cqw}
+@container (min-aspect-ratio:5/3) {
+  #touch .souvenir {translate:-295px 0}
+  #stage .scene #touch {width:min(43%,102cqh);left:-2%;top:max(3%,calc(48% - 21cqw))}
+  #stage .scene #portrait,#stage .scene #gesture {mask-image:linear-gradient(#000 82%,transparent)}
+  #stage #here {top:auto;bottom:calc(3.6cqw + var(--row));max-width:29cqw}
+  #stage :is(#recording,#notice) {left:auto;right:3cqw;top:calc(1.65cqw + var(--tap));max-width:46cqw}
+  #dialogue {left:33cqw;right:2cqw;--reading:max(16px,3.55cqw)}
+  #stage[data-type=book] #dialogue {--reading:max(14px,3.1cqw)}
+  #stage[data-type=huge] #dialogue {--reading:max(18px,4.15cqw)}
+  #stage #dialogue #talk {height:calc(3.75cqw + 2.55 * var(--reading));padding:1cqw 1.7cqw .7cqw 2.35cqw}
+  #action {font-size:max(11px,2.05cqw);min-width:11.5cqw;padding:.7cqw 1cqw}
+  #stage header {top:.65cqw}
+  #stage header .pill {height:max(36px,6.5cqw)}
+}
+@container (min-aspect-ratio: 5/2) {
+  #stage header,#stage #here,#talk:after,#mascot {display:none}
+  #stage :is(#recording,#notice) {top:1.3cqh}
+  #stage .scene #touch {width:min(41%,130cqh);top:-8%}
+  #dialogue {bottom:calc(3cqw + var(--row))}
+}

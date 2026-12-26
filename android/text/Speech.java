@@ -1,0 +1,17 @@
+package cn.xiaojing.duo;
+
+/** Text builds animate the caption clock in WebView and never open audio devices. */
+final class Speech {
+    private final Companion owner;
+
+    Speech(Companion owner, MainActivity context) { this.owner = owner; }
+    void say(int id, String line, String mood) { owner.post(id, () -> owner.send("end", "")); }
+    void listen(int id, boolean auto) { owner.post(id, () -> owner.send("quiet", "文字版请用键盘输入。")); }
+    void preview(int id, int tone) { owner.post(id, () -> owner.send("end", "")); }
+    void warm(int tone) {}
+    void setVolume(int level) {}
+    void hold(boolean held) {}
+    void finish() {}
+    void stop() {}
+    void close() {}
+}

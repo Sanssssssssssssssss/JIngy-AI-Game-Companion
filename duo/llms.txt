@@ -1,0 +1,17 @@
+# Xiaojing 小鲸
+
+> A Chinese AI companion for dual-screen Android gaming handhelds. The web stage plays scripted, silent character reactions. Android runs the companion and uses a configured model API for live responses.
+
+## Try it
+
+- [Playable stage](https://sanssssssssssssssss.github.io/xiaojing/): Choose a scene or use the left and right arrow keys.
+- [Source](https://github.com/Sanssssssssssssssss/xiaojing): Chinese README and quick start.
+- [English overview](https://github.com/Sanssssssssssssssss/xiaojing/blob/main/README.en.md): Features and limitations.
+- [Project JSON](https://sanssssssssssssssss.github.io/xiaojing/project.json): Capabilities, topics and entry points.
+
+## Build or adapt
+
+- [Agent guide](https://github.com/Sanssssssssssssssss/xiaojing/blob/main/AGENTS.md): Source map and checks.
+- [Scene skill](https://github.com/Sanssssssssssssssss/xiaojing/blob/main/.agents/skills/xiaojing-scene/SKILL.md): Add a reaction to the stage.
+- [Android build](https://github.com/Sanssssssssssssssss/xiaojing/blob/main/docs/android.md): Text and voice configurations.
+- [Character art](https://github.com/Sanssssssssssssssss/xiaojing/blob/main/docs/art.md): Credits and usage conditions.

@@ -1,0 +1,28 @@
+name: Publish stage
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['duo/**', '.github/workflows/pages.yml']
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v6
+      - run: python3 scripts/check_site.py
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: duo
+      - id: deploy
+        uses: actions/deploy-pages@v4

@@ -1,0 +1,121 @@
+// The browser plays short, scripted exchanges through the handheld director.
+// Its clock advances in 80 ms mouth frames, with no audio or native bridge.
+(() => {
+  const scenes = [
+    ["残血反杀", "我赢了！看血条！", "一滴血反杀！我刚都在找读档键了。", "开心"],
+    ["纸上机关", "这两条线索有关系吗？", "对上了，纸条折起来就是钥匙。", "讲解"],
+    ["说好了", "过了这关我请你吃甜的。", "一言为定，反悔的是小狗。", "开心"],
+    ["双份焦糖", "想好要点什么了吗？", "双份焦糖的，你那勺也归我。", "吐槽"],
+    ["回头看", "后面那辆车追来了！", "快跑！这车怎么还会爬楼梯啊？", "思考"],
+    ["歇会儿", "我有点累了。", "我陪你缓缓。手柄搁我这儿。", "关心"],
+    ["看上屏", "你看一下屏幕。", "等下，窗户里那双眼睛动了。", "思考", "watch"],
+    ["旧照片", "画面里「等我回来」，这是谁说的？", "照片背面那行小字，像是她写的。", "倾听"],
+    ["纸船", "从头捋一捋这段剧情。", "咱俩出门找猫，结果猫先到家了。", "吐槽"],
+    ["打个盹", "", "我没睡。就……眨了个长点的眼。", "吐槽", "nap"]
+  ];
+  document.querySelector("footer").append(el("controls").content);
+  const picker=el("examples"), toggle=el("play"), auto=el("auto");
+  const startIndex=Number(location.hash.slice(1))-1;
+  let index=scenes[startIndex]?startIndex:0, phase="", timer, start=0;
+  Object.assign(audio,{native:true,paused:true,playbackRate:1,duration:0});
+  Object.defineProperty(audio,"currentTime",{get:()=>Math.min(audio.duration,(performance.now()-start)/1000)});
+  audio.pause=()=>{
+    audio.paused=true;
+    audio.dispatchEvent(new Event("pause"));
+  };
+  function label(next,button){
+    phase=next;
+    toggle.textContent=button;
+  }
+  function setAuto(value){
+    auto.setAttribute("aria-pressed",value);
+    if(!value&&phase==="rest")clearTimeout(timer);
+    if(value&&phase==="rest")show(index+1);
+  }
+  function finish(){
+    clearTimeout(timer);
+    audio.pause();
+    const [, ,line,mood]=scenes[index];
+    direct("rest",{line,mood});
+    label("rest","重播");
+    if(pressed(auto))timer=setTimeout(()=>show(index+1),1400);
+  }
+  function answer(){
+    clearTimeout(timer);
+    const [, ,line,mood]=scenes[index];
+    const track=Array.from(line,c=>/[。？！…]/.test(c)?"000":/[，、]/.test(c)?"00":"11").join("");
+    const message={line,mood,track,live:false};
+    direct("speak",message);
+    reader.rewind();
+    label("speak","停下");
+    start=performance.now();
+    audio.duration=track.length*.08;
+    audio.paused=false;
+    stageAct.play(message);
+    audio.dispatchEvent(new Event("playing"));
+    timer=setTimeout(finish,track.length*80+90);
+  }
+  function show(n){
+    clearTimeout(timer);
+    index=(n+scenes.length)%scenes.length;
+    const [name,question,, ,mode]=scenes[index];
+    el("title").textContent=(index+1)+"/"+scenes.length+"　"+name;
+    el("watch").setAttribute("aria-pressed",mode==="watch");
+    direct("idle");
+    if(reduced.matches&&!pressed(auto))return answer();
+    if(mode==="nap"){
+      reader.layout("……");
+      stageAct.daydream(false);
+    }else{
+      direct("wait");
+      direct("react",{question});
+      reader.layout(question);
+    }
+    label("question","看回答");
+    timer=setTimeout(answer,mode==="watch"?3000:mode==="nap"?2150:1880);
+  }
+  function select(n){
+    setAuto(false);
+    show(n);
+  }
+  el("next").onclick=el("touch").onclick=()=>select(index+1);
+  el("touch").setAttribute("aria-label","下一幕");
+  el("prev").onclick=()=>select(index-1);
+  toggle.onclick=el("talk").onclick=()=>{
+    setAuto(false);
+    if(phase==="question")answer();
+    else if(phase==="speak")finish();
+    else show(index);
+  };
+  auto.onclick=()=>setAuto(!pressed(auto));
+  for(const [n,[name]] of scenes.entries()){
+    const button=document.createElement("button");
+    button.textContent=String(n+1).padStart(2,"0")+"　"+name;
+    button.onclick=()=>{picker.close();select(n)};
+    el("choices").append(button);
+  }
+  el("game").onclick=()=>{
+    setAuto(false);
+    Array.from(el("choices").children,(b,n)=>b.setAttribute("aria-pressed",n===index));
+    picker.showModal();
+    el("choices").children[index].focus();
+  };
+  el("dismiss").onclick=()=>picker.close();
+  picker.onclick=e=>{if(e.target===picker)picker.close()};
+  el("wardrobe").addEventListener("click",()=>setAuto(false));
+  document.addEventListener("keydown",e=>{
+    if(e.altKey||e.ctrlKey||e.metaKey||picker.open||closet.open)return;
+    if(e.key==="ArrowRight")select(index+1);
+    if(e.key==="ArrowLeft")select(index-1);
+  });
+  document.addEventListener("visibilitychange",()=>{
+    if(document.hidden){
+      setAuto(false);
+      clearTimeout(timer);
+      direct("idle");
+      reader.layout(scenes[index][2]);
+      label("rest","重播");
+    }
+  });
+  show(index);
+})();

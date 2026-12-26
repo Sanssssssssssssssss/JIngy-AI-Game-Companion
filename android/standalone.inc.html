@@ -1,0 +1,1596 @@
+<style>
+#quiet,#stage footer>button{display:none}
+#title{max-width:39cqw}
+#stage #watch[aria-pressed=true]{background:#ffe1a6;color:#352c47}
+#stage[data-beat=guide] #talk::after{content:"小鲸"}
+#stage[data-service] #talk::after{content:"系统"}
+#stage #action[aria-disabled=true],#tryAgain:disabled{opacity:.7;font-variant-numeric:tabular-nums}
+#stage #talk #action[aria-disabled=true] svg{display:none}
+#ask button:disabled{opacity:.62}
+#mic{-webkit-user-select:none;touch-action:none}
+#ask{display:flex;gap:1cqw;width:100%;height:100%}
+#ask button[type=submit]{background:#ffe2ad;color:#482b30}
+#stage #origin{position:absolute;right:0;bottom:calc(100% + 3px);max-width:46%;padding:.9cqw 2.2cqw;z-index:2;
+ min-height:max(42px,6.8cqw);overflow:hidden;white-space:nowrap;text-overflow:ellipsis;
+ border:1px solid #ffefcc94;background:#30263ef2;color:#fff5d8;border-radius:8cqw;font:600 max(13px,2.45cqw) system-ui}
+#sheet{overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:2.2cqw 3.55cqw 2cqw}
+#sheet .bar{min-height:max(44px,7cqw)}
+#sheet .bar::before{display:none}
+#sheet #sTitle{white-space:nowrap}
+#sheet #links{margin:2.2cqw 0;gap:1.45cqw}
+#sheet #links button{min-width:0;min-height:max(46px,9.2cqw);padding:.6cqw;line-height:1.3;color:#394566;background:#f4e6d2}
+#sheet #links #openLog{background:#38476c;color:#fff8e9}
+#sheet #links #openLog svg{color:#ffdc99}
+#sheet:has(#logbook:not([hidden])){height:min(92dvh,69cqw);overflow:hidden}
+#sheet[open]:has(#logbook:not([hidden])){display:flex;flex-direction:column}
+#sheet:has(#logbook:not([hidden])) #sTitle{min-width:0;overflow:hidden;text-overflow:ellipsis}
+#sheet:has(#logbook:not([hidden])) #backVoice{flex:none}
+#sheet #logbook{flex:1;min-height:0;display:flex;flex-direction:column}
+#sheet #logScroll{flex:1;overflow:auto;overscroll-behavior:contain;overflow-anchor:none;scrollbar-width:thin;
+ background:#fffdf6;border-block:1px solid #eddcc5;scrollbar-color:#d8b798 transparent;touch-action:pan-y}
+#sheet #logScroll button{display:flex;align-items:baseline;width:100%;text-align:left;min-height:44px;
+ padding:1.25cqw 1.7cqw;gap:2.25cqw;font-size:max(16px,3.16cqw);font-weight:500;line-height:1.45}
+#stage[data-type=large] #logScroll .said{font-size:max(17px,3.55cqw)}
+#stage[data-type=huge] #logScroll .said{font-size:max(19px,4cqw)}
+#sheet #logRows article{padding:.6cqw 0}
+#sheet #logRows article+article{border-top:1px dashed #dfcbb3}
+#sheet #logRows span{white-space:pre-wrap;overflow-wrap:anywhere;text-wrap:pretty;min-width:0}
+#sheet #logRows b{flex:none;width:9cqw;text-align:center;border-radius:1.4cqw;
+ font:700 max(13px,2.66cqw)/1.68 system-ui;background:#38476c;color:#fff9eb}
+#sheet #logRows .mine b{background:#f7dfbc;color:#7b4127}
+#sheet #logRows .onscreen b{background:#e7eaf2;color:#485576}
+#sheet #logRows .onscreen{font-size:max(15px,2.87cqw);color:#59566e}
+#sheet #logRows button:active,#sheet #logRows [aria-pressed=true]{background:#ffedc8}
+#sheet #logScroll #earlier{justify-content:center;align-items:center;color:#714530;font-size:max(14px,2.72cqw);font-weight:600}
+#sheet #logScroll #logEmpty{margin:8cqw 2cqw;text-align:center;color:#63546b}
+#sheet #logbook .row{margin:1.4cqw 0 0}
+#sheet #logbook .row:has(#logTip:empty){display:none}
+#sheet #latestLine{flex:none;width:44px;height:44px;padding:0;color:#38476c}
+#sheet #latestLine svg{display:block;width:25px;height:25px;margin:auto}
+#sheet:has(#logbook[hidden]) #latestLine{display:none}
+#sheet:has(#logbook:not([hidden])) .bar{gap:1cqw}
+#sheet:has(#logbook:not([hidden])) #sTitle{flex:1;padding-left:44px;text-align:center}
+#sheet #logTip{flex:1;color:#6d5260;font-size:max(13px,2.55cqw)}
+#sheet #logbook .row button{flex:none;min-height:44px;min-width:21cqw;padding:.8cqw 2.4cqw}
+#sheet #links #guide{color:#673b31;background:#ffdfa4}
+#sheet #links button,#sheet #shortcuts :is(button,a){display:flex;align-items:center;justify-content:center;gap:1cqw}
+#sheet #links svg,#sheet #shortcuts svg{width:max(17px,3.7cqw);height:max(17px,3.7cqw);fill:none;stroke:currentColor;
+ stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#sheet #shortcuts{gap:0;margin:0;border-block:1px solid #ebd8bd}
+#sheet #shortcuts :is(button,a){flex:1;min-height:max(42px,7.7cqw);font-size:max(14px,2.75cqw);
+ color:#56445b;background:none;text-decoration:none;padding:0}
+#sheet #shortcuts svg{width:max(16px,3.1cqw);height:max(16px,3.1cqw)}
+#sheet #shortcuts #markTurn{color:#873f2f}
+#sheet #diagnostics{font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+#sheet #diagnostics .row{gap:1.3cqw;margin:1.2cqw 0}
+#sheet #diagnostics button{min-width:0;min-height:max(44px,7.5cqw);padding:.5cqw}
+#sheet #diagnostics button:disabled{opacity:.4}
+#sheet #diagnostics .danger{color:#883a30;background:#f8decc}
+#sheet #diagnostics #captureTurn{flex:1.2;color:#75422f;background:#ffdfa4}
+#sheet #diagnostics #captureTurn[data-on]{color:#374766;background:#e5eaf3}
+#sheet #turnPreview h3{font:inherit;margin:1cqw 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#38476c}
+#sheet #turnBody{max-height:min(47dvh,37cqw);overflow-y:auto;overscroll-behavior:contain;
+ scrollbar-width:thin;padding:.3cqw 1.6cqw;background:#fffcf3;border-radius:1.6cqw}
+#sheet #turnBody p{white-space:pre-wrap;margin:1.2cqw 0 1.8cqw;text-wrap:pretty}
+#sheet #turnBody small{margin-bottom:.35cqw;font-weight:700;color:#86432f}
+#sheet #turnBody p:nth-child(2) small{color:#394769}
+#sheet #turnInfo{flex:1;min-width:0;text-align:center;line-height:1.5}
+#sheet #turnInfo small{color:#5e5371}
+#sheet #diagnostics #turnCard{border-block:1px solid #e9d6bf;padding:1cqw 0}
+#sheet #turnCard button{flex:none;width:max(44px,8cqw);background:none;color:#394769;font-size:max(25px,5cqw)}
+#sheet #diagnostics #turnNote{min-height:1.45em;color:#773e2f;text-align:center}
+#sheet #turnConfirm p{line-height:1.6;margin:3cqw 0;text-wrap:balance}
+#sheet #footnote{display:flex;align-items:center;min-height:max(44px,7.5cqw);padding-top:.7cqw}
+#sheet #missed{display:flex;align-items:center;gap:2cqw;width:100%;min-width:0}
+#sheet #missed span{flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#sheet #missed button{min-height:40px;color:#8e3423;padding-inline:1cqw;font-weight:700}
+#sheet #missed:not([hidden])+small{display:none}
+#sheet #network{color:#635675;margin-top:1.5cqw;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+#sheet #prefs .row{margin:1.4cqw 0}
+#sheet #company button{padding:0 .45cqw;white-space:nowrap}
+#sheet #prefs #network{line-height:1.28}
+#sheet .row .primary,#sheet .row [aria-pressed=true]{background:#38476c;color:#fff8ec}
+#sheet .row :is(button,a):active,#dialogue #readLines button:enabled:active{background:#e8b578;color:#382843}
+#sheet #consent{overflow-wrap:anywhere}
+#sheet #readerHelp{color:#88432e;font-weight:700}
+#readLines{display:flex;align-items:center}
+#readLines button{display:flex;align-items:center;justify-content:center;gap:.85cqw;
+ width:19cqw;height:max(42px,6.8cqw);font:600 max(14px,2.7cqw)/1.2 system-ui}
+#readLines svg{width:max(15px,2.8cqw);height:max(15px,2.8cqw);fill:none;stroke:currentColor;stroke-width:1.85;stroke-linecap:round;stroke-linejoin:round}
+#sheet #readLines{gap:1.3cqw;margin:0 2.5cqw 0 auto}
+#sheet #readLines button{border-radius:2cqw;background:#e6e9f2;color:#354666}
+#sheet #readLines #readNow{background:#38476c;color:#fff8ec}
+#readLines button:disabled{opacity:.54}
+/* The two tabs share the dialogue seam. A source citation always takes priority. */
+#dialogue #readLines{position:absolute;z-index:2;bottom:calc(100% - 1.2cqw);right:2.65cqw;
+ --tab-height:max(30px,5.15cqw);color:#fff9e7}
+#dialogue #readLines:before{content:"";position:absolute;bottom:-1px;inset-inline:-1px;height:var(--tab-height);
+ background:#354666;border:1px solid #fff3d9;border-radius:6cqw;box-shadow:0 .2cqw .3cqw #4a2a4252}
+#dialogue #readLines button{position:relative;width:max(79px,15.5cqw);height:max(44px,6.8cqw);
+ font-size:max(13px,2.46cqw);padding-top:calc(max(44px,6.8cqw) - var(--tab-height));border-radius:6cqw}
+#dialogue #readLines:after{content:"";position:absolute;left:50%;bottom:calc(var(--tab-height) / 4);height:calc(var(--tab-height) / 2);
+ border-left:1px solid #fff3d961;pointer-events:none}
+#dialogue #readNow svg{color:#ffda94}
+#origin:not([hidden])~#readLines,#stage[data-keyboard] #dialogue #readLines,#stage:has(#words:focus) #dialogue #readLines{display:none}
+/* Only a long reply has a page mark. It follows both speech and finger scroll. */
+#dialogue:has(#caption[tabindex="0"])::after{content:"";position:absolute;z-index:1;pointer-events:none;
+ inset:20% 1.38cqw;left:auto;width:max(2px,.42cqw);border-radius:1cqw;
+ background:linear-gradient(#b87954,#b87954) center var(--read-y,0%) / 100% var(--read-size,0%) no-repeat #e0c49a70}
+#stage #ask #words{--lines:1;line-height:1.25;padding-block:max(0px,calc((var(--row) - var(--lines) * 1.25em - 2px)/2))}
+#stage #ask #words[data-many=true]{--lines:2;text-wrap:pretty}
+@container (aspect-ratio < 5/3) and (min-aspect-ratio:1.38){
+ #stage #ask #words{--row:max(44px,7.3cqw)}
+}
+#stage #ask #words:read-only[data-many=true]{text-wrap:balance}
+#stage #ask #words:read-only{border-color:#ffcf9e;color:#fff4d6}
+#sheet #readerNote{border-left:.6cqw solid #dfa36a;padding-left:1.8cqw;color:#514364}
+#sheet #disableReader{color:#88432e;min-height:42px;font:inherit;font-size:max(14px,2.5cqw);text-decoration:underline;text-underline-offset:.2em}
+#sheet #records{overflow-wrap:anywhere}
+#sheet #records .row{gap:1cqw;margin:1cqw 0}
+#sheet #records .entry{border-top:1px solid #e5cfb6;padding-top:1cqw}
+#records .entry div{flex:1;min-width:0}
+#records .entry span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#sheet #records .entry button{flex:none;min-width:12cqw;min-height:42px}
+#sheet #records .danger{color:#953d35;background:#f9dfcb}
+#sheet #records [data-active] small{color:#324d80;font-weight:700}
+#sheet #records button:disabled{opacity:.6}
+#sheet #mix{gap:1.2cqw}
+#sheet #mix #openVoice:disabled{opacity:1}
+#sheet #mix #openVoice{min-width:24cqw;flex:none;background:#38476c;color:#fff7e4}
+#sheet #loudness{appearance:auto;flex:1;min-width:5cqw;padding:0;accent-color:#a55240;box-shadow:none;background:none}
+#volumeRead{min-width:8cqw;text-align:right;font-variant-numeric:tabular-nums}
+#sheet #tones{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1.45cqw}
+#sheet #tones button{min-height:max(54px,10.5cqw);font-size:3.2cqw;padding:.8cqw}
+#sheet #tones button[data-playing]{box-shadow:inset 0 0 0 .48cqw #eba161}
+#sheet #backVoice{color:#374766;background:transparent;padding:0;width:44px;height:44px}
+#sheet #backVoice svg{width:4cqw;height:4cqw;min-width:22px;min-height:22px}
+#sheet #openVoice:enabled::after{content:" ›";font-weight:700}
+#sheet #openVoice:disabled{background:#f3e1ca;color:#674139}
+#sheet :is(#voiceNote,#recordNote):empty{display:none}
+#sheet p{font-weight:500;font-size:max(15px,2.8cqw);line-height:1.5;margin:1.6cqw 0}
+#sheet small{font-size:max(12px,2.35cqw)}
+#sheet #fold{min-width:44px;min-height:40px;font-size:max(22px,4cqw)}
+#ask #recording:not([hidden]){flex:1;min-width:0;display:flex;gap:1.5cqw;align-items:center;
+ padding:0 2cqw;color:#fff5e1;background:#2c233aef;border:1px solid #ffe1bd99;border-radius:2cqw;
+ font:600 max(13px,2.48cqw)/1.2 system-ui;font-variant-numeric:tabular-nums}
+#ask #recording:not([hidden])~#words{position:absolute;inset:0 auto 0 0;opacity:0;pointer-events:none;width:1px}
+#stage[data-hearing] #talk:after{content:"你";background:#854d47}
+#stage[data-hearing] #ask button[type=submit]:before{display:none}
+#timer{white-space:nowrap}
+#timer:before{content:"";display:inline-block;width:1.35cqw;aspect-ratio:1;border-radius:50%;
+ margin-right:1.2cqw;background:#ff9e7b;box-shadow:0 0 0 .48cqw #ffb79b25}
+#trace{flex:1;display:flex;align-items:center;height:70%;gap:1.9%;overflow:hidden}
+#trace i{width:2.3%;height:100%;background:#ffdc97;border-radius:99px;transform:scaleY(.1)}
+@media(prefers-reduced-motion:no-preference){#trace i{transition:transform 75ms linear}}
+#stage:has(#recording:not([hidden])) #notice{display:none}
+#notice{position:absolute;z-index:2;top:calc(3.45cqw + var(--tap));left:2.85cqw;padding:1.25cqw 1.6cqw;
+ max-width:34cqw;color:#fff6e9;background:#2e233edb;border-radius:1.6cqw;font-size:max(13px,2.36cqw);pointer-events:none}
+/* Android resizes the WebView to the uncovered area. Keep the draft and the last reply together. */
+@media (min-aspect-ratio: 19/10){
+ body{overflow:hidden;min-height:0;height:100dvh}
+ #stage{width:100vw;height:100dvh;--row:clamp(48px,9cqw,64px)}
+ #stage #sheet{width:96vw;max-height:95dvh;margin:auto;padding-block:1.25cqw}
+}
+@container (min-aspect-ratio: 19/10){
+ #stage :is(header,#here,#readLines,#origin,#notice){display:none}
+ #stage .scene #touch{width:min(44cqw,111cqh);left:calc(16cqw - min(22cqw,55.5cqh));top:-1.8cqh}
+ #stage footer{inset:auto 2.4cqw 1.6cqw;height:var(--row)}
+ #stage #ask #words{--row:clamp(48px,9cqw,64px);background:#251e30f7;border-color:#ffd194;caret-color:#ffdc97}
+ #stage #ask #extra{display:none}
+ #stage #ask #mic{min-width:max(60px,15cqw)}
+ #stage #ask #mic:not(.active){background:#344568}
+ #stage #ask button[type=submit]{min-width:max(60px,14.4cqw)}
+ #stage #dialogue{left:31.5cqw;right:2.4cqw;bottom:calc(var(--row) + 5.2cqw);--reading:clamp(16px,3.62cqw,10cqh)}
+ #stage[data-type=huge] #dialogue{--reading:clamp(18px,4.16cqw,11cqh)}
+ #stage #dialogue #talk{height:calc(2.55 * var(--reading) + 4.1cqw);padding:1.35cqw 1.8cqw .85cqw 2.5cqw}
+ #stage #dialogue #action{min-width:12cqw;min-height:40px;font-size:max(13px,2.23cqw)}
+ #stage #dialogue #talk:after,#stage #mascot{display:block}
+}
+@container (min-aspect-ratio: 31/10){
+ #stage #dialogue #talk:after,#stage #mascot{display:none}
+ #stage #dialogue{bottom:calc(var(--row) + 3.1cqw)}
+ #stage .scene #touch{top:-7cqh}
+}
+@container (min-aspect-ratio: 4/1){
+ #stage #dialogue #talk{height:max(42px,calc(1.4 * var(--reading) + 1cqw))}
+}
+/* The lower screen keeps its own editor. Only a request for the system IME
+   hands the display to Android. Both layouts reserve the same reply area. */
+:root{--deck-h:min(50dvh,39vw)}
+#stage[data-compose]{position:fixed;inset:0 auto auto 0;width:100vw;height:calc(100dvh - var(--deck-h))}
+#stage[data-compose] #ask #words[data-many=true]{--row:inherit;line-height:calc((var(--row) - 2px) / 2);padding-block:0}
+#deck{position:fixed;bottom:0;left:0;width:100%;height:var(--deck-h);z-index:5;
+ padding:0 1.1vw 1.15vw;box-sizing:border-box;color:#362f49;
+ background:linear-gradient(180deg,#3d3851,#28243b);border-top:1px solid #ffe6c974;user-select:none}
+#deck:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:1.14fr repeat(4,1fr);gap:.85vw}
+#deck>div{display:flex;min-width:0;gap:.88vw;align-items:stretch;min-height:0}
+#deck button{flex:1;min-width:0;padding:0;color:#302b44;font:600 clamp(13px,3vw,22px)/1 system-ui;
+ background:#fff8ea;box-shadow:0 .32vw #bbb0af;border-radius:1.22vw;touch-action:manipulation}
+#deck .fn{background:#d1d8f0;box-shadow:0 .32vw #9696ba;font-size:2.63vw;flex:1.6}
+#deck .ok{background:#ffe0a8;box-shadow:0 .32vw #c39b79;flex:1.9}
+#deck #pick{display:flex;align-items:center;gap:0}
+#deck #pick button{font-size:2.9vw;box-shadow:none;background:none;color:#fff7e7;
+ padding:0 1.65vw;flex:none;min-width:7.5vw;height:100%;touch-action:pan-x}
+#deck #pick b{font:600 2.65vw system-ui;color:#ffe1af;padding-inline:.85vw;
+ max-width:26vw;overflow:hidden;white-space:nowrap;flex:none;border-right:1px solid #ffffff35}
+#deck #pick span{flex:1;min-width:0;display:flex;overflow-x:auto;height:100%;touch-action:pan-x;scrollbar-width:none}
+#deck #pick span button:first-child{color:#ffda8b}
+#deck #pick .system{font-size:2.3vw;color:#e8e4f6}
+#deck button:active,#deck #pick button:active{background:#ffc578;color:#292039;box-shadow:none}
+#deck .middle{padding-inline:4.94vw}
+#deck .wide{flex:3.5}
+#deck .arrow{font-size:3vw}
+</style>
+<script src="pinyin.js"></script>
+<form id="ask">
+ <button id="extra" type="button" aria-label="更多" aria-haspopup="dialog">＋</button>
+ <textarea id="words" rows="1" maxlength="240" placeholder="打字，或点话筒…" aria-label="对小鲸说" autocomplete="off"></textarea>
+ <button type="button" id="mic">说话</button><button type="submit">发送</button>
+</form>
+<div id="recording" hidden><span id="timer"></span><span id="trace" aria-hidden="true"></span></div>
+<div id="notice" role="status" hidden></div>
+<dialog id="sheet" aria-labelledby="sTitle">
+ <div class="bar"><button id="backVoice" aria-label="返回" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M15 4 7 12l8 8" stroke="currentColor" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></button><span id="sTitle"></span>
+  <div id="readLines" role="group" aria-label="朗读游戏对白" hidden>
+   <button type="button" id="readPrevious" aria-label="念上一句"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14M19 5l-10 7 10 7z"/></svg>上一句</button>
+   <button type="button" id="readNow"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h5q4 0 4 3 0-3 4-3h5v15h-5q-4 0-4 2 0-2-4-2H3zM12 7v14"/></svg>念这句</button>
+  </div>
+  <button id="latestLine" aria-label="回到末句" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 4v12m-5-5 5 5 5-5M5 20h14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+  <button id="fold" aria-label="收起">×</button>
+ </div>
+ <section id="more">
+  <div id="links" class="row">
+   <button id="openLog" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h7a2 2 0 0 1 2 2v15c0-1.5-1-2-3-2H3zM21 4h-7a2 2 0 0 0-2 2v15c0-1.5 1-2 3-2h6zM6 9h3m6 0h3M6 13h3m6 0h3"/></svg>本局对白</button>
+   <button id="historyBtn"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4v6h6M3.4 10a9 9 0 1 1 1 7M12 7v5l3 2"/></svg>游玩记录</button>
+   <button id="notebook"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="5" y="3" width="15" height="18" rx="2"/><path d="M3 8h4m-4 8h4m6-13v9l2-1 2 1V3"/></svg>小本子</button>
+   <button id="guide"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6M10 7v6m-3-3h6"/></svg>搜攻略</button>
+  </div>
+  <div id="mix" class="row">
+   <button id="openVoice" aria-label="选择离线声音">灵动</button>
+   <label for="loudness">小鲸音量</label>
+   <input id="loudness" type="range" min="0" max="100" step="1" value="55">
+   <output id="volumeRead" for="loudness">55%</output>
+  </div>
+  <div id="shortcuts" class="row">
+   <button id="screenOptions" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="14" rx="3"/><path d="M9 21h6m-3 0v-3"/></svg>看屏方式</button>
+   <a id="rehearsal" href="index.html"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M7 4v16l13-8z"/></svg>九幕剧场</a>
+   <button id="markTurn" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 21V4c5-5 9 4 15 0v10c-6 4-10-5-15 0"/></svg>标记这句</button>
+   <button id="options"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7h4m6 0h8M3 17h8m6 0h4"/><circle cx="10" cy="7" r="3"/><circle cx="14" cy="17" r="3"/></svg>偏好设置</button>
+  </div>
+  <div id="footnote">
+   <div id="missed" hidden><span id="oldQuestion"></span><button id="tryAgain">重发上一句</button></div>
+   <small id="turnPrivacy">对话会发给 AMD。语音转成文字后，可以先改再发。</small>
+  </div>
+ </section>
+ <section id="logbook" hidden>
+  <div id="logScroll" aria-label="本局对白，点一句引用">
+   <button id="earlier" hidden>↑ 翻更早的对白</button>
+   <div id="logRows"></div>
+   <p id="logEmpty" role="status"></p>
+  </div>
+  <div class="row">
+   <small id="logTip" role="status"></small>
+   <button id="attachQuote" class="primary" hidden>放在草稿前</button>
+  </div>
+ </section>
+ <section id="prefs" hidden>
+  <div class="row" id="company">看屏时<button data-company="talk">一起聊</button><button data-company="react">只做表情</button><button data-company="local">等我问</button></div>
+  <div class="row" id="endings">收音方式<button data-end="manual">手动结束</button><button data-end="auto">停顿留稿</button><button data-end="quick">说完即发</button></div>
+  <div class="row" id="sizes">对白字号<button data-size="book">标准</button><button data-size="large">大字</button><button data-size="huge">特大</button></div>
+  <div class="row"><button id="settings">设置密钥</button><button id="openTurns" hidden>最近图文与标记</button></div>
+  <small id="network"></small>
+ </section>
+ <section id="diagnostics" hidden>
+  <div id="turnBrowser">
+   <div class="row">
+    <button id="recentTurns">最近</button><button id="savedTurns">已标记</button><button id="captureTurn">暂停记录</button>
+   </div>
+   <div id="turnCard" class="row">
+    <button id="newerTurn" aria-label="较新的一轮">‹</button>
+    <div id="turnInfo"><div id="turnTitle"></div><small id="turnState"></small><small id="turnTiming"></small></div>
+    <button id="olderTurn" aria-label="较早的一轮">›</button>
+   </div>
+   <div class="row" id="turnTags" role="group" aria-label="给这句标记问题">
+    <button data-tag="wrong">答偏了</button><button data-tag="silent">没回</button>
+    <button data-tag="slow">太慢</button><button data-tag="memory">记错了</button><button data-tag="other">其他</button>
+   </div>
+   <div class="row" id="turnActions">
+    <button id="previewTurn" class="primary" hidden>查看对话</button>
+    <button id="refreshTurn">刷新</button><button id="freezeTurn">标记这轮</button>
+    <button id="exportTurn">导出</button><button id="deleteTurn" class="danger">删除</button>
+   </div>
+   <small id="turnNote" role="status"></small>
+  </div>
+  <div id="turnPreview" hidden>
+   <h3 id="previewTitle"></h3>
+   <div id="turnBody"></div>
+   <div class="row"><button id="showContext" aria-expanded="false" hidden>这次带上的记忆</button><button id="hidePreview">返回记录</button></div>
+  </div>
+  <div id="turnConfirm" hidden>
+   <p id="turnWarning"></p>
+   <div class="row"><button id="cancelTurn">取消</button><button id="acceptTurn"></button></div>
+  </div>
+ </section>
+ <section id="records" hidden>
+  <small id="recordNote" role="status"></small>
+  <div id="recordActions" class="row"><button class="primary" id="newRun">另开一局</button><button class="danger" id="clearRuns">清空本游戏</button></div>
+  <div id="recordList"></div>
+  <div id="confirmRun" hidden>
+   <p id="confirmText"></p>
+   <div class="row"><button id="keepRun">取消</button><button class="danger" id="removeRun"></button></div>
+  </div>
+ </section>
+ <section id="sound" hidden>
+  <div id="tones" class="row">
+   <button data-id="104">灵动</button>
+   <button data-id="105">清音</button>
+   <button data-id="102">轻快</button>
+   <button data-id="106">暖阳</button>
+   <button data-id="107">薄荷</button>
+   <button data-id="108">夜话</button>
+  </div>
+  <small id="voiceNote" role="status"></small>
+ </section>
+ <form id="rename" hidden>
+  <div class="row"><input id="gameName" aria-label="游戏名" maxlength="56" required autocomplete="off" placeholder="填游戏名"><button class="primary">就玩这个</button></div>
+  <small id="renameNote" hidden>换游戏会停止看屏。</small>
+ </form>
+ <section id="consent" hidden>
+  <p id="readerHelp" role="status" hidden></p>
+  <div id="readerIntro" hidden>
+   <p id="readerStep"></p>
+   <small id="readerNote">无障碍服务有权读取整个屏幕。小鲸的游戏伴读只看上屏的 PPSSPP 或 PPSSPP Gold 窗口。玩其他游戏时点「选择游戏窗口」。</small>
+  </div>
+  <p>只共享游戏窗口。授权期间会发缩小的画面给 AMD，追问时可能附上前一幕。</p>
+  <small>停止看屏会清空两页临时画面（最多 45 秒）。最近 8 轮图文默认另存，可在「偏好设置」暂停。标记和游玩记录需单独删除。</small>
+  <div class="row"><button id="later">先不了</button><button id="share" class="primary">选择游戏窗口</button><button id="readGame" class="primary" hidden></button><button id="stopWatch" class="primary" hidden>停止看屏</button></div>
+  <button id="disableReader" hidden>关闭系统里的游戏伴读</button>
+ </section>
+</dialog>
+<script>
+const stage=el("stage"),sheet=el("sheet"),words=el("words"),watch=el("watch"),mic=el("mic");
+stage.append(sheet,el("notice"));
+words.before(el("recording"));
+const levels=new Array(24).fill(0);
+const bars=levels.map(()=>el("trace").appendChild(document.createElement("i")));
+function trace(level){
+  levels.shift();levels.push(Math.min(1,Math.max(0,Number(level)/100||0)));
+  bars.forEach((bar,i)=>bar.style.transform="scaleY("+(.11+.89*levels[i])+")");
+  const seconds=Math.min(30,Math.floor((performance.now()-recordingAt)/1000));
+  el("timer").textContent=(handsFree?"即发 ":"")+"0:"+String(seconds).padStart(2,"0");
+}
+const readLines=el("readLines");
+el("dialogue").append(reader.source,readLines);
+const caption=el("caption");
+function pageMark(){
+  if(caption.tabIndex!==0)return;
+  const range=caption.scrollHeight-caption.clientHeight;
+  el("dialogue").style.setProperty("--read-y",(range?100*caption.scrollTop/range:0)+"%");
+  el("dialogue").style.setProperty("--read-size",(100*caption.clientHeight/caption.scrollHeight)+"%");
+}
+caption.addEventListener("scroll",pageMark,{passive:true});
+new MutationObserver(pageMark).observe(caption,{childList:true});
+function showSources(){bridge?.openGuide?.()}
+document.querySelector("footer").append(el("ask"));
+const bridge=window.Pocket;
+let company=preference("watchCompany")||"talk";
+let current=preference("gameName")||"秋之回忆",watching=false,waiting=false,capturing=false;
+let pendingQuote=null; // One selected line, never persisted with the editable draft.
+let speaking=false,micOpening=false,last=null,noticeTimer,voiceStart,deadline;
+
+// Native speech supplies actual mouth frames and an end event. Use a phrase clock
+// only for gesture cues and auto-scroll, starting on the first speech callback.
+Object.assign(audio,{native:true,paused:true,playbackRate:1,currentTime:0,duration:0});
+audio.pause=()=>{
+  clearTimeout(voiceStart);
+  clearTimeout(deadline);
+  audio.paused=true;
+  audio.dispatchEvent(new Event("pause"));
+};
+function animateLine(voiceTrack){
+  if(!speaking||!audio.paused)return;
+  const track=voiceTrack||Array.from(last.line,c=>/[。？！…]/.test(c)?"000":/[，、]/.test(c)?"00":"11").join("");
+  const start=performance.now();
+  audio.duration=track.length*.08;
+  Object.defineProperty(audio,"currentTime",{configurable:true,get:()=>Math.min(audio.duration,(performance.now()-start)/1000)});
+  audio.paused=false;
+  stageAct.play({...last,track,live:!pressed(mute)});
+  audio.dispatchEvent(new Event("playing"));
+}
+function hint(text){
+  const n=el("notice");n.textContent=text;n.hidden=!text;
+  clearTimeout(noticeTimer);
+  noticeTimer=setTimeout(()=>n.hidden=true,3600);
+}
+function write(line,label="聊两句"){
+  reader.layout(line);
+  el("choice").textContent=label;
+}
+function updateTitle(){
+  el("title").textContent=current;
+  el("game").setAttribute("aria-label","更换游戏，当前"+current);
+  document.title="小鲸 · "+current;
+}
+let recordingAt=0,rid=Date.now()%1000000000,pendingText="",retryText="",beforeMic="",turnTimer,progressTimer;
+function fill(value){
+  words.value=value;words.dispatchEvent(new Event("input"));
+  words.scrollTop=words.scrollHeight;
+}
+const endMode=()=>preference("endMic")||"auto";
+function autoEnd(){return endMode()!=="manual"}
+function micLabel(){
+  if(!capturing)mic.textContent=endMode()==="quick"&&!words.value&&!failedQuestion?"即发":"说话";
+}
+// An opt-in shortcut for a single utterance. A disagreement, a held touch,
+// an interruption or an existing draft always requires a manual send.
+let handsFree=false;
+function needsReview(text){
+  return !safeEdit(text)||/(?:别发|不发|取消|算了|不用发|不要发|先别|不许|不要|撤回|等一等|别传|不想发|停止|删除|清空|忘掉|忘记|记一下|帮我记|记下|记住|写进|查攻略|搜攻略)/.test(letters(text));
+}
+function readyToSend(final){
+  if(!handsFree||!capturing||micOpening||document.hidden||sheet.open||closet.open||
+     pressedAt||sendPress||touching.size||beforeMic||failedQuestion||retryAt||endMode()!=="quick")return false;
+  if(words.value!==(preview||""))return false;
+  const checked=letters(final);
+  return checked.length>=2&&checked.length<=48&&!needsReview(final)&&letters(candidate)===checked
+    &&!clippedDraft(letters(preview),checked);
+}
+const touching=new Set();
+document.addEventListener("pointerdown",e=>{
+  touching.add(e.pointerId);
+  if(capturing)handsFree=false;
+},true);
+for(const type of ["pointerup","pointercancel"])document.addEventListener(type,e=>touching.delete(e.pointerId),true);
+window.addEventListener("blur",()=>{handsFree=false;touching.clear()});
+let preview="",candidate="",alternate=null;
+const letters=text=>text.replace(/[^\p{L}\p{N}]/gu,"");
+const appendSpeech=text=>beforeMic+(beforeMic&&text&&!/\s$/.test(beforeMic)?" ":"")+text;
+function otherReading(chosen,other){
+  // Keep a long candidate's differing words in view on the lower screen.
+  const a=Array.from(chosen),b=Array.from(other);
+  let i=0;
+  while(i<a.length&&i<b.length&&a[i]===b[i])i++;
+  const start=Math.max(0,Math.min(i-4,b.length-12));
+  return (start?"…":"")+b.slice(start,start+12).join("")+(start+12<b.length?"…":"");
+}
+function showDictation(chosen,other,original,swap=false){
+  fill(appendSpeech(chosen));
+  alternate=other?{chosen:other,other:chosen,original:!original}:null;
+  direct(swap?"swap":"draft",{uncertain:!!other||original});
+  const label=other?"换这句":"改一下";
+  write(words.value.length>240?"这段超过了 240 字，删短一点再发。":
+    other?"还是「"+otherReading(chosen,other)+"」？":
+    original?"这几个字我拿不准，你瞅瞅。":"是这句吧？",label);
+}
+function clippedDraft(a,b){
+  return a.length>=4&&!/[0-9]/.test(b)&&(b.length*2<a.length||
+    (a.length-b.length>=2&&(a.startsWith(b)||a.endsWith(b))));
+}
+function completeMic(text,verified){
+  const raw=candidate&&!clippedDraft(letters(preview),letters(candidate))?candidate:preview;
+  const final=letters(text)?text:"";
+  const a=letters(raw),b=letters(final);
+  if(!a&&!b){fill(beforeMic);fail("没听到完整的话，再说一次？");return}
+  // A late endpoint can leave only the last syllable in the second pass.
+  const keep=a&&(!b||clippedDraft(a,b)||(!verified&&a.length>b.length));
+  if(verified&&!keep&&readyToSend(final)){
+    words.value="";words.dataset.many=false;
+    ask(final.trim(),false,false,true);
+    return;
+  }
+  const other=a&&b&&a!==b?(keep?final:raw):"";
+  clearWait();resetMic();
+  showDictation(keep?raw:final,other,!!keep||!verified);
+}
+const slowNotice="还在等回复，想换话题就点话筒。";
+const busyNotice="服务繁忙，原话已保留。";
+const sendButton=el("ask").querySelector("button[type=submit]");
+let failedQuestion="",retryAt=0,retryTimer,reviewFirst=false;
+// One private edit on this device. Never save microphone partials, game frames or credentials.
+const editKey="whale.edit",editTTL=15*60*1000;
+let editTimer,editRun;
+function activeRun(){
+  try{return JSON.parse(bridge?.sessions?.(current)||"[]").find(row=>row.active)?.id||""}
+  catch{return null}
+}
+function safeEdit(s){
+  if(typeof s!=="string"||!s.trim()||s.length>240)return "";
+  return /密码|口令|[密秘]钥|手机|电话|住址|地址|身份证|邮箱|微信|账[号户]|验证码|银行卡|真名|我叫|token|bearer|password|api[-_]?key|(?:sk|rc)-|https?[:：]|@|\d{6}|[a-z0-9_/-]{20}/i.test(s.normalize("NFKC").replace(/[\s.]/g,""))?"":s;
+}
+function expireEdit(raw,delay){
+  clearTimeout(editTimer);
+  editTimer=setTimeout(()=>{try{if(localStorage.getItem(editKey)===raw)localStorage.removeItem(editKey)}catch{}},delay);
+}
+function saveEdit(){
+  try{
+    const text=safeEdit(capturing?beforeMic:words.value),missed=safeEdit(failedQuestion||pendingText);
+    if(!text&&!missed){localStorage.removeItem(editKey);return}
+    if(editRun==null)editRun=activeRun();
+    if(editRun==null||!safeEdit(current)){localStorage.removeItem(editKey);return}
+    const raw=JSON.stringify({at:Date.now(),game:current,run:editRun,text,missed,retryAt});
+    localStorage.setItem(editKey,raw);expireEdit(raw,editTTL);
+  }catch{} // Storage disabled or full. Keep typing in memory.
+}
+// Park only validated drafts when switching games. Keep the original expiry.
+const parkedKey="whale.edit.parked";
+let parkedTimer;
+function parked(outgoing="",take=""){
+  try{
+    clearTimeout(parkedTimer);
+    const now=Date.now(), byGame=new Map();
+    const rows=JSON.parse(localStorage.getItem(parkedKey)||"[]");
+    if(outgoing)rows.push(outgoing);
+    for(const raw of rows){
+      const d=JSON.parse(raw);
+      if(d.at<=now&&now-d.at<editTTL&&safeEdit(d.game)&&(safeEdit(d.text)||safeEdit(d.missed)))byGame.set(d.game,raw);
+    }
+    const selected=byGame.get(take);
+    byGame.delete(take);
+    const keep=[...byGame.values()].slice(-4);
+    if(keep.length){
+      localStorage.setItem(parkedKey,JSON.stringify(keep));
+      parkedTimer=setTimeout(()=>parked(),Math.max(1,Math.min(...keep.map(r=>JSON.parse(r).at))+editTTL-now));
+    }else localStorage.removeItem(parkedKey);
+    return selected;
+  }catch{}
+}
+function restoreEdit(){
+  try{
+    const raw=localStorage.getItem(editKey)||parked("",current);
+    if(!raw)return;
+    localStorage.removeItem(editKey);
+    const d=JSON.parse(raw),left=d.at+editTTL-Date.now();
+    if(!(left>0&&left<=editTTL)||d.game!==current||d.run!==(editRun=activeRun())||editRun==null)return;
+    const missed=safeEdit(d.missed);
+    words.value=safeEdit(d.text)||missed;fitDraft();
+    if(missed)saveRetry(missed,Math.max(0,Math.ceil((d.retryAt-Date.now())/1000)),true);
+    if(!words.value)return;
+    localStorage.setItem(editKey,raw);expireEdit(raw,left);
+    hint("草稿还在，确认后再发。");
+  }catch{}
+}
+function syncSend(){
+  micLabel();
+  const live=capturing&&!micOpening&&preview&&words.value===appendSpeech(preview);
+  sendButton.disabled=(capturing&&!live)||(retryAt>Date.now()&&words.value.trim()===failedQuestion);
+  sendButton.textContent=live?(Array.from(words.value).length>48?"发全文":"发这句"):"发送";
+}
+// The deadline belongs to the saved question. Only its own status may update the dialogue.
+function refreshRetry(){
+  clearTimeout(retryTimer);
+  const left=retryAt-Date.now(),seconds=Math.ceil(left/1000);
+  const button=el("tryAgain");
+  button.disabled=left>0;
+  button.textContent=left>0?seconds+" 秒后重发":reviewFirst?"取回原话":"重发上一句";
+  if(stage.hasAttribute("data-service")){
+    el("choice").textContent=left>0?seconds+" 秒后重试":"重试";
+    el("action").setAttribute("aria-disabled",String(left>0));
+  }
+  syncSend();
+  if(left>0&&!document.hidden)retryTimer=setTimeout(refreshRetry,left-(seconds-1)*1000);
+}
+function saveRetry(text="",seconds=0,review=false){
+  failedQuestion=text;
+  reviewFirst=review;
+  retryAt=seconds?Date.now()+seconds*1000:0;
+  el("missed").hidden=!text;
+  el("oldQuestion").textContent=text?(review?"草稿 · ":"发给 AMD · ")+text:"";
+  refreshRetry();
+}
+function clearWait(){
+  quickTicket=null;
+  clearTimeout(turnTimer);clearTimeout(progressTimer);
+  delete stage.dataset.service;
+  el("action").removeAttribute("aria-disabled");
+  if(el("notice").textContent===slowNotice)hint("");
+}
+function fail(text,save=true){
+  if(capturing&&(preview||candidate)){bridge?.cancel(++rid);completeMic("",false);return}
+  if(capturing&&!words.value&&reviewFirst)fill(failedQuestion);
+  const restore=waiting?pendingText:"";
+  interrupt();
+  if(restore&&!words.value)fill(restore);
+  retryText=save&&words.value===restore?restore:"";
+  const limit=/^AMD_429:([1-9]\d*)$/.exec(text);
+  if(limit)text=busyNotice;
+  const service=save&&restore&&text===busyNotice;
+  if(service)stage.dataset.service="";
+  if(restore&&reviewFirst&&failedQuestion){
+    if(limit)saveRetry(failedQuestion,Math.max(Number(limit[1]),(retryAt-Date.now())/1000),true);
+  }else if(save&&restore){
+    saveRetry(restore,limit?Number(limit[1]):0);
+    if(!retryText&&!service)hint("上句留在「＋」里，草稿还在。");
+  }else if(restore&&words.value!==restore)saveRetry(restore,0,true);
+  if(service)reader.layout(busyNotice);
+  else{
+    if(save&&!document.hidden)direct("miss");
+    write(text,retryText?"重试":"聊两句");
+  }
+  editRun=undefined;saveEdit();syncQuickReads();
+}
+function cancelCurrent(){
+  bridge?.cut?.(rid);
+  if(waiting){fail("好，先不接这句。",false);return}
+  if(capturing)fill(beforeMic||(reviewFirst?failedQuestion:""));
+  interrupt();
+  write(last?.line||"嗯？你说。",last?(pressed(mute)?"再看一遍":"再听听"):"聊两句");
+}
+function resetMic(){
+  el("recording").hidden=true;delete stage.dataset.hearing;
+  mic.disabled=false;words.readOnly=false;
+  el("extra").disabled=false;
+  preview=candidate="";
+  capturing=micOpening=handsFree=false;mic.classList.remove("active");micLabel();
+  syncSend();
+}
+function interrupt(){
+  bridge?.cancel(++rid);
+  clearWait();pendingText=retryText="";alternate=null;beforeMic="";
+  audio.pause();endThought();
+  waiting=speaking=false;
+  resetMic();direct("idle");syncQuickReads();
+}
+function finish(completed=false){
+  if(!speaking&&!waiting&&!capturing)return;
+  clearWait();
+  const delivered=speaking;
+  speaking=waiting=false;
+  resetMic();audio.pause();endThought();
+  syncQuickReads();
+  if(delivered){
+    if(completed)direct("rest",last);else direct("idle");
+    el("choice").textContent=pressed(mute)?"再看一遍":"再听听";
+  }else{
+    direct("idle");
+    write(last?.line||"嗯？你说。",last?"再听听":"聊两句");
+  }
+}
+function play(m){
+  clearWait();retryText=pendingText="";last=m;
+  if(!m.auto){editRun=undefined;saveEdit()}
+  waiting=false;resetMic();
+  direct("speak",{...m,live:!pressed(mute)});reader.rewind();reader.cite(m);
+
+  speaking=true;syncQuickReads();
+  if(pressed(mute)){
+    el("choice").textContent="先停下";
+    animateLine();
+    deadline=setTimeout(()=>finish(true),audio.duration*1000+350);
+  }else{
+    el("choice").textContent="先别说";
+    deadline=setTimeout(()=>{bridge?.cancel(++rid);finish()},35000);
+    bridge?.speak(m.line,m.mood,rid);
+  }
+}
+function startWait(text){
+  clearWait();
+  waiting=true;
+  pendingText=text;syncQuickReads();
+  write(text||"……","取消");
+  progressTimer=setTimeout(()=>{
+    if(!waiting)return;
+    hint(slowNotice);
+  },3800);
+  turnTimer=setTimeout(()=>{if(waiting)fail("没收到回话，原话给你留着呢。")},16700);
+  direct("wait");
+  if(text)direct("react",{question:text});
+}
+// A server-declined quick utterance may retry once, still bound to its screen.
+let quickTicket=null;
+const retryBlocked=()=>document.hidden||closet.open||touching.size||words.value||
+  (sheet.open&&el("more").hidden&&el("diagnostics").hidden&&el("logbook").hidden);
+function deferQuick(text){
+  const seconds=Number(/^AMD_429:([1-6])$/.exec(text)?.[1]);
+  const ticket=quickTicket;
+  if(!seconds||!ticket||!waiting||ticket.id!==rid||!bridge?.retry||retryBlocked())return false;
+  clearWait();
+  const due=Date.now()+seconds*1000+80;
+  const original=pendingText;
+  const count=()=>{
+    if(!waiting||rid!==ticket.id)return;
+    const rest=due-Date.now();
+    if(current!==ticket.game||ticket.screen!==watching||retryBlocked()||
+       document.activeElement===words||endMode()!=="quick"||
+       rest < -1300){
+      fail("这句还没发出，原话留着了。");return;
+    }
+    if(rest<=0){ask(original,true);return}
+    write("服务繁忙，"+Math.min(seconds,Math.ceil(rest/1000))+" 秒后重试一次。","取消");
+    turnTimer=setTimeout(count,Math.min(rest,1000));
+  };
+  count();return true;
+}
+function ask(text,retry=false,reading=false,quick=false,quote=null){
+  if(!text)return;
+  interrupt();last=null;reader.cite();hint("");
+  // A quick read replaces Android's last-frame retry token. Keep the original for manual review.
+  if(reading&&failedQuestion)saveRetry(failedQuestion,Math.max(0,(retryAt-Date.now())/1000),true);
+  else saveRetry();
+  startWait(text);saveEdit();
+  if(quick)quickTicket={id:rid,game:current,screen:watching};
+  if(quote&&quote.game===current&&text.startsWith(quote.prefix)&&quote.run===activeRun()){
+    try{bridge.quoteLine?.(current,quote.run,quote.id,quote.prefix)}catch{} // Older builds can still send the text.
+  }
+  try{
+    if(retry&&bridge.retry)bridge.retry(current,text);
+    else bridge.ask(current,text);
+  }catch{fail("这句没发出去。")}
+}
+// 0 off, 1 busy (dedicated game reader only), 2 automatic, 3 idle local on either capture path.
+// An untouched, parked draft must not mute a whole play session.
+let editAt=performance.now();
+for(const event of ["input","blur"])words.addEventListener(event,()=>{editAt=performance.now()});
+window.whaleSampleMode=()=>{
+  if(!watching||document.hidden||closet.open||changingRun||tryingVoice)return 0;
+  if(sheet.open)return el("more").hidden?0:1;
+  return waiting||capturing||speaking||micOpening||alternate||retryText||
+    document.activeElement===words||
+    (words.value.trim()&&(failedQuestion||pendingQuote||performance.now()-editAt<30000||!safeEdit(words.value)))?1:company==="local"?3:2;
+};
+// Sound and initiative are separate. Always recheck after the model answers.
+window.whaleBusy=()=>company!=="talk"||window.whaleSampleMode()!==2;
+// A reply behind a modal has only reached the player if speech actually started.
+let pendingDelivery=null;
+function confirmDelivery(audible=false){
+  const receipt=pendingDelivery;
+  if(!receipt||document.hidden||(!audible&&(sheet.open||closet.open)))return;
+  pendingDelivery=null;
+  if(receipt.id!==rid||receipt.line!==last)return;
+  if(!audible&&receipt.covered)reader.rewind();
+  if(bridge?.delivered)bridge.delivered(receipt.id,receipt.ticket,receipt.muted,audible);
+  else bridge?.displayed?.(receipt.id,receipt.ticket);
+}
+for(const dialog of [sheet,closet])dialog.addEventListener("close",()=>requestAnimationFrame(()=>confirmDelivery()));
+window.whaleReceive=m=>{
+  if(m.type==="diagnostics"){turns.receive(m);return}
+  if(m.rid!=null&&m.rid!==rid)return;
+  if(m.type==="session"){
+    if(!changingRun)return;
+    finishRunChange();
+    last=null;
+    if(editRun==null||editRun!==activeRun()){saveRetry();editRun=undefined;fill("")}
+    sheet.close();write(m.text||"游玩记录已更新。");
+    return;
+  }
+  if(changingRun&&m.type!=="watch"){
+    if(m.type==="error")finishRunChange(m.text||"没能更新游玩记录。");
+    return;
+  }
+  if(tryingVoice && ["pcm","mouth","error","end","paused","resumed"].includes(m.type)){
+    if(m.type==="pcm")el("voiceNote").textContent="正在试听"+tryingVoice.firstChild.data+"，再点一次停下。";
+    if(!["pcm","mouth"].includes(m.type))endSample(m.type==="error"?"这句没播出来，再点一下试试。":"");
+    return;
+  }
+  // An earlier refusal or sensitive fragment still counts if an ASR pass drops it.
+  if(handsFree&&(m.type==="partial"||m.type==="candidate")&&m.text&&needsReview(m.text))handsFree=false;
+  switch(m.type){
+    case "reply":
+      if(!m.line||document.hidden||capturing||(!waiting&&window.whaleBusy()))return;
+      play({line:m.line,mood:m.mood,reading:!!m.reading,auto:!waiting});
+      if(m.ticket){
+        pendingDelivery={id:rid,line:last,ticket:m.ticket,muted:pressed(mute),covered:sheet.open||closet.open};
+        requestAnimationFrame(()=>confirmDelivery());
+      }
+      break;
+    case "pcm":
+      if(speaking&&!pressed(mute)){confirmDelivery(true);animateLine(m.track)}
+      break;
+    case "mouth":
+      if(!speaking||pressed(mute)||!/^[0-3]$/.test(m.shape))return;
+      animateLine();
+      stageAct.mouth(m.shape);
+      break;
+    // Android pauses the activity while its microphone permission sheet is open.
+    case "paused":
+    case "resumed":
+      if(m.type==="resumed"&&retryAt)refreshRetry();
+      if(m.type==="resumed"&&sheet.open&&!el("consent").hidden)renderReader();
+      if(micOpening&&(m.type==="resumed"||m.text==="permission"))break;
+      if(waiting)fail("刚才中断了。");
+      else if(capturing)fail("收音中断了。");
+      else if(speaking)finish();
+      break;
+    case "end":
+      if(waiting)fail("这句话没接上。");
+      else if(!micOpening)finish(true);
+      break;
+    case "guideOpen":
+      clearWait();waiting=true;syncQuickReads();endThought();direct("idle");
+      write("查哪一段？","取消");
+      break;
+    case "guideCancel":{
+      const text=pendingText;
+      interrupt();
+      if(text&&!words.value)fill(text);
+      saveEdit();write("好，接着玩。");
+      break;
+    }
+    case "guideSearch":
+      clearWait();waiting=true;syncQuickReads();
+      write("我翻翻攻略。","取消");direct("guide",{tool:"web_guide"});
+      turnTimer=setTimeout(()=>{if(waiting)fail("这回没查到，再换个说法？")},21000);
+      break;
+    case "guideReply":
+      if(waiting&&!document.hidden)play({line:m.line,mood:m.found?"讲解":"思考",via:m.via+" ↗"});
+      break;
+    case "glance":
+      if(window.whaleSampleMode()===2)stageAct.glance(m.text);
+      break;
+    case "readerHelp":
+      showWatchOptions(m.text);
+      break;
+    case "watch":
+      if(watching===!!m.on)break;
+      watching=!!m.on;
+      watch.setAttribute("aria-pressed",watching);
+      stageAct.watch(watching);
+      watch.textContent=watching?"停止看屏":"看上屏";
+      syncQuickReads();
+      if(sheet.open&&!el("consent").hidden)renderReader();
+      hint(watching?"已开始共享":"已停止共享");
+      break;
+    case "thinking":if(!window.whaleBusy())startWait("");break;
+    case "listening":
+      if(!capturing)return;
+      micOpening=false;mic.textContent="说完了";direct("listen");
+      recordingAt=performance.now();levels.fill(0);trace(0);
+      el("recording").hidden=false;
+      write(handsFree?"嗯，你说。说完就发。":autoEnd()?"嗯，你说。":"说完点一下「说完了」。","取消");break;
+    case "partial":
+      if(capturing&&!micOpening&&m.text&&letters(m.text)){
+        const a=letters(preview),b=letters(m.text);
+        if(a.startsWith(b)&&a.length-b.length>=2)break;
+        if(m.text===preview)break;
+        preview=m.text;fill(appendSpeech(preview));
+        stage.dataset.hearing="";
+        const tail=Array.from(words.value);
+        write((tail.length>48?"…":"")+tail.slice(-48).join(""),"取消");
+        caption.scrollTop=caption.scrollHeight;
+      }
+      break;
+    case "level":
+      if(!capturing||mic.disabled)return;
+      trace(m.text);break;
+    case "recognizing":
+      if(!capturing)return;
+      mic.disabled=true;mic.textContent="听写中";el("recording").hidden=true;
+      direct("check");if(!preview)write("听写中…","取消");break;
+    case "quiet":
+      if(capturing)fail(m.text);
+      break;
+    case "candidate":
+      if(capturing&&!micOpening&&letters(m.text||""))candidate=m.text;
+      break;
+    case "preview":
+    case "draft":
+      if(capturing)completeMic(m.text||"",m.type==="draft");
+      break;
+    case "hint":hint(m.text);break;
+    case "pageChanged":
+      fail(m.text,false);break;
+    case "error":
+      if(deferQuick(m.text))break;
+      if(speaking){finish();hint(m.text);break}
+      fail(m.text);break;
+  }
+};
+
+function syncQuickReads(){
+  const inSheet=sheet.contains(readLines);
+  const saved=stage.hasAttribute("data-service")&&retryText||reviewFirst&&words.value===failedQuestion;
+  const draft=alternate||(!saved&&words.value.trim());
+  const visible=watching&&(inSheet?!el("more").hidden:!draft&&!capturing&&!micOpening);
+  readLines.hidden=!visible;
+  // Muted subtitles use the speech clock too. An explicit read can skip that clock.
+  const busy=waiting||(speaking&&!last?.auto&&!pressed(mute))||capturing||micOpening||tryingVoice||changingRun||draft;
+  el("readNow").disabled=el("readPrevious").disabled=!!busy;
+  return visible&&!busy;
+}
+function readLine(text){
+  if(document.hidden||closet.open||!syncQuickReads())return;
+  if(sheet.open)sheet.close();
+  ask(text,false,true);
+}
+el("readNow").onclick=()=>readLine("念一下这句");
+el("readPrevious").onclick=()=>readLine("念一下上一句");
+function openSheet(id,title){
+  if(id!=="diagnostics")turns.leave();
+  if(id!=="logbook")dialogueLog.leave();
+  if(id==="more"){
+    turns.pin();
+    el("screenOptions").hidden=!readerState();
+    el("missed").hidden=!failedQuestion||waiting||capturing;
+    if(retryAt)refreshRetry();
+  }else if(id==="prefs"){
+    const status=bridge?.lastTiming?.();
+    el("network").textContent=status?"上次接话 · "+status:"";
+  }
+  for(const key of ["more","sound","records","rename","consent","prefs","diagnostics","logbook"])el(key).hidden=key!==id;
+  el("fold").before(readLines);
+  syncQuickReads();
+  el("backVoice").hidden=!["sound","records","prefs","diagnostics","logbook"].includes(id);
+  if(id==="sound")el("sound").prepend(el("mix"));
+  else el("links").after(el("mix"));
+  el("openVoice").disabled=id==="sound";
+  el("sTitle").textContent=title;
+  if(!sheet.open)sheet.showModal();
+  sheet.scrollTop=0;
+}
+el("extra").onclick=()=>{if(!capturing)openSheet("more","一起玩")};
+el("fold").onclick=el("later").onclick=()=>sheet.close();
+sheet.onclick=e=>{
+  if(e.target!==sheet||changingRun)return;
+  const r=sheet.getBoundingClientRect();
+  if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)sheet.close();
+};
+el("rehearsal").onclick=()=>{sheet.close();interrupt()};
+el("notebook").onclick=()=>{sheet.close();bridge.notebook(current)};
+el("guide").onclick=()=>{
+  if(waiting){hint("等这一句说完再查吧。");return}
+  sheet.close();interrupt();last=null;bridge.guide(current);
+};
+function retrySaved(){
+  if(!failedQuestion||waiting||capturing||retryAt>Date.now())return;
+  if(sheet.open)sheet.close();
+  if(reviewFirst){
+    const old=failedQuestion,other=words.value===old?"":words.value;
+    clearWait();saveRetry(other,0,!!other);fill(old);
+    hint("确认画面后再发。");return;
+  }
+  if(words.value===failedQuestion)fill("");
+  ask(failedQuestion,true);
+}
+el("tryAgain").onclick=retrySaved;
+el("options").onclick=()=>openSheet("prefs","偏好设置");
+const dialogueLog=(()=>{
+  const view=el("logScroll"),rows=el("logRows"),empty=el("logEmpty");
+  const earlier=el("earlier"),latest=el("latestLine"),tip=el("logTip"),attach=el("attachQuote");
+  const open=el("openLog");
+  let page,selected;
+  open.hidden=!bridge?.backlog;
+  function clearQuote(){
+    selected?.removeAttribute("aria-pressed");
+    selected=null;attach.hidden=true;attach.onclick=null;
+    tip.textContent="";
+  }
+  function leave(){
+    page=null;clearQuote();rows.replaceChildren();
+  }
+  function belongs(p){
+    return p&&page===p&&sheet.open&&!el("logbook").hidden&&!document.hidden&&current===p.game;
+  }
+  function quote(b,prefix,line,id){
+    const p=page;
+    clearQuote();
+    if(!belongs(p))return;
+    if(waiting||capturing||alternate||retryText||words.value&&words.value===failedQuestion){
+      tip.textContent="先处理输入框里的那句吧。";return;
+    }
+    const draft=words.value;
+    const room=Math.min(88,words.maxLength-draft.length-prefix.length-3);
+    if(room<Math.min(12,line.length)){tip.textContent="草稿快满了，放不下这句。";return}
+    // Keep the original untouched in the log. Leave room after long quotations for a question.
+    let text=line.replaceAll("「","『").replaceAll("」","』");
+    if(text.length>room)text=text.slice(0,room-1).replace(/[\uD800-\uDBFF]$/,"")+"…";
+    const insert=()=>{
+      if(!belongs(p)||words.value!==draft||waiting||capturing||p.run==null||activeRun()!==p.run){
+        clearQuote();tip.textContent="对话变了，重新选一句吧。";return;
+      }
+      sheet.close();
+      const lead=prefix+"「"+text+"」，";
+      pendingQuote={game:p.game,run:p.run,id,prefix:lead};
+      fill(lead+draft);
+    };
+    if(!draft){insert();return}
+    selected=b;b.setAttribute("aria-pressed","true");
+    tip.textContent="保留原草稿，引用这句？";
+    attach.hidden=false;attach.onclick=insert;
+  }
+  function entry(row){
+    const group=document.createElement("article");
+    function line(who,style,value,prefix){
+      if(!value)return;
+      const b=document.createElement("button"),name=document.createElement("b"),text=document.createElement("span");
+      b.className=style;name.textContent=who;text.textContent=value;
+      b.append(name,text);b.onclick=()=>quote(b,prefix,value,row.id);group.append(b);
+    }
+    line("我","said mine",row.question,"我说");
+    if(row.seen!==row.answer)line("上屏","onscreen",row.seen,"画面里");
+    line("小鲸","said",row.answer,"你说");
+    return group;
+  }
+  function load(p){
+    if(!belongs(p)||p.loading)return;
+    p.loading=true;
+    earlier.disabled=true;
+    // Let the sheet paint before crossing the synchronous Android bridge.
+    requestAnimationFrame(()=>requestAnimationFrame(()=>{
+      if(!belongs(p))return;
+      try{
+        if(p.run===undefined)p.run=activeRun();
+        else if(p.run!==activeRun()){start();return}
+        const data=JSON.parse(bridge.backlog(p.game,p.before,32));
+        if(data.error||!Array.isArray(data.rows))throw Error();
+        const fragment=document.createDocumentFragment();
+        for(const row of data.rows){
+          const group=entry(row);
+          if(group.childElementCount)fragment.append(group);
+        }
+        const anchor=rows.firstElementChild,top=anchor?.getBoundingClientRect().top;
+        rows.prepend(fragment);
+        empty.hidden=!!rows.childElementCount;
+        latest.hidden=!empty.hidden;
+        empty.textContent="这一局还没说过话。";
+        if(!selected)tip.textContent="";
+        earlier.hidden=!data.more||!data.before||data.before===p.before;
+        p.before=data.before;
+        earlier.textContent="↑ 翻更早的对白";
+        p.failed=false;
+        if(anchor)view.scrollTop+=anchor.getBoundingClientRect().top-top;
+        else view.scrollTop=view.scrollHeight;
+      }catch{
+        p.failed=true;earlier.hidden=false;earlier.textContent="再试一次";
+        if(!rows.childElementCount)empty.textContent="刚才没能翻开对白。";
+        tip.textContent="读取失败，点上方重试。";
+      }finally{p.loading=earlier.disabled=false}
+    }));
+  }
+  function start(){
+    leave();
+    earlier.hidden=latest.hidden=true;empty.hidden=false;
+    empty.textContent="正在翻开这一局的对白…";
+    page={game:current,before:0};
+    load(page);
+  }
+  open.onclick=()=>{openSheet("logbook","本局对白");start()};
+  earlier.onclick=()=>load(page);
+  latest.onclick=()=>{clearQuote();view.scrollTop=view.scrollHeight};
+  view.addEventListener("scroll",()=>{
+    if(page&&!page.failed&&!earlier.hidden&&view.scrollTop<24&&view.scrollHeight>view.clientHeight)load(page);
+  },{passive:true});
+  document.addEventListener("visibilitychange",()=>{
+    if(el("logbook").hidden||!sheet.open)return;
+    if(document.hidden)leave();else start();
+  });
+  return {leave};
+})();
+// Pin the turn when + opens. A later ambient reply must not move the mark.
+const turns=(()=>{
+  const available=!!(bridge?.diagnostics&&bridge?.diagnose);
+  const panel=el("diagnostics"),browser=el("turnBrowser"),confirm=el("turnConfirm"),note=el("turnNote");
+  const capture=el("captureTurn"),recent=el("recentTurns"),saved=el("savedTurns");
+  const preview=el("turnPreview"),body=el("turnBody"),title=el("previewTitle"),context=el("showContext");
+  const tags=el("turnTags").querySelectorAll("button");
+  const storageWarning="本机回看读写失败，记录可能不完整。";
+  let pinned="",state,tab="recent",row,timeout,pending;
+  el("markTurn").hidden=el("openTurns").hidden=!available;
+  function read(){
+    try{
+      const data=JSON.parse(bridge.diagnostics());
+      if(Array.isArray(data.recent)&&Array.isArray(data.saved))return data;
+    }catch{}
+    return null;
+  }
+  function pin(){
+    if(!available)return;
+    const data=read();
+    const latest=data?.recent.find(r=>r.kind!=="旁观"||r.shown>=0||r.audio>=0);
+    pinned=latest?.id||"";
+    if(data)el("turnPrivacy").textContent=data.storageError?storageWarning:data.enabled?
+      "对话发给 AMD。本机保存本局对白和最近 8 轮图文。":"对话发给 AMD。图文已暂停，本局对白仍会保存。";
+  }
+  function clearPreview(){
+    preview.hidden=true;title.textContent="";body.replaceChildren();
+  }
+  function leave(){
+    clearTimeout(timeout);clearPreview();
+    browser.inert=browser.hidden=false;confirm.hidden=true;
+    pending=state=row=null;
+  }
+  function showPreview(message){
+    if(document.hidden)return;
+    browser.hidden=true;preview.hidden=false;
+    title.textContent=message.game||"这轮对话";
+    for(const [name,text] of [["我",message.question],["小鲸",message.answer],["读到的画面",message.seen]]){
+      if(!text)continue;
+      const p=document.createElement("p"),label=document.createElement("small");
+      label.textContent=name;p.append(label,text);body.append(p);
+    }
+    if(!body.childElementCount)body.textContent="这轮没有可回看的问答。";
+    context.hidden=!message.context;
+    context.setAttribute("aria-expanded","false");context.textContent="这次带上的记忆";
+    if(message.context){
+      const p=document.createElement("p"),label=document.createElement("small");
+      p.id="turnContext";p.hidden=true;label.textContent="这次带上的记忆";
+      p.append(label,message.context);body.append(p);
+    }
+    body.scrollTop=sheet.scrollTop=0;
+  }
+  context.onclick=()=>{
+    const p=el("turnContext");
+    p.hidden=!p.hidden;
+    context.setAttribute("aria-expanded",!p.hidden);context.textContent=p.hidden?"这次带上的记忆":"收起记忆";
+    body.scrollTop=p.hidden?0:p.offsetTop-body.offsetTop;
+  };
+  function display(index,feedback){
+    const frozen=tab==="saved",list=state[tab];
+    row=list[index];
+    recent.setAttribute("aria-pressed",!frozen);saved.setAttribute("aria-pressed",frozen);
+    recent.textContent="最近 "+state.recent.length+"/8";saved.textContent="标记 "+state.saved.length+"/5";
+    el("newerTurn").disabled=index<=0;el("olderTurn").disabled=index+1>=list.length;
+    el("turnTags").hidden=el("turnActions").hidden=!row;
+    el("previewTurn").hidden=!row?.preview;
+    el("refreshTurn").hidden=el("freezeTurn").hidden=frozen;
+    el("exportTurn").hidden=el("deleteTurn").hidden=!frozen;
+    const title=el("turnTitle"),details=el("turnState"),timing=el("turnTiming");
+    if(!row){
+      title.textContent=frozen?"还没标记过":"还没有对话";
+      details.textContent="点「＋」里的「标记这句」，就能留下刚才那一轮。";
+      timing.textContent="";
+    }else{
+      const date=new Date(row.time),today=new Date().toDateString()===date.toDateString();
+      const time=today?date.toTimeString().slice(0,8):(date.getMonth()+1)+"/"+date.getDate()+" "+date.toTimeString().slice(0,5);
+      const seconds=t=>t>=1000?(t/1000).toFixed(1)+" 秒":t>=0?t+" 毫秒":"—";
+      title.textContent=(index+1)+"/"+list.length+"　"+time+" · "+row.kind+" · "+row.stage;
+      details.textContent=[row.full?(row.frames>0?row.frames+" 张画面":"含原文"):row.preview?"有文字":"仅耗时和状态",
+        row.history>=0?"带入 "+row.history+" 条对话":"",row.folds>=0?"本局压缩 "+row.folds+" 次":""].filter(Boolean).join(" · ");
+      timing.textContent="耗时 "+seconds(row.ms)+"　字幕 "+seconds(row.shown)+"　开口 "+seconds(row.audio);
+      const kept=state.saved.find(s=>s.id===row.id);
+      el("freezeTurn").textContent=kept?.full&&!row.full?"查看标记":kept?"更新这轮":"标记这轮";
+      for(const tag of tags)tag.setAttribute("aria-pressed",tag.dataset.tag===kept?.label);
+    }
+    note.textContent=state.storageError?storageWarning:feedback||(!state.enabled?"图文已暂停，本局对白仍会保存。":
+      frozen?"标记单独保留在本机。点标签可改标记。":"本机保留最近 8 轮图文，重启后也能看。");
+  }
+  function refresh(scope,id,feedback,data=read()){
+    clearPreview();
+    browser.hidden=false;confirm.hidden=true;
+    tab=scope;state=data;
+    if(!state){
+      browser.hidden=true;confirm.hidden=false;el("acceptTurn").hidden=true;
+      el("turnWarning").textContent="暂时读不到对话。";
+      el("cancelTurn").textContent="重试";
+      el("cancelTurn").onclick=()=>refresh(scope,id);
+      return;
+    }
+    capture.toggleAttribute("data-on",state.enabled);
+    capture.textContent=state.enabled?"暂停记录":"继续记录";
+    el("sTitle").textContent=state.enabled?"图文回看 · 自动记录中":"图文回看 · 已暂停";
+    display(Math.max(0,state[tab].findIndex(r=>r.id===id)),feedback);
+  }
+  function receive(message){
+    if(!sheet.open||panel.hidden||!pending)return;
+    if(message.id&&(pending.action!=="preview"||message.id!==pending.id))return;
+    clearTimeout(timeout);
+    const op=pending;
+    pending=null;browser.inert=false;
+    if(op.action==="preview"&&message.id&&!document.hidden){showPreview(message);return}
+    const data=read();
+    const kept=op.action==="freeze"&&data?.saved.some(s=>s.id===op.id);
+    refresh(kept?"saved":tab,op.id||row?.id,message.text,data);
+  }
+  function waitForResult(){
+    clearTimeout(timeout);
+    if(pending&&!document.hidden)timeout=setTimeout(()=>receive({text:"还没收到结果，已重新读取本机记录。"}),8000);
+  }
+  // The system document picker may stay open for a while during export.
+  document.addEventListener("visibilitychange",()=>{
+    if(document.hidden&&(!preview.hidden||pending?.action==="preview")){
+      pending=null;browser.inert=false;refresh(tab,row?.id);
+    }
+    waitForResult();
+  });
+  function run(action,id="",label=""){
+    if(pending)return;
+    browser.hidden=false;confirm.hidden=true;browser.inert=true;
+    pending={action,id};
+    note.textContent=state.storageError?storageWarning:"正在处理…";
+    waitForResult();
+    try{bridge.diagnose(action,id,label)}
+    catch{receive({text:"操作没成功，再试一次。"})}
+  }
+  function askFirst(action,text,button){
+    const id=action==="stop"?"":row.id;
+    browser.hidden=true;confirm.hidden=false;
+    el("turnWarning").textContent=text;
+    const ok=el("acceptTurn");
+    ok.hidden=false;ok.className=action==="export"?"primary":"danger";ok.textContent=button;
+    ok.onclick=()=>run(action,id);
+    el("cancelTurn").textContent="取消";
+    el("cancelTurn").onclick=()=>refresh(tab,row?.id);
+  }
+  function save(label,quick=false){
+    const kept=state.saved.find(s=>s.id===row.id);
+    // Re-tagging or marking twice must not overwrite the original snapshot.
+    if(kept&&label)run("label",row.id,label);
+    else if(kept&&(quick||kept.full&&!row.full))refresh("saved",row.id,"这句已保存，原记录还在。");
+    else run("freeze",row.id,label||kept?.label||"");
+  }
+  function open(mark){
+    openSheet("diagnostics","图文回看");
+    refresh("recent",mark?pinned:"");
+    if(mark&&state&&row){
+      if(pinned===row.id)save("",true);
+      else if(!state.storageError)note.textContent=pinned?"刚才那轮已过期，请重新选择。":"还没有对话，想标记旁观记录可以点标签。";
+    }
+  }
+  el("openTurns").onclick=()=>open(false);
+  el("markTurn").onclick=()=>open(true);
+  recent.onclick=()=>refresh("recent");saved.onclick=()=>refresh("saved");
+  el("newerTurn").onclick=()=>display(state[tab].indexOf(row)-1);
+  el("olderTurn").onclick=()=>display(state[tab].indexOf(row)+1);
+  el("refreshTurn").onclick=()=>refresh(tab,row.id);
+  el("previewTurn").onclick=()=>run("preview",row.id,tab);
+  el("hidePreview").onclick=()=>refresh(tab,row.id);
+  el("freezeTurn").onclick=()=>save();
+  for(const tag of tags)tag.onclick=()=>save(tag.dataset.tag);
+  capture.onclick=()=>state.enabled?askFirst("stop",
+    "暂停图文会清除最近 8 轮里未标记的图文副本，保留耗时和状态。本局对白和标记仍会保存，游戏记忆仍会更新和压缩。","清除并暂停"):run("start");
+  el("deleteTurn").onclick=()=>askFirst("delete","删除这份标记和对应的回看原文、画面？删除后无法恢复。","删除");
+  el("exportTurn").onclick=()=>askFirst("export",row.full||row.preview?
+    "这份记录可能含私密对话和游戏画面。请在下一步选择可信的本机位置。":"导出这份耗时和状态记录。请在下一步选择本机位置。","选择保存位置");
+  return {pin,receive,leave,back(){
+    if(preview.hidden)return false;
+    refresh(tab,row.id);return true;
+  }};
+})();
+el("settings").onclick=()=>{sheet.close();bridge.settings()};
+let changingRun=null;
+const runNote=el("recordNote"),runList=el("recordList");
+sheet.addEventListener("cancel",event=>{if(changingRun)event.preventDefault()});
+function finishRunChange(error){
+  clearTimeout(changingRun);changingRun=null;
+  el("records").inert=el("backVoice").disabled=el("fold").disabled=false;
+  if(error){showRuns();runNote.textContent=error}
+}
+function changeRun(op,id=""){
+  if(changingRun)return;
+  if(waiting||speaking||capturing||tryingVoice){runNote.textContent="等这句说完再换吧。";return}
+  interrupt();
+  el("records").inert=el("backVoice").disabled=el("fold").disabled=true;
+  runNote.textContent="正在更新游玩记录…";
+  changingRun=setTimeout(()=>finishRunChange("没收到确认，请核对记录。"),8000);
+  try{bridge.session(current,op,id)}catch{finishRunChange("没能更新游玩记录。")}
+}
+function confirmRemoval(run){
+  el("recordActions").hidden=runList.hidden=true;
+  el("confirmRun").hidden=false;
+  el("confirmText").textContent=(run?"删除「"+run.label+"」的对话和摘录？":"清空《"+current+"》的全部对话和摘录？")+
+    "图文回看和标记需单独清除。";
+  el("removeRun").textContent=run?"确认删除":"确认清空";
+  el("removeRun").onclick=()=>run?changeRun("delete",run.id):changeRun("clear");
+  el("keepRun").focus();sheet.scrollTop=0;
+}
+function showRuns(){
+  openSheet("records","游玩记录");
+  el("confirmRun").hidden=true;
+  el("recordActions").hidden=runList.hidden=false;
+  runList.replaceChildren();
+  let runs;
+  try{runs=JSON.parse(bridge.sessions(current)).slice(0,5)}
+  catch{runNote.textContent="暂时读不到记录，请稍后再试。";el("recordActions").hidden=true;return}
+  runNote.textContent=runs.length===5?"已满 5 局，另开会替换最早一局。":runs.length?"":"还没有记录";
+  el("clearRuns").disabled=!runs.length;
+  for(const run of runs){
+    const row=document.createElement("div");
+    row.className="row entry";
+    row.innerHTML='<div><small></small><span></span></div><button class="primary">继续</button><button class="danger">删除</button>';
+    const time=new Date(run.time).toLocaleString("zh-CN",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"});
+    row.querySelector("small").textContent=(run.active?"当前 · ":"")+time;
+    row.querySelector("span").textContent=run.label||"还没聊过";
+    const resume=row.querySelector(".primary");
+    if(run.active){row.dataset.active="";resume.hidden=true}
+    resume.onclick=()=>changeRun("resume",run.id);
+    row.querySelector(".danger").onclick=()=>confirmRemoval(run);
+    runList.append(row);
+  }
+}
+el("historyBtn").onclick=el("keepRun").onclick=showRuns;
+el("newRun").onclick=()=>changeRun("new");
+el("clearRuns").onclick=()=>confirmRemoval(null);
+const tones=el("tones").querySelectorAll("button"),loudness=el("loudness");
+let tryingVoice=null;
+function showTone(id){
+  for(const b of tones){
+    const selected=Number(b.dataset.id)===id;
+    b.setAttribute("aria-pressed",selected);
+    if(selected)el("openVoice").textContent=b.firstChild.data;
+  }
+}
+function endSample(message=""){
+  if(!tryingVoice)return;
+  bridge?.cancel(++rid);
+  delete tryingVoice.dataset.playing;
+  tryingVoice=null;
+  el("voiceNote").textContent=message;
+}
+function syncVolume(){
+  el("volumeRead").value=loudness.value+"%";
+}
+loudness.value=bridge?.currentVolume?.()??55;
+syncVolume();
+loudness.oninput=()=>{syncVolume();bridge?.volume?.(Number(loudness.value))};
+el("openVoice").onclick=()=>{
+  el("voiceNote").textContent=waiting?"等这一句说完再试听。":"";
+  openSheet("sound","离线声音");
+};
+el("backVoice").onclick=()=>{if(!turns.back()){endSample();openSheet("more","一起玩")}};
+sheet.addEventListener("close",()=>{
+  if(sheet.open)return;
+  turns.leave();
+  dialogueLog.leave();
+  endSample();el("dialogue").append(readLines);syncQuickReads();
+});
+showTone(bridge?.currentVoice?.()||104);
+function selectCompany(mode){
+  company=mode;
+  bridge?.ambient?.(mode!=="local");
+  for(const b of el("company").querySelectorAll("button"))b.setAttribute("aria-pressed",b.dataset.company===mode);
+}
+selectCompany(company);
+for(const b of el("company").querySelectorAll("button"))b.onclick=()=>{
+  selectCompany(b.dataset.company);preference("watchCompany",company);
+  el("network").textContent={
+    talk:"游戏有变化时接一句。静音时只显示字幕。",
+    react:"会看游戏、记剧情，用表情回应。",
+    local:"平时只在掌机上留页，等你问了再发给 AMD。"
+  }[company];
+};
+function selectEnd(mode){
+  for(const b of el("endings").querySelectorAll("button"))b.setAttribute("aria-pressed",b.dataset.end===mode);
+}
+selectEnd(endMode());micLabel();
+for(const b of el("endings").querySelectorAll("button"))b.onclick=()=>{
+  selectEnd(b.dataset.end);preference("endMic",b.dataset.end);micLabel();
+  el("network").textContent=b.dataset.end==="quick"?"轻点「即发」，停顿后把两次识别一致的短句发给 AMD。长按、已有草稿或听不准时留稿。":"说完先看一眼，点发送再交给 AMD。";
+};
+for(const b of tones)b.onclick=()=>{
+  if(waiting||capturing){el("voiceNote").textContent="等这一句说完再试听。";return}
+  const stop=b===tryingVoice;
+  endSample();
+  if(stop)return;
+  if(speaking){bridge.cancel(++rid);finish()}
+  const id=Number(b.dataset.id);
+  bridge.voice(id);showTone(id);
+  if(pressed(mute)){el("voiceNote").textContent="声音换好了，取消静音后可以试听。";return}
+  if(loudness.value==="0"){el("voiceNote").textContent="音量是零，往右拖一点就能听了。";return}
+  tryingVoice=b;b.dataset.playing="true";
+  el("voiceNote").textContent="换好啦，听听这句。";
+  bridge.cancel(++rid);
+  bridge.preview(rid);
+};
+function resizeText(size){
+  stage.dataset.type=size;
+  for(const b of el("sizes").querySelectorAll("button"))b.setAttribute("aria-pressed",b.dataset.size===size);
+  reader.layout();
+}
+for(const b of el("sizes").querySelectorAll("button"))b.onclick=()=>{
+  resizeText(b.dataset.size);preference("type",b.dataset.size);
+};
+el("game").onclick=()=>{
+  el("gameName").value=current;
+  el("renameNote").hidden=!watching;
+  openSheet("rename","切换游戏");
+  el("gameName").focus();el("gameName").select();
+};
+el("rename").onsubmit=e=>{
+  e.preventDefault();
+  const name=el("gameName").value.trim();
+  if(!name)return;
+  sheet.close();
+  if(name===current)return;
+  try{parked(localStorage.getItem(editKey))}catch{}
+  interrupt();last=null;
+  saveRetry();bridge.changeGame(name);
+  current=name;preference("gameName",current);updateTitle();
+  editRun=undefined;fill("");
+  write("好，换这个玩。");
+  restoreEdit();syncQuickReads();syncSend();
+};
+function readerState(){return bridge?.readerState?.()||0}
+function renderReader(message=""){
+  const state=readerState();
+  el("readerHelp").hidden=!message;
+  el("readerHelp").textContent=message;
+  el("readerIntro").hidden=!state;
+  el("readerStep").textContent=watching?"先停止看屏，再换一种方式。":
+    state===1?"在无障碍设置里开启「小鲸 · 社区版游戏伴读」。回来点「看上屏」，以后就不用每次选窗口了。":
+    state===2?"游戏伴读已开启。选一次「看 PPSSPP」，下次点「看上屏」就行。":
+    "点「看上屏」会直接看 PPSSPP。";
+  el("later").hidden=!!state||watching;
+  el("share").hidden=watching;
+  el("share").classList.toggle("primary",!state);
+  el("readGame").hidden=!state||watching;
+  el("readGame").textContent=state===1?"去开启":"看 PPSSPP";
+  el("stopWatch").hidden=!watching;
+  el("disableReader").hidden=state<2||watching||!bridge?.disableReader;
+  return state;
+}
+function showWatchOptions(message=""){
+  const state=renderReader(message);
+  openSheet("consent",state?"看屏方式":"一起看上屏");
+}
+el("screenOptions").onclick=()=>{showWatchOptions();el("backVoice").hidden=false};
+el("readGame").onclick=()=>{sheet.close();bridge.readGame(current)};
+el("disableReader").onclick=()=>{sheet.close();bridge.disableReader()};
+el("stopWatch").onclick=()=>bridge.watch(false,current);
+watch.onclick=()=>{
+  if(watching)bridge.watch(false,current);
+  else if(readerState()===3)bridge.readGame(current);
+  else showWatchOptions();
+};
+el("share").onclick=()=>{sheet.close();bridge.watch(true,current)};
+mute.onclick=()=>{
+  const silent=!pressed(mute);
+  mute.setAttribute("aria-pressed",silent);preference("silent",silent?"yes":"no");
+  if(speaking){bridge.cancel(++rid);finish()}
+  if(last&&!waiting&&!capturing)el("choice").textContent=silent?"再看一遍":"再听听";
+  hint(silent?"只看字幕":"声音已开");
+  syncQuickReads();
+};
+el("talk").onclick=el("touch").onclick=e=>{
+  const action=e.target.closest("#action")||(!e.detail&&e.currentTarget===el("talk"));
+  if(waiting||capturing||speaking){
+    if(action||speaking)cancelCurrent();
+  }else if(alternate&&action){
+    const swap=alternate;alternate=null;
+    showDictation(swap.chosen,swap.other,swap.original,true);
+  }else if(action&&(stage.hasAttribute("data-service")||retryText&&words.value===retryText)){
+    retrySaved();
+  }else if(last){interrupt();play(last)}
+  else words.focus();
+};
+mic.onclick=()=>{
+  if(capturing){
+    handsFree=false;
+    if(micOpening){cancelCurrent()}
+    else{mic.disabled=true;mic.textContent="听写中";bridge.finishMic()}
+    return;
+  }
+  if(smallKeys&&!smallKeys.commit())return;
+  if(waiting&&pendingText&&!failedQuestion)saveRetry(pendingText,0,true);
+  sendPress=null;
+  interrupt();last=null;capturing=micOpening=true;
+  el("extra").disabled=true;
+  words.blur();beforeMic=words.value;words.readOnly=true;
+  handsFree=endMode()==="quick"&&!beforeMic&&!failedQuestion;
+  sendButton.disabled=true;
+  turnTimer=setTimeout(()=>{if(capturing)fail("听写超时了。")},38000);
+  mic.textContent="取消";mic.classList.add("active");reader.cite();
+  syncQuickReads();direct("mic");write("……","取消");bridge.mic(autoEnd());
+};
+// A tap uses endpointing. Holding the button gives the player control of the ending.
+let pressedAt=0,holdTimer;
+mic.onpointerdown=e=>{
+  if(!e.isPrimary||e.button!==0||capturing||mic.disabled)return;
+  pressedAt=performance.now();
+  mic.setPointerCapture(e.pointerId);
+  mic.click();
+  holdTimer=setTimeout(()=>{if(pressedAt&&capturing){handsFree=false;bridge.hold(true);if(!micOpening&&!preview)write("松手就好。","取消")}},400);
+};
+mic.onpointerup=e=>{
+  if(!pressedAt)return;
+  const hold=performance.now()-pressedAt;pressedAt=0;
+  clearTimeout(holdTimer);
+  if(hold>=400)handsFree=false;
+  if(hold>=400&&capturing&&micOpening){cancelCurrent();hint("话筒还没准备好，再按一次。")}
+  else if(hold>=400&&capturing&&!mic.disabled)mic.click();
+  if(hold>=400)bridge.hold(false);
+};
+mic.onpointercancel=()=>{clearTimeout(holdTimer);if(pressedAt&&capturing)fail("收音中断了。");pressedAt=0};
+mic.addEventListener("click",e=>{
+  if(e.isTrusted&&e.detail>0&&mic.dataset.down==="1"){delete mic.dataset.down;e.stopImmediatePropagation()}
+},true);
+mic.addEventListener("pointerdown",e=>{mic.dataset.down=capturing?"0":"1"},true);
+words.addEventListener("input",()=>{
+  if(!alternate||capturing)return;
+  alternate=null;
+  direct("idle");
+  write(words.value?"改好再发就行。":"嗯？你说。",words.value?"改一下":"聊两句");
+});
+words.addEventListener("input",()=>{
+  if(pendingQuote&&!words.value.startsWith(pendingQuote.prefix))pendingQuote=null;
+  if(retryText&&words.value!==retryText){
+    retryText="";
+    if(!stage.hasAttribute("data-service"))el("choice").textContent="聊两句";
+  }
+  syncSend();
+});
+// Fit one row in the normal input font before switching to the two-line preview.
+let draftWidth=13;
+function fitDraft(){words.dataset.many=words.value.length>draftWidth||words.value.includes("\n")}
+new ResizeObserver(([field])=>{
+  draftWidth=Math.floor(field.contentRect.width/Math.max(16,.029*stage.clientWidth));
+  fitDraft();
+}).observe(words,{box:"border-box"});
+words.addEventListener("input",()=>{fitDraft();syncQuickReads();if(!capturing)saveEdit()});
+words.onkeydown=e=>{
+  if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing&&e.keyCode!==229){
+    e.preventDefault();if(!e.repeat)el("ask").requestSubmit();
+  }
+};
+const smallKeys=window.LowerTouch&&window.whaleKeys?.(words,stage,hint);
+window.closeLocalKeys=()=>smallKeys?.back()||false;
+sendButton.addEventListener("mousedown",e=>{if(stage.hasAttribute("data-compose"))e.preventDefault()});
+// A tap commits what was visible at touch-down. A new partial, permission pause or
+// correction can arrive before the browser synthesizes the click.
+let sendPress=null;
+sendButton.onpointerdown=e=>{
+  if(smallKeys&&!smallKeys.commit()){sendPress=null;return}
+  sendPress=e.isPrimary&&e.button===0&&!sendButton.disabled&&!pressedAt
+    ? {rid,text:words.value,hasChoice:!!alternate}:null;
+};
+sendButton.onpointercancel=()=>{sendPress=null};
+sendButton.onclick=e=>{
+  const press=sendPress;sendPress=null;
+  if(!press&&!e.detail)return; // Keyboard or accessibility activation.
+  if(!press||press.rid!==rid||document.hidden){e.preventDefault();return}
+  if(press.text===words.value&&press.hasChoice===!!alternate)return;
+  e.preventDefault();
+  if(capturing&&preview){bridge?.cancel(++rid);completeMic("",false)}
+  if(words.value)hint("内容变了，确认后再发。");
+};
+el("ask").onsubmit=e=>{
+  e.preventDefault();
+  if(smallKeys&&!smallKeys.commit())return;
+  const text=words.value.trim();
+  if(!text)return;
+  // A player can explicitly send the visible hypothesis without waiting for endpointing.
+  if(capturing&&(e.submitter!==sendButton||sendButton.disabled||!preview||pressedAt||
+      words.value!==appendSpeech(preview)||document.hidden))return;
+  if(text.length>240){
+    if(capturing){bridge?.cancel(++rid);completeMic("",false)}
+    else hint("最多发 240 字，先删短一点。");
+    return;
+  }
+  if(retryAt>Date.now()&&text===failedQuestion)return;
+  const retry=!reviewFirst&&(text===retryText||!!retryAt&&text===failedQuestion);
+  const quote=pendingQuote;
+  pendingQuote=null;
+  words.value="";words.dataset.many=false;words.blur();ask(text,retry,false,false,quote);
+};
+// Only a real editor should take key focus from the upper game.
+function editorTarget(node){return node?.matches?.('textarea,input:not([type]),input[type=text]')&&!node.readOnly}
+document.addEventListener("focusin",e=>{
+  if(editorTarget(e.target))bridge?.editor?.(true);
+});
+document.addEventListener("focusout",e=>{
+  if(editorTarget(e.target)&&!editorTarget(e.relatedTarget))bridge?.editor?.(false);
+});
+// Reserve native editors for the system keyboard. Keep all other
+// touches on the app's own non-focusable panel, including while using the mic.
+if(window.LowerTouch){
+  let pendingFrame=0,priorBounds="";
+  function bounds(){
+    pendingFrame=0;
+    const field=sheet.open?el("gameName"):words;
+    const r=field.getBoundingClientRect();
+    const open=field.inputMode!=="none"&&field.matches(":enabled:read-write")&&r.width>4&&r.height>4&&
+      field===document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
+    const px=open?[r.left,r.top,r.right,r.bottom].map(n=>Math.round(n*devicePixelRatio)):[0,0,0,0];
+    if(String(px)!==priorBounds){priorBounds=String(px);LowerTouch.editArea(...px)}
+  }
+  function layoutChanged(){if(!pendingFrame)pendingFrame=requestAnimationFrame(bounds)}
+  const ro=new ResizeObserver(layoutChanged);
+  for(const item of [stage,words,el("gameName"),sheet])ro.observe(item);
+  new MutationObserver(layoutChanged).observe(stage,{attributes:true,subtree:true,attributeFilter:["open","hidden","readonly","disabled","inputmode"]});
+  sheet.addEventListener("scroll",layoutChanged,true);
+  sheet.addEventListener("animationend",layoutChanged);
+  window.addEventListener("resize",layoutChanged);
+  document.addEventListener("visibilitychange",layoutChanged);
+  layoutChanged();
+}
+/* ANDROID_KEYBOARD */
+document.addEventListener("visibilitychange",()=>{
+  if(document.hidden){handsFree=false;touching.clear()}
+  if(document.hidden&&!micOpening)window.whaleReceive({type:"paused"});
+  else if(!document.hidden&&retryAt)refreshRetry();
+});
+bridge?.cancel(rid);
+updateTitle();
+mute.setAttribute("aria-pressed",preference("silent")==="yes");
+resizeText(preference("type")||"large");
+direct("idle");
+write("给我挪个位置，咱俩一起玩。");
+parked();restoreEdit();micLabel();
+</script>

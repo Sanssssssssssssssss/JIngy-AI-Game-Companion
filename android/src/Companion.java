@@ -1,0 +1,756 @@
+package cn.xiaojing.duo;
+
+import static cn.xiaojing.duo.PageHistory.changed;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.webkit.JavascriptInterface;
+import java.util.concurrent.*;
+import org.json.JSONObject;
+
+public final class Companion {
+    private final Handler main=new Handler(Looper.getMainLooper());
+    private final ExecutorService work=Executors.newFixedThreadPool(2);
+    private final MainActivity host;
+    private final TurnLog log;
+    private TurnLog.Row row;
+    private final ExecutorService pins=Executors.newSingleThreadExecutor();
+    private String pendingNotice;
+    @JavascriptInterface public String diagnostics(){return log.list();}
+    @JavascriptInterface public void diagnose(String op,String id,String label){
+        main.post(()->{
+            if(!host.active()||op==null)return;
+            if("start".equals(op)||"stop".equals(op)){
+                boolean start="start".equals(op);
+                host.getSharedPreferences("review",0).edit().putInt("auto",start?1:0).apply();
+                if(start)log.start();else log.stop();
+                pins.execute(()->diagnosticNotice(start?"已恢复自动回看。":"已暂停回看，游戏记忆仍会自动更新和压缩。"));
+                return;
+            }
+            if("export".equals(op)){
+                if(log.known(id))host.exportPin(id);
+                else diagnosticNotice("找不到这条记录。");
+                return;
+            }
+            TurnLog.Snapshot copy="freeze".equals(op)?log.freeze(id,label):null;
+            pins.execute(()->{
+                try{
+                    switch(op){
+                        case "preview":
+                            JSONObject text=log.preview(id,"saved".equals(label));
+                            if(text==null){diagnosticNotice("没找到这轮原文。");break;}
+                            String result=text.put("type","diagnostics").put("id",id).toString();
+                            main.post(()->host.js("window.whaleReceive?.("+result+")"));
+                            break;
+                        case "freeze":diagnosticNotice(log.save(copy));break;
+                        case "label":diagnosticNotice(log.relabel(id,label));break;
+                        case "delete":diagnosticNotice(log.delete(id));break;
+                        default:diagnosticNotice("没认出这个操作。");
+                    }
+                }catch(Exception e){diagnosticNotice("没能写入，请检查存储空间。");}
+            });
+        });
+    }
+    void export(String id,Callable<java.io.OutputStream> open){
+        pins.execute(()->{
+            try(java.io.OutputStream out=open.call()){log.export(id,out);}
+            catch(Exception e){diagnosticNotice("没能导出这条记录。");return;}
+            diagnosticNotice("已导出这一条。");
+        });
+    }
+    void diagnosticNotice(String text){
+        main.post(()->{pendingNotice=text;resumeDiagnostics();});
+    }
+    void resumeDiagnostics(){
+        if(pendingNotice!=null&&host.active()){
+            host.js("window.whaleReceive?.({type:'diagnostics',text:"+JSONObject.quote(pendingNotice)+"})");
+            pendingNotice=null;
+        }
+    }
+    private void finish(String stage){if(row!=null)row.finish(stage);}
+    private void releaseRow(String why){
+        if(row!=null){row.interrupted(why);row=null;}
+    }
+    private void failure(ReplyTransport net){
+        finish(net.status==429?"服务限流":net.retrySeconds>0?"等待限流解除":
+            net.status!=0&&net.status!=200?"服务拒绝":net.received>=0?"解析失败":
+            net.headers>=0?"读取失败":net.sent>=0?"响应中断":net.phase+"失败");
+    }
+    private final PocketAgent mind;
+    private final Speech speech;
+    private final WhaleBook book;
+    private volatile int turn;
+    // The bridge can revoke permission while a background connection is opening.
+    private volatile boolean autoAllowed;
+    @JavascriptInterface public void ambient(boolean enabled){
+        autoAllowed=enabled;
+        if(!enabled)main.post(()->{
+            if(answering&&!manual)abort();
+        });
+    }
+    private boolean watching,sampling,answering,awaitingFrame,autoEnd;
+    private String game="";
+    private int[] spoken;
+    private PageCadence cadence=new PageCadence();
+    private PageHistory pages=PageHistory.EMPTY;
+    // A replay is evidence about an earlier page. Never append it as the newest scene.
+    private static final class Replay {
+        final String text;
+        final int[] page;
+        final long version,at;
+        Replay(String text,int[] page,long version){
+            this.text=text;this.page=page;this.version=version;at=SystemClock.elapsedRealtime();
+        }
+        boolean matches(int[] key,long window,long now){
+            return window==version&&now>=at&&now-at<PageHistory.TTL&&PageHistory.sameLine(key,page);
+        }
+    }
+    private Replay replay;
+    private static String quote(String text,String speaker){
+        return speaker.isEmpty()?text:speaker+"「"+text.replace("「","").replace("」","")+"」";
+    }
+    private void reviewed(String text,String speaker,int[] page,long version){
+        if(watching&&Recorder.revision(host)==version)replay=new Replay(quote(text,speaker),page,version);
+    }
+    // Only requests answered by the exact words of one line can omit the image.
+    private static boolean asksSpeaker(String q){
+        return q.matches("(?:这一?句(?:话|台词|对白)?是?谁(?:说|讲)的|说话的是谁|谁在说话|这是谁(?:说|讲)的|这句是哪个角色说的)(?:呀|啊|呢|来着)?");
+    }
+    private static boolean asksWords(String q){
+        return q.matches("(?:这一?句(?:话|台词|对白)?是?(?:什么意思|啥意思|怎么理解)"
+                +"|(?:这一?句话?)?(?:换你|你)(?:会|想)?(?:怎么|咋)(?:回答|回应|接话|回|接|答)(?:他|她|这句话?)?"
+                +"|这一?句话?(?:怎么|咋)(?:回答|回应|接话|回|接|答))(?:呀|啊|呢|嘛)?");
+    }
+    private static boolean compareImages(String q,boolean compare){
+        return (compare || q.matches("(?s).*(?:上一?[页幕帧张]|两[页张幅]|之前|刚才|刚刚|对比|相比|换了|变[了色化成]|多了|少了).*"))
+                && q.matches("(?s).*(?:衣|穿|裙|裤|帽|鞋|发型|头发|眼|瞳|脸|表情|动作|姿势|长相|立绘|颜色|形状"
+                +"|背景|画面|上屏|屏幕|图[里上]|物[体件品]|东西|道具|手里|桌上|地上|身后|旁边|[左右]边|角落).*");
+    }
+    // The retry identifies its original view without keeping a third JPEG.
+    private int[] retryKey;
+    private long retryVersion,retryAt;
+    private void clearFrames(){
+        pages=PageHistory.EMPTY;cadence=new PageCadence();spoken=null;retryKey=null;replay=null;
+    }
+    private static final long AUTO_GAP=ReplyTransport.AUTO_GAP;
+    private long next,attempt,unstableSince,lastComment;
+    private int quietFrames,client;
+    private boolean manual,frameTurn;
+    private final Runnable watchTick=this::observe;
+    private ReplyTransport trace;
+    private volatile String lastTiming="";
+    private Runnable onDisplay;
+    private int receipt;
+    private GuideLinks guideJob;
+    private GuideLinks.Result guideSource;
+    private final ReplyTransport.TextRoute textRoute=new ReplyTransport.TextRoute();
+    private Boolean retryMini;
+    private void textFailed(ReplyTransport t){
+        if(textRoute.finish(t,true,SystemClock.elapsedRealtime()))retryMini=!t.mini;
+    }
+    private void timing(ReplyTransport t,String state){
+        t.phase=state;
+        lastTiming=t.timing();
+    }
+    @JavascriptInterface public String lastTiming(){return lastTiming;}
+    private static final int DEADLINE=16000, OBSERVE_LIMIT=10500, COMMENT_WINDOW=6500;
+    private final Runnable watchdog=()->{
+        if(!answering)return;
+        boolean notify=manual;
+        metric(notify?"timeout":"aside_timeout",notify?DEADLINE:OBSERVE_LIMIT,frameTurn,false);
+        if(trace!=null)finish(trace.phase+"超时");
+        if(notify&&trace!=null){
+            timing(trace,trace.phase+"超时");
+            if(!frameTurn)textFailed(trace);
+        }
+        abort();
+        if(notify)send("error","没等到回复，原话留着了。");
+    };
+
+    Companion(MainActivity activity){
+        host=activity;
+        log=new TurnLog(host.getFilesDir(),SystemClock::elapsedRealtime,host.version(),pins,
+                host.getSharedPreferences("review",0).getInt("auto",1)!=0);
+        pins.execute(log::load);
+        book=new WhaleBook(activity);
+        mind=new PocketAgent(activity);
+        speech=new Speech(this,activity);
+        main.postDelayed(watchTick,900);
+    }
+    void send(String type,String text){
+        if(row!=null)switch(type){
+            case "error":finish(row.shown>=0?"声音中断":"出错");break;
+            case "quiet":finish("未听清");break;
+            case "draft":case "preview":finish("已转写");break;
+            case "listening":row.mark("正在听");break;
+            case "recognizing":row.mark("识别中");break;
+            case "pageChanged":finish("已翻页");break;
+        }
+        host.js("window.whaleReceive?.({rid:"+client+",type:"+JSONObject.quote(type)+",text:"+JSONObject.quote(text)+"})");
+    }
+    void post(int id,Runnable action){
+        main.post(()->{if(current(id)&&host.active())action.run();});
+    }
+    boolean current(int id){return id==turn;}
+    void started(String track){
+        if(row!=null)row.mark("已起声");
+        if(trace!=null&&trace.audio<0){
+            trace.audio=trace.elapsed();timing(trace,"已起声");
+        }
+        host.js("window.whaleReceive?.({rid:"+client+",type:'pcm',track:'"+track+"'})");}
+    void mouth(String shape){host.js("window.whaleReceive?.({rid:"+client+",type:'mouth',shape:'"+shape+"'})");}
+    // Only delivered subtitles count as something the companion actually said.
+    private void result(String value){result(value,null);}
+    private void result(String value,Runnable shown){result(value,shown,false);}
+    private void result(String value,Runnable shown,boolean reading){
+        int split=value.indexOf('|');
+        if(split<0){send("error","这次没收到回话。");return;}
+        TurnLog.Row offered=row;
+        if(offered!=null){offered.reply(value.substring(split+1));offered.mark("待显示");}
+        onDisplay=()->{
+            if(offered!=null)offered.mark("已显示");
+            if(shown!=null)shown.run();
+            if(offered!=null)offered.folded(mind.folds());
+        };
+        host.js("window.whaleReceive?.({rid:"+client+",ticket:"+(++receipt)+",type:'reply',reading:"+reading+",mood:"+JSONObject.quote(value.substring(0,split))
+            +",line:"+JSONObject.quote(value.substring(split+1))+"})");
+    }
+    // Receipt identifies what actually reached the player. A line queued behind a
+    // dialog becomes audible before the subtitle can be seen.
+    @JavascriptInterface public void displayed(int request,int ticket){delivered(request,ticket,false,false);}
+    @JavascriptInterface public void delivered(int request,int ticket,boolean muted,boolean byAudio){
+        main.post(()->{
+            if(request!=client||ticket!=receipt||onDisplay==null||!host.active())return;
+            if(row!=null)row.delivery(muted,byAudio);
+            Runnable action=onDisplay;onDisplay=null;action.run();
+        });
+    }
+    private void forgetPending(){
+        onDisplay=null;
+        if(guideJob!=null){guideJob.cancel();guideJob=null;}
+        trace=null;
+    }
+    private void abort(){
+        releaseRow("已打断");
+        main.removeCallbacks(watchdog);
+        turn++;answering=false;forgetPending();host.cancelMic();
+        mind.cancel();speech.stop();
+        next=SystemClock.elapsedRealtime()+14000;
+    }
+    @JavascriptInterface public void cut(int request){
+        main.post(()->{if(request==client&&row!=null)row.cut();});
+    }
+    @JavascriptInterface public void cancel(int request){main.post(()->{abort();client=request;});}
+    @JavascriptInterface public String sessions(String title){return mind.sessions(title);}
+    @JavascriptInterface public void quoteLine(String title,String run,long id,String prefix){
+        mind.quoteLine(title,run,id,prefix);
+    }
+    @JavascriptInterface public String backlog(String title,long before,int limit){
+        return mind.backlog(title,before,limit);
+    }
+    @JavascriptInterface public void session(String title,String op,String id){
+        main.post(()->{
+            if(!host.active()||title==null||title.trim().isEmpty()||title.length()>96)return;
+            if(!("new".equals(op)||"resume".equals(op)||"delete".equals(op)||"clear".equals(op)))return;
+            if(game.equals(title)){
+                abort();clearFrames();guideSource=null;retryMini=null;
+                next=attempt=unstableSince=lastComment=0;
+            }else stop();
+            game=title;
+            mind.session(title,op,id);
+            String status="new".equals(op)?"另开了一局。":"resume".equals(op)?"接着上回玩。":
+                "delete".equals(op)?"这条记录删掉了。":"这款游戏的记录清空了。";
+            host.js("window.whaleReceive?.({type:'session',text:"+JSONObject.quote(status)+"})");
+        });
+    }
+    @JavascriptInterface public void notebook(String title){
+        main.post(()->{if(host.active()){book.edit(host,title);}});
+    }
+    private static boolean knownVoice(int id){return id==102 || (id>=104 && id<=108);}
+    @JavascriptInterface public void voice(int id){
+        if(!knownVoice(id))return;
+        host.getSharedPreferences("voice",0).edit().putInt("speaker",id).apply();
+        main.post(()->{if(host.active())speech.warm(id);});
+    }
+    @JavascriptInterface public void preview(int request){
+        main.post(()->{if(host.active() && request==client)speech.preview(turn,currentVoice());});
+    }
+    @JavascriptInterface public int currentVoice(){
+        int id=host.getSharedPreferences("voice",0).getInt("speaker",104);
+        return knownVoice(id)?id:104;
+    }
+    @JavascriptInterface public int currentVolume(){
+        return host.getSharedPreferences("voice",0).getInt("volume",55);
+    }
+    @JavascriptInterface public void volume(int level){
+        if(level<0||level>100)return;
+        host.getSharedPreferences("voice",0).edit().putInt("volume",level).apply();
+        speech.setVolume(level);
+    }
+    @JavascriptInterface public void finishMic(){main.post(()->{if(host.active())speech.finish();});}
+    @JavascriptInterface public void guide(String title){main.post(()->{
+        if(host.active()){abort();lookup(title,"");}
+    });}
+    private void lookup(String title,String terms){
+        int id=turn;
+        guideSource=null;
+        if(row==null)row=log.begin("攻略","搜索");else row.source("搜索");
+        send("guideOpen","");
+        guideJob=GuideLinks.show(host,title,terms,()->{
+            if(current(id))send("guideSearch","");
+        },answer->{
+            if(!current(id)||!host.active())return;
+            guideJob=null;
+            finish(answer==null?"已取消":answer.found?"已找到":"未找到");
+            if(answer==null){send("guideCancel","");return;}
+            guideSource=answer;
+            host.js("window.whaleReceive?.({rid:"+client+",type:'guideReply',line:"+JSONObject.quote(answer.line)
+                +",via:"+JSONObject.quote(answer.source)+",found:"+answer.found+"})");
+        });
+    }
+    @JavascriptInterface public void openGuide(){main.post(()->{
+        if(!host.active()||guideSource==null)return;
+        clearFrames();
+        GuideLinks.open(host,guideSource);
+    });}
+    @JavascriptInterface public void changeGame(String title){main.post(()->{
+        if(!host.active())return;
+        stop();mind.reset();game=title;
+    });}
+    @JavascriptInterface public void editor(boolean active){
+        main.post(()->{if(host.active())host.editOnLowerScreen(active);});
+    }
+    @JavascriptInterface public void settings(){main.post(()->{if(host.active())DeviceKey.settings(host);});}
+    @JavascriptInterface public void mic(boolean auto){main.post(()->{if(host.active()){abort();row=log.begin("语音","本机听写");autoEnd=auto;speech.hold(false);host.microphone();}});}
+    @JavascriptInterface public void speak(String line,String mood,int request){
+        main.post(()->{if(host.active() && request==client && line!=null && line.length()<=240)speech.say(turn,line,mood);});
+    }
+    @JavascriptInterface public void hold(boolean held){main.post(()->speech.hold(held));}
+    void listen(){speech.listen(turn,autoEnd);}
+    @JavascriptInterface public void ask(String title,String query){askTurn(title,query,false);}
+    @JavascriptInterface public void retry(String title,String query){askTurn(title,query,true);}
+    private void askTurn(String title,String query,boolean retry){
+        main.post(()->{
+            if(!host.active()||query==null||title==null)return;
+            abort();
+            boolean mini=retry&&retryMini!=null&&game.equals(title)?retryMini:
+                textRoute.choose(PocketAgent.recall(query)&&!PocketAgent.chatOnly(query),SystemClock.elapsedRealtime());
+            retryMini=null;guideSource=null;
+            // An already active reader can outlive this activity. Bind its first title
+            // without tearing down the window or the quote selected after reopening.
+            if(game.isEmpty())game=title;
+            else if(!game.equals(title)){if(watching)stop();game=title;mind.reset();}
+            row=log.begin(retry?"重试":"提问","本机");
+            row.question(title,query);
+            if(!retry){retryVersion=0;retryKey=null;}
+            if(!watching && (retry&&retryVersion!=0 || PocketAgent.readAloud(query) || PocketAgent.readPrevious(query))){
+                finish("未开看屏");send("error","先点「看上屏」，我才能读这句。");return;
+            }
+            String terms=GuideLinks.intent(query);
+            if(terms!=null){lookup(title,terms);return;}
+            String heard=mind.repeatHeard(title,query);
+            if(heard!=null){row.source("复述上句");lastTiming="上一句 · 本机";result(heard);return;}
+            String note=book.react(title,query);
+            if(note!=null){row.source("笔记");result(note);return;}
+            run(query,null,false,mini,retry);
+        });
+    }
+    @JavascriptInterface public int readerState(){return GameReader.state(host);}
+    @JavascriptInterface public void readGame(String title){
+        main.post(()->{
+            if(!host.active() || title==null || title.trim().isEmpty() || title.length()>96
+                    || Recorder.sharing(host))return;
+            if(answering){
+                if(manual){send("hint","等我说完这句再开。");return;}
+                abort();
+            }
+            if(!game.equals(title)){game=title;mind.reset();}
+            GameProjection.stop(host);
+            if(GameReader.start(host)){syncSharing();sampleWindow();}
+        });
+    }
+    @JavascriptInterface public void disableReader(){
+        main.post(()->{
+            if(!host.active())return;
+            GameReader.disable(host);
+            syncSharing();
+            send("hint","游戏伴读已关闭。");
+        });
+    }
+    @JavascriptInterface public void watch(boolean on,String title){
+        main.post(()->{
+            if(!host.active())return;
+            if(!on){
+                endShare();
+                if(answering&&frameTurn){boolean tell=manual;abort();if(tell)send("error","已经停止看屏。");}
+                return;
+            }
+            if(!game.equals(title)){game=title;mind.reset();}
+            if(GameReader.active())return;
+            GameReader.prefer(host,false);
+            GameProjection.request(host,42);
+        });
+    }
+
+    private void run(String query,GameProjection.Frame seen,boolean aside,boolean mini,boolean retry){
+        int id=turn;
+        String title=game;
+        boolean needsFrame=watching && (aside || retry&&retryVersion!=0 || !PocketAgent.chatOnly(query));
+        frameTurn=needsFrame;
+        PageHistory history=pages;
+        boolean rewind=needsFrame&&!aside&&PocketAgent.readPrevious(query);
+        boolean reading=rewind || (!aside&&needsFrame&&PocketAgent.readAloud(query));
+        Replay heard=needsFrame&&!aside&&!reading?replay:null;
+        boolean guard=retry&&retryVersion!=0;
+        int[] originalKey=retryKey;
+        long originalAt=retryAt,originalWindow=retryVersion;
+        answering=true;manual=!aside;awaitingFrame=needsFrame&&seen==null;
+        // Keep interactive replies on the same model as caption reading.
+        // Both live vision paths use the short, non-reasoning Qwen request.
+        ReplyTransport net=new ReplyTransport(aside,!needsFrame&&mini);
+        trace=net;
+        if(aside){
+            releaseRow("切到观察");
+            row=log.begin("旁观","看屏");row.question(title,"");
+        }
+        final TurnLog.Row event=row;
+        event.attach(net,rewind?"读上页":reading?"读本页":needsFrame?"看屏":"对话");
+        if(needsFrame)event.mark("取画面");
+        main.removeCallbacks(watchdog);
+        // A slow observation can still belong in memory. Speech has a shorter window.
+        main.postDelayed(watchdog,aside?OBSERVE_LIMIT:DEADLINE);
+        long start=SystemClock.elapsedRealtime();
+        work.execute(()->{
+            try{
+                if(!current(id))return;
+                GameProjection.Frame frame=needsFrame&&seen==null?Recorder.capture(host):seen;
+                if(needsFrame&&!aside && frame==null && current(id) && GameReader.canRetry()){
+                    frame=Recorder.capture(host);
+                }
+                byte[] jpg=Recorder.image(host,frame,needsFrame);
+                long version=frame==null?-1:frame.version;
+                if(!current(id))return;
+                if(needsFrame && jpg==null){
+                    boolean lost=GameReader.active()&&!GameReader.canRetry();
+                    post(id,()->{
+                        answering=false;
+                        finish(lost?"窗口丢失":"取帧失败");
+                        if(lost)endShare();
+                        if(!aside)send("error",lost?"没看到游戏窗口。切回游戏后再点看上屏。":"这帧没接上，点重试就好。");
+                    });
+                    return;
+                }
+                int[] sample=jpg==null?null:signature(jpg);
+                long captured=frame==null?SystemClock.elapsedRealtime():frame.captured;
+                if(needsFrame && (sample==null || version<0 || version!=Recorder.revision(host) || !GameReader.stillVisible(version))){
+                    post(id,()->{answering=false;finish("画面失效");clearFrames();if(!aside)send("error","刚才没看清，再问一次？");});
+                    return;
+                }
+                if(guard && (version!=originalWindow || captured<originalAt || captured-originalAt>=PageHistory.TTL || !PageHistory.sameLine(sample,originalKey))){
+                    post(id,()->{
+                        answering=false;trace=null;lastTiming="画面已变，未发送";
+                        send("pageChanged","已经翻页啦。想问这页，直接发就行。");
+                        retryVersion=0;
+                    });
+                    return;
+                }
+                PageHistory.Page back=needsFrame&&!aside?history.previous(sample,version,captured):null;
+                PageHistory.Mark[] target={rewind&&back!=null?back.mark:null};
+                boolean single=reading&&!rewind&&PocketAgent.lastSentence(query);
+                if(needsFrame&&!aside){
+                    post(id,()->{
+                        if(!watching || Recorder.revision(host)!=version)return;
+                        awaitingFrame=false;
+                        pages=pages.retain(jpg,sample,version,captured);
+                        if(single)target[0]=pages.mark(jpg);
+                        if(GameReader.active()){
+                            cadence.reading(captured);
+                            schedule(540);
+                        }
+                        retryKey=sample;retryVersion=version;retryAt=captured;
+                    });
+                }
+                String cached=single?history.cached(sample,version,captured):null;
+                if(cached!=null || rewind && (back==null || back.lastSentence!=null)){
+                    post(id,()->{
+                        answering=false;trace=null;
+                        if(version!=Recorder.revision(host)){send("error","游戏窗口换了。");return;}
+                        event.source(back==null&&cached==null?"未找到上页":"本机原文");
+                        if(cached!=null){
+                            spoken=sample;
+                            lastTiming="这句 · 本机 "+net.elapsed()+"ms";
+                            result("倾听|"+cached,()->{replay=null;mind.reading(title,query,cached,"");},true);
+                        }else{
+                            lastTiming=back==null?"还没有上一页":"上一句 · 本机 "+net.elapsed()+"ms";
+                            if(back==null)result("思考|上一句我没赶上。");
+                            else result("倾听|"+back.lastSentence,()->{
+                                reviewed(back.lastSentence,back.speaker,sample,version);
+                                mind.reading(title,query,back.lastSentence,back.speaker);
+                            },true);
+                        }
+                    });
+                    return;
+                }
+                String review=heard!=null&&heard.matches(sample,version,captured)?heard.text:null;
+                PageHistory.Page captionPage=needsFrame&&!aside&&!reading&&review==null
+                        ?history.currentCaption(sample,version,captured):null;
+                String q=captionPage==null?"":query.replaceAll("[\\s，、。？！,.!?]+","").replaceFirst("^(?:小鲸|大肥鱼)","");
+                if(captionPage!=null && !captionPage.speaker.isEmpty() && asksSpeaker(q)){
+                    post(id,()->{
+                        answering=false;trace=null;
+                        if(version!=Recorder.revision(host)){send("error","游戏窗口换了。");return;}
+                        spoken=sample;
+                        lastTiming="说话人 · 本机 "+net.elapsed()+"ms";
+                        event.source("本机说话人");
+                        String answer="讲解|"+captionPage.speaker+"。";
+                        result(answer,()->{replay=null;mind.remember(title,query,answer);event.remembered();});
+                    });
+                    return;
+                }
+                String caption=captionPage!=null&&asksWords(q)?quote(captionPage.lastSentence,captionPage.speaker):null;
+                byte[] source=rewind?back.image:caption==null?jpg:null;
+                byte[] context=null;
+                if(back!=null&&!reading&&caption==null){
+                    boolean compare=PocketAgent.compare(query);
+                    if(compareImages(query,compare)){
+                        // A replay identifies the line, but cannot show what changed around it.
+                        review=null;context=back.image;
+                    }else if(compare&&review==null){
+                        if(back.freshCaption(captured))review=quote(back.lastSentence,back.speaker);
+                        else context=back.image;
+                    }
+                }
+                final boolean paired=context!=null;
+                if(paired||review!=null||caption!=null)event.source(paired?"前后两图":review!=null?"上页引文":"本页引文");
+                event.mark("组织上下文");
+                PocketAgent.Turn value=mind.reply(title,rewind?"念一下这句":query,source,context,review,caption,aside,net,
+                    ()->current(id)&&(!aside||autoAllowed)&&(!needsFrame||(version>=0&&Recorder.revision(host)==version)));
+                if(!current(id))return;
+                if(needsFrame && !GameReader.stillVisible(version)){
+                    post(id,()->{
+                        answering=false;finish("上屏切走");clearFrames();
+                        if(!aside)send("error","上屏切走了，回到游戏再问吧。");
+                    });
+                    return;
+                }
+                long elapsed=SystemClock.elapsedRealtime()-start;
+                // A line can be obsolete even though its screenshot belongs to this session.
+                String reaction=aside?SceneMemory.glance(value.seen):"";
+                boolean fresh=true;
+                if(aside && elapsed<=COMMENT_WINDOW && (!value.spoken.equals("安静")||!reaction.isEmpty())){
+                    GameProjection.Frame check=current(id)?(GameReader.active()?GameReader.sample(version):Recorder.capture(host)):null;
+                    fresh=check!=null && check.version==version && !changed(sample,signature(check.jpeg));
+                }
+                final boolean sameScene=fresh;
+                final PocketAgent.Turn turnResult=value;
+                final String line=turnResult.spoken;
+                post(id,()->{
+                    answering=false;
+                    String mode=aside?"auto":paired?"ask_pair":!needsFrame&&mini?"ask_alt":"ask";
+                    if(aside&&value==PocketAgent.SKIP){
+                        if(net.sent<0){
+                            attempt=0;
+                            next=SystemClock.elapsedRealtime()+(net.retrySeconds>0?net.retrySeconds*1000L:9000L);
+                        }
+                        mode=net.sent<0?"auto_unsent":net.headers<0?"auto_wait":net.status!=200?"auto_http_"+net.status:
+                            net.received<0?"auto_read":"auto_parse";
+                    }
+                    metric(mode,elapsed,jpg!=null,!line.equals("安静"));
+                    if(needsFrame && version!=Recorder.revision(host)){
+                        finish("窗口变更");if(!aside)send("error","共享窗口变了。");
+                        return;
+                    }
+                    if(turnResult==PocketAgent.SKIP){
+                        failure(net);
+                        if(!aside)send("error","刚才中断了，原话留着了。");
+                        return;
+                    }
+                    if(aside&&!autoAllowed)return;
+                    // A two-image answer can copy text from the old page into "seen".
+                    // Keep its confirmed conversation, never promote the mix to a current observation.
+                    if(!rewind&&!paired)mind.observe(title,turnResult,aside);
+                    event.seen(turnResult.seen);
+                    event.screenMemory(rewind?"replay":paired?"comparison":turnResult.seen.isEmpty()?"empty":"observed");
+                    if(target[0]!=null)pages=pages.caption(target[0],turnResult.seen,turnResult.speaker);
+                    if(!aside){
+                        if(needsFrame&&!rewind)spoken=sample;
+                        if(!needsFrame)textRoute.finish(net,false,SystemClock.elapsedRealtime());
+                        timing(net,"已收到");
+                        result(line,()->{
+                            net.shown=net.elapsed();timing(net,net.audio>=0?"已起声":"已显示");
+                            if(reading)mind.reading(title,query,turnResult.seen,turnResult.speaker);
+                            if(rewind)reviewed(turnResult.seen,turnResult.speaker,sample,version);
+                            else if(reading)replay=null;
+                            else {
+                                replay=null;
+                                mind.remember(title,query,line,paired?"":turnResult.seen);event.remembered();
+                            }
+                            metric("context_"+mind.folds()+"_"+turnResult.seen.length(),elapsed,jpg!=null,false);
+                        },reading);
+                    }
+                    else {
+                        metric("seen_"+turnResult.seen.length(),elapsed,true,false);
+                        if(!sameScene||SystemClock.elapsedRealtime()-start>COMMENT_WINDOW){finish(sameScene?"错过时机":"画面已变");return;}
+                        if(!reaction.isEmpty())send("glance",reaction);
+                        if(line.equals("安静")){spoken=sample;finish("主动安静");return;}
+                        if(mind.repeated(line,turnResult.seen)){spoken=sample;finish("已说过");return;}
+                        event.mark("等空闲");
+                        host.ifIdle(idle->{
+                            if(!idle){event.finish("避免打扰");return;}
+                            if(current(id)&&watching&&Recorder.revision(host)==version){
+                                result(line,()->{
+                                    if(!watching||Recorder.revision(host)!=version)return;
+                                    spoken=sample;lastComment=SystemClock.elapsedRealtime();
+                                    mind.remember(title,null,line,turnResult.seen);event.remembered();
+                                });
+                            }else event.finish("窗口变更");
+                        });
+                    }
+                });
+            }catch(Exception e){
+                post(id,()->{
+                    answering=false;
+                    failure(net);
+                    metric(aside?"aside_error":"ask_error",SystemClock.elapsedRealtime()-start,needsFrame,false);
+                    if(!aside){
+                        if(!needsFrame)textFailed(net);
+                        timing(net,net.phase+"未完成");
+                        send("error",PocketAgent.publicMessage(e));
+                    }
+                });
+            }
+        });
+    }
+
+    void playbackMetric(int gaps,long lead,long duration){
+        if(row!=null)row.playback(gaps);
+        metric("audio_"+gaps+"_"+duration,lead,false,gaps==0);
+    }
+    void speechMetric(String kind,long start){metric(kind,SystemClock.elapsedRealtime()-start,false,kind.equals("tts"));}
+    // Store counts and latency only. No frame, transcript, identifier or game title.
+    private void metric(String kind,long ms,boolean frame,boolean spoke){
+        android.content.SharedPreferences stats=host.getSharedPreferences("timing",0);
+        int n=stats.getInt("total",0);
+        stats.edit().putInt("total",n+1).putString("turn"+n%32,kind+","+ms+","+frame+","+spoke).apply();
+    }
+    private static int[] signature(byte[] jpg){
+        BitmapFactory.Options opts=new BitmapFactory.Options();opts.inSampleSize=4;
+        Bitmap b=BitmapFactory.decodeByteArray(jpg,0,jpg.length,opts);
+        if(b==null)return null;
+        Bitmap tiny=Bitmap.createScaledBitmap(b,80,48,true);
+        int[] p=new int[80*48];
+        tiny.getPixels(p,0,80,0,0,80,48);tiny.recycle();if(b!=tiny)b.recycle();
+        for(int i=0;i<p.length;i++)p[i]=((p[i]>>16)&255)+2*((p[i]>>8)&255)+(p[i]&255);
+        return p;
+    }
+    private void schedule(int interval){
+        main.removeCallbacks(watchTick);
+        main.postDelayed(watchTick,interval);
+    }
+    private void observe(){
+        if(host.isDestroyed())return;
+        schedule(PageCadence.IDLE);
+        if(!host.active())return;
+        syncSharing();
+        sampleWindow();
+    }
+    private void syncSharing(){
+        boolean active=Recorder.sharing(host);
+        if(active!=watching){
+            watching=active;
+            host.js("window.whaleReceive?.({type:'watch',on:"+active+"})");
+            clearFrames();quietFrames=0;attempt=unstableSince=lastComment=0;
+            next=active?SystemClock.elapsedRealtime()+6000:0;
+            if(!active&&answering&&frameTurn){
+                boolean notify=manual;
+                abort();
+                if(notify)send("error","这次共享结束了。");
+            }
+        }
+    }
+    // Give the initial manual shot priority. Upload latency must not stall the reader.
+    private boolean canSample(boolean duo){
+        return watching && !sampling && guideJob==null && (!answering || duo && !awaitingFrame);
+    }
+    private void sampleWindow(){
+        long revision=watching?Recorder.revision(host):-1;
+        if(revision<0){if(watching)clearFrames();return;}
+        pages=pages.expire(revision,SystemClock.elapsedRealtime());
+        boolean duo=GameReader.active();
+        if(!canSample(duo))return;
+        int id=turn;
+        PageCadence session=cadence;
+        host.sampleMode(duo,observable->{
+            if(!current(id)||session!=cadence||!canSample(duo)||revision!=Recorder.revision(host))return;
+            sampling=true;
+            boolean candidate=observable&&autoAllowed&&!answering;
+            work.execute(()->{
+                GameProjection.Frame shot=null;
+                int[] pixels=null;
+                try{
+                    if(current(id) && revision==Recorder.revision(host)){
+                        shot=duo?GameReader.sample(revision):Recorder.capture(host);
+                        if(shot!=null)pixels=signature(shot.jpeg);
+                    }
+                }catch(RuntimeException unavailable){/* release the sampler even if decoding failed */}
+                final GameProjection.Frame frame=shot;
+                final int[] key=pixels;
+                main.post(()->{
+                    sampling=false;
+                    if(!current(id)||session!=cadence||!watching||!host.active()||guideJob!=null)return;
+                    if(key==null){
+                        boolean lost=revision!=Recorder.revision(host);
+                        // A transient screenshot failure is distinct from a missing window.
+                        if(duo&&!lost){quietFrames=0;return;}
+                        if(lost)clearFrames();
+                        if(answering&&frameTurn)return;
+                        if(++quietFrames>=2 && GameReader.active()){
+                            endShare();
+                            send("hint","没找到上屏的 PPSSPP。其他游戏在「＋」里换看屏方式。");
+                        }else if(quietFrames==3)send("hint","还没看到画面，请确认共享的是游戏窗口。");
+                        return;
+                    }
+                    if(frame.version!=revision||revision!=Recorder.revision(host))return;
+                    if(cadence.first()&&candidate)send("hint","嗯，能看见游戏了。");
+                    quietFrames=0;
+                    boolean stable=cadence.inspect(key,frame.captured,duo);
+                    schedule(cadence.delay());
+                    if(stable){
+                        pages=pages.retain(frame.jpeg,key,revision,frame.captured);
+                        if(replay!=null && frame.captured>=replay.at && !replay.matches(key,revision,frame.captured))replay=null;
+                    }
+                    if(!candidate||answering){unstableSince=0;return;}
+                    long now=SystemClock.elapsedRealtime();
+                    if(now<next||(attempt!=0&&now-attempt<AUTO_GAP)||(lastComment!=0&&now-lastComment<27_000)||!changed(key,spoken)){unstableSince=0;return;}
+                    if(unstableSince==0)unstableSince=now;
+                    if(!stable&&now-unstableSince<5400)return;
+                    host.ifObservable(()->{
+                        long at=SystemClock.elapsedRealtime();
+                        if(!current(id)||answering||!watching||guideJob!=null||revision!=Recorder.revision(host)
+                                ||!autoAllowed||at<next||(attempt!=0&&at-attempt<AUTO_GAP)||at-frame.captured>1800)return;
+                        attempt=at;unstableSince=0;
+                        run("",frame,true,false,false);
+                    });
+                });
+            });
+        });
+    }
+    private void endShare(){
+        GameReader.stop();GameProjection.stop(host);
+        watching=false;clearFrames();
+        host.js("window.whaleReceive?.({type:'watch',on:false})");
+    }
+    private void stop(){endShare();abort();guideSource=null;retryMini=null;}
+    void pause(boolean requestingMic){
+        if(!requestingMic)releaseRow("退到后台");
+        clearFrames();
+        main.removeCallbacks(watchdog);turn++;answering=false;forgetPending();mind.cancel();speech.stop();
+        send("paused",requestingMic?"permission":"");
+    }
+    void leave(){stop();mind.reset();}
+    void close(){
+        main.removeCallbacksAndMessages(null);leave();pins.shutdown();work.shutdownNow();speech.close();
+    }
+}

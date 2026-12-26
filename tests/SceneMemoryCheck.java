@@ -1,0 +1,136 @@
+package cn.xiaojing.duo;
+
+import java.util.ArrayDeque;
+
+public final class SceneMemoryCheck {
+    private static void checkContinuity(){
+        SceneMemory memory=new SceneMemory();
+        ArrayDeque<String[]> recent=new ArrayDeque<>();
+        String[][] turns={
+            {"我刚拿到河边那座废弃码头的钥匙。","开心","这下总算能去那边看看了。"},
+            {"开门之后院子里怎么有一大片水？","思考","连台阶都淹了，水还挺深。"},
+            {"你猜这池子里会不会藏着条大鱼？","吐槽","我押一包薯片，底下肯定有。"},
+            {"水怎么一下子退光了，就剩个漏勺。","开心","好家伙，连水都给它漏完了。"}
+        };
+        for(int i=0;i<turns.length;i++){
+            recent.addLast(turns[i]);
+            memory.compact(recent,i*10_000L);
+        }
+        // A follow-up about the bet needs both the original wager and the result.
+        assert memory.folds()==1 && recent.size()==2 && recent.peekFirst()==turns[2] && recent.peekLast()==turns[3];
+        String saved=String.join("",memory.checkpointFacts(recent));
+        assert saved.contains("钥匙") && !saved.contains("薯片");
+        assert memory.nearbyTurns(139_999)==2 && memory.nearbyTurns(140_000)==1;
+        assert memory.nearbyTurns(150_000)==0;
+        memory.compact(recent,SceneMemory.TTL+19_999);
+        assert recent.size()==2 && memory.context(SceneMemory.TTL+19_999).isEmpty();
+        memory.compact(recent,SceneMemory.TTL+20_000);
+        assert recent.size()==1 && recent.peekFirst()==turns[3];
+        memory.compact(recent,SceneMemory.TTL+30_000);
+        assert recent.isEmpty();
+    }
+
+    private static void checkPairBudget(){
+        SceneMemory memory=new SceneMemory();
+        ArrayDeque<String[]> recent=new ArrayDeque<>();
+        // Two turns of 110 units each fit exactly, even after a fold.
+        String question=new String(new char[62]).replace('\0','问');
+        String answer=new String(new char[16]).replace('\0','答');
+        recent.addLast(new String[]{"开场","倾听","嗯。"});
+        recent.addLast(new String[]{question,"思考",answer});
+        recent.addLast(new String[]{question,"讲解",answer});
+        memory.compact(recent,0);
+        memory.compact(recent,1);
+        assert recent.size()==2 && memory.folds()==1;
+        String[] latest={question+"呀","倾听",answer};
+        recent.addLast(latest);
+        memory.compact(recent,2);
+        assert recent.size()==1 && recent.peekLast()==latest;
+    }
+
+    public static void main(String[] args) {
+        checkContinuity();
+        checkPairBudget();
+        assert SceneMemory.glance("").isEmpty();
+        for(String line:new String[]{"彩花：要是我们赢了就好了。","没有通关","HP 11/40","HP 1/1","胜利条件：击败敌方","任务未完成","我没有获得那本书"})
+            assert SceneMemory.glance(line).equals("read"):line;
+        assert SceneMemory.glance("HP: 1/100").equals("tense");
+        assert SceneMemory.glance("请选择要走的路").equals("choice");
+        assert SceneMemory.glance("我们赢了吗？").equals("ask");
+        assert SceneMemory.glance("获得：古旧的钥匙").equals("find");
+        assert SceneMemory.glance("STAGE CLEAR!").equals("win");
+        assert SceneMemory.glance("GAME OVER").equals("lost");
+        SceneMemory m=new SceneMemory();
+        m.spoken("这下连灯塔都晕船了。",0,true);
+        assert m.repeated("这下连灯塔都晕船啦！",62000);
+        assert !m.repeated("灯塔这回招谁惹谁了？",64000);
+        assert !m.repeated("没看清。",65000);
+        m.spoken("等到了。",70000);
+        assert !m.repeated("这下连灯塔都晕船啦！",71000);
+        m.spoken("这下连灯塔都晕船了。",73000,true);
+        assert !m.repeated("这下连灯塔都晕船啦！",380000);
+        m.clear();
+        m.said("那只青蛙我叫它老陈",0);
+        assert m.context(1).contains("那只青蛙叫老陈");
+        for(int i=0;i<8;i++)m.see("彩花：票"+i,10+i);
+        m.see("彩花：票3",20);
+        m.said("说错了，它叫小周",21);
+        m.said("你觉得它叫小明吗？",22);
+        m.said("我想叫它小红",23);
+        m.said("这关打得我头晕了",24);
+        String text=m.context(25);
+        assert text.contains("那只青蛙叫小周") && !text.contains("老陈") && !text.contains("头晕");
+        assert !text.contains("票1") && text.contains("票2") && text.contains("票7");
+        assert text.indexOf("票3")==text.lastIndexOf("票3") && text.indexOf("票3")>text.indexOf("票7");
+        assert m.context(600020).contains("小周") && !m.context(600020).contains("票");
+        assert m.context(600021).isEmpty();
+        m.said("这青蛙我给它取名叫老陈",620000);
+        assert m.context(620001).contains("这青蛙叫老陈");
+        m.said("不对，票是两张",620002);
+        assert m.context(620003).contains("这青蛙叫老陈") && m.context(620003).contains("票是两张");
+        m.clear();
+        assert m.context(620006).isEmpty();
+        ArrayDeque<String[]> recent=new ArrayDeque<>();
+        String[] game={"现在是谁在说话，她弄到了什么？","岔开一下，我管那只青蛙叫老陈。","说错了，那只青蛙叫小周。",
+            "我先喝口水，你可别偷看攻略啊。","换你会怎么接她这句话？","之前那两张票是去哪儿的？跟她现在问的这句有什么关系？","那只青蛙现在叫什么来着？"};
+        for(int i=0;i<game.length;i++){
+            recent.addLast(new String[]{game[i],"倾听","那是助手编的剧情"});
+            m.compact(recent,i);
+            if(i==1)assert m.context(i).contains("那只青蛙叫老陈");
+            if(i>=2)assert m.context(i).contains("那只青蛙叫小周")&&!m.context(i).contains("老陈");
+        }
+        assert m.folds()>0 && recent.size()<game.length;
+        m.said("不对，是两张。",8);
+        assert m.playerNote().equals("那只青蛙叫小周") && m.correction().equals("两张");
+        assert m.asksMemory("青蛙现在叫啥？") && m.asksMemory("票到底几张？");
+        assert !m.context(8,false).contains("小周") && !m.context(8,false).contains("两张");
+        // Asking for a prompt or abandoning a pending comment must not consume the joke.
+        m.context(8);
+        assert !m.nameUsed() && !m.repeated("行，小周接班！",9);
+        m.spoken("行，小周接班！",9);
+        assert m.nameUsed() && m.repeated("行，小周接班。",40000);
+        assert !m.repeated("行，小周接班。",120009);
+        assert !m.repeated("小周。",120010) && m.nameUsed();
+        String[] examples={"我还差一把银钥匙","我已经找到密码123456","我刚找到小船了吗？","我打算如果能回去就存档",
+                "我刚没看到后门","我刚拿到你看这里","我刚找到邮箱 abc@example.com","我刚拿到蓝宝石"};
+        for(String example:examples){
+            recent.addLast(new String[]{example,"开心","很长很长的一句助手台词，绝对不能当作玩家经历。"});
+            m.compact(recent,120020);
+        }
+        String[] latest={"我看看","思考",new String(new char[270]).replace('\0','鱼')};
+        recent.addLast(latest);
+        m.compact(recent,300000);
+        assert recent.size()==1 && recent.peekLast()==latest && m.folds()>=3;
+        String summary=m.context(300001);
+        assert summary.contains("小周") && summary.contains("银钥匙") && summary.contains("蓝宝石");
+        assert summary.contains("两张") && m.nameUsed();
+        assert !summary.matches("(?s).*(助手|老陈|偷看|密码|邮箱|小船|回去|后门|你看).*");
+        assert m.context(720020).isEmpty();
+        recent.clear();
+        m.clear();
+        assert m.folds()==0 && m.context(800000).isEmpty() && !m.nameUsed();
+        m.restore(new String[]{},new String[]{},"那只青蛙叫两张","",true,810000);
+        assert m.playerNote().isEmpty() && !m.nameUsed();
+        System.out.println("Scene memory checks passed");
+    }
+}

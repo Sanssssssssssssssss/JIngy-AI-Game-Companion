@@ -1,0 +1,5 @@
+interface:
+  display_name: "小鲸 · Xiaojing"
+  short_description: "写一幕中文游戏对白，搭配小鲸的云朵、表情和动作，在小屏验证节奏"
+  brand_color: "#415D98"
+  default_prompt: "用 $xiaojing-scene 给小鲸加一幕捡到最后一枚金币时的反应，并在两种小屏尺寸下验证。"

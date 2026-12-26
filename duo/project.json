@@ -1,0 +1,40 @@
+{
+  "name": "Xiaojing",
+  "alternateName": "小鲸",
+  "repository": "https://github.com/Sanssssssssssssssss/xiaojing",
+  "demo": {
+    "url": "https://sanssssssssssssssss.github.io/xiaojing/",
+    "liveInference": false,
+    "audio": false,
+    "language": "zh-CN"
+  },
+  "index": "https://sanssssssssssssssss.github.io/xiaojing/llms.txt",
+  "agentGuide": "https://github.com/Sanssssssssssssssss/xiaojing/blob/main/AGENTS.md",
+  "skill": "https://github.com/Sanssssssssssssssss/xiaojing/blob/main/.agents/skills/xiaojing-scene/SKILL.md",
+  "platforms": [
+    "Android",
+    "Web"
+  ],
+  "topics": [
+    "ai-companion",
+    "gaming-companion",
+    "multimodal-agent",
+    "ai-agent",
+    "virtual-character",
+    "virtual-pet",
+    "anime",
+    "visual-novel",
+    "game-assistant",
+    "android",
+    "handheld",
+    "dual-screen",
+    "retroid-pocket",
+    "ppsspp",
+    "vision-language-model",
+    "speech-recognition",
+    "text-to-speech",
+    "agent-memory",
+    "webview",
+    "agent-skills"
+  ]
+}

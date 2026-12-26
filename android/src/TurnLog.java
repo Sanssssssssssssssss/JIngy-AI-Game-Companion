@@ -1,0 +1,353 @@
+package cn.xiaojing.duo;
+
+import java.io.*;
+import java.nio.file.*;
+import java.util.*;
+import java.util.function.LongSupplier;
+import java.util.concurrent.Executor;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.regex.Pattern;
+import java.util.zip.*;
+import org.json.*;
+import static java.nio.charset.StandardCharsets.UTF_8;
+
+/** An eight-turn local journal and five independently pinned snapshots. */
+final class TurnLog {
+    private static final int MAX_BODY=6*1024*1024;
+    private static final Pattern SECRET=Pattern.compile("(?i)(?:rc-|sk-)[a-z0-9_-]{12,}|bearer\\s+\\S+|authorization\\s*:");
+    private final File dir,rolling;
+    private final LongSupplier clock;
+    private final Executor disk;
+    private final ArrayDeque<Row> recent=new ArrayDeque<>();
+    private final ArrayList<JSONObject> prior=new ArrayList<>();
+    private final Map<String,JSONObject> saved=new LinkedHashMap<>();
+    private boolean enabled,ready;
+    private volatile boolean storageError;
+    private final String version;
+    TurnLog(File base,LongSupplier clock,String version){this(base,clock,version,Runnable::run,true);}
+    TurnLog(File base,LongSupplier clock,String version,Executor disk,boolean enabled){
+        dir=new File(base,"diagnostics");rolling=new File(dir,"recent");
+        this.clock=clock;this.version=version;this.disk=disk;this.enabled=enabled;
+    }
+    private void enqueue(Runnable job){
+        try{disk.execute(job);}catch(RejectedExecutionException closed){/* Activity was destroyed. */}
+    }
+    private static JSONObject json(Object... pairs){
+        JSONObject obj=new JSONObject();
+        try{for(int i=0;i<pairs.length;i+=2)obj.put((String)pairs[i],pairs[i+1]);}
+        catch(JSONException e){throw new IllegalArgumentException(e);}
+        return obj;
+    }
+    private static String label(String s){
+        return s!=null&&s.matches("wrong|silent|slow|memory|other")?s:"";
+    }
+    synchronized void stop(){
+        enabled=false;
+        for(Row row:recent)row.erase();
+        prior.clear();
+        enqueue(this::clearDisk);
+    }
+    private void clearDisk(){
+        File[] files=rolling.listFiles();
+        if(files!=null)for(File f:files)if(!f.delete())storageError=true;
+    }
+    synchronized boolean armed(){return enabled;}
+    synchronized void start(){enabled=true;}
+    private void discard(String id){
+        enqueue(()->{try{Files.deleteIfExists(rollingFile(id).toPath());}catch(IOException e){storageError=true;}});
+    }
+    private void trim(){
+        while(prior.size()+recent.size()>8){
+            if(!prior.isEmpty())discard(prior.remove(prior.size()-1).optString("id"));
+            else{
+                Row row=recent.removeLast();row.erase();discard(row.id);
+            }
+        }
+    }
+    synchronized Row begin(String kind,String route){
+        Row row=new Row(kind,route,enabled);
+        recent.addFirst(row);trim();
+        return row;
+    }
+    final class Row implements ReplyTransport.Probe {
+        final String id=UUID.randomUUID().toString(),kind;
+        final long time=System.currentTimeMillis(),start=clock.getAsLong();
+        String route,stage="",omitted="",model="",memory="";
+        boolean remembered,muted,byAudio;
+        private String game="",question="",line="",seen="",context="";
+        private int folds=-1,history=-1;
+        private boolean queued;
+        private boolean preview(){return capture&&!(question.isEmpty()&&line.isEmpty()&&seen.isEmpty()&&context.isEmpty());}
+        private boolean safe(String value){
+            if(!capture||terminal)return false;
+            if(SECRET.matcher(value).find()){erase();omitted="sensitive";discard(id);return false;}
+            return true;
+        }
+        void question(String title,String q){
+            synchronized(TurnLog.this){
+                if(title.length()<=96&&q.length()<=240&&safe(title)&&safe(q)){
+                    game=title;question=q;
+                }
+            }
+        }
+        void reply(String text){synchronized(TurnLog.this){if(safe(text))line=text;}}
+        void seen(String text){synchronized(TurnLog.this){if(safe(text))seen=text;}}
+        @Override public void memory(int count,int pairs,String text){
+            synchronized(TurnLog.this){
+                if(terminal)return;
+                folds=count;history=pairs;
+                // The complete model request stays in request.json. Do not send a 128K
+                // playthrough through the WebView when opening a small-screen preview.
+                if(safe(text))context=text.length()<=8192?text:
+                    text.substring(0,4096)+"\n…中间省略，完整上下文在导出记录中…\n"+text.substring(text.length()-4096);
+            }
+        }
+        @Override public void written(){synchronized(TurnLog.this){schedule();}}
+        void folded(int count){synchronized(TurnLog.this){folds=count;schedule();}}
+        private Snapshot snapshot(String tag){
+            byte[] turn=preview()?json("game",game,"question",question,"answer",line,"seen",seen,"context",context).toString().getBytes(UTF_8):null;
+            return new Snapshot(view(tag),body,answer,turn,false);
+        }
+        // Only the pending write is coalesced. A user pin always takes a separate, immutable snapshot.
+        private void schedule(){
+            if(queued||!capture||!enabled||!recent.contains(this))return;
+            queued=true;
+            enqueue(()->{
+                Snapshot snap;
+                synchronized(TurnLog.this){
+                    queued=false;
+                    if(!capture||!enabled||!recent.contains(this))return;
+                    snap=snapshot("");
+                }
+                try{write(rollingFile(id),snap);}
+                catch(Exception e){storageError=true;}
+            });
+        }
+        void delivery(boolean silent,boolean heard){
+            synchronized(TurnLog.this){if(!terminal){muted=silent;byAudio=heard;}}
+        }
+        void cut(){
+            synchronized(TurnLog.this){
+                finish(audio>=0?"播放已打断":muted?"已停止字幕":offered>=0?"起声前取消":"主动取消");
+            }
+        }
+        int frames,prepared=-1,offered=-1,shown=-1,audio=-1,ended=-1,gaps=-1;
+        boolean capture,terminal;
+        ReplyTransport net;
+        byte[] body,answer;
+        Row(String kind,String route,boolean capture){this.kind=kind;this.route=route;this.capture=capture;}
+        private int ms(){return (int)Math.min(Integer.MAX_VALUE,clock.getAsLong()-start);}
+        void erase(){capture=false;body=null;answer=null;game=question=line=seen=context="";}
+        void attach(ReplyTransport transport,String path){
+            synchronized(TurnLog.this){net=transport;net.probe=this;route=path;}
+        }
+        void source(String path){synchronized(TurnLog.this){route=path;}}
+        @Override public void prepared(byte[] bytes,int count,String model){
+            boolean keep;
+            synchronized(TurnLog.this){
+                if(terminal)return;
+                frames=count;this.model=model;prepared=ms();stage="";
+                keep=capture&&armed();
+            }
+            if(!keep)return;
+            String skip=bytes.length>MAX_BODY?"too_large":SECRET.matcher(new String(bytes,UTF_8)).find()?"sensitive":"";
+            synchronized(TurnLog.this){
+                if(!capture||!armed()||terminal)return;
+                omitted=skip;
+                if("sensitive".equals(skip)){erase();discard(id);return;}
+                if(skip.isEmpty())body=bytes; // immutable bytes passed to the transport, never HTTP headers
+            }
+        }
+        @Override public void answered(String raw){
+            synchronized(TurnLog.this){if(body==null||!armed()||terminal)return;}
+            try{
+                JSONObject c=new JSONObject(raw).getJSONArray("choices").getJSONObject(0);
+                Object text=c.getJSONObject("message").opt("content");
+                String finish=c.optString("finish_reason","");
+                if(!(text instanceof String)||SECRET.matcher((String)text).find())return;
+                byte[] data=json("content",text,"finish_reason",finish.matches("[a-z_]{1,32}")?finish:"other").toString().getBytes(UTF_8);
+                synchronized(TurnLog.this){if(body!=null&&armed()&&!terminal)answer=data;}
+            }catch(JSONException ignored){/* A malformed envelope never becomes a raw dump. */}
+        }
+        void screenMemory(String reason){synchronized(TurnLog.this){memory=reason;}}
+        void remembered(){synchronized(TurnLog.this){remembered=true;schedule();}}
+        void mark(String state){
+            synchronized(TurnLog.this){
+                if(terminal)return;
+                stage=state;
+                if("待显示".equals(state))offered=ms();
+                if("已显示".equals(state)){shown=ms();if(audio>=0)stage="已起声";}
+                if("已起声".equals(state))audio=ms();
+                if(offered>=0)schedule();
+            }
+        }
+        void finish(String state){
+            synchronized(TurnLog.this){
+                if(terminal)return;
+                if(state!=null)stage=state;
+                terminal=true;
+                ended=ms();schedule();
+            }
+        }
+        void interrupted(String why){
+            synchronized(TurnLog.this){
+                finish(shown>=0||audio>=0?null:offered>=0?"字幕未确认":why);
+            }
+        }
+        void playback(int count){
+            synchronized(TurnLog.this){if(terminal)return;gaps=count;finish(count>0?"播放卡顿":"已播完");}
+        }
+        JSONObject view(String tag){
+            ReplyTransport t=net;
+            String now=stage.isEmpty()?(t==null?"准备":t.phase):stage;
+            int elapsed=ended>=0?ended:audio>=0?audio:shown>=0?shown:ms();
+            return json("schema",1,"version",version,"id",id,"time",time,"label",tag,"kind",kind,"stage",now,
+                "route",route,"screenMemory",memory,"remembered",remembered,"muted",muted,"byAudio",byAudio,"ms",elapsed,"status",t==null?0:t.status,"frames",frames,"shown",shown,"audio",audio,
+                "preview",preview(),"history",history,"folds",folds,"full",body!=null,"omitted",omitted,"hasAnswer",answer!=null,"ended",ended,"offered",offered,
+                "prepared",prepared,"gaps",gaps,"model",model,
+                "connected",t==null?-1:t.connected,"sent",t==null?-1:t.sent,"headers",t==null?-1:t.headers,
+                "received",t==null?-1:t.received,"retrySeconds",t==null?0:t.retrySeconds,"reconnected",t!=null&&t.reconnected);
+        }
+    }
+
+    synchronized String list(){
+        boolean on=armed();
+        JSONArray rows=new JSONArray(),pins=new JSONArray();
+        for(Row r:recent)rows.put(r.view(""));
+        for(JSONObject meta:prior)rows.put(meta);
+        ArrayList<JSONObject> sorted=new ArrayList<>(saved.values());
+        sorted.sort((a,b)->Long.compare(b.optLong("time"),a.optLong("time")));
+        for(JSONObject p:sorted)pins.put(p);
+        return json("enabled",on,"storageError",storageError,
+                "recent",rows,"saved",pins,"ready",ready).toString();
+    }
+
+    static final class Snapshot {
+        final JSONObject meta;
+        final byte[] body,answer,turn;
+        final boolean archived;
+        Snapshot(JSONObject meta,byte[] body,byte[] answer,byte[] turn,boolean archived){
+            this.meta=meta;this.body=body;this.answer=answer;this.turn=turn;this.archived=archived;
+        }
+    }
+    synchronized Snapshot freeze(String id,String tag){
+        for(Row row:recent)if(row.id.equals(id))return row.snapshot(label(tag));
+        for(JSONObject old:prior)if(old.optString("id").equals(id)){
+            try{
+                JSONObject m=new JSONObject(old.toString()).put("label",label(tag));
+                return new Snapshot(m,null,null,null,true);
+            }catch(JSONException ignored){return null;}
+        }
+        return null;
+    }
+    synchronized boolean known(String id){return saved.containsKey(id);}
+    // The methods below run serially on the diagnostic worker. No disk I/O on a game or UI thread.
+    private File file(String id){
+        if(id==null||!id.matches("[a-f0-9-]{36}"))throw new IllegalArgumentException();
+        return new File(dir,id+".zip");
+    }
+    private File rollingFile(String id){return new File(rolling,file(id).getName());}
+    void load(){
+        loadDirectory(dir,true);
+        if(armed())loadDirectory(rolling,false);else clearDisk();
+        synchronized(this){
+            prior.sort((a,b)->Long.compare(b.optLong("time"),a.optLong("time")));
+            trim();ready=true;
+        }
+    }
+    private void loadDirectory(File folder,boolean pin){
+        File[] files=folder.listFiles();
+        if(files==null)return;
+        for(File f:files){
+            String name=f.getName();
+            if(name.matches("pin-[0-9]+\\.tmp")){f.delete();continue;}
+            if(!name.matches("[a-f0-9-]{36}\\.zip"))continue;
+            try(ZipFile z=new ZipFile(f)){
+                JSONObject meta=new JSONObject(new String(read(z,"meta.json",8192),UTF_8));
+                String id=meta.getString("id");
+                if(name.equals(id+".zip"))synchronized(this){
+                    if(pin)saved.put(id,meta);
+                    else if(enabled)prior.add(meta);
+                }
+            }catch(Exception ignored){storageError=true;}
+        }
+    }
+    private Snapshot obtain(File source,JSONObject m)throws Exception{
+        try(ZipFile z=new ZipFile(source)){
+            return new Snapshot(m,m.optBoolean("full")?read(z,"request.json",MAX_BODY):null,
+                m.optBoolean("hasAnswer")?read(z,"answer.json",512*1024):null,
+                m.optBoolean("preview")?read(z,"turn.json",256*1024):null,false);
+        }
+    }
+    JSONObject preview(String id,boolean pin)throws Exception{
+        byte[] text=null;
+        if(pin&&!known(id))return null;
+        Snapshot snap=pin?null:freeze(id,"");
+        if(!pin&&snap==null)return null;
+        if(!pin&&!snap.archived)text=snap.turn;
+        else try(ZipFile zip=new ZipFile(pin?file(id):rollingFile(id))){
+            if(zip.getEntry("turn.json")!=null)text=read(zip,"turn.json",256*1024);
+        }
+        if(text==null)return null;
+        return new JSONObject(new String(text,UTF_8));
+    }
+    private static byte[] read(ZipFile zip,String key,int limit)throws IOException{
+        ZipEntry entry=zip.getEntry(key);
+        if(entry==null||entry.getSize()<0||entry.getSize()>limit)throw new IOException();
+        byte[] data=new byte[(int)entry.getSize()];
+        try(DataInputStream in=new DataInputStream(zip.getInputStream(entry))){in.readFully(data);}
+        return data;
+    }
+    private static void add(ZipOutputStream zip,String name,byte[] data)throws IOException{
+        if(data==null)return;
+        zip.putNextEntry(new ZipEntry(name));zip.write(data);zip.closeEntry();
+    }
+    String save(Snapshot copy)throws Exception{
+        if(copy==null)return "这句已移出最近记录。";
+        String id=copy.meta.getString("id");
+        synchronized(this){
+            if(known(id)&&saved.get(id).optBoolean("full")&&!copy.meta.optBoolean("full"))return "已保留之前存好的上下文。";
+            if(!known(id)&&saved.size()>=5)return "已存满五条，删一条再试。";
+        }
+        if(copy.archived)copy=obtain(rollingFile(id),copy.meta);
+        write(file(id),copy);
+        synchronized(this){saved.put(id,copy.meta);}
+        return copy.body==null&&copy.turn==null?"已保存这句的阶段和耗时。":"这句已经标记好了。";
+    }
+    private void write(File target,Snapshot copy)throws IOException{
+        File folder=target.getParentFile();
+        if(!folder.isDirectory()&&!folder.mkdirs())throw new IOException();
+        File tmp=File.createTempFile("pin-",".tmp",folder);
+        try{
+            try(ZipOutputStream zip=new ZipOutputStream(new BufferedOutputStream(new FileOutputStream(tmp)))){
+                zip.setLevel(1);
+                add(zip,"meta.json",copy.meta.toString().getBytes(UTF_8));
+                add(zip,"request.json",copy.body);
+                add(zip,"answer.json",copy.answer);
+                add(zip,"turn.json",copy.turn);
+            }
+            Files.move(tmp.toPath(),target.toPath(),StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);
+        }finally{tmp.delete();}
+    }
+    String relabel(String id,String tag)throws Exception{
+        if(!known(id))return "找不到这条记录。";
+        JSONObject m;
+        synchronized(this){m=new JSONObject(saved.get(id).toString()).put("label",label(tag));}
+        save(obtain(file(id),m));return "标记已更新。";
+    }
+    String delete(String id)throws IOException{
+        if(!known(id))return "找不到这条记录。";
+        Files.deleteIfExists(file(id).toPath());
+        synchronized(this){
+            saved.remove(id);
+            prior.removeIf(m->id.equals(m.optString("id")));
+            discard(id);
+            for(Row r:recent)if(id.equals(r.id))r.erase();
+        }
+        return "这条记录删掉了。";
+    }
+    void export(String id,OutputStream stream)throws IOException{
+        if(!known(id)||stream==null)throw new IOException();
+        Files.copy(file(id).toPath(),stream);
+    }
+}

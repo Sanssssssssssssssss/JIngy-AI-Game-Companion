@@ -1,0 +1,49 @@
+#stage{width:min(100vw,133.33dvh);height:min(75vw,100dvh)}
+#stage :is(#watch,#mute,#action){display:none}
+#stage header #title{max-width:34cqw}
+#stage footer{display:grid;grid-template-columns:1fr 1.5fr 1fr 1fr;gap:1.25cqw}
+#stage footer button{
+  border-radius:2.6cqw;font-weight:bold;font-size:max(14px,2.85cqw);
+  color:#fff9ec;background:#302739d9;border:1px solid #ead1cb8c
+}
+#stage footer button:is(:hover,:focus-visible){border-color:#ffe3a0}
+#stage footer :is(#play,[aria-pressed=true]){background:#ffe1a4;color:#3c2a39}
+#stage #talk{cursor:pointer}
+#examples{
+  width:min(74vw,99dvh);max-width:92vw;max-height:93dvh;padding:2.6cqw;
+  color:#fff9ec;background:#292537;border-radius:3cqw;border:1px solid #f7dea3aa
+}
+#examples::backdrop{background:#100e24b8}
+#examples .bar{color:#ffe1a8;font-size:max(16px,3cqw);padding-left:1cqw}
+#choices{display:grid;grid-template-columns:1fr 1fr;gap:1cqw}
+#choices button{min-height:max(40px,7cqw);font-size:max(14px,2.7cqw);background:#43394e;border-radius:1.5cqw;text-align:left;padding-left:2cqw}
+#choices button[aria-pressed=true]{background:#ffe1a4;color:#3c2a39}
+@container (max-width: 520px){
+  #stage #talk{height:max(56px,14cqw)}
+  #stage #talk::after{font-size:12px;line-height:24px;top:-20px}
+  #stage #mascot{top:-18px}
+  #stage #tabs button,#stage #rooms button,#stage #filters button{font-size:14px}
+  #examples{width:90vw}
+}
+@media (max-aspect-ratio:1/1){
+  #stage{width:100vw;height:100dvh;--row:max(48px,12cqw);--tap:max(42px,10cqw);--reading:max(17px,4.85cqw)}
+  #stage header{inset:4cqw 3.6cqw auto}
+  #stage header .pill{font-size:max(14px,3.7cqw);border-radius:8cqw;padding-inline:3cqw}
+  #stage header .pill svg{width:4cqw;height:4cqw}
+  #stage header #title{max-width:45cqw}
+  #stage .room{background-position:78% center}
+  #stage[data-fx] #touch{
+    --size:min(142cqw,calc(100cqh - 34cqw - var(--row)));top:auto;bottom:calc(var(--row) + 15cqw)
+  }
+  #stage #touch #thought{left:min(76%,calc(21% + 50cqw))}
+  #stage #touch[data-dream] #thought{width:26%;left:min(76%,calc(23% + 50cqw))}
+  #stage footer{bottom:max(3.6cqw,env(safe-area-inset-bottom))}
+  #stage footer button{font-size:max(14px,4cqw);border-radius:4cqw}
+  #stage #dialogue{bottom:calc(var(--row) + max(3.6cqw,env(safe-area-inset-bottom)) + 2.6cqw)}
+  #stage #talk{height:max(76px,20cqw);border-radius:5cqw;padding:1cqw 4cqw}
+  #stage #talk::after{font-size:3.6cqw;top:-5.6cqw;line-height:7cqw;padding-left:14cqw}
+  #stage #mascot{width:13cqw;top:-5cqw}
+}
+@media (max-aspect-ratio:3/5){
+  #stage #touch #thought{top:6%}
+}
