@@ -4,13 +4,15 @@
 
 # Xiaojing · 小鲸
 
-A Chinese speaking companion for dual screen Android handhelds. Your game stays on the top screen. Xiaojing watches from the lower screen, remembers the bet you made and sometimes gets more nervous than you do.
+Xiaojing is an AI game companion who speaks Chinese. Play a PSP game in PPSSPP on the top screen of your Android handheld. She watches from the lower screen, remembers the bet you made and sometimes gets more nervous than you do.
 
 **[Play ten scenes](https://sanssssssssssssssss.github.io/xiaojing/)** · [Android build](docs/android.md) · [Agent map](AGENTS.md) · [Art credits](docs/art.md)
 
 ## 🎮 Meet her in the browser
 
 Click the scene name or use the arrow keys. Try the close win, the caramel pudding and the nap. Watch the smaller Xiaojing in her thought bubble.
+
+> “You won with one HP left! I was already looking for the load button.” — Xiaojing, in the opening scene
 
 The silent demo uses scripted Chinese dialogue and a simulated speech clock. It works without an account. Open [duo/index.html](duo/index.html) directly, or run `python scripts/preview.py` in the repository and open the printed loopback URL.
 
