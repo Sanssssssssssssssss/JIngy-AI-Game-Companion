@@ -151,7 +151,11 @@ public final class GameProjection extends Service {
         final byte[] jpeg;
         final long version;
         final long captured = android.os.SystemClock.elapsedRealtime();
-        Frame(byte[] jpeg, long version) { this.jpeg=jpeg; this.version=version; }
+        final ScreenSource source;
+        Frame(byte[] jpeg,long version){this(jpeg,version,ScreenSource.game(null));}
+        Frame(byte[] jpeg,long version,ScreenSource source){
+            this.jpeg=jpeg;this.version=version;this.source=source;
+        }
     }
     static synchronized Frame frame() {
         GameProjection service = current;

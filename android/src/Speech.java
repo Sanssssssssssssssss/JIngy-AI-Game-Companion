@@ -9,6 +9,8 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
 
 final class Speech {
+    // Same Hojo preset as 104, with optional phrasing after audible pauses.
+    private static final int NEAR=109;
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private final Companion owner;
     private final PocketVoice voice;
@@ -37,6 +39,10 @@ final class Speech {
     }
     // Keep the picker responsive while a different ONNX model is loading.
     void preview(int id,int tone){
+        if(tone==NEAR){
+            say(id,"别急，我又不催你。","关心");
+            return;
+        }
         player.execute(()->{
             if(!owner.current(id))return;
             try(java.io.DataInputStream data=new java.io.DataInputStream(assets.open("speech/suxin/preview-"+tone+".bin"))){
@@ -65,7 +71,7 @@ final class Speech {
     private final android.content.res.AssetManager assets;
     private HojoVoice hojo;
     private void prepare(int tone) throws Exception{
-        if(tone==104||tone==105){
+        if(tone==104||tone==105||tone==NEAR){
             voice.releaseTts();
             if(hojo==null)hojo=new HojoVoice(assets,3);
         }else{
@@ -127,15 +133,12 @@ final class Speech {
     }
     void say(int id,String text,String mood){
         final int tone=owner.currentVoice();
-        final boolean hojoVoice=tone==104||tone==105;
+        final int preset=tone==NEAR?104:tone;
+        final boolean hojoVoice=preset==104||preset==105;
         final boolean expressive=hojoVoice && text.length()<=90;
-        final int speaker=hojoVoice&&!expressive?102:tone;
-        float color=expressive?1f:1.045f;
-        if("开心".equals(mood))color+=.025f;
-        else if("关心".equals(mood))color-=.024f;
-        else if("吐槽".equals(mood))color+=.012f;
-        final int rate=Math.round((expressive?HojoVoice.RATE:voice.sampleRate(speaker))*color);
-        VoiceCurve curve=new VoiceCurve(rate,gain(speaker),text.length()<=52&&mood!=null?mood:"",text);
+        final int speaker=hojoVoice&&!expressive?102:preset;
+        final int rate=VoiceCurve.playbackRate(expressive?HojoVoice.RATE:voice.sampleRate(speaker),expressive,mood);
+        VoiceCurve curve=new VoiceCurve(rate,gain(speaker),text.length()<=52&&mood!=null?mood:"",text,tone==NEAR);
         Utterance line=new Utterance(curve,24000*22);
         line.rate=rate;
         worker.execute(()->{
@@ -213,18 +216,19 @@ final class Speech {
                 if(!line.done||written<line.available())dropouts=track.getUnderrunCount();
                 if(last<0){
                     String cadence=line.cadence(pos);
-                    owner.post(id,()->{owner.speechMetric("tts",line.requested);owner.started(cadence);});
+                    if(id>=0)owner.post(id,()->{owner.speechMetric("tts",line.requested);owner.started(cadence);});
                 }
                 double energy=0;
                 int end=Math.min(available,pos+rate/18);
                 for(int i=pos;i<end;i++)energy+=line.pcm[i]*line.pcm[i];
                 double rms=Math.sqrt(energy/Math.max(1,end-pos));
                 int shape=rms<.007?0:rms<.045?1:rms<.11?2:3;
-                if(shape!=last){last=shape;owner.post(id,()->owner.mouth(String.valueOf(shape)));}
+                if(shape!=last){last=shape;owner.post(id,()->{if(id<0)owner.send("ackMouth",String.valueOf(shape));else owner.mouth(String.valueOf(shape));});}
                 Thread.sleep(!line.done&&written-pos<rate/7?10:42);
             }
             int gaps=dropouts;
             owner.post(id,()->{
+                if(id<0){owner.send("ackMouth","0");return;}
                 owner.playbackMetric(gaps,line.requiredLead,(line.available()-first)*1000L/rate);
                 owner.speechMetric(gaps==0?"played":"underrun",line.requested);
                 owner.send("end","");
@@ -232,7 +236,7 @@ final class Speech {
         }catch(Exception|LinkageError e){
             if(!line.failed)failMetric(id,"audio",e,line.requested);
             line.failed=true;
-            owner.post(id,()->owner.send("error","声音中断了，点台词可以重听。"));
+            if(id>=0)owner.post(id,()->owner.send("error","声音中断了，点台词可以重听。"));
         }finally{
             output=null;
             if(track!=null){try{track.pause();track.flush();}catch(IllegalStateException ignored){}track.release();}

@@ -29,6 +29,11 @@ public final class Companion {
                 pins.execute(()->diagnosticNotice(start?"已恢复自动回看。":"已暂停回看，游戏记忆仍会自动更新和压缩。"));
                 return;
             }
+            if("exportRun".equals(op)){
+                if(log.canExport())host.exportPin(TurnLog.ARCHIVE);
+                else diagnosticNotice("等最后一轮结束再导出。");
+                return;
+            }
             if("export".equals(op)){
                 if(log.known(id))host.exportPin(id);
                 else diagnosticNotice("找不到这条记录。");
@@ -38,6 +43,9 @@ public final class Companion {
             pins.execute(()->{
                 try{
                     switch(op){
+                        case "beginRun":diagnosticNotice(log.beginRun());break;
+                        case "endRun":diagnosticNotice(log.endRun());break;
+                        case "clearRuns":diagnosticNotice(log.clearRuns());break;
                         case "preview":
                             JSONObject text=log.preview(id,"saved".equals(label));
                             if(text==null){diagnosticNotice("没找到这轮原文。");break;}
@@ -57,7 +65,7 @@ public final class Companion {
         pins.execute(()->{
             try(java.io.OutputStream out=open.call()){log.export(id,out);}
             catch(Exception e){diagnosticNotice("没能导出这条记录。");return;}
-            diagnosticNotice("已导出这一条。");
+            diagnosticNotice(TurnLog.ARCHIVE.equals(id)?"已导出长测记录。":"已导出这一条。");
         });
     }
     void diagnosticNotice(String text){
@@ -188,6 +196,7 @@ public final class Companion {
         main.postDelayed(watchTick,900);
     }
     void send(String type,String text){
+        if("error".equals(type)||"pageChanged".equals(type))endAck();
         if(row!=null)switch(type){
             case "error":finish(row.shown>=0?"声音中断":"出错");break;
             case "quiet":finish("未听清");break;
@@ -201,7 +210,26 @@ public final class Companion {
     void post(int id,Runnable action){
         main.post(()->{if(current(id)&&host.active())action.run();});
     }
-    boolean current(int id){return id==turn;}
+    // A short acknowledgement has no delivery receipt or dialogue entry.
+    private volatile int acknowledgement;
+    private long lastAck;
+    boolean current(int id){return id==turn||id<0&&id==acknowledgement&&~id==turn;}
+    @JavascriptInterface public void acknowledge(int request){
+        main.post(()->{
+            long now=SystemClock.elapsedRealtime();
+            if(!host.active()||request!=client||!answering||!manual||guideJob!=null||currentVolume()==0
+                ||lastAck!=0&&now-lastAck<60_000)return;
+            lastAck=now;
+            acknowledgement=~turn;
+            speech.say(acknowledgement,frameTurn?"让我瞅瞅。":"嗯，我想想。","思考");
+        });
+    }
+    @JavascriptInterface public void stopAck(int request){
+        main.post(()->{if(request==client)endAck();});
+    }
+    private void endAck(){
+        if(acknowledgement!=0){acknowledgement=0;speech.stop();}
+    }
     void started(String track){
         if(row!=null)row.mark("已起声");
         if(trace!=null&&trace.audio<0){
@@ -213,10 +241,11 @@ public final class Companion {
     private void result(String value){result(value,null);}
     private void result(String value,Runnable shown){result(value,shown,false);}
     private void result(String value,Runnable shown,boolean reading){
+        endAck();
         int split=value.indexOf('|');
         if(split<0){send("error","这次没收到回话。");return;}
         TurnLog.Row offered=row;
-        if(offered!=null){offered.reply(value.substring(split+1));offered.mark("待显示");}
+        if(offered!=null){offered.reply(value.substring(split+1),value.substring(0,split));offered.mark("待显示");}
         onDisplay=()->{
             if(offered!=null)offered.mark("已显示");
             if(shown!=null)shown.run();
@@ -232,6 +261,7 @@ public final class Companion {
             if(request!=client||ticket!=receipt||onDisplay==null||!host.active())return;
             if(row!=null)row.delivery(muted,byAudio);
             Runnable action=onDisplay;onDisplay=null;action.run();
+            if(row!=null)row.confirmed();
         });
     }
     private void forgetPending(){
@@ -240,6 +270,7 @@ public final class Companion {
         trace=null;
     }
     private void abort(){
+        acknowledgement=0;
         releaseRow("已打断");
         main.removeCallbacks(watchdog);
         turn++;answering=false;forgetPending();host.cancelMic();
@@ -250,6 +281,7 @@ public final class Companion {
         main.post(()->{if(request==client&&row!=null)row.cut();});
     }
     @JavascriptInterface public void cancel(int request){main.post(()->{abort();client=request;});}
+    @JavascriptInterface public String games(){return mind.games();}
     @JavascriptInterface public String sessions(String title){return mind.sessions(title);}
     @JavascriptInterface public void quoteLine(String title,String run,long id,String prefix){
         mind.quoteLine(title,run,id,prefix);
@@ -270,13 +302,14 @@ public final class Companion {
             mind.session(title,op,id);
             String status="new".equals(op)?"另开了一局。":"resume".equals(op)?"接着上回玩。":
                 "delete".equals(op)?"这条记录删掉了。":"这款游戏的记录清空了。";
-            host.js("window.whaleReceive?.({type:'session',text:"+JSONObject.quote(status)+"})");
+            host.js("window.whaleReceive?.({type:'session',title:"+JSONObject.quote(title)+",op:"+JSONObject.quote(op)
+                +",id:"+JSONObject.quote(id==null?"":id)+",text:"+JSONObject.quote(status)+"})");
         });
     }
     @JavascriptInterface public void notebook(String title){
         main.post(()->{if(host.active()){book.edit(host,title);}});
     }
-    private static boolean knownVoice(int id){return id==102 || (id>=104 && id<=108);}
+    private static boolean knownVoice(int id){return id==102 || (id>=104 && id<=109);}
     @JavascriptInterface public void voice(int id){
         if(!knownVoice(id))return;
         host.getSharedPreferences("voice",0).edit().putInt("speaker",id).apply();
@@ -311,6 +344,7 @@ public final class Companion {
         },answer->{
             if(!current(id)||!host.active())return;
             guideJob=null;
+            if(answer!=null&&row!=null)row.reply(answer.line,answer.found?"讲解":"思考");
             finish(answer==null?"已取消":answer.found?"已找到":"未找到");
             if(answer==null){send("guideCancel","");return;}
             guideSource=answer;
@@ -452,6 +486,8 @@ public final class Companion {
                 if(needsFrame&&!aside && frame==null && current(id) && GameReader.canRetry()){
                     frame=Recorder.capture(host);
                 }
+                String other=mismatch(frame,title);
+                if(!other.isEmpty()){post(id,()->suggestGame(other));return;}
                 byte[] jpg=Recorder.image(host,frame,needsFrame);
                 long version=frame==null?-1:frame.version;
                 if(!current(id))return;
@@ -650,7 +686,13 @@ public final class Companion {
     }
 
     void playbackMetric(int gaps,long lead,long duration){
-        if(row!=null)row.playback(gaps);
+        if(row!=null){
+            TurnLog.Row played=row;
+            played.playback(gaps);
+            if(onDisplay!=null)main.postDelayed(()->{
+                if(row==played&&onDisplay!=null){onDisplay=null;played.finish("播放完成，未确认");session.finish(null);}
+            },2500);
+        }
         metric("audio_"+gaps+"_"+duration,lead,false,gaps==0);
     }
     void speechMetric(String kind,long start){metric(kind,SystemClock.elapsedRealtime()-start,false,kind.equals("tts"));}
@@ -699,6 +741,21 @@ public final class Companion {
     private boolean canSample(boolean duo){
         return watching && !sampling && guideJob==null && (!answering || duo && !awaitingFrame);
     }
+    // Match only metadata from the allowed foreground window against known games.
+    // Never submit a frame from a positively identified different title to this session.
+    private String mismatch(GameProjection.Frame frame,String selected){
+        if(frame==null||frame.source.window.isEmpty())return "";
+        java.util.ArrayList<String> titles=new java.util.ArrayList<>();
+        try{
+            org.json.JSONArray names=new org.json.JSONArray(mind.games());
+            for(int i=0;i<names.length();i++)titles.add(names.optString(i));
+        }catch(org.json.JSONException ignored){return "";}
+        return frame.source.otherGame(selected,titles);
+    }
+    private void suggestGame(String title){
+        stop();
+        send("suggestGame",title);
+    }
     private void sampleWindow(){
         long revision=watching?Recorder.revision(host):-1;
         if(revision<0){if(watching)clearFrames();return;}
@@ -725,6 +782,8 @@ public final class Companion {
                 main.post(()->{
                     sampling=false;
                     if(!current(id)||session!=cadence||!watching||!host.active()||guideJob!=null)return;
+                    String other=mismatch(frame,game);
+                    if(!other.isEmpty()){suggestGame(other);return;}
                     if(key==null){
                         boolean lost=revision!=Recorder.revision(host);
                         // A transient screenshot failure is distinct from a missing window.

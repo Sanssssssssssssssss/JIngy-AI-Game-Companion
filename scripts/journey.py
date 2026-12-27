@@ -1,0 +1,151 @@
+"""Measure local Android long runs or a desktop frozen campaign. No HTTP or extraction."""
+import argparse
+from collections import Counter, defaultdict
+import hashlib
+from io import BytesIO
+import json
+from math import ceil
+from pathlib import Path
+from zipfile import ZipFile
+
+
+def packed(z, name, limit):
+    entry = z.getinfo(name)
+    if entry.file_size > limit or entry.is_dir():
+        raise ValueError("invalid record size")
+    return z.read(entry)
+
+
+def current_frame(request):
+    # The previous frame precedes the current one on comparison turns.
+    if not request:
+        return ""
+    parts=request["messages"][-1].get("content")
+    if isinstance(parts,list):
+        for part in reversed(parts):
+            if isinstance(part,dict) and part.get("type")=="image_url":
+                return hashlib.sha256(part["image_url"]["url"].encode()).hexdigest()
+    return ""
+
+
+def mobile(source):
+    # The exported file contains the same individual ZIPs as the pin viewer.
+    with ZipFile(source) as outer:
+        for item in outer.infolist():
+            if item.file_size > 8*1024*1024:
+                raise ValueError("oversized turn")
+            with ZipFile(BytesIO(outer.read(item))) as z:
+                meta = json.loads(packed(z, "meta.json", 16384))
+                if item.filename != meta["id"]+".zip" or not meta["journey"]:
+                    raise ValueError("record identity mismatch")
+                turn = json.loads(packed(z, "turn.json", 262144)) if meta["preview"] else {}
+                request = json.loads(packed(z, "request.json", 6*1024*1024)) if meta["full"] else None
+                if request is not None and not request.get("messages"):
+                    raise ValueError("missing model input")
+                if meta["hasAnswer"]:
+                    json.loads(packed(z, "answer.json", 524288))
+                yield dict(id=meta["id"], run=meta["journey"], index=meta["sequence"]-1,
+                           game=turn.get("game",""), question=turn.get("question",""),
+                           auto=meta["kind"]=="旁观", line=turn.get("answer",""),mood=turn.get("mood",""),
+                           frameHash=current_frame(request),byAudio=meta.get("byAudio",False),
+                           folds=meta.get("folds",-1),muted=meta.get("muted",False),
+                           status=meta["stage"], route=meta["route"], frames=meta["frames"],
+                           delivered=meta["shown"]>=0, audible=meta["audio"]>=0,
+                           audio=meta["audio"], shown=meta["shown"], ms=meta["received"],
+                           gaps=meta["gaps"], remembered=meta["remembered"],
+                           full=meta["full"], omitted=meta["omitted"], kind=meta["kind"])
+
+
+def desktop(source):
+    prior = {}
+    for raw in (source/"plan.jsonl").read_text("utf8").splitlines():
+        plan = json.loads(raw)
+        key = plan["id"]
+        directory = (source/"events"/key).resolve()
+        if directory.parent != (source/"events").resolve():
+            raise ValueError("invalid event id")
+        def read(name):
+            return json.loads((directory/(name+".json")).read_text("utf8"))
+        v = read("event")
+        if any(v.get(f)!=plan[f] for f in ("id","index","question","game")):
+            raise ValueError(key+" scope mismatch")
+        request, response = read("request"),read("response")
+        if not request.get("messages") or v["ms"]!=response["ms"]:
+            raise ValueError(key+" incomplete trace")
+        run = v["game"]
+        before,after = read("before"),read("after")
+        if v["index"] and prior[run]!=before:
+            raise ValueError(key+" discontinuous checkpoint")
+        prior[run]=after
+        yield dict(**v, run=run, status=v["state"], full=True, delivered=v["state"]=="delivered",
+                   frameHash=current_frame(request))
+
+
+def distribution(values):
+    a=sorted(x for x in values if x>=0)
+    return dict(n=len(a),p50=(a[(len(a)-1)//2]+a[len(a)//2])/2,p95=a[ceil(len(a)*.95)-1],max=a[-1]) if a else None
+
+
+def analyze(rows):
+    runs=defaultdict(list)
+    for r in rows:
+        runs[r["run"]].append(r)
+    if not runs:
+        raise ValueError("no turns")
+    if len({r["id"] for r in rows})!=len(rows):
+        raise ValueError("duplicate id")
+    for group in runs.values():
+        group.sort(key=lambda r:r["index"])
+        if [v["index"] for v in group]!=list(range(len(group))):
+            raise ValueError("lost or duplicate turn")
+    guide=[r for r in rows if r.get("route")=="搜索"]
+    controls={"等玩家开口","主动安静","已取消","主动取消","起声前取消"}
+    asks=[r for r in rows if not r["auto"] and r.get("kind","提问") in ("提问","重试")
+          and r.get("route")!="搜索" and r["status"] not in controls]
+    pairs=[(a["frameHash"],b["frameHash"]) for vals in runs.values() for a,b in zip(vals,vals[1:])
+           if a.get("frameHash") and b.get("frameHash") and a["game"] and a["game"]==b["game"]]
+    def first(r):
+        if not r["delivered"]:
+            return -1
+        return min((t for t in (r.get("shown",r["ms"]),r.get("audio",-1)) if t>=0),default=-1)
+    auto=[r for r in rows if r["auto"]]
+    flagged=[r["id"] for r in rows if r.get("remembered") and not r["delivered"]]
+    return dict(turns=len(rows),runs=len(runs),games=len({r["game"] for r in rows if r["game"]}),
+                requests=sum(r["full"] for r in rows),tokens=sum(r.get("tokens",0) for r in rows) or None,
+                direct=len(asks),delivered=sum(r["delivered"] for r in asks),
+                guides=Counter(r["status"] for r in guide),excludedControls=Counter(
+                    r["status"] for r in rows if r["status"] in controls and r.get("route")!="搜索" and not r["auto"]),
+                omitted=Counter(r["omitted"] for r in rows if r.get("omitted")),
+                maxFolds=max((r["folds"] for r in rows if r.get("folds",-1)>=0),default=None),
+                ambient=len(auto),interruptions=sum(r["delivered"] for r in auto),
+                unconfirmedMemory=flagged,statuses=Counter(r["status"] for r in rows),
+                dropouts=sum(r.get("gaps",-1)>0 for r in rows),
+                requestMs=distribution(r["ms"] for r in rows),
+                directMissed10s=[r["id"] for r in asks if not 0<=first(r)<=10000],
+                firstResponseMs=distribution(first(r) for r in asks),
+                subtitleMs=distribution(r.get("shown",-1) for r in asks if not r.get("byAudio")),
+                voiceMs=distribution(r.get("audio",-1) for r in asks),
+                imagePairs=len(pairs),repeatedImages=sum(a==b for a,b in pairs) if pairs else None)
+
+
+def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("source",type=Path)
+    parser.add_argument("--replay",type=Path,help="Local file for tests/performance.cjs. Contains private dialogue.")
+    args=parser.parse_args()
+    rows=list(mobile(args.source) if args.source.is_file() else desktop(args.source))
+    stats=analyze(rows)
+    print(json.dumps(stats,ensure_ascii=False,indent=2))
+    if args.replay:
+        with args.replay.open("x",encoding="utf8") as output:
+            for r in rows:
+                if r["delivered"] and r.get("line"):
+                    event={k:r.get(k) for k in ("line","question","auto")}
+                    event["mood"]=r.get("mood") or "倾听"
+                    print(json.dumps(event,ensure_ascii=False),file=output)
+    if stats["unconfirmedMemory"]:
+        raise SystemExit(1)
+
+
+if __name__=="__main__":
+    main()

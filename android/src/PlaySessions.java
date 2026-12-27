@@ -92,16 +92,18 @@ final class PlaySessions {
         JSONArray screen=excerpts(input.optJSONArray("screen"),5,64);
         JSONArray facts=excerpts(input.optJSONArray("facts"),2,36);
         JSONArray clues=excerpts(input.optJSONArray("clues"),2,64);
+        JSONArray moves=excerpts(input.optJSONArray("moves"),2,36);
         JSONArray turns=history(input.optJSONArray("turns"));
         int folds=input.optInt("folds",0);
         String goal=safe(input.opt("goal"),36);
         String player=safe(input.opt("player"),40);
         String correction=safe(input.opt("correction"),24);
         String team=safe(input.opt("team"),12),stake=safe(input.opt("stake"),32);
-        if(folds<=0&&screen.length()+facts.length()+clues.length()+turns.length()==0 && player.isEmpty()
+        if(folds<=0&&screen.length()+facts.length()+clues.length()+moves.length()+turns.length()==0 && player.isEmpty()
                 && correction.isEmpty() && team.isEmpty() && stake.isEmpty() && goal.isEmpty())return null;
         JSONObject result=new JSONObject().put("screen",screen).put("facts",facts).put("player",player);
         if(clues.length()>0)result.put("clues",clues);
+        if(moves.length()>0)result.put("moves",moves);
         if(turns.length()>0)result.put("turns",turns);
         if(folds>0)result.put("folds",folds);
         if(!goal.isEmpty())result.put("goal",goal);
@@ -114,7 +116,7 @@ final class PlaySessions {
     private static String label(JSONObject summary){
         if(summary==null)return "刚开始";
         if(summary.has("goal"))return cut(summary.optString("goal",""),18);
-        for(String field:new String[]{"screen","facts"}){
+        for(String field:new String[]{"screen","facts","moves"}){
             JSONArray a=summary.optJSONArray(field);
             if(a!=null && a.length()>0)return cut(a.optString(a.length()-1),18);
         }
@@ -133,11 +135,29 @@ final class PlaySessions {
         JSONObject row=rows.optJSONObject(0);
         return row!=null && row.optBoolean("active")?row.optString("id"):"";
     }
-    private void write(String k,JSONArray rows){
+    // Existing saves used irreversible game keys. Learn the display name on
+    // the next visit instead of guessing titles from the game's dialogue.
+    private static String displayName(String title){
+        String name=title.trim();
+        return name.equals(safe(name,96))?name:"";
+    }
+    String games(){
+        synchronized(LOCK){
+            JSONArray order=rows("order"),names=new JSONArray();
+            for(int i=order.length()-1;i>=0;i--){
+                String k=order.optString(i);
+                String name=prefs.getString("title/"+k,"");
+                if(!name.isEmpty()&&k.equals(key(name)))names.put(name);
+            }
+            return names.toString();
+        }
+    }
+    private void write(String title,JSONArray rows){
+        String k=key(title);
         SharedPreferences.Editor edit=prefs.edit();
         JSONArray order=rows("order");
         for(int i=order.length()-1;i>=0;i--)if(k.equals(order.optString(i)))order.remove(i);
-        if(rows.length()==0)edit.remove(k);
+        if(rows.length()==0)edit.remove(k).remove("title/"+k);
         else{
             if(rows.length()>RUNS){
                 JSONObject oldest=rows.optJSONObject(RUNS);
@@ -145,11 +165,13 @@ final class PlaySessions {
                 rows.remove(RUNS);
             }
             edit.putString(k,rows.toString());
+            String name=displayName(title);
+            if(!name.isEmpty())edit.putString("title/"+k,name);
             order.put(k);
         }
         while(order.length()>GAMES){
             Object name=order.remove(0);
-            if(name instanceof String){prune((String)name,"");edit.remove((String)name);}
+            if(name instanceof String){prune((String)name,"");edit.remove((String)name).remove("title/"+name);}
         }
         edit.putString("order",order.toString()).apply();
     }
@@ -159,7 +181,11 @@ final class PlaySessions {
             String k=key(title);
             if(k.isEmpty())return "";
             String id=active(rows(k));
-            if(!id.isEmpty())return id;
+            if(!id.isEmpty()){
+                if(prefs.getString("title/"+k,"").isEmpty()&&!displayName(title).isEmpty())
+                    prefs.edit().putString("title/"+k,displayName(title)).apply();
+                return id;
+            }
             action(title,"new","");
             return active(rows(k));
         }
@@ -190,14 +216,39 @@ final class PlaySessions {
                     // A later ineligible turn retires the old replay. Keep unrelated summary fields.
                     JSONObject old=runs.getJSONObject(0).optJSONObject("summary");
                     if(old==null||!old.has("turns")||!new JSONObject(summary).has("turns"))return;
-                    old.remove("turns");write(k,runs);return;
+                    old.remove("turns");write(title,runs);return;
                 }
                 long now=System.currentTimeMillis();
                 data.put("savedAt",now);
                 runs.getJSONObject(0).put("summary",data).put("time",now);
-                write(k,runs);
+                write(title,runs);
             }catch(JSONException bad){ /* An incomplete snapshot never replaces a checkpoint. */ }
         }
+    }
+    // Preview only the chosen run's stored excerpts. The long-term notebook
+    // is deliberately separate and opened through its own native editor.
+    private static JSONObject preview(JSONObject data)throws JSONException{
+        JSONObject out=new JSONObject();
+        if(data==null)return out;
+        JSONArray story=excerpts(data.optJSONArray("clues"),2,64);
+        if(story.length()>0)out.put("剧情",story);
+        else {
+            JSONArray last=excerpts(data.optJSONArray("screen"),1,64);
+            if(last.length()>0)out.put("上屏",last);
+        }
+        JSONArray progress=excerpts(data.optJSONArray("facts"),2,36);
+        String goal=safe(data.opt("goal"),36);
+        if(!goal.isEmpty())progress.put(goal);
+        if(progress.length()>0)out.put("进度",progress);
+        JSONArray moves=excerpts(data.optJSONArray("moves"),2,36);
+        if(moves.length()>0)out.put("打法",moves);
+        JSONArray shared=new JSONArray();
+        for(String key:new String[]{"team","player","stake"}){
+            String line=safe(data.opt(key),40);
+            if(!line.isEmpty())shared.put(line);
+        }
+        if(shared.length()>0)out.put("约定",shared);
+        return out;
     }
     String list(String title){
         synchronized(LOCK){
@@ -206,7 +257,8 @@ final class PlaySessions {
                 for(int i=0;i<runs.length();i++){
                     JSONObject row=runs.getJSONObject(i);
                     result.put(new JSONObject().put("id",row.getString("id")).put("time",row.getLong("time"))
-                        .put("label",label(row.optJSONObject("summary"))).put("active",row.optBoolean("active")));
+                        .put("label",label(row.optJSONObject("summary"))).put("active",row.optBoolean("active"))
+                        .put("memory",preview(row.optJSONObject("summary"))));
                 }
             }catch(JSONException bad){return "[]";}
             return result.toString();
@@ -216,7 +268,7 @@ final class PlaySessions {
         synchronized(LOCK){
             String k=key(title);
             if(k.isEmpty())return;
-            if("clear".equals(op)){prune(k,"");write(k,new JSONArray());return;}
+            if("clear".equals(op)){prune(k,"");write(title,new JSONArray());return;}
             JSONArray runs=rows(k);
             try{
                 JSONObject row;
@@ -227,11 +279,11 @@ final class PlaySessions {
                     while(i<runs.length() && !runs.getJSONObject(i).getString("id").equals(id))i++;
                     if(i==runs.length())return;
                     row=(JSONObject)runs.remove(i);
-                    if("delete".equals(op)){prune(k,id);write(k,runs);return;}
+                    if("delete".equals(op)){prune(k,id);write(title,runs);return;}
                 }
                 JSONArray next=new JSONArray().put(row.put("active",true).put("time",System.currentTimeMillis()));
                 for(int i=0;i<runs.length();i++)next.put(runs.getJSONObject(i).put("active",false));
-                write(k,next);
+                write(title,next);
             }catch(JSONException bad){ /* Leave unrelated games intact. */ }
         }
     }

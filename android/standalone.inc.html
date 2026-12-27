@@ -130,7 +130,20 @@
 #sheet #records .entry{border-top:1px solid #e5cfb6;padding-top:1cqw}
 #records .entry div{flex:1;min-width:0}
 #records .entry span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#sheet #records .entry button{flex:none;min-width:12cqw;min-height:42px}
+#sheet #records .entry button:not(.summary){flex:none;min-width:12cqw;min-height:42px}
+#sheet #gameList{display:flex;gap:1.3cqw;overflow:auto;touch-action:pan-x;scrollbar-width:thin}
+#sheet #gameList button{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:none;max-width:46cqw}
+#sheet #gameList [aria-pressed=true]{background:#38476c;color:#fff9eb}
+#sheet #gameBar #pickGame{flex:none;min-width:17cqw}
+#sheet #records .summary{min-width:0;flex:1;text-align:left;padding:.8cqw;color:#3c3452;background:transparent}
+#sheet #records .summary small{display:block;margin:0 0 .3cqw}
+#sheet #records .summary[aria-expanded=true] small:after{content:" ﹀"}
+#sheet #records .summary[aria-expanded=false] small:after{content:" 〉"}
+#sheet #records .memories{padding:1.3cqw 2.4cqw;background:#f8ebd6;border-radius:2cqw;font-size:max(15px,2.9cqw)}
+#sheet #records .memories p{display:flex;gap:2cqw;margin:.8cqw 0;line-height:1.5}
+#sheet #records .memories b{flex:none;color:#7b4226}
+#sheet #records #recordActions button{min-width:0;padding-inline:1cqw}
+#sheet #records #clearRuns{margin:2cqw auto 0;background:transparent;font-size:max(14px,2.6cqw)}
 #sheet #records .danger{color:#953d35;background:#f9dfcb}
 #sheet #records [data-active] small{color:#324d80;font-weight:700}
 #sheet #records button:disabled{opacity:.6}
@@ -141,6 +154,7 @@
 #volumeRead{min-width:8cqw;text-align:right;font-variant-numeric:tabular-nums}
 #sheet #tones{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1.45cqw}
 #sheet #tones button{min-height:max(54px,10.5cqw);font-size:3.2cqw;padding:.8cqw}
+#sheet #tones [data-id="109"]{grid-column:1/-1}
 #sheet #tones button[data-playing]{box-shadow:inset 0 0 0 .48cqw #eba161}
 #sheet #backVoice{color:#374766;background:transparent;padding:0;width:44px;height:44px}
 #sheet #backVoice svg{width:4cqw;height:4cqw;min-width:22px;min-height:22px}
@@ -286,6 +300,9 @@
    <div class="row">
     <button id="recentTurns">最近</button><button id="savedTurns">已标记</button><button id="captureTurn">暂停记录</button>
    </div>
+   <div id="longRun" class="row" hidden>
+    <button id="runRecord">开始长测</button><button id="runExport">导出</button><button id="runClear">清空长测</button>
+   </div>
    <div id="turnCard" class="row">
     <button id="newerTurn" aria-label="较新的一轮">‹</button>
     <div id="turnInfo"><div id="turnTitle"></div><small id="turnState"></small><small id="turnTiming"></small></div>
@@ -313,9 +330,11 @@
   </div>
  </section>
  <section id="records" hidden>
+  <div id="gameBar" class="row"><div id="gameList" aria-label="最近玩的游戏" role="group"></div><button id="pickGame">换游戏</button></div>
   <small id="recordNote" role="status"></small>
-  <div id="recordActions" class="row"><button class="primary" id="newRun">另开一局</button><button class="danger" id="clearRuns">清空本游戏</button></div>
+  <div id="recordActions" class="row"><button class="primary" id="newRun">另开一局</button><button id="recordLog">本局对白</button><button id="longJokes">跨局小本子</button></div>
   <div id="recordList"></div>
+  <button class="danger" id="clearRuns">清空本游戏的记录</button>
   <div id="confirmRun" hidden>
    <p id="confirmText"></p>
    <div class="row"><button id="keepRun">取消</button><button class="danger" id="removeRun"></button></div>
@@ -323,6 +342,7 @@
  </section>
  <section id="sound" hidden>
   <div id="tones" class="row">
+   <button data-id="109">贴耳</button>
    <button data-id="104">灵动</button>
    <button data-id="105">清音</button>
    <button data-id="102">轻快</button>
@@ -409,7 +429,7 @@ function write(line,label="聊两句"){
 }
 function updateTitle(){
   el("title").textContent=current;
-  el("game").setAttribute("aria-label","更换游戏，当前"+current);
+  el("game").setAttribute("aria-label","切换游戏和游玩记录，当前"+current);
   document.title="小鲸 · "+current;
 }
 let recordingAt=0,rid=Date.now()%1000000000,pendingText="",retryText="",beforeMic="",turnTimer,progressTimer;
@@ -483,7 +503,7 @@ function completeMic(text,verified){
   clearWait();resetMic();
   showDictation(keep?raw:final,other,!!keep||!verified);
 }
-const slowNotice="还在等回复，想换话题就点话筒。";
+const slowNotice="可以接着打字，或按话筒换一句。";
 const busyNotice="服务繁忙，原话已保留。";
 const sendButton=el("ask").querySelector("button[type=submit]");
 let failedQuestion="",retryAt=0,retryTimer,reviewFirst=false;
@@ -512,22 +532,25 @@ function saveEdit(){
     localStorage.setItem(editKey,raw);expireEdit(raw,editTTL);
   }catch{} // Storage disabled or full. Keep typing in memory.
 }
-// Park only validated drafts when switching games. Keep the original expiry.
+// Pair a parked draft with one run, including its original expiry.
 const parkedKey="whale.edit.parked";
 let parkedTimer;
-function parked(outgoing="",take=""){
+function parked(outgoing="",take="",remove=null){
   try{
     clearTimeout(parkedTimer);
-    const now=Date.now(), byGame=new Map();
+    const now=Date.now(), byRun=new Map();
     const rows=JSON.parse(localStorage.getItem(parkedKey)||"[]");
     if(outgoing)rows.push(outgoing);
     for(const raw of rows){
       const d=JSON.parse(raw);
-      if(d.at<=now&&now-d.at<editTTL&&safeEdit(d.game)&&(safeEdit(d.text)||safeEdit(d.missed)))byGame.set(d.game,raw);
+      if(remove&&d.game===current&&(remove.op==="clear"||remove.op==="delete"&&remove.id===d.run))continue;
+      if(typeof d.run==="string"&&d.at<=now&&now-d.at<editTTL&&safeEdit(d.game)&&(safeEdit(d.text)||safeEdit(d.missed)))
+        byRun.set(JSON.stringify([d.game,d.run]),raw);
     }
-    const selected=byGame.get(take);
-    byGame.delete(take);
-    const keep=[...byGame.values()].slice(-4);
+    const key=take&&JSON.stringify([take,activeRun()]);
+    const selected=byRun.get(key);
+    byRun.delete(key);
+    const keep=[...byRun.values()].slice(-5);
     if(keep.length){
       localStorage.setItem(parkedKey,JSON.stringify(keep));
       parkedTimer=setTimeout(()=>parked(),Math.max(1,Math.min(...keep.map(r=>JSON.parse(r).at))+editTTL-now));
@@ -579,6 +602,7 @@ function saveRetry(text="",seconds=0,review=false){
   refreshRetry();
 }
 function clearWait(){
+  if(waiting)portrait.dataset.mouth="0";
   quickTicket=null;
   clearTimeout(turnTimer);clearTimeout(progressTimer);
   delete stage.dataset.service;
@@ -673,7 +697,9 @@ function startWait(text){
   progressTimer=setTimeout(()=>{
     if(!waiting)return;
     hint(slowNotice);
-  },3800);
+    if(text&&!pressed(mute)&&!document.hidden&&!sheet.open&&!closet.open&&!words.value&&
+       !/读|念|安静|别说|别出声|别打扰/.test(text))bridge?.acknowledge?.(rid);
+  },5400);
   turnTimer=setTimeout(()=>{if(waiting)fail("没收到回话，原话给你留着呢。")},16700);
   direct("wait");
   if(text)direct("react",{question:text});
@@ -749,9 +775,13 @@ window.whaleReceive=m=>{
   if(m.rid!=null&&m.rid!==rid)return;
   if(m.type==="session"){
     if(!changingRun)return;
+    const change=changingRun;
+    if(m.title!=null&&(m.title!==current||m.op!==change.op||m.id!==change.id))return;
     finishRunChange();
-    last=null;
-    if(editRun==null||editRun!==activeRun()){saveRetry();editRun=undefined;fill("")}
+    last=null;pendingQuote=null;
+    const switched=editRun==null||editRun!==activeRun();
+    try{parked(switched?localStorage.getItem(editKey):"","",change)}catch{}
+    if(switched){saveRetry();editRun=undefined;fill("");restoreEdit();syncSend()}
     sheet.close();write(m.text||"游玩记录已更新。");
     return;
   }
@@ -767,6 +797,12 @@ window.whaleReceive=m=>{
   // An earlier refusal or sensitive fragment still counts if an ASR pass drops it.
   if(handsFree&&(m.type==="partial"||m.type==="candidate")&&m.text&&needsReview(m.text))handsFree=false;
   switch(m.type){
+    case "suggestGame":
+      if(waiting)fail("上屏换游戏了，刚才那句先留着。");
+      suggestedGame=m.text;
+      hint("上屏像是「"+m.text+"」，点左上角确认。");
+      if(sheet.open&&!el("records").hidden)showRuns();
+      break;
     case "quietMode":
       if(waiting){finish();write(m.text,"聊两句");pendingText=retryText="";saveEdit()}
       break;
@@ -777,6 +813,9 @@ window.whaleReceive=m=>{
         const receipt=pendingDelivery={id:rid,line:last,ticket:m.ticket,muted:pressed(mute),covered:sheet.open||closet.open};
         requestAnimationFrame(()=>{if(pendingDelivery===receipt)confirmDelivery()});
       }
+      break;
+    case "ackMouth":
+      if(waiting&&!pressed(mute)&&/^[0-3]$/.test(m.text))portrait.dataset.mouth=reduced.matches||document.hidden||sheet.open||closet.open?"0":m.text;
       break;
     case "pcm":
       if(speaking&&!pressed(mute)){
@@ -936,7 +975,7 @@ sheet.onclick=e=>{
 el("rehearsal").onclick=()=>{sheet.close();interrupt()};
 el("notebook").onclick=()=>{sheet.close();bridge.notebook(current)};
 el("guide").onclick=()=>{
-  if(waiting){hint("等这一句说完再查吧。");return}
+  if(waiting&&pendingText)saveRetry(pendingText,0,true);
   sheet.close();interrupt();last=null;bridge.guide(current);
 };
 function retrySaved(){
@@ -1163,6 +1202,11 @@ const turns=(()=>{
       el("cancelTurn").onclick=()=>refresh(scope,id);
       return;
     }
+    el("longRun").hidden=state.archived==null;
+    el("runRecord").textContent=state.recording?"结束长测":"开始长测";
+    el("runRecord").disabled=!state.ready||!state.enabled;
+    el("runExport").textContent="导出 "+(state.archived||0)+" 轮";
+    el("runExport").disabled=el("runClear").disabled=!!(state.recording||state.runPending||!state.archived);
     capture.toggleAttribute("data-on",state.enabled);
     capture.textContent=state.enabled?"暂停记录":"继续记录";
     el("sTitle").textContent=state.enabled?"图文回看 · 自动记录中":"图文回看 · 已暂停";
@@ -1200,11 +1244,11 @@ const turns=(()=>{
     catch{receive({text:"操作没成功，再试一次。"})}
   }
   function askFirst(action,text,button){
-    const id=action==="stop"?"":row.id;
+    const id=action==="stop"||/Run/.test(action)?"":row.id;
     browser.hidden=true;confirm.hidden=false;
     el("turnWarning").textContent=text;
     const ok=el("acceptTurn");
-    ok.hidden=false;ok.className=action==="export"?"primary":"danger";ok.textContent=button;
+    ok.hidden=false;ok.className=/^(export|begin)/.test(action)?"primary":"danger";ok.textContent=button;
     ok.onclick=()=>run(action,id);
     el("cancelTurn").textContent="取消";
     el("cancelTurn").onclick=()=>refresh(tab,row?.id);
@@ -1234,8 +1278,12 @@ const turns=(()=>{
   el("hidePreview").onclick=()=>refresh(tab,row.id);
   el("freezeTurn").onclick=()=>save();
   for(const tag of tags)tag.onclick=()=>save(tag.dataset.tag);
+  el("runRecord").onclick=()=>state.recording?run("endRun"):askFirst("beginRun",
+    "从下一轮开始，所有游戏的完整请求、画面和回复将留在本机，直到结束或退出。导出后可单独清空。","开始长测");
+  el("runExport").onclick=()=>askFirst("exportRun","含各次长测的原始画面和对话，请存到可信的本机位置。","选择位置");
+  el("runClear").onclick=()=>askFirst("clearRuns","删除本机所有长测副本？游戏记忆和普通回看会保留。","清空长测");
   capture.onclick=()=>state.enabled?askFirst("stop",
-    "暂停图文会清除最近 8 轮里未标记的图文副本，保留耗时和状态。本局对白和标记仍会保存，游戏记忆仍会更新和压缩。","清除并暂停"):run("start");
+    "暂停图文会结束长测，保留已有长测副本，并清除最近 8 轮里未标记的图文副本，保留耗时和状态。本局对白和标记仍会保存，游戏记忆仍会更新和压缩。","清除并暂停"):run("start");
   el("deleteTurn").onclick=()=>askFirst("delete","删除这份标记和对应的回看原文、画面？删除后无法恢复。","删除");
   el("exportTurn").onclick=()=>askFirst("export",row.full||row.preview?
     "这份记录可能含私密对话和游戏画面。请在下一步选择可信的本机位置。":"导出这份耗时和状态记录。请在下一步选择本机位置。","选择保存位置");
@@ -1249,7 +1297,7 @@ let changingRun=null;
 const runNote=el("recordNote"),runList=el("recordList");
 sheet.addEventListener("cancel",event=>{if(changingRun)event.preventDefault()});
 function finishRunChange(error){
-  clearTimeout(changingRun);changingRun=null;
+  clearTimeout(changingRun?.timer);changingRun=null;
   el("records").inert=el("backVoice").disabled=el("fold").disabled=false;
   if(error){showRuns();runNote.textContent=error}
 }
@@ -1259,32 +1307,47 @@ function changeRun(op,id=""){
   interrupt();
   el("records").inert=el("backVoice").disabled=el("fold").disabled=true;
   runNote.textContent="正在更新游玩记录…";
-  changingRun=setTimeout(()=>finishRunChange("没收到确认，请核对记录。"),8000);
+  changingRun={op,id,timer:setTimeout(()=>finishRunChange("没收到确认，请核对记录。"),8000)};
   try{bridge.session(current,op,id)}catch{finishRunChange("没能更新游玩记录。")}
 }
 function confirmRemoval(run){
-  el("recordActions").hidden=runList.hidden=true;
+  el("gameBar").hidden=el("clearRuns").hidden=el("recordActions").hidden=runList.hidden=true;
   el("confirmRun").hidden=false;
   el("confirmText").textContent=(run?"删除「"+run.label+"」的对话和摘录？":"清空《"+current+"》的全部对话和摘录？")+
-    "图文回看和标记需单独清除。";
+    "小本子、图文回看和标记会保留。";
   el("removeRun").textContent=run?"确认删除":"确认清空";
   el("removeRun").onclick=()=>run?changeRun("delete",run.id):changeRun("clear");
   el("keepRun").focus();sheet.scrollTop=0;
 }
+let suggestedGame="";
 function showRuns(){
-  openSheet("records","游玩记录");
+  openSheet("records","游玩记忆");
   el("confirmRun").hidden=true;
-  el("recordActions").hidden=runList.hidden=false;
+  el("gameBar").hidden=el("recordActions").hidden=runList.hidden=false;
+  el("clearRuns").hidden=true;
+  const games=el("gameList");
+  games.replaceChildren();
+  let names=[];
+  try{names=JSON.parse(bridge.games())}catch{}
+  for(const name of new Set([...(names.includes(suggestedGame)?[suggestedGame]:[]),current,...names])){
+    const game=document.createElement("button");
+    game.textContent=(name===suggestedGame?"上屏 · ":"")+name;game.setAttribute("aria-pressed",name===current);
+    game.onclick=()=>{if(name!==current){selectGame(name);showRuns()}};
+    games.append(game);
+  }
+  games.scrollLeft=0;
   runList.replaceChildren();
   let runs;
   try{runs=JSON.parse(bridge.sessions(current)).slice(0,5)}
   catch{runNote.textContent="暂时读不到记录，请稍后再试。";el("recordActions").hidden=true;return}
-  runNote.textContent=runs.length===5?"已满 5 局，另开会替换最早一局。":runs.length?"":"还没有记录";
-  el("clearRuns").disabled=!runs.length;
+  runNote.textContent=(watching?"换游戏会停止看屏。":"")+
+    (runs.length===5?"已满 5 局，另开会替换最早一局。":runs.length?"":"还没一起玩过，开始聊天就会记下这一局。");
+  el("clearRuns").hidden=!runs.length;
+  el("recordLog").hidden=el("openLog").hidden||!runs.some(run=>run.active);
   for(const run of runs){
     const row=document.createElement("div");
     row.className="row entry";
-    row.innerHTML='<div><small></small><span></span></div><button class="primary">继续</button><button class="danger">删除</button>';
+    row.innerHTML='<button class="summary"><small></small><span></span></button><button class="primary">继续</button><button class="danger">删除</button>';
     const time=new Date(run.time).toLocaleString("zh-CN",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"});
     row.querySelector("small").textContent=(run.active?"当前 · ":"")+time;
     row.querySelector("span").textContent=run.label||"还没聊过";
@@ -1293,8 +1356,21 @@ function showRuns(){
     resume.onclick=()=>changeRun("resume",run.id);
     row.querySelector(".danger").onclick=()=>confirmRemoval(run);
     runList.append(row);
+    const summary=row.querySelector(".summary"),details=document.createElement("div");
+    details.className="memories";
+    for(const [topic,lines] of Object.entries(run.memory||{})){
+      const p=document.createElement("p"),label=document.createElement("b");
+      label.textContent=topic;p.append(label,lines.join("　"));details.append(p);
+    }
+    if(!details.childElementCount)details.textContent="这局还没有留下线索。";
+    details.hidden=!run.active;
+    summary.setAttribute("aria-expanded",!details.hidden);
+    summary.onclick=()=>{details.hidden=!details.hidden;summary.setAttribute("aria-expanded",!details.hidden)};
+    runList.append(details);
   }
 }
+el("recordLog").onclick=()=>el("openLog").click();
+el("longJokes").onclick=()=>el("notebook").click();
 el("historyBtn").onclick=el("keepRun").onclick=showRuns;
 el("newRun").onclick=()=>changeRun("new");
 el("clearRuns").onclick=()=>confirmRemoval(null);
@@ -1377,7 +1453,8 @@ function resizeText(size){
 for(const b of el("sizes").querySelectorAll("button"))b.onclick=()=>{
   resizeText(b.dataset.size);preference("type",b.dataset.size);
 };
-el("game").onclick=()=>{
+el("game").onclick=showRuns;
+el("pickGame").onclick=()=>{
   el("gameName").value=current;
   el("renameNote").hidden=!watching;
   openSheet("rename","切换游戏");
@@ -1387,16 +1464,19 @@ el("rename").onsubmit=e=>{
   e.preventDefault();
   const name=el("gameName").value.trim();
   if(!name)return;
-  sheet.close();
+  selectGame(name);
+};
+function selectGame(name){
+  suggestedGame="";sheet.close();
   if(name===current)return;
   try{parked(localStorage.getItem(editKey))}catch{}
-  interrupt();last=null;
+  interrupt();last=null;pendingQuote=null;
   saveRetry();bridge.changeGame(name);
   current=name;preference("gameName",current);updateTitle();
   editRun=undefined;fill("");
   write("好，换这个玩。");
   restoreEdit();syncQuickReads();syncSend();
-};
+}
 function readerState(){return bridge?.readerState?.()||0}
 function renderReader(message=""){
   const state=readerState();
@@ -1432,6 +1512,7 @@ watch.onclick=()=>{
 el("share").onclick=()=>{sheet.close();bridge.watch(true,current)};
 mute.onclick=()=>{
   const silent=!pressed(mute);
+  if(silent&&waiting){bridge?.stopAck?.(rid);portrait.dataset.mouth="0"}
   mute.setAttribute("aria-pressed",silent);preference("silent",silent?"yes":"no");
   if(speaking){bridge.cancel(++rid);finish()}
   if(last&&!waiting&&!capturing)el("choice").textContent=silent?"再看一遍":"再听听";

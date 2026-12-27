@@ -1,0 +1,291 @@
+// Control browser time. The app owns its timers, editor, mouth, stage and delivery receipts.
+// Android and the provider are represented by a bridge which records calls and emits events.
+const { chromium }=require(process.env.PW||'playwright')
+const assert=require('node:assert/strict')
+const path=require('node:path'),fs=require('node:fs')
+const base='https://appassets.androidplatform.net/assets/'
+const folder=path.resolve(process.argv[2]||'build/session/assets')
+const viewport={width:480,height:360}
+
+async function exercise(p){
+  const errors=[]
+  p.on('pageerror',e=>errors.push(e.message))
+  await p.route('**/*',r=>{
+    const url=r.request().url()
+    if(!url.startsWith(base))return r.abort()
+    const file=path.join(folder,url.slice(base.length).split('?')[0])
+    return fs.existsSync(file)?r.fulfill({path:file}):r.fulfill({status:404})
+  })
+  await p.clock.install({time:new Date('2026-01-01T00:00:00Z')})
+  await p.clock.pauseAt(new Date('2026-01-01T00:00:10Z'))
+  await p.addInitScript(()=>{
+    localStorage.clear()
+    window.calls=[]
+    const call=method=>(...args)=>calls.push({method,args,time:Date.now()})
+    window.Pocket={
+      currentVoice:()=>104,currentVolume:()=>55,readerState:()=>3,
+      sessions:()=>'[]',games:()=>'["秋之回忆","海风钓场","彩虹赛道","钟楼"]',
+      ...Object.fromEntries(['delivered','acknowledge','stopAck','ask','cancel','guide','speak','mic',
+        'changeGame','editor','projected','sessionReady','ambient','cut','readGame'].map(k=>[k,call(k)]))
+    }
+    window.setTestHidden=hidden=>{
+      Object.defineProperty(document,'hidden',{configurable:true,value:hidden})
+      document.dispatchEvent(new Event('visibilitychange'))
+    }
+  })
+  const submit=text=>p.evaluate(s=>{
+    const w=document.getElementById('words')
+    w.value=s; w.dispatchEvent(new Event('input'))
+    document.getElementById('ask').requestSubmit()
+    return rid
+  },text)
+  const send=(type,x={})=>p.evaluate(([type,x])=>whaleReceive({rid,type,...x}),[type,x])
+  const click=id=>p.evaluate(id=>document.getElementById(id).click(),id)
+  const tick=n=>p.clock.fastForward(n)
+  const read=()=>p.evaluate(()=>({
+    waiting,capturing,speaking,rid,question:pendingText,retry:failedQuestion,words:words.value,
+    line:last?.line,pose:portrait.dataset.pose,mouth:portrait.dataset.mouth,beat:stage.dataset.beat,
+    game:current,caption:caption.textContent,paused:audio.paused,
+    ack:calls.filter(c=>c.method==='acknowledge'),spoken:calls.filter(c=>c.method==='speak'),
+    tickets:calls.filter(c=>c.method==='delivered'),calls
+  }))
+  const reply=async id=>{
+    await send('reply',{rid:id,ticket:88,line:'左脚又钓上来一只。',mood:'吐槽'})
+    await tick(32)
+    const s=await read()
+    assert.equal(s.line,'左脚又钓上来一只。')
+    assert.equal(s.waiting,false)
+    assert.equal(s.tickets.length,1)
+    assert.equal(s.tickets[0].args[1],88)
+    return s
+  }
+  let passed=0,failed=0
+  async function test(name,script){
+    errors.length=0
+    try{
+      await p.goto(base+'pocket.html')
+      await tick(64)
+      await script()
+      assert.deepEqual(errors,[])
+      console.log('PASS',name)
+      passed++
+    }catch(e){
+      console.error('FAIL',name,e.stack.split('\n').slice(0,7).join(' '),errors.join(' '))
+      failed++
+    }
+  }
+  for(const ms of [5700,9700,15800])await test('slow-reply-'+ms,async()=>{
+    const id=await submit('又上钩了，你猜这次钓到了什么？')
+    await tick(5399)
+    assert.equal((await read()).ack.length,0)
+    await tick(1)
+    let s=await read()
+    assert.equal(s.ack.length,1)
+    assert.deepEqual(s.ack[0].args,[id])
+    assert.equal(s.ack[0].time-s.calls.find(c=>c.method==='ask').time,5400)
+    assert.equal(s.tickets.length,0)
+    await tick(ms-5400)
+    s=await reply(id)
+    assert.equal(s.spoken.length,1)
+    assert.equal(s.ack.length,1)
+    await send('pcm',{track:'0133222100'})
+    await send('mouth',{shape:'2'})
+    assert.equal((await read()).paused,false)
+    await send('end')
+    await tick(18000)
+    s=await read()
+    assert.equal(s.beat,'rest')
+    assert.equal(s.retry,'')
+    assert.equal(s.tickets.length,1)
+  })
+  for(const ms of [100,3100,5399])await test('fast-reply-'+ms,async()=>{
+    const id=await submit('我过了！')
+    await tick(ms); await reply(id);await send('end');await tick(6000)
+    assert.equal((await read()).ack.length,0)
+  })
+  for(const [what,age] of [['draft',4000],['resubmit',5600],['mic',5100]])await test('interrupt-'+what,async()=>{
+    const id=await submit('还能猜中吗？')
+    await tick(age)
+    if(what==='draft'){
+      await p.evaluate(()=>fill('刚刚那条不是鱼'))
+      await tick(6000)
+      const s=await reply(id)
+      assert.equal(s.ack.length,0)
+      assert.equal(s.words,'刚刚那条不是鱼')
+    }else{
+      if(what==='resubmit')await submit('我换个问法')
+      else await click('mic')
+      await send('reply',{rid:id,ticket:37,line:'上一句过期了。',mood:'开心'})
+      await tick(80)
+      const s=await read()
+      assert.equal(s.tickets.length,0)
+      assert.equal(s.spoken.length,0)
+      assert.notEqual(s.rid,id)
+      if(what==='resubmit'){
+        assert.equal(s.question,'我换个问法')
+        await reply(s.rid)
+      }else{
+        assert.equal(s.capturing,true)
+        assert.equal(s.retry,'还能猜中吗？')
+      }
+    }
+  })
+  for(const [type,x] of [['reply',{line:'过期回复',mood:'惊讶',ticket:11}],['guideReply',{line:'过期攻略',found:true}],['end',{}],['error',{text:'过期错误'}],['suggestGame',{text:'钟楼'}]])await test('stale-'+type,async()=>{
+    const id=await submit('旧问题')
+    const next=await submit('新问题')
+    await send(type,{rid:id,...x})
+    await tick(100)
+    const s=await read()
+    assert.equal(s.question,'新问题')
+    assert.equal(s.waiting,true)
+    assert.equal(s.spoken.length+s.tickets.length,0)
+    await reply(next)
+  })
+  for(const kind of ['manual','typed','cancel'])await test('guide-'+kind,async()=>{
+    const text=kind==='typed'?'帮我查查这个迷宫的攻略':'这里有点难啊。'
+    const id=await submit(text)
+    await tick(4300)
+    if(kind==='manual'){
+      await click('extra');await click('guide')
+      assert((await read()).calls.some(c=>c.method==='guide'))
+    }
+    await send('guideOpen')
+    await tick(2000)
+    if(kind==='cancel'){
+      await send('guideCancel')
+      await tick(17000)
+      const s=await read()
+      assert.equal(s.words,text)
+      assert.equal(s.waiting,false)
+      assert.equal(s.ack.length,0)
+      return
+    }
+    if(kind==='manual')await send('reply',{rid:id,line:'过期回复',ticket:11})
+    await send('guideSearch')
+    await tick(12500)
+    let s=await read()
+    assert.equal(s.ack.length,0)
+    assert.equal(s.waiting,true)
+    assert.equal(s.beat,'guide')
+    await send('guideReply',{line:'往右边的小径走。',via:'攻略站',found:true})
+    await tick(40)
+    s=await read()
+    assert.equal(s.line,'往右边的小径走。')
+    assert.equal(s.spoken.length,1)
+    if(kind==='manual')assert.equal(s.retry,text)
+  })
+  for(const kind of ['muted','hidden','sheet','quiet-request','reading','ambient'])await test('silent-'+kind,async()=>{
+    if(kind==='muted')await p.evaluate(()=>mute.click())
+    if(kind==='ambient'){
+      await send('watch',{on:true})
+      await send('thinking')
+    }else await submit(kind==='quiet-request'?'先别说话':kind==='reading'?'念一下这句':'这趟好险')
+    if(kind==='hidden')await p.evaluate(()=>setTestHidden(true))
+    if(kind==='sheet')await click('extra')
+    await tick(5800)
+    let s=await read()
+    assert.equal(s.ack.length,0)
+    if(kind==='hidden'){
+      assert.equal(s.words,'这趟好险')
+      assert.equal(s.waiting,false)
+      await p.evaluate(()=>setTestHidden(false))
+    }
+    if(kind==='muted'){
+      s=await reply(s.rid)
+      assert.equal(s.spoken.length,0)
+      assert.equal(s.tickets[0].args[2],true)
+    }
+  })
+  for(const kind of ['hide-during-ack','hide-before-receipt','hide-in-guide'])await test('visibility-'+kind,async()=>{
+    const id=await submit('桥上的人呢？')
+    if(kind==='hide-in-guide'){
+      await send('guideOpen');await send('guideSearch')
+    }else if(kind==='hide-before-receipt')await send('reply',{ticket:45,line:'他回来了。',mood:'惊讶'})
+    else{
+      await tick(5450)
+      await send('ackMouth',{text:'2'})
+      assert.equal((await read()).ack.length,1)
+    }
+    await p.evaluate(()=>setTestHidden(true))
+    await send('ackMouth',{rid:id,text:'3'})
+    await send('reply',{rid:id,ticket:46,line:'迟到的原话',mood:'思考'})
+    await tick(22000)
+    await p.evaluate(()=>setTestHidden(false))
+    await tick(64)
+    const s=await read()
+    assert.equal(s.tickets.length,0)
+    assert.equal(s.waiting||s.speaking,false)
+    assert.notEqual(s.line,'迟到的原话')
+    if(kind!=='hide-before-receipt')assert.equal(s.words,'桥上的人呢？')
+  })
+  for(const kind of ['reduced','sheet','closet'])await test('covered-ack-'+kind,async()=>{
+    await submit('手里的是钥匙吗？')
+    await tick(5450)
+    if(kind==='reduced')await p.emulateMedia({reducedMotion:'reduce'})
+    else if(kind==='sheet')await click('extra')
+    else await click('wardrobe')
+    await tick(45)
+    await send('ackMouth',{text:'3'})
+    const s=await read()
+    if(kind==='reduced')await p.emulateMedia({reducedMotion:'no-preference'})
+    assert.equal(s.mouth,'0')
+    assert.equal(s.tickets.length,0)
+    assert.equal(s.waiting,true)
+  })
+  for(const [kind,name] of [['waiting','海风钓场'],['open','彩虹赛道'],['idle','钟楼']])await test('switch-'+kind,async()=>{
+    if(kind==='waiting')await submit('之前这局呢？')
+    if(kind==='open')await click('game')
+    await send('suggestGame',{text:name})
+    const s=await read()
+    assert.equal(s.game,'秋之回忆')
+    if(kind==='waiting')assert.equal(s.words,'之前这局呢？')
+    if(kind!=='open')await click('game')
+    assert.equal(await p.textContent('#gameList button:first-child'),'上屏 · '+name)
+    await p.evaluate(()=>document.querySelector('#gameList button').click())
+    await tick(5700)
+    const next=await read()
+    assert.equal(next.game,name)
+    assert.equal(next.words,'')
+    assert.equal(next.ack.length,0)
+    assert.equal(next.calls.filter(c=>c.method==='changeGame').length,1)
+  })
+  for(const action of ['cancel','timeout','draft'])await test('recovery-'+action,async()=>{
+    const id=await submit('刚刚那局算谁赢？')
+    if(action==='cancel')await click('talk')
+    if(action==='draft')await p.evaluate(()=>fill('第二句，尚未发出'))
+    await tick(17001)
+    await send('reply',{rid:id,line:'迟到了',mood:'开心',ticket:6})
+    await tick(64)
+    const s=await read()
+    assert.equal(s.waiting,false)
+    assert.equal(s.words,action==='draft'?'第二句，尚未发出':'刚刚那局算谁赢？')
+    assert.equal(s.tickets.length+s.spoken.length,0)
+    if(action==='draft')assert.equal(s.retry,'刚刚那局算谁赢？')
+  })
+  for(const close of ['tail','mute','reply'])await test('ack-mouth-'+close,async()=>{
+    const id=await submit('这局你看懂没？')
+    await tick(5400)
+    await send('ackMouth',{text:'3'})
+    await tick(40)
+    assert.equal((await read()).mouth,'3','ack mouth stays closed')
+    if(close==='mute')await p.evaluate(()=>mute.click())
+    else if(close==='tail')await send('ackMouth',{text:'0'})
+    else await reply(id)
+    await tick(110)
+    const s=await read()
+    assert.equal(s.mouth,'0')
+    if(close==='mute'){
+      assert(s.calls.some(c=>c.method==='stopAck'&&c.args[0]===id))
+      assert.equal(s.waiting,true)
+    }
+    if(close!=='reply')assert.equal(s.tickets.length,0)
+  })
+  console.log('manual wait check',JSON.stringify({passed,failed,clock:'virtual',network:'mock'}))
+  if(failed)process.exitCode=1
+}
+
+;(async()=>{
+ const b=await chromium.launch()
+ try{await exercise(await b.newPage({viewport}))}
+ finally{await b.close()}
+})().catch(e=>{console.error(e);process.exitCode=1})

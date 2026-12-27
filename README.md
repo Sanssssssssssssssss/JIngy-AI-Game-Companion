@@ -14,7 +14,7 @@
   只剩一滴血的时候，她比你还慌。真打赢了，她说自己早就知道。
 </p>
 
-<p align="center"><strong><a href="https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/">▶ 试玩十五幕</a></strong>&ensp;<a href="https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/?panel=looks">衣橱</a>&ensp;<a href="docs/art.md">画册</a>&ensp;<a href="docs/android.md">Android</a>&ensp;<a href="AGENTS.md">Agent</a></p>
+<p align="center"><strong><a href="https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/">▶ 试玩十八幕</a></strong>&ensp;<a href="https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/?panel=looks">衣橱</a>&ensp;<a href="docs/art.md">画册</a>&ensp;<a href="docs/android.md">Android</a>&ensp;<a href="AGENTS.md">Agent</a></p>
 
 <p align="center">
   在双屏 Android 掌机上，小鲸能看 PPSSPP 的游戏画面，记住你们刚才打的赌。<br>
@@ -32,7 +32,7 @@
 
 换成「我有点累了」，小鲸把手柄的事揽过去。话说完，才安静地抱住鲸鱼玩偶。
 
-点动图就能玩这一幕。网页用十五段预写对白演示表情、口型和动作，静音播放，无需账号。点左上角选幕，或用左右方向键。也可以下载后打开 [duo/index.html](duo/index.html)。
+点动图就能玩这一幕。网页用十八段预写对白演示表情、口型和动作，静音播放，无需账号。点左上角选幕，或用左右方向键。也可以下载后打开 [duo/index.html](duo/index.html)。
 
 [把眨眼放慢四倍](https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/blink.html?outfit=sakura&zoom=1&slow=1#4)，拖动进度条，看看小鲸吐槽时往哪儿瞟。也可以[逐帧对照](duo/portraits/eyes-sakura.webp)。
 
@@ -81,12 +81,12 @@ Android 端在掌机运行，实时推理使用你配置的 AMD Radeon Cloud 接
 
 在仓库根目录运行 `python scripts/preview.py --port 0`，用终端给出的网址预览。
 
-有 Python 3.10+ 和 JDK 17+ 时，运行 `python scripts/check.py` 可以离线检查翻页、记忆和请求调度。运行 `python scripts/check_site.py` 核对页面和文档入口。
+有 Python 3.10+ 和 JDK 17+ 时，运行 `python scripts/check.py` 可以离线检查翻页、记忆和请求调度。运行 `python scripts/check_site.py` 核对页面和文档入口。完整的[陪玩基准](docs/benchmark.md)可以回放长测，检查接梗、漏答、攻略与[表情动作](docs/performance.md)。
 
 ## 🔎 隐私和边界
 
 看屏模式可能把游戏帧、对话和相关记忆发送给模型服务。「只做表情」也会使用模型。「等我问」把平时的画面留在本机，提问时再发出相关内容。联网攻略会向第三方发送搜索词。文字识别、计数和场景判断会出错，涉及存档时请以游戏原文为准。
 
-设备默认保留最近 8 轮图文，可能包含模型请求和游戏截图，重启后仍可查看。另可标记 5 轮。打开「＋ → 偏好设置 → 最近图文与标记 → 暂停记录」可清除未标记的回看副本。标记和游戏记忆需单独管理。
+设备默认保留最近 8 轮图文，可能包含模型请求和游戏截图，重启后仍可查看。另可标记 5 轮。打开「＋ → 偏好设置 → 最近图文与标记 → 暂停记录」可清除未标记的回看副本。标记和游戏记忆需单独管理。开启长测会额外保留各轮图文，结束后可导出或单独清空。
 
 人物改绘沿用 CC BY-NC-SA 4.0，署名和适用范围见[美术说明](docs/art.md)。源码及第三方材料的权利说明见 [LICENSE](LICENSE)。

@@ -14,8 +14,58 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 /** An eight-turn local journal and five independently pinned snapshots. */
 final class TurnLog {
     private static final int MAX_BODY=6*1024*1024;
-    private static final Pattern SECRET=Pattern.compile("(?i)(?:rc-|sk-)[a-z0-9_-]{12,}|bearer\\s+\\S+|authorization\\s*:");
-    private final File dir,rolling;
+    private static final Pattern SECRET=Pattern.compile("(?i)(?:rc-|sk-|user_)[a-z0-9_-]{12,}|bearer\\s+\\S+|authorization\\s*:");
+    private final File dir,rolling,journeys;
+    private String journey="";
+    private int ordinal;
+    private volatile int archived;
+    private int pending;
+    static final String ARCHIVE="journeys";
+    // Only complete turns enter the long run. The rolling journal can be evicted independently.
+    synchronized String beginRun(){
+        if(!ready||!enabled)return "请先打开图文记录。";
+        if(!journey.isEmpty())return "长测正在记录。";
+        journey=UUID.randomUUID().toString();
+        ordinal=0;
+        return "从下一轮开始记录，结束后可导出。";
+    }
+    synchronized String endRun(){
+        journey="";
+        return pending>0?"已停止，当前轮结束后可导出。":"已停止记录。";
+    }
+    synchronized boolean canExport(){return ready&&journey.isEmpty()&&pending==0&&archived>0;}
+    private File[] runs(){
+        File[] files=journeys.listFiles((f,n)->n.matches("[a-f0-9-]{36}\\.zip"));
+        return files==null?new File[0]:files;
+    }
+    // Called on the same serial worker as individual snapshots.
+    String clearRuns()throws IOException{
+        if(!canExport())return "请先结束长测。";
+        for(File f:runs())if(Files.deleteIfExists(f.toPath()))archived--;
+        return "已清空长测副本。";
+    }
+    private void exportRuns(OutputStream stream)throws IOException{
+        if(!canExport())throw new IOException();
+        try(ZipOutputStream out=new ZipOutputStream(stream)){
+            out.setLevel(0);
+            for(File file:runs()){
+                out.putNextEntry(new ZipEntry(file.getName()));
+                Files.copy(file.toPath(),out);
+                out.closeEntry();
+            }
+        }
+    }
+    private void archive(Snapshot copy){
+        enqueue(()->{
+            try{
+                Files.createDirectories(dir.toPath());
+                if(dir.getUsableSpace()<256L*1024*1024)throw new IOException();
+                write(new File(journeys,copy.meta.optString("id")+".zip"),copy);
+                archived++;
+            }catch(IOException ex){synchronized(this){storageError=true;journey="";}}
+            finally{synchronized(this){pending--;}}
+        });
+    }
     private final LongSupplier clock;
     private final Executor disk;
     private final ArrayDeque<Row> recent=new ArrayDeque<>();
@@ -26,7 +76,7 @@ final class TurnLog {
     private final String version;
     TurnLog(File base,LongSupplier clock,String version){this(base,clock,version,Runnable::run,true);}
     TurnLog(File base,LongSupplier clock,String version,Executor disk,boolean enabled){
-        dir=new File(base,"diagnostics");rolling=new File(dir,"recent");
+        dir=new File(base,"diagnostics");rolling=new File(dir,"recent");journeys=new File(dir,ARCHIVE);
         this.clock=clock;this.version=version;this.disk=disk;this.enabled=enabled;
     }
     private void enqueue(Runnable job){
@@ -42,7 +92,7 @@ final class TurnLog {
         return s!=null&&s.matches("wrong|silent|slow|memory|other")?s:"";
     }
     synchronized void stop(){
-        enabled=false;
+        enabled=false;journey="";
         for(Row row:recent)row.erase();
         prior.clear();
         enqueue(this::clearDisk);
@@ -60,7 +110,7 @@ final class TurnLog {
         while(prior.size()+recent.size()>8){
             if(!prior.isEmpty())discard(prior.remove(prior.size()-1).optString("id"));
             else{
-                Row row=recent.removeLast();row.erase();discard(row.id);
+                Row row=recent.removeLast();row.finish("已移出回看");row.erase();discard(row.id);
             }
         }
     }
@@ -70,14 +120,16 @@ final class TurnLog {
         return row;
     }
     final class Row implements ReplyTransport.Probe {
+        final String run=journey;
+        final int order=run.isEmpty()?0:++ordinal;
         final String id=UUID.randomUUID().toString(),kind;
         final long time=System.currentTimeMillis(),start=clock.getAsLong();
         String route,stage="",omitted="",model="",memory="";
         boolean remembered,muted,byAudio;
-        private String game="",question="",line="",seen="",context="";
+        private String game="",question="",line="",seen="",context="",mood="";
         private int folds=-1,history=-1;
         private boolean queued;
-        private boolean preview(){return capture&&!(question.isEmpty()&&line.isEmpty()&&seen.isEmpty()&&context.isEmpty());}
+        private boolean preview(){return capture&&!(game.isEmpty()&&question.isEmpty()&&line.isEmpty()&&seen.isEmpty()&&context.isEmpty());}
         private boolean safe(String value){
             if(!capture||terminal)return false;
             if(SECRET.matcher(value).find()){erase();omitted="sensitive";discard(id);return false;}
@@ -88,6 +140,11 @@ final class TurnLog {
                 if(title.length()<=96&&q.length()<=240&&safe(title)&&safe(q)){
                     game=title;question=q;
                 }
+            }
+        }
+        void reply(String text,String emotion){
+            synchronized(TurnLog.this){
+                if(safe(text)&&safe(emotion)){line=text;mood=emotion;}
             }
         }
         void reply(String text){synchronized(TurnLog.this){if(safe(text))line=text;}}
@@ -105,7 +162,7 @@ final class TurnLog {
         @Override public void written(){synchronized(TurnLog.this){schedule();}}
         void folded(int count){synchronized(TurnLog.this){folds=count;schedule();}}
         private Snapshot snapshot(String tag){
-            byte[] turn=preview()?json("game",game,"question",question,"answer",line,"seen",seen,"context",context).toString().getBytes(UTF_8):null;
+            byte[] turn=preview()?json("game",game,"question",question,"answer",line,"mood",mood,"seen",seen,"context",context).toString().getBytes(UTF_8):null;
             return new Snapshot(view(tag),body,answer,turn,false);
         }
         // Only the pending write is coalesced. A user pin always takes a separate, immutable snapshot.
@@ -135,9 +192,9 @@ final class TurnLog {
         boolean capture,terminal;
         ReplyTransport net;
         byte[] body,answer;
-        Row(String kind,String route,boolean capture){this.kind=kind;this.route=route;this.capture=capture;}
+        Row(String kind,String route,boolean capture){this.kind=kind;this.route=route;this.capture=capture;if(order>0)pending++;}
         private int ms(){return (int)Math.min(Integer.MAX_VALUE,clock.getAsLong()-start);}
-        void erase(){capture=false;body=null;answer=null;game=question=line=seen=context="";}
+        void erase(){capture=false;body=null;answer=null;game=question=line=seen=context=mood="";}
         void attach(ReplyTransport transport,String path){
             synchronized(TurnLog.this){net=transport;net.probe=this;route=path;}
         }
@@ -187,6 +244,10 @@ final class TurnLog {
                 if(state!=null)stage=state;
                 terminal=true;
                 ended=ms();schedule();
+                if(order>0){
+                    if(enabled)archive(snapshot(""));
+                    else pending--;
+                }
             }
         }
         void interrupted(String why){
@@ -194,14 +255,24 @@ final class TurnLog {
                 finish(shown>=0||audio>=0?null:offered>=0?"字幕未确认":why);
             }
         }
+        void confirmed(){
+            synchronized(TurnLog.this){
+                if(muted)finish("已显示字幕");
+                else if(gaps>=0)finish(gaps>0?"播放卡顿":"已播完");
+            }
+        }
         void playback(int count){
-            synchronized(TurnLog.this){if(terminal)return;gaps=count;finish(count>0?"播放卡顿":"已播完");}
+            synchronized(TurnLog.this){
+                if(terminal)return;
+                gaps=count;
+                if(shown>=0||offered<0)confirmed();
+            }
         }
         JSONObject view(String tag){
             ReplyTransport t=net;
             String now=stage.isEmpty()?(t==null?"准备":t.phase):stage;
             int elapsed=ended>=0?ended:audio>=0?audio:shown>=0?shown:ms();
-            return json("schema",1,"version",version,"id",id,"time",time,"label",tag,"kind",kind,"stage",now,
+            return json("schema",1,"journey",run,"sequence",order,"version",version,"id",id,"time",time,"label",tag,"kind",kind,"stage",now,
                 "route",route,"screenMemory",memory,"remembered",remembered,"muted",muted,"byAudio",byAudio,"ms",elapsed,"status",t==null?0:t.status,"frames",frames,"shown",shown,"audio",audio,
                 "preview",preview(),"history",history,"folds",folds,"full",body!=null,"omitted",omitted,"hasAnswer",answer!=null,"ended",ended,"offered",offered,
                 "prepared",prepared,"gaps",gaps,"model",model,
@@ -218,7 +289,7 @@ final class TurnLog {
         ArrayList<JSONObject> sorted=new ArrayList<>(saved.values());
         sorted.sort((a,b)->Long.compare(b.optLong("time"),a.optLong("time")));
         for(JSONObject p:sorted)pins.put(p);
-        return json("enabled",on,"storageError",storageError,
+        return json("enabled",on,"recording",!journey.isEmpty(),"archived",archived,"runPending",pending,"storageError",storageError,
                 "recent",rows,"saved",pins,"ready",ready).toString();
     }
 
@@ -248,6 +319,7 @@ final class TurnLog {
     }
     private File rollingFile(String id){return new File(rolling,file(id).getName());}
     void load(){
+        archived=runs().length;
         loadDirectory(dir,true);
         if(armed())loadDirectory(rolling,false);else clearDisk();
         synchronized(this){
@@ -347,6 +419,7 @@ final class TurnLog {
         return "这条记录删掉了。";
     }
     void export(String id,OutputStream stream)throws IOException{
+        if(ARCHIVE.equals(id)){exportRuns(stream);return;}
         if(!known(id)||stream==null)throw new IOException();
         Files.copy(file(id).toPath(),stream);
     }

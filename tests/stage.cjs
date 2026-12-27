@@ -81,6 +81,20 @@ async function run() {
       await page.click('#next')
       assert.equal(await page.evaluate(()=>el('whiteFlag').getAnimations({subtree:true}).length),0)
       assert(await page.evaluate(()=>!concession('要是我认栽呢？')&&!concession('我不认输。')))
+      // Check actual gallery links, including same-document navigation.
+      for(const [n,id,focus] of [[16,'fan'],[17,'nest','care'],[18,'glimmer','recall']]){
+        await page.goto(stage+'#'+n)
+        await page.waitForFunction(n=>el('title').textContent.startsWith(n+'/'),n)
+        if(focus)assert.equal(await page.getAttribute('#touch','data-focus'),focus)
+        await page.click('#play')
+        await page.waitForFunction(id=>+getComputedStyle(el(id)).opacity>.45,id)
+        assert.equal(await page.evaluate(()=>+getComputedStyle(el('shower')).opacity),0)
+        if(n===17){
+          await page.waitForFunction(()=>el('stage').dataset.beat==='rest')
+        }
+        await page.click('#next')
+        assert.equal(await page.evaluate(id=>el(id).getAnimations({subtree:true}).length,id),0)
+      }
       await page.emulateMedia({reducedMotion:'reduce'})
       await page.goto(stage+'#11')
       assert.equal(await page.getAttribute('#portrait','data-pose'),'惊讶')

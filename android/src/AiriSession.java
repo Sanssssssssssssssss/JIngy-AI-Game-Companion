@@ -12,6 +12,9 @@ import org.json.JSONObject;
 
 /** One native request owns one AIRI round. Never wait on the UI or bridge threads. */
 final class AiriSession implements PocketAgent.Projection {
+    private static final String NOTICE="[Notice from 掌机上屏, not a message from the owner.]\n";
+    private static final java.util.regex.Pattern CLOCK=java.util.regex.Pattern.compile(
+        "\\[\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}\\] ");
     private static final class Pending {
         final int id;
         final CountDownLatch ready=new CountDownLatch(1);
@@ -79,8 +82,11 @@ final class AiriSession implements PocketAgent.Projection {
                 }
                 boolean notice=r==null?ambient:r.player.isEmpty();
                 String original=r==null?input:notice?r.observation:r.player;
-                if(value.length()>original.length()+180||!value.contains(original)
-                        ||notice&&!value.contains("[Notice from 掌机上屏,"))return null;
+                // Only the AIRI envelope may surround a scoped user turn.
+                // A matching substring could hide a stale game or another player's text.
+                String expected=notice?NOTICE+original:original;
+                if(!value.endsWith(expected)
+                        ||!CLOCK.matcher(value.substring(0,value.length()-expected.length())).matches())return null;
             }
             accepted=true;
             return messages;

@@ -10,6 +10,7 @@ final class DialogueContext {
     static final int WINDOW=128*1024, RECAP=WINDOW-12*1024, LOOKUP=4096;
     private static final Pattern RECAP_REQUEST=Pattern.compile(
         "(?:从头(?:到尾)?|从一开始|从开局|从最开始|全程|整(?:个|场)?(?:局|流程|游戏)|所有(?:对话|剧情)|全部(?:对白|剧情|对话)|这(?:一)?局).{0,12}(?:回顾|梳理|回忆|总结|捋|复盘|讲一遍|发生了什么)"
+        +"|(?:刚才|刚刚|之前|这)?一路(?:上|走来|玩下来)?(?:都|到底)?(?:发生(?:了?什么|了?啥)|经历了什么|做了什么|见过什么|看到(?:了?什么|了?啥))"
         +"|(?:复盘|梳理|总结|回顾|捋一捋).{0,10}(?:整局|全程|这(?:一)?局|所有对白|全部对话|全部剧情)");
     private static final Pattern QUOTE=Pattern.compile("^(你说|我说|画面里)[「“](.{1,180})[」”][，,]");
     private static final Pattern RECALL=Pattern.compile(
@@ -19,6 +20,9 @@ final class DialogueContext {
     static boolean quoted(String query){return query!=null&&QUOTE.matcher(query).find();}
     static String question(String query){return query==null?"":QUOTE.matcher(query).replaceFirst("");}
     static boolean recap(String query){return query!=null&&RECAP_REQUEST.matcher(question(query)).find();}
+    static boolean seenOnly(String query){
+        return recap(query)&&question(query).matches(".*(?:只(?:说|讲|看|按|算|回顾).{0,6}(?:看到|看见|上屏|画面|游戏)|别算.{0,4}(?:聊天|玩笑)).*");
+    }
     static boolean lookup(String query){
         return query!=null&&(quoted(query)||recap(query)||RECALL.matcher(query).find());
     }
@@ -136,7 +140,7 @@ final class DialogueContext {
         if(all){
             // A single chronological transcript already includes the most recent delivered turns.
             live.clear();
-            return overview(rows);
+            return overview(rows,seenOnly(query));
         }
         int n=rows.size();
         // A request to remember something can also be an immediate follow-up.
@@ -222,11 +226,14 @@ final class DialogueContext {
     }
 
     // If the full playthrough overflows, keep complete turns spread over the entire timeline.
-    private static DialogueContext overview(List<Backlog.Entry> rows){
+    private static DialogueContext overview(List<Backlog.Entry> rows,boolean onlySeen){
         List<String> lines=new ArrayList<>();
         int total=0;
         for(Backlog.Entry entry:rows){
-            String line=format(entry);total+=cost(line);lines.add(line);
+            if(onlySeen&&entry.seen.isEmpty())continue;
+            String line=onlySeen?"上屏「"+entry.seen+"」\n":format(entry);
+            if(onlySeen&&!lines.isEmpty()&&line.equals(lines.get(lines.size()-1)))continue;
+            total+=cost(line);lines.add(line);
         }
         if(lines.isEmpty())return EMPTY;
         int budget=RECAP-cost(HEADER)-80;

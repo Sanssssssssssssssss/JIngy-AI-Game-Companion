@@ -3,7 +3,10 @@ import java.util.Arrays;
 
 public final class VoiceCurveCheck {
     static float[] render(String mood,String line,float[] input,int chunk) {
-        VoiceCurve curve=new VoiceCurve(24000,1f,mood,line);
+        return render(mood,line,input,chunk,false);
+    }
+    static float[] render(String mood,String line,float[] input,int chunk,boolean near) {
+        VoiceCurve curve=new VoiceCurve(24000,1f,mood,line,near);
         float[] out=new float[input.length+2400];
         int n=0;
         for(int i=0;i<input.length;i+=chunk)
@@ -35,18 +38,40 @@ public final class VoiceCurveCheck {
             if(i>=2400&&(i<26000||i>=34000))speech[i]=.5f*(float)Math.sin(.08*i);
         assert VoiceCurve.prompt(line).equals("钥匙找着了。门呢？！");
         assert VoiceCurve.prompt("我。……刷子递我一下。").equals("我。……刷子递我一下。");
-        for(String mood:new String[]{"惊讶","开心","关心","吐槽","讲解","倾听"}){
+        for(String mood:new String[]{"惊讶","开心","关心","吐槽","讲解","倾听","思考"}){
             float[] whole=render(mood,line,speech,speech.length);
+            float[] near=render(mood,line,speech,speech.length,true);
             // Splitting the same phrase at arbitrary ONNX boundaries cannot
             // create a gap, a click or a different final duration.
-            for(int size:new int[]{1,97,4096,26400})
+            for(int size:new int[]{1,97,4096,26400}){
                 assert Arrays.equals(whole,render(mood,line,speech,size)):mood;
+                assert Arrays.equals(near,render(mood,line,speech,size,true)):mood;
+            }
+            if(mood.equals("讲解"))assert Arrays.equals(near,whole);
+            else assert !Arrays.equals(near,whole);
+            for(String shortLine:new String[]{"嗯。","在呢。","诶？！"})
+                assert Arrays.equals(render(mood,shortLine,speech,4096),render(mood,shortLine,speech,97,true));
             if(mood.equals("讲解")||mood.equals("倾听"))assert Arrays.equals(whole,speech);
             if(mood.equals("惊讶")){
                 assert Arrays.mismatch(whole,speech)>=34000;
+                assert Arrays.mismatch(near,speech)>=34000;
                 assert whole.length<speech.length;
                 assert Arrays.mismatch(render(mood,"诶？！",speech,117),speech)<2600;
             }
+        }
+        // A pause well beyond the first second should still get a local
+        // reaction without moving the onset or swallowing any of the gap.
+        for(String mood:new String[]{"关心","吐槽","开心"}){
+            float[] phrase=new float[84000];
+            Arrays.fill(phrase,0,48000,.3f);
+            Arrays.fill(phrase,52800,84000,.3f);
+            float[] out=render(mood,"说好了，拉钩。",phrase,97,true);
+            int start=0;
+            while(out[start]>.001f)start++;
+            int next=start;
+            while(out[next]<.001f)next++;
+            assert Math.abs(next-start-4800)<=2:mood;
+            assert out[next+1200]>out[start-1200]*1.08f:mood;
         }
         VoiceCurve c=new VoiceCurve(16000,1.9f,"吐槽","好啊。");
         assert c.append(new float[0],new float[0],0)==0;

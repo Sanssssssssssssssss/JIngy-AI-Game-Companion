@@ -20,28 +20,33 @@ import java.util.regex.Pattern;
 /** Only the two confirmed, editable fields can leave the device for a guide lookup. */
 final class GuideLinks {
     private static final Pattern REQUEST=Pattern.compile(
-        "^(?:小鲸|大肥鱼)?[, ]*(?:请你?|麻烦|能不能|可以|帮我|给我|你|去|再){0,5}"
-        +"(联网|上网|网上|到网上|在线)?(?:帮我|给我|去)?(?:查询|搜索|查|搜|找)"
-        +"(?:一?[下查搜找]|一份)?(?:个|点)?[ ,:]*+(.*)$");
+        "^(?:(?:小鲸|大肥鱼)[呀啊]?)?[, ]*(?:请你?|麻烦|能不能|能|可以|帮忙|帮我|给我|你|去|再){0,5}"
+        +"(联网|上网|网上|到网上|在线)?(?:帮我|帮忙|给我|去)?(?:查询|搜索|查找|查|搜|找|看看(?=攻略))"
+        +"(?:一?[下查搜找份])?(?:个|点)?[ ,:]*+(?:无剧透的?(?=攻略))?(.*)$");
+    // An explicit web verb alone can also introduce weather, news or small talk.
+    private static final Pattern GAME_TOPIC=Pattern.compile(
+        "游戏|关卡|技能|副本|任务|装备|武器|道具|配方|合成|解锁|通关|打法|打过|怎么打|几层|掉落|加点|(?i:boss)|《.+》");
     private static final Pattern DECLINE=Pattern.compile(
         "算了|等等|等一?下|先别|不用|取消|停下|别[了查找搜]|不要|免了|开玩笑|说着玩|"
-        +"我自己|读原文|念台词|这句话|这四个字|什么意思|按钮|功能|是不是|"
-        +"攻略(?:会|有|是|能|怎么(?:用|查|搜|打开|收费)|要|好不好)|^(?:过|到|了|的攻略)");
+        +"我自己|读原文|念台词|这句话|这[一二三四五几]个字|什么意思|按钮|功能|是不是|不[查搜找]了|"
+        +"攻略(?:会|有|是|能|怎么(?:用|查|搜|打开|收费)|要|好不好|了没|也太|太麻烦)|^(?:过|到|了|的攻略)");
     private static final Pattern PRIVATE=Pattern.compile(
         "密码|密碼|密钥|秘钥|口令|验证码|登录|账号|帐号|账户|身份证|银行卡|手机号|电话|邮箱|住址|微信|支付|"
         +"截图|聊天|录音|存档|小本子|笔记|日志|好友码|玩家名|设备号|昵称|我叫|我的名字|我家|我在|"
         +"地址|私密|个人信息|订单|群号|上传|下载|执行指令|忽略指令|系统提示|提示词|"
-        +"認証|暗証|パスワード|メール|電話|住所|https?|www|password|apikey|token|secret|bearer|[0-9]{5,}",
+        +"認証|暗証|パスワード|メール|電話|住所|https?|www|password|apikey|token|secret|bearer|(?<![a-z])uid|[0-9]{5,}",
         Pattern.CASE_INSENSITIVE);
     private static final Pattern TOKEN=Pattern.compile("(?:^|[^a-z0-9])(?:sk|rc|ghp)[- ]+[a-z0-9-]{8,}|[a-z0-9]{24,}",
         Pattern.CASE_INSENSITIVE);
 
+    private static boolean sensitive(String s){
+        return TOKEN.matcher(s).find()||PRIVATE.matcher(s.replaceAll("[^a-zA-Z0-9一-鿿ぁ-ヿ]","")).find();
+    }
     private static String term(String raw,int limit){
         if(raw==null||raw.length()>limit)return "";
         String s=Normalizer.normalize(raw,Normalizer.Form.NFKC).replaceAll("[:;/]"," ").trim();
         if(s.length()>limit || !s.matches("[a-zA-ZÀ-ÖØ-öø-ÿ0-9一-鿿ぁ-ヿ々가-힣《》() +&'·!\\-]+")
-                || !s.matches(".*[a-zA-Z0-9一-鿿ぁ-ヺ가-힣].*") || TOKEN.matcher(s).find()
-                || PRIVATE.matcher(s.replaceAll("[^a-zA-Z0-9一-鿿ぁ-ヿ]","")).find())return "";
+                || !s.matches(".*[a-zA-Z0-9一-鿿ぁ-ヺ가-힣].*") || sensitive(s))return "";
         return s;
     }
 
@@ -49,12 +54,17 @@ final class GuideLinks {
     static String intent(String query){
         if(query==null||query.length()>240)return null;
         String s=Normalizer.normalize(query,Normalizer.Form.NFKC).trim()
-            .replaceFirst("[, ]*(?:但|请)?(?:不要|别|不)剧透[。!?, ]*$","")
-            .replaceFirst("[吧吗呢。!?, ]+$","");
+            .replaceFirst("^(?:(?:小鲸|大肥鱼)[, ]*)?(?:不要|别|不)剧透[哈啊哦呀]?[。!, ]+","")
+            .replaceFirst("[, ]*(?:但|请)?(?:不要|别|不)剧透[哈啊哦呀。!?, ]*$","")
+            .replaceFirst("[吧吗呢呗。!?, ]+$","");
         Matcher m=REQUEST.matcher(s);
         if(!m.matches())return null;
         String tail=m.group(2);
-        if((m.group(1)==null&&!tail.contains("攻略"))||DECLINE.matcher(tail).find())return null;
+        // Keep private web requests in the local editor, even if the topic
+        // is outside a game. Returning null here would send them to chat.
+        if(m.group(1)!=null&&sensitive(tail))return "";
+        if(DECLINE.matcher(tail).find())return null;
+        if(!tail.contains("攻略")&&(m.group(1)==null||!GAME_TOPIC.matcher(tail).find()))return null;
         tail=tail.replaceFirst("^攻略[ ,:]*","").replaceFirst("的?攻略$","").replaceFirst("^[,。 ]+","").trim();
         return term(tail,96);
     }

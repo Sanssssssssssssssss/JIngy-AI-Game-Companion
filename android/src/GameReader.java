@@ -167,12 +167,14 @@ public final class GameReader extends AccessibilityService {
             long wait=360-(SystemClock.elapsedRealtime()-reader.lastShot);
             if(wait>0)Thread.sleep(wait);
             if(!reader.allowed(s))return null;
-            int id=reader.target();
+            AccessibilityNodeInfo node=reader.topGame();
+            int id=node==null?-1:node.getWindowId();
             if(id<0 || (s.window>=0 && id!=s.window) || !reader.allowed(s))return null;
             s.window=id;
             GameProjection.Frame result;
             try {
-                result=reader.read(id,s);
+                AccessibilityWindowInfo window=node.getWindow();
+                result=reader.read(id,s,ScreenSource.game(window==null?null:window.getTitle()));
             } catch(java.util.concurrent.TimeoutException timeout){
                 result=null;
             }
@@ -191,7 +193,7 @@ public final class GameReader extends AccessibilityService {
         }
     }
 
-    private GameProjection.Frame read(int id,Session s) throws Exception{
+    private GameProjection.Frame read(int id,Session s,ScreenSource source) throws Exception{
         CompletableFuture<ScreenshotResult> shot=new CompletableFuture<>();
         lastShot=SystemClock.elapsedRealtime();
         takeScreenshotOfWindow(id,Runnable::run,new TakeScreenshotCallback(){
@@ -216,7 +218,7 @@ public final class GameReader extends AccessibilityService {
                     Math.max(1,(int)Math.round(h*scale)),true);
             ByteArrayOutputStream jpeg=new ByteArrayOutputStream();
             if(!scaled.compress(Bitmap.CompressFormat.JPEG,88,jpeg))return null;
-            return new GameProjection.Frame(jpeg.toByteArray(),s.version);
+            return new GameProjection.Frame(jpeg.toByteArray(),s.version,source);
         }finally{
             if(scaled!=null&&scaled!=copy)scaled.recycle();
             if(copy!=null)copy.recycle();

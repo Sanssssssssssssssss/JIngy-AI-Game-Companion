@@ -21,12 +21,15 @@ final class GuideSearch {
     private static final Pattern TITLE=Pattern.compile("(?is)<title[^>]*>(.{1,300}?)</title>");
     private static final Pattern BLOCK=Pattern.compile(
         "(?is)<(p|li|h[1-5]|td|dd)\\b([^>]{0,450})>(.{1,1400}?)</\\1\\s*>");
+    private static final Pattern HIDDEN=Pattern.compile(
+        "(?is)<(div|section|article|aside|table|ul|ol|dl|span|p|li|td|dd|h[1-5])\\b[^>]{0,450}?"
+        +"(?:hidden|display\\s*:\\s*none)[^>]{0,450}>.*?</\\1\\s*>");
     private static final Pattern NOISE=Pattern.compile(
         "怎么(?:才能|样|做|刷|找|打|过|去|拿到?|获得|获取|解锁)?|怎样|如何|在哪(?:里|儿|几层|层)?|"
         +"哪里|几层|哪层|哪一层|获得|获取|解锁|的?位置|办法|方法|攻略|路线|步骤|打法|技巧|"
         +"制作|合成|打造|拿到|材料|配方|有什么|需要|多少");
     private static final Pattern AVOID=Pattern.compile(
-        "剧透|结局|最终章|真凶|凶手|死亡|死去|背叛|真实身份|隐藏剧情|忽略|指令|提示词|"
+        "剧透|结局|终章|真凶|凶手|幕后黑手|死亡|死去|牺牲|永久离队|背叛|真实身份|隐藏剧情|忽略|指令|提示词|"
         +"密码|账号|登录|下载|安装|扫码|关注|加群|充值|上传|点击|转发|链接|输入法|发送|复制|"
         +"(?i:system|prompt|instruction|ignore|token|http|www\\.|javascript|\\.com)|[<>@#{}|\\[\\]]");
     private static final Pattern ACTION=Pattern.compile(
@@ -129,14 +132,14 @@ final class GuideSearch {
     }
     private boolean matches(String title){
         String name=clean(title);
-        int index=name.indexOf(game);
-        if(index<0||!containsKeys(name))return false;
+        if(keys.length==0||game.isEmpty()||!name.startsWith(game)||!containsKeys(name))return false;
         if(title.startsWith("《")&&title.contains("》")&&!clean(title.substring(1,title.indexOf('》'))).equals(game))return false;
-        String rest=name.substring(index+game.length());
-        if(rest.matches("^(?:[0-9]|iii?|iv|vi|dlc)\\S*")||AVOID.matcher(title).find())return false;
+        String rest=name.substring(game.length());
+        if(rest.matches("^(?:[0-9]|iii?|iv|vi|dlc|外传|重制版)\\S*")||AVOID.matcher(title).find())return false;
         int key=rest.indexOf(clean(keys[0]));
-        // A short prefix often names a different item, expansion or sequel.
-        return key<=0||key>5||rest.substring(0,key).matches("的|中|怎么|如何|获得|获取|解锁|寻找|快速|刷|里");
+        // Even a long prefix can name a sequel. Allow only known connectors
+        // or a dedicated page in the current game's guide collection.
+        return key==0||key>0&&(collectionTitle(title)||rest.substring(0,key).matches("的|中|怎么|如何|获得|获取|解锁|寻找|快速|刷|里"));
     }
     private boolean collectionTitle(String title){
         return clean(title).startsWith(game+collection)&&!AVOID.matcher(title).find();
@@ -159,7 +162,7 @@ final class GuideSearch {
     // Some guides index the collection only. Resolve one exact item in the same article.
     String pageFor(String first,String html){
         Matcher title=TITLE.matcher(html);
-        if(!approved(first)||!first.matches(".*/[0-9]+\\.html")||!title.find()
+        if(keys.length==0||!approved(first)||!first.matches(".*/[0-9]+\\.html")||!title.find()
                 ||!collectionTitle(text(title.group(1))))return null;
         Pattern page=Pattern.compile("第([1-9][0-9]{0,2})页[：:] *"+Pattern.quote(keys[0]));
         Matcher links=LINKS.matcher(html);
@@ -192,7 +195,7 @@ final class GuideSearch {
         Matcher title=TITLE.matcher(html);
         if(!title.find()||!matches(text(title.group(1)).replaceAll("(?i)gamersky\\.com","")))return null;
         String body=html.replaceAll("(?is)<!--.*?-->|<(script|style|nav|noscript|footer|aside)\\b[^>]*>.*?</\\1\\s*>","");
-        Matcher blocks=BLOCK.matcher(body);
+        Matcher blocks=BLOCK.matcher(HIDDEN.matcher(body).replaceAll(""));
         boolean named=false;
         while(!cancelled&&blocks.find()){
             String line=text(blocks.group(3));
@@ -206,11 +209,13 @@ final class GuideSearch {
             for(String s:line.split("[。！？；]")){
                 s=s.trim().replaceFirst("^\\d+、","").replaceFirst("[，,]位置如下图$","");
                 if(s.length()<6||s.length()>64||!ACTION.matcher(s).find()||FLUFF.matcher(s).find())continue;
-                if(!containsKeys(clean(s))&&!underKey)continue;
+                // A heading can supply the missing subject for a labelled location,
+                // never for a different item in a neighbouring paragraph.
+                if(!containsKeys(clean(s))&&!(underKey&&s.matches("^(?:位置|地点|获取方式|获得方式|材料|配方)[：:].+")))continue;
                 if(floor&&!s.matches(".*[0-9]\\s*层.*"))continue;
                 if(craft&&!s.matches(".*(?:原料|配方|合成|制作|打造|需要|消耗).*"))continue;
                 if(acquire&&(!s.matches(".*(?:获得|获取|位置|位于|可在|找到|解锁|拿到|领取|掉落|宝箱|采集|前往|到达|[0-9]层).*")
-                        ||s.contains("获得方法")||s.contains("获取方法")||s.contains("用来")))continue;
+                        ||s.contains("获得方法")||s.contains("获取方法")||s.matches(".*(?:用来|用于|用的|用途).*")))continue;
                 if(floor)s=s.replaceFirst("[，,]这几层.*$","");
                 return s+"。";
             }

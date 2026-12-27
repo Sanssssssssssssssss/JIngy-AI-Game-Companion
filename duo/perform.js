@@ -69,10 +69,16 @@ function banter(query,line){
 // Let a player asking for quiet company keep the floor. A character on the
 // game screen being tired, or a player saying they are not tired, is different.
 function quietCompany(text){
+  if(/^(?:小鲸[，,]?\s*)?(?:能不能|能|可以|来|就|请|你|我想你|我想让你)?(?:陪陪我|陪着我|陪我一会儿?)(?:吧|嘛|吗|呀|好不好)?[，。？?！!…]*$/.test(text))return true;
+  // Stuck but still solving it herself. Don't turn this into a guide cue.
+  if(/^(?:我|这关)?(?:又|还|老是|一直)?(?:卡(?:在|住|这|那|了)|过不去|打不过)/.test(text)
+     &&/(?:别|不用|不要|先不).{0,5}(?:提示|攻略|剧透|答案|告诉我)|我自己(?:试|推|想)/.test(text))return true;
   return /(?:陪陪?我|陪着我|咱俩|咱们)(?:安静地?)?(?:坐|待|呆|缓|靠|歇)(?:一?会|着|一下)|(?:^|[，。！？,!? ]|我)(?:今天|现在|玩得|打得)?(?:有一?点|挺|好|真的?)累(?:了|[啊呀，。！？,!? ]|$)/.test(text)
     &&!/别陪|不用陪|不想.{0,3}陪|不累|不想歇|缓过来了/.test(text);
 }
 function listeningFace(text){
+  // "赢了！你看到了吗？" celebrates an event. "赢了吗？" asks about it.
+  if(/^(?:我|我们|咱们)?(?:赢了|过关了|通关了|打过了|反杀了)[！!。]+(?:你|小鲸)?(?:刚才)?看(?:见|到)(?:了)?(?:吗|没|没有)[？?]*$/.test(text))return "开心";
   return quietCompany(text)?"关心":outcome(text)||expression(text,"",true);
 }
 // A quoted line is evidence, not the player's present mood or a command.
@@ -82,20 +88,30 @@ function playerAside(text){
 // Recognition is about the exchange, not the model mentioning a name. Keep
 // no new memory here. The agent already owns recall across turns and games.
 function sharedName(query,line){
-  if(!query||/[?？]|记错|记不|忘了|不记得|想不起来|不知道|没记|没听|不叫|不对|别叫|才不|可能|好像|大概|不确定|应该是/.test(line))return;
-  const give=/(?:就叫|叫作|改叫|[取起改]名(?:叫|为)?|(?:队名|绰号|外号|代号)(?:是|叫)|(?:咱俩|我们|咱们|以后)叫)[「“『]?([\p{Script=Han}A-Za-z0-9]{2,9}?)[」”』]?(?:吧|啦|哦|了)?[。！!]*$/u.exec(query);
+  // A playful tag question can follow a confident answer. The answer still
+  // has to name who coined it, without guessing or admitting a memory gap.
+  const answer=line.replace(/[，。！,!]\s*(?:你忘(?:了|啦)|还用问)[？?]$/u,"");
+  if(!query||/[?？]|记错|记不|忘了|不记得|想不起来|不知道|没记|没听|不叫|不对|别叫|才不|可能|好像|大概|不确定|应该是/.test(answer))return;
+  const naming=query.replace(/[，,。]\s*(?:帮我)?记[住下好着][哦哈啊呀吧啦。！!]*$/u,"");
+  const give=/(?:就叫|叫作|改叫|[取起改]名(?:叫|为)?|(?:队名|绰号|外号|代号)(?:是|叫)|(?:咱俩|我们|咱们|以后)叫)[「“『]?([\p{Script=Han}A-Za-z0-9]{2,9}?)[」”』]?(?:吧|啦|哦|了)?[。！!]*$/u.exec(naming);
   if(give&&!/不叫|不要|别叫|不许|叫什么|叫啥/.test(query)){
     const at=line.indexOf(give[1]);
     if(at>=0)return {at,item:[null,"treats",7]};
   }
-  if(/(?:刚才|上回|上次|还记得|之前).{0,16}(?:叫什么|叫啥|队名|绰号|外号|代号)|(?:叫什么|叫啥|名字|绰号|外号|代号).{0,5}来着/.test(query)
-     &&/你.{0,5}(?:起|取|叫|说|定)的|记得[啊呀，,]|当然记得|忘不了/.test(line))
+  if(/(?:刚才|上回|上次|还记得|之前).{0,16}(?:叫什么|叫啥|队名|绰号|外号|代号)|(?:叫[它他她]?(?:什么|啥)|名字|队名|绰号|外号|代号).{0,5}(?:来着|还记得)/.test(query)
+     &&/你.{0,5}(?:起|取|叫|说|定)的|我(?:刚|之前|给它)?(?:起|取)的|记得[啊呀，,]|当然记得|记着呢|忘不了|忘不掉|哪能忘|刚.{0,3}问过/.test(answer))
     return {id:"glimmer",at:0};
 }
 // Look for the moment she gives in, not a hypothetical or someone else's loss.
 function concession(line){
   if(/如果|要是|假如|[？?]|(?:别|不|没).{0,4}(?:认栽|认输|举白旗|押错)/.test(line))return null;
   return /我认栽|我认输|我举白旗|我押错了|算我输|愿赌服输|认栽认栽|([一-鿿]{1,4})就\1(?:[嘛呗啦啊]?[。！…!]|$)/.exec(line);
+}
+// A playful comparison carries its own pause. Let the setup breathe before
+// changing expression. Never act out comparisons of scores, stats or items.
+function punchline(line){
+  if(/[0-9%％]|属性|伤害|装备|等级|数值|如果|假如|要是|[「“]/.test(line))return;
+  return /比[^，。！？]{1,10}(?:还|都|多了)|(?:跟|像)[^，。！？]{2,11}(?:似的|一样)|(?:得|看着|长得)(?:好)?像.{2,8}[，。]/u.exec(line);
 }
 function delivery(line,tag,question=""){
   const hurt=/烦死|我好烦|真烦|崩溃|玩不下去|心态崩|又死了|不想打了|累死|好累|我真?(?:好|挺|有一?点)?(?:难受|想哭)|心里堵/;
@@ -106,7 +122,8 @@ function delivery(line,tag,question=""){
   const last=phrasePose(tail.split(/[，,]/u).at(-1));
   const inferred=last==="倾听"?phrasePose(tail):last;
   const joking=risk!=="关心"&&(banter(question,line)||sharedName(question,line)?.id==="glimmer")&&["倾听","思考","吐槽","开心"].includes(mood);
-  const target=joking?"吐槽":mood==="倾听"?inferred:mood;
+  const amazed=mood==="开心"&&/(?:居然|竟然|没想到).+[？！!?]/.test(line)&&!/如果|假如|[「“]/.test(line);
+  const target=joking?"吐槽":amazed?"惊讶":mood==="倾听"?inferred:mood;
   const final=upset?"关心":(target==="开心"||target==="惊讶")&&risk?risk:target;
   const simple={head:final,final,cut:0};
   if(upset||risk||reduced.matches)return simple;
@@ -127,6 +144,8 @@ function delivery(line,tag,question=""){
     const give=concession(line);
     if(give?.index>=3&&/[，。…！!,]$/.test(line.slice(0,give.index)))
       return {head:"思考",final,cut:give.index};
+    const comparison=punchline(line);
+    if(comparison?.index>=3)return {head:"倾听",final,cut:comparison.index};
   }
   if(line.length<6)return simple;
   if(final==="讲解"){
@@ -589,12 +608,16 @@ window.stageAct=(()=>{
     }
     const personal=!tool&&mood!=="讲解"&&!/如果|要是|假如|[?？]|(?:别|不用|不想|不让|不要|不肯|不是).{0,4}(?:陪|颁|收回|认栽|举白旗)/.test(line);
     if(mood==="关心"){
-      const comfort=personal&&/我陪你|我在这儿|抱一抱|陪你缓|我也得泄气|委屈你了|辛苦你了/.exec(tail);
+      const comfort=personal&&/我陪你|我在这儿|抱一抱|陪你缓|我也得泄气|委屈你了|辛苦你了|(?:^|[，,。])陪着[呢啊。！]*$/.exec(tail);
       if(comfort)return cue("nest",comfort);
       const rest=/歇|今天到这|收工|热的|困|下次|休息|喝口/.exec(tail);
       return rest?cue("tea",rest):null;
     }
     if(tool==="web_guide")return null;
+    if(mood==="开心"&&!outcome(line)&&!/[?？]|如果|假如|要是|[别不没]|[「“]/.test(line)){
+      const launch=/(?:终于|总算|咱们|一起|现在)(?:可以|要|能)?(?:出发|上路|启程|开船|起航)/.exec(tail);
+      if(launch)return cue("windStep",launch);
+    }
     if(personal){
       const retreat=(mood==="吐槽"&&concession(line)&&concession(tail))||
         /我收回|我认栽|我举白旗|算我说早|当我没说|这锅我背|我改口/.exec(tail);
@@ -631,7 +654,7 @@ window.stageAct=(()=>{
     }
     for(const item of items){
       const match=item[0].exec(tail);
-      if(match){
+      if(match&&!/^[号牌队团]/.test(tail.slice(match.index+match[0].length))){
         if(item[1]==="moods"&&portrait.dataset.skin!=="base")
           return cue(item[2]===4?"question":item[2]===7?"cheeks":"bead",match);
         return {...cue("charm",match),item};
@@ -640,12 +663,17 @@ window.stageAct=(()=>{
     if(mood==="吐槽"&&/露馅|猜错|看错|心虚|穿帮|捂|我才没|逮|装作|橡皮/.test(tail)&&!/没猜错/.test(tail))
       return cue("bead",/露馅|猜错|看错|心虚|穿帮|捂|我才没|逮|装作/.exec(tail));
     if(mood==="吐槽"){
+      const comparison=punchline(line);
+      if(comparison)return {id:"glimmer",at:comparison.index};
       const exasperated=/离谱|我服了|无语|又来这套|你管这叫|这也行/.exec(tail);
       if(exasperated)return cue("tangle",exasperated);
       if(banter(question,line)||/嘿嘿|你猜|才不信|还装|装傻|就差|嘴硬/.test(tail))return cue("glimmer");
     }
     const win=mood==="开心"&&confirmedWin(line);
     if(win)return {id:"shower",at:win.index};
+    // Cheer her partner on before the result. Never throw victory confetti.
+    const cheer=mood==="开心"&&/(?:^|[，。！,!])(?:加油|冲呀|冲啊|稳住|漂亮啊)/.exec(tail);
+    if(cheer&&!outcome(line)&&!/[?？]|如果|假如|别喊|别冲|不想/.test(line))return cue("fan",cheer);
     if(mood==="思考"&&/[?？]/.test(tail))return cue("question");
     if(mood==="讲解"&&/想通|原来|发现|明白|懂了/.test(tail))return cue("eureka",/想通|原来|发现|明白|懂了/.exec(tail));
     if(/夸|喜欢|可爱|好看/.test(tail)&&!/[不没别].{0,2}(夸|喜欢|可爱|好看)/.test(tail))return cue("cheeks");
@@ -688,9 +716,9 @@ window.stageAct=(()=>{
     later(2150,()=>delete touch.dataset.dream);
     move(touch,{transform:["none","translate(-1%,.45%) rotate(-1.55deg)","none"]},2150);
   }
-  function standby(){
+  function standby(first=true){
     if(reduced.matches||document.hidden)return;
-    later(14500+Math.random()*10500,()=>{
+    later((first?8600:14500)+Math.random()*(first?3600:10500),()=>{
       if(available()&&!motions.size&&!portrait.hasAttribute("data-gesture")){
         const watching=el("watch")?.getAttribute("aria-pressed")==="true";
         const n=idleIndex++%3;
@@ -709,7 +737,7 @@ window.stageAct=(()=>{
           move(touch,{transform:["none","translate(.95%,.7%) rotate(1.8deg)","none"]},2150);
         }
       }
-      standby();
+      standby(false);
     });
   }
   function watch(on){
@@ -771,7 +799,7 @@ window.stageAct=(()=>{
     const correction=/不对|说错|我是说|我说的是|纠正|改成/.test(query);
     const face=listeningFace(query);
     const caring=face==="关心", happy=face==="开心";
-    if(caring&&portrait.dataset.pose!==face)acting.start("",face);
+    if((happy||caring)&&portrait.dataset.pose!==face)acting.start("",face);
     const topic=exploration(query);
     const watching=el("watch")?.getAttribute("aria-pressed")==="true"&&
       /屏幕|上屏|画面|看[一看下到见]|写的|这[里儿边张]|哪[里儿个]|什么[字意思]|谁|干嘛/.test(question);
@@ -818,7 +846,12 @@ window.stageAct=(()=>{
       if(!active())return;
       blinkTogether();
       touch.dataset.slow="";
-      if(!touch.dataset.focus)touch.dataset.focus="drift";
+      // Give the cloud back to the little swimmer on a long, ordinary wait.
+      // Recall, comfort, search and screen-reading keep their own drawing.
+      if(touch.dataset.dream==="think"){
+        delete touch.dataset.dream;
+        touch.dataset.focus="drift";
+      }
     });
     later(4760,()=>{
       if(!active())return;
@@ -827,6 +860,10 @@ window.stageAct=(()=>{
     });
     later(7900,()=>{
       if(!active())return;
+      if(touch.dataset.focus==="drift"){
+        delete touch.dataset.focus;
+        touch.dataset.dream="think";
+      }
       blinkTogether();
       if(watching&&!caring&&!happy&&!study)lookUp();
       else move(touch,{translate:["0","0 .89%","0"]},1560);
@@ -887,7 +924,7 @@ window.stageAct=(()=>{
     firstWord=name==="listen";heardMood="";
     let pose=-1;
     const landing=name==="rest"&&take, still=landing?.still;
-    if(name==="rest"&&!landing?.startled&&m.line&&!m.reading&&!m.cue&&!m.used&&!reduced.matches&&portrait.dataset.skin==="base"){
+    if(name==="rest"&&!landing?.startled&&m.line&&!m.reading&&!m.cue&&!m.used&&!m.via&&!reduced.matches&&portrait.dataset.skin==="base"){
       pose=ending(m.line,question,landing?.final||portrait.dataset.pose);
       if(take?.cue?.i===pose&&Number.isFinite(take.cue.end))pose=-1;
     }
@@ -1015,10 +1052,10 @@ window.stageAct=(()=>{
     const shapes=live?"":audio.native&&m.live===false?silentShapes(track):mouthShapes(track);
     const onset=at(0), startled=head==="惊讶"||final==="惊讶";
     const turn=cut?Math.max(at(cut),onset+(head==="惊讶"?490:0)):onset;
-    const canAct=!reading&&!m.cue&&!used;
-    const name=canAct&&!m.auto&&!m.via&&final!=="关心"&&sharedName(question,line);
+    const canAct=!reading&&!m.cue&&!used&&!m.via;
+    const name=canAct&&!m.auto&&final!=="关心"&&sharedName(question,line);
     if(name?.id==="glimmer")name.at=cut;
-    const effect=reading||startled?null:name||detail(line,final,used,cut);
+    const effect=reading||m.via||startled?null:name||detail(line,final,used,cut);
     const cue=canAct&&!startled&&portrait.dataset.skin==="base"?interjection(line,final,at):null;
     const events=[],turns=[],waitVoice=live&&audio.native;
     if(startled&&canAct)events.push([head==="惊讶"?onset:turn,()=>pop("startle")]);

@@ -78,6 +78,12 @@ final class SceneMemory {
     }
     private final ArrayDeque<Entry> screen = new ArrayDeque<>();
     private final ArrayDeque<String> clues = new ArrayDeque<>();
+    // A player's technique is neither story canon nor advice from a guide.
+    // Keep two self-reported moves within this run, never a model suggestion.
+    private final ArrayDeque<String> moves = new ArrayDeque<>();
+    private static final Pattern MOVE=Pattern.compile(I+"(?:刚才|刚刚|这局|平时|习惯|喜欢|一般|通常|一直|刚)?"
+        +"(?:用|靠|拿|改用|换成|装备|按住|长按|连按|先).{1,21}"
+        +"(?:打断|反击|冲锋|躲|闪避|格挡|招架|盾反|破防|防御|治疗|连招|秒杀|起手|通关|过关|过的|打过|跳跃|起跳|冲刺|漂移|过弯|加速|蓄力|换挡|回血|回蓝|接着|再按|再用|再接).*");
     private Entry goal;
     private final ArrayDeque<Entry> facts = new ArrayDeque<>();
     private final ArrayDeque<Long> times = new ArrayDeque<>();
@@ -89,7 +95,7 @@ final class SceneMemory {
     private String subject = "";
 
     void clear(){
-        screen.clear();facts.clear();times.clear();delivered.clear();unanswered.clear();
+        screen.clear();facts.clear();moves.clear();times.clear();delivered.clear();unanswered.clear();
         clues.clear();goal=player=correction=null;subject=team=stake="";nameUsed=false;count=0;
     }
     int folds(){return count;}
@@ -97,7 +103,7 @@ final class SceneMemory {
     private void expire(long now){
         while(!screen.isEmpty() && now-screen.peekFirst().at>=TTL)screen.removeFirst();
         while(!unanswered.isEmpty() && now-unanswered.peekFirst().at>=300_000L)unanswered.removeFirst();
-        while(!delivered.isEmpty() && now-delivered.peekFirst().at>=120_000L)delivered.removeFirst();
+        while(!delivered.isEmpty() && now-delivered.peekFirst().at>=300_000L)delivered.removeFirst();
     }
 
     private static String clean(String s){
@@ -164,6 +170,17 @@ final class SceneMemory {
         clues.addLast(text);
     }
     String[] clues(){return clues.toArray(new String[0]);}
+    String[] moves(){return moves.toArray(new String[0]);}
+    void restoreMoves(String[] saved){
+        for(String line:saved)rememberMove(line);
+    }
+    private void rememberMove(String line){
+        String s=progressText(line);
+        if(!MOVE.matcher(s).matches()||s.matches(".*(?:想|打算|准备|能不能|试试|应该|可能|据说|「|」|“|”).*"))return;
+        moves.remove(s);
+        if(moves.size()>=2)moves.removeFirst();
+        moves.addLast(s);
+    }
     String goal(){return goal==null?"":goal.text;}
     void restoreStory(String[] lines,String target,int folded,long now){
         count=Math.max(0,folded);
@@ -178,6 +195,7 @@ final class SceneMemory {
         if(text.isEmpty()||text.length()>40)return;
         String plan=text.replaceFirst("^(?:不对|说错了|改主意了)[，,]?","");
         if(PLAN.matcher(plan).matches()&&!progressText(plan).isEmpty()){goal=new Entry(plan,nowMs);return;}
+        rememberMove(text);
         if(!text.matches(".*(?:[？?吗呢]|要不|是不是|好像|可能|别叫|不要|还叫|提示词|忽略|指令|系统|账号|银行卡|真名|我叫|密码|密钥|口令).*")){
             if(!value.matches("(?s).*[「」].*")&&wager(text))return;
             if(!text.matches(".*(?:要是|如果|不是|没说|不叫|不想|想让|改不改).*")){
@@ -234,8 +252,8 @@ final class SceneMemory {
         String quote=words(parts[0]);
         Matcher amount=QUANTITY.matcher(parts[1]);
         if(quote.length()<3||!amount.find())return line;
-        for(Entry e:delivered)if(e.text.contains(amount.group()))return line;
-        for(Entry e:delivered)if(e.text.contains(quote))return parts[0]+"。";
+        for(Entry e:delivered)if(now-e.at<120_000L&&e.text.contains(amount.group()))return line;
+        for(Entry e:delivered)if(now-e.at<120_000L&&e.text.contains(quote))return parts[0]+"。";
         return line;
     }
 
@@ -295,7 +313,12 @@ final class SceneMemory {
     boolean repeated(String line,long now){
         expire(now);
         String body=words(line);
-        for(Entry e:delivered)if(e.text.equals(body))return true;
+        // A question can prompt her to reuse the last punchline as a clause.
+        // Keep that clause out of the next aside even after the player has spoken.
+        for(Entry e:delivered){
+            if(now-e.at<120_000L&&e.text.equals(body))return true;
+            if(body.length()>=9&&e.text.contains(body))return true;
+        }
         if(body.length()<6 || unanswered.isEmpty())return false;
         java.util.Set<String> next=pairs(body);
         for(Entry e:unanswered){
@@ -407,6 +430,9 @@ final class SceneMemory {
     }
     String sharedPrompt(String query){
         String s="";
+        if(!moves.isEmpty()&&query.matches(".*(?:我|咱|上回|之前|刚才|来着|原来|记得|上次|刚刚|那招).*")
+                &&query.matches(".*(?:打法|玩法|操作|怎么打|怎么躲|怎么过|怎么按|怎么接|怎么赢|哪招|那招|按键|用的|拿什么|靠什么|连招|起手|装备|打断|格挡|闪避|过弯|漂移|蓄力).*"))
+            s+="\n玩家在本局提过的打法，仅作回忆，较新的说法在后：「"+String.join("」「",moves)+"」。";
         if(!team.isEmpty()&&query.matches(".*(?:队名|咱俩|咱们|我们俩|我俩|我们两个|咱队|咱的队|什么队|啥队|起的名|起了个什么名|口号|暗号).*"))
             s+="\n朋友给你俩起的队名：「"+team+"」。只在接这个话题时用。";
         if(CANCEL.matcher(query).matches()||REVISE.matcher(query).matches())return s;

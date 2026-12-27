@@ -1,32 +1,83 @@
 package cn.xiaojing.duo;
 
-/** One continuous, small change of pitch and tempo per reaction. The audio
- * thread reads the resulting PCM for both the clock and the mouth. */
+/** The audio thread reads the resulting PCM for both the clock and the mouth. */
 final class VoiceCurve {
     private final float gain, lift, settle;
     private final int rate, waitForPause, block;
+    private final boolean close;
+    private final boolean listen, soft, thinking, tease, nasal;
+    private boolean resumed;
+    private float level=1, slope;
     private int elapsed=-1, silence, count;
     private double phase, step=1;
     private float previous;
 
+    static int playbackRate(int base,boolean expressive,String mood){
+        float color=expressive?1f:1.045f;
+        if("开心".equals(mood))color+=.025f;
+        else if("关心".equals(mood))color-=.024f;
+        else if("吐槽".equals(mood))color+=.012f;
+        return Math.round(base*color);
+    }
+
     VoiceCurve(int rate,float gain,String mood,String text){
+        this(rate,gain,mood,text,false);
+    }
+
+    VoiceCurve(int rate,float gain,String mood,String text,boolean near){
         this.rate=rate;
         this.gain=gain*("关心".equals(mood) ? .91f : 1f);
         block=Math.max(1,rate/200);
+        // Preserve one-word interjections and spoken instructions. A new
+        // speaker choice can be switched off without changing the original PCM.
+        close=near&&text.codePoints().filter(Character::isLetter).limit(4).count()>=4;
+        listen=close&&"倾听".equals(mood);
+        soft=close&&"关心".equals(mood);
+        thinking=close&&"思考".equals(mood);
+        tease=close&&"吐槽".equals(mood);
+        // Leave the model's short nasal sound alone up to its first breath.
+        nasal=(soft||listen)&&text.matches("^[嗯唔][，,。？！!?…].*");
         int delay=0;
         switch(mood){
             case "惊讶":
-                lift=.068f;settle=-.015f;
+                lift=close?.081f:.068f;settle=-.015f;
                 // Save a late exclamation for the voice after the ellipsis.
                 int pause=text.indexOf('…');
                 if(pause>=3)delay=Math.min(1100,pause*100);
                 break;
-            case "吐槽": lift=-.028f;settle=.017f;break;
-            case "开心": lift=.034f;settle=-.005f;break;
-            case "关心": lift=-.021f;settle=0;break;
+            case "吐槽": lift=close?.041f:-.028f;settle=close?-.019f:.017f;break;
+            case "开心": lift=close?.063f:.034f;settle=close?-.016f:-.005f;break;
+            case "关心": lift=close?.016f:-.021f;settle=close?-.028f:0;break;
+            case "倾听": lift=listen?.036f:0;settle=listen?-.021f:0;break;
+            case "思考": lift=thinking?-.045f:0;settle=thinking?.026f:0;break;
             default: lift=settle=0;
         }
         waitForPause=delay==0?0:rate*delay/1000;
+    }
+
+    // Update at 200 Hz. A short attack and a quieter landing follow the
+    // phrase, not the number of characters or the decoder's chunk size.
+    private void contour(){
+        float ms=elapsed*1000f/rate;
+        float t=Math.max(0,Math.min(1,(ms-95)/410));
+        float fade=Math.max(0,Math.min(1,(1100-ms)/480));
+        float start=lift, end=settle;
+        if(nasal&&!resumed){
+            start=soft?-.021f:0;
+            end=0;
+        }else if(close){
+            if(resumed){
+                if(tease){start=-.012f;end=0;}
+                else if(thinking){start=.042f;end=-.008f;}
+                else if(soft||listen){start=.007f;end=-.046f;}
+                else start*=.68f;
+            }
+            float floor=soft?.79f:listen?.84f:.9f;
+            float peak=soft||listen?.96f:1.04f;
+            float target=floor+(peak-floor)*fade*(1-t*.7f);
+            slope=(target-level)/block;
+        }
+        step=1+(start+(end-start)*t*t*(3-2*t))*fade;
     }
 
     // This voice often reads an ellipsis straight through. Give the
@@ -46,14 +97,17 @@ final class VoiceCurve {
         for(float v:samples){
             if(Math.abs(v)>.012f){
                 if(elapsed<0&&(waitForPause==0||count>=waitForPause&&silence>=rate/11))elapsed=0;
+                // Re-enter once after an audible breath. A delayed surprise
+                // already waits for its punchline, so never accent it twice.
+                else if(close&&!resumed&&waitForPause==0&&elapsed>=rate/4&&silence>=rate/9){
+                    resumed=true;
+                    elapsed=0;
+                }
                 silence=0;
             }else silence++;
             if(elapsed>=0){
-                if(elapsed%block==0){
-                    float ms=elapsed*1000f/rate;
-                    float t=Math.max(0,Math.min(1,(ms-95)/410));
-                    step=1+(lift+(settle-lift)*t*t*(3-2*t))*Math.max(0,Math.min(1,(1100-ms)/480));
-                }
+                if(elapsed%block==0)contour();
+                level+=slope;
                 elapsed++;
             }
             if(count++==0)phase=1;
@@ -83,5 +137,5 @@ final class VoiceCurve {
         return Math.min(frames,edge+margin);
     }
 
-    private float limit(float sample){return Math.max(-.98f,Math.min(.98f,sample*gain));}
+    private float limit(float sample){return Math.max(-.98f,Math.min(.98f,sample*gain*level));}
 }

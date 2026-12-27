@@ -16,7 +16,10 @@
     ["再回头", "刚才这儿有扇门来着。", "钥匙找着了……门呢？！", "惊讶"],
     ["愿赌服输", "又是左脚。谁押的右脚？", "我。……刷子递我一下。", "吐槽"],
     ["第二只靴子", "说好再钓到左脚，你刷鞋。", "这海风是只认左脚是吧，刷鞋就刷鞋。", "吐槽"],
-    ["龙蛋孵化", "你说能养活的龙蛋……孵出了平底锅。", "……那我先练习颠勺。", "惊讶"]
+    ["龙蛋孵化", "你说能养活的龙蛋……孵出了平底锅。", "……那我先练习颠勺。", "惊讶"],
+    ["最后一圈", "最后一圈了，给我喊两声！", "冲呀！冲呀！", "开心"],
+    ["挪个窝", "小鲸，陪我一会儿吧。", "毯子分你一半，我陪你。", "关心"],
+    ["扳手的小名", "咱那把扳手叫什么来着？", "月饼啊，我刚起的，你忘了？", "吐槽"]
   ];
   document.querySelector("footer").append(el("controls").content);
   const picker=el("examples"), toggle=el("play"), auto=el("auto");
@@ -83,6 +86,10 @@
     setAuto(false);
     show(n);
   }
+  window.addEventListener("hashchange",()=>{
+    const target=Number(location.hash.slice(1))-1;
+    if(scenes[target])select(target);
+  });
   el("next").onclick=el("touch").onclick=()=>select(index+1);
   el("touch").setAttribute("aria-label","下一幕");
   el("prev").onclick=()=>select(index-1);
