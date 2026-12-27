@@ -100,6 +100,118 @@ public final class FeedCheck {
             empty(feed.at("ep77",1,33000));
         }
     }
+    private static void player() throws Exception{
+        AtomicInteger calls=new AtomicInteger();
+        try(BiliFeed feed=new BiliFeed((path,until)->{
+            calls.incrementAndGet();
+            if(path.equals("x/v1/dm/list.so?oid=22"))return pool(22,row("5.025","灯泡变成蓝色"));
+            if(path.equals("x/v2/reply?type=1&sort=2&pn=1&ps=12&oid=7"))
+                return replies("00:05 玻璃上有水汽","00:06 他明明站在右边","整场布景很用心");
+            throw new AssertionError(path);
+        })){
+            for(String id:new String[]{null,"","BV0000000001?x=1","ep10/","av8","https://example.com"})
+                feed.warmPlayer(id,1,7,22);
+            feed.warmPlayer("ep77",2,7,22);
+            feed.warmPlayer(VIDEO,-1,7,22);
+            feed.warmPlayer(VIDEO,0,0,22);
+            feed.warmPlayer(VIDEO,0,7,0);
+            feed.warmPlayer(VIDEO,0,Long.MAX_VALUE,22);
+            feed.warmPlayer(VIDEO,0,7,Long.MAX_VALUE);
+            assert job(feed)==null;
+            feed.warmPlayer("ep77",0,7,22);
+            Future<?> first=job(feed);
+            for(int i=0;i<100;i++)feed.warmPlayer("ep77",0,7,22);
+            assert job(feed)==first;
+            first.get(5,TimeUnit.SECONDS);
+            empty(feed.at("ep77",0,5024));
+            BiliFeed.Snapshot point=feed.at("ep77",0,5999);
+            assert point.bullet.equals("灯泡变成蓝色")&&point.comment.equals("玻璃上有水汽");
+            assert point.bulletMs==5025&&point.commentMs==5999;
+            assert point.durationMs==-1&&point.title.isEmpty();
+            assert feed.at("ep77",0,6999).comment.equals("他明明站在右边");
+            empty(feed.at("ep77",1,6999));
+            empty(feed.at("ep77",0,500));
+            empty(feed.at("ep77",0,18000));
+            for(int i=0;i<100;i++)feed.warmPlayer("ep77",0,7,22);
+            assert job(feed)==first&&calls.get()==2;
+            feed.warmPlayer("ep77",0,7,-1);
+            empty(feed.at("ep77",0,5999));
+        }
+        try(BiliFeed feed=new BiliFeed((path,until)->{
+            if(path.endsWith("oid=22"))return pool(22,row("1","他好像在看鸟"));
+            if(path.endsWith("oid=7"))return replies("00:02 不明分段的评论","P1 00:03 好像在别处",
+                    "P2 00:04 这只鸟会说话","P2 整段运镜很漂亮");
+            throw new AssertionError(path);
+        })){
+            feed.warmPlayer("av7",2,7,22);
+            job(feed).get(5,TimeUnit.SECONDS);
+            assert feed.at("av7",2,4998).comment.isEmpty();
+            assert feed.at("av7",2,4999).comment.equals("这只鸟会说话");
+        }
+    }
+    private static void playerSwitch() throws Exception{
+        AtomicInteger calls=new AtomicInteger();
+        try(BiliFeed feed=new BiliFeed((path,until)->{
+            calls.incrementAndGet();
+            if(path.equals("x/v1/dm/list.so?oid=22"))return pool(22,row("1","红门在左边"));
+            if(path.equals("x/v1/dm/list.so?oid=23"))return pool(23,row("1","绿窗在北面"));
+            throw new AssertionError("Unknown part must not request shared comments: "+path);
+        })){
+            feed.warmPlayer(VIDEO,0,7,22);
+            job(feed).get(5,TimeUnit.SECONDS);
+            assert feed.at(VIDEO,0,1000).bullet.equals("红门在左边");
+            feed.warmPlayer(VIDEO,0,7,23);
+            empty(feed.at(VIDEO,0,1000));
+            job(feed).get(5,TimeUnit.SECONDS);
+            assert feed.at(VIDEO,0,1000).bullet.equals("绿窗在北面");
+            feed.warmPlayer(VIDEO,0,7,22);
+            assert feed.at(VIDEO,0,1000).bullet.equals("红门在左边");
+            assert job(feed)==null&&calls.get()==2;
+            feed.warmPlayer(VIDEO,0,9,22);
+            empty(feed.at(VIDEO,0,1000));
+            feed.warmSingle(VIDEO);
+            empty(feed.at(VIDEO,0,1000));
+            feed.clear();
+        }
+        CountDownLatch entered=new CountDownLatch(1),release=new CountDownLatch(1),finished=new CountDownLatch(1);
+        try(BiliFeed feed=new BiliFeed((path,until)->{
+            if(path.endsWith("oid=22")){
+                entered.countDown();
+                try{release.await(3,TimeUnit.SECONDS);}catch(InterruptedException ignored){}
+                finished.countDown();
+                return pool(22,row("1","前一段的对白"));
+            }
+            if(path.endsWith("oid=23"))return pool(23,row("1","后一段的对白"));
+            throw new AssertionError(path);
+        })){
+            feed.warmPlayer(VIDEO,0,7,22);
+            assert entered.await(3,TimeUnit.SECONDS);
+            feed.warmPlayer(VIDEO,0,7,23);
+            release.countDown();
+            assert finished.await(2,TimeUnit.SECONDS);
+            job(feed).get(5,TimeUnit.SECONDS);
+            assert feed.at(VIDEO,0,1000).bullet.equals("后一段的对白");
+            feed.warmPlayer(VIDEO,0,7,22);
+            empty(feed.at(VIDEO,0,1000));
+        }
+    }
+    private static void playerUnavailable() throws Exception{
+        AtomicInteger calls=new AtomicInteger();
+        try(BiliFeed feed=new BiliFeed((path,until)->{
+            calls.incrementAndGet();
+            if(path.endsWith("oid=22"))throw new IOException("unavailable");
+            if(path.endsWith("oid=7"))return replies("00:01 窗外有白鸽");
+            throw new AssertionError(path);
+        })){
+            feed.warmPlayer("ep77",1,7,22);
+            Future<?> first=job(feed);
+            first.get(5,TimeUnit.SECONDS);
+            for(int i=0;i<300;i++)feed.warmPlayer("ep77",1,7,22);
+            assert first==job(feed)&&calls.get()==2;
+            BiliFeed.Snapshot s=feed.at("ep77",1,3000);
+            assert s.bullet.isEmpty()&&s.comment.equals("窗外有白鸽");
+        }
+    }
     private static void degraded() throws Exception{
         for(String payload:new String[]{null,"<!DOCTYPE i><i><chatid>22</chatid>"+row("1","非法文档内容")+"</i>",pool(23,row("1","另一分集内容"))}){
             try(BiliFeed feed=new BiliFeed((path,until)->{
@@ -194,6 +306,8 @@ public final class FeedCheck {
     }
     public static void main(String[] args)throws Exception{
         timeline();identity();degraded();late();cues();
+        player();playerSwitch();playerUnavailable();
+        System.out.println("PASS player-scoped public requests, clock, part changes, late results and failed-source cache");
         System.out.println("PASS cue selection, timed comments, chronological repeats, cooldown, visual fallback and rewind");
         System.out.println("PASS BiliFeed timed comments, seeks, cache, part and episode identity, unavailable sources, cancellation");
     }

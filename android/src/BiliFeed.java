@@ -28,7 +28,7 @@ import org.xml.sax.Attributes;
 import org.xml.sax.InputSource;
 import org.xml.sax.helpers.DefaultHandler;
 
-/** Optional public context. Only a canonical media ID and part number enter this client.
+/** Optional public context. Only public media identifiers and part numbers enter this client.
  * Nothing here starts a model turn. A missing feed must never delay playback or chat. */
 final class BiliFeed implements AutoCloseable {
     static final class Snapshot {
@@ -48,8 +48,9 @@ final class BiliFeed implements AutoCloseable {
     private static final class Entry {
         long aid,cid,duration=-1,expires;
         String title="";
-        boolean multi,singleUpload;
+        boolean multi,singleUpload,player;
         TreeMap<Long,Line> bullets=new TreeMap<>(),comments=new TreeMap<>();
+        boolean contains(long ms){return ms>=0&&ms<=(player?MAX_DURATION:duration);}
     }
     private static final class Line {
         final String text;
@@ -64,7 +65,7 @@ final class BiliFeed implements AutoCloseable {
     private final ScheduledThreadPoolExecutor worker=new ScheduledThreadPoolExecutor(1,r->{
         Thread t=new Thread(r,"bili-feed");t.setDaemon(true);return t;
     });
-    private String active="";
+    private String active="",window="";
     private Entry partial;
     private long generation;
     private Future<?> pending;
@@ -79,72 +80,98 @@ final class BiliFeed implements AutoCloseable {
     }
 
     // Superseded media never build up in a queue. Keep the last three results in memory.
-    void warm(String id,int page){if(page>0)enqueue(id,page);}
-    void warmSingle(String id){enqueue(id,0);}
-    private synchronized void enqueue(String id,int page){
-        if(worker.isShutdown()||id==null||!ID.matcher(id).matches()||page>10000
-                ||id.startsWith("ep")&&page!=1)return;
-        String key=id+"/"+page;
+    void warm(String id,int page){if(page>0)enqueue(id,page,0,0);}
+    void warmSingle(String id){enqueue(id,0,0,0);}
+    // The player knows the current cid even when it cannot report a part number.
+    // Losing either identifier must hide the previous part immediately.
+    synchronized void warmPlayer(String id,int page,long aid,long cid){
+        if(aid<=0||cid<=0||aid>9_999_999_999_999_999L||cid>9_999_999_999_999_999L
+                ||id==null||id.startsWith("av")&&!id.equals("av"+aid)){
+            select("","");return;
+        }
+        enqueue(id,page,aid,cid);
+    }
+    private void select(String key,String route){
         if(!key.equals(active)){
             if(pending!=null)pending.cancel(true);
             pending=null;partial=null;generation++;
-            active=key;
+            active=key;window=route;
         }
+    }
+    private synchronized void enqueue(String id,int page,long aid,long cid){
+        if(worker.isShutdown())return;
+        if(id==null||!ID.matcher(id).matches()||page<0||page>10000
+                ||id.startsWith("ep")&&page!=1&&!(cid>0&&page==0)){
+            if(cid>0)select("","");
+            return;
+        }
+        String route=id+"/"+page;
+        String key=cid>0?route+"/"+aid+"/"+cid:route;
+        select(key,route);
         Entry hit=cache.get(key);
         if(hit!=null&&hit.expires>now()||pending!=null&&!pending.isDone())return;
         cache.remove(key);
         long ticket=++generation;
-        pending=worker.schedule(()->load(id,page,key,ticket),Math.max(250,Math.max(nextStart,backoff)-now()),TimeUnit.MILLISECONDS);
+        pending=worker.schedule(()->load(id,page,aid,cid,key,ticket),
+                Math.max(250,Math.max(nextStart,backoff)-now()),TimeUnit.MILLISECONDS);
     }
     synchronized Snapshot at(String id,int page,long positionMs){
-        if(!active.equals(id+"/"+page))return EMPTY;
+        if(!window.equals(id+"/"+page))return EMPTY;
         Entry e=partial!=null?partial:cache.get(active);
         if(e==null||e.expires<=now())return EMPTY;
-        boolean valid=positionMs>=0&&positionMs<=e.duration;
+        boolean valid=e.contains(positionMs);
         Line dm=valid?pick(e.bullets,positionMs,5500):null;
         Line reply=valid?pick(e.comments,positionMs,10000):null;
         if(dm!=null&&reply!=null&&dm.text.equals(reply.text))reply=null;
         return new Snapshot(e.title,e.duration,dm,reply);
     }
     synchronized void clear(){
-        if(pending!=null)pending.cancel(true);
-        pending=null;partial=null;active="";generation++;cache.clear();
+        select("","");cache.clear();
     }
     @Override public synchronized void close(){clear();worker.shutdownNow();}
 
     private synchronized boolean current(long ticket){
         return ticket==generation&&!Thread.currentThread().isInterrupted();
     }
-    private void load(String id,int page,String key,long ticket){
+    private void load(String id,int page,long aid,long cid,String key,long ticket){
         long until=now()+5000;
         synchronized(this){
             if(!current(ticket)||backoff>now())return;
             nextStart=now()+2500;
         }
         Entry e=new Entry();
+        boolean complete=false;
         try{
             boolean episode=id.startsWith("ep");
-            String path=episode?"pgc/view/web/season?ep_id="+id.substring(2)
-                    :"x/web-interface/view?"+(id.startsWith("BV")?"bvid="+id:"aid="+id.substring(2));
-            JSONObject root=new JSONObject(source.get(path,until));
-            if(root.optInt("code",-1)!=0)return;
-            JSONObject info=root.getJSONObject(episode?"result":"data");
-            // With no part number, use the upload only if metadata confirms
-            // that it has exactly one part. Never fall back to P1 of a series.
-            if(page==0){
-                if(info.getJSONArray("pages").length()!=1||info.optInt("videos",1)!=1)return;
-                page=1;
+            if(cid>0){
+                e.aid=aid;e.cid=cid;e.player=true;
+                // A cid scopes danmaku, but the reply thread is shared by all
+                // parts of an upload. Only episode IDs establish a single story.
+                e.multi=!episode;
+            }else{
+                String path=episode?"pgc/view/web/season?ep_id="+id.substring(2)
+                        :"x/web-interface/view?"+(id.startsWith("BV")?"bvid="+id:"aid="+id.substring(2));
+                JSONObject root=new JSONObject(source.get(path,until));
+                if(root.optInt("code",-1)!=0)return;
+                JSONObject info=root.getJSONObject(episode?"result":"data");
+                // Never fall back to P1 of a series.
+                if(page==0){
+                    if(info.getJSONArray("pages").length()!=1||info.optInt("videos",1)!=1)return;
+                    page=1;
+                }
+                Entry found=metadata(info,id,page);
+                if(found==null)return;
+                e=found;
             }
-            Entry found=metadata(info,id,page);
-            if(found==null)return;
-            e=found;
             synchronized(this){
                 if(!current(ticket))return;
                 e.expires=now()+900_000;
                 partial=e;
             }
             // Publish metadata, then danmaku, then comments. Neither source depends on the other.
-            for(int step=0;step<2;step++){
+            int steps=e.multi&&page==0?1:2;
+            boolean success=true;
+            for(int step=0;step<steps;step++){
                 if(!current(ticket)||now()>=until||backoff>now())return;
                 try{
                     boolean dm=step==0;
@@ -156,14 +183,16 @@ final class BiliFeed implements AutoCloseable {
                         if(!current(ticket))return;
                         if(dm)e.bullets=items;else e.comments=items;
                     }
-                }catch(Exception unavailable){/* No fallback to other episodes or credentials. */}
+                }catch(Exception unavailable){success=false;}
             }
+            complete=success;
         }catch(Exception unavailable){/* A stale, removed or private item carries no context. */}
         finally{
             synchronized(this){
                 if(current(ticket)){
                     partial=null;
-                    if(e.expires==0)e.expires=now()+60_000;
+                    // Keep a working source visible even if its peer failed.
+                    e.expires=now()+(complete?900_000:60_000);
                     cache.put(key,e);
                     if(cache.size()>3)cache.remove(cache.keySet().iterator().next());
                 }
@@ -218,7 +247,7 @@ final class BiliFeed implements AutoCloseable {
         return text;
     }
     private static void add(TreeMap<Long,Line> out,long ms,String raw,Entry e){
-        if(ms<0||ms>e.duration||out.size()>=4096)return;
+        if(!e.contains(ms)||out.size()>=4096)return;
         String text=clean(raw,48);
         if(text.length()<4||TIME.matcher(text).find()||NOISE.matcher(text).find())return;
         // Prefer observations with a reason or a visible detail over generic applause.
@@ -248,7 +277,7 @@ final class BiliFeed implements AutoCloseable {
     private static TreeMap<Long,Line> comments(String body,Entry e,int page) throws Exception {
         TreeMap<Long,Line> result=new TreeMap<>();
         JSONObject root=new JSONObject(body);
-        if(root.optInt("code",-1)!=0)return result;
+        if(root.optInt("code",-1)!=0)throw new IOException();
         JSONArray list=root.getJSONObject("data").optJSONArray("replies");
         if(list==null)return result;
         for(int i=0;i<Math.min(12,list.length());i++){
@@ -283,7 +312,8 @@ final class BiliFeed implements AutoCloseable {
     private static final Pattern STAMP=Pattern.compile("[0-9]{1,6}(?:\\.[0-9]{1,6})?");
     private static TreeMap<Long,Line> bullets(String body,Entry e) throws Exception {
         TreeMap<Long,Line> result=new TreeMap<>();
-        if(body.contains("<!")||!body.contains("<chatid>"+e.cid+"</chatid>"))return result;
+        if(body.contains("<!")||!body.contains("<chatid>"+e.cid+"</chatid>")
+                ||body.indexOf("<chatid>")!=body.lastIndexOf("<chatid>"))throw new IOException();
         SAXParserFactory.newInstance().newSAXParser().parse(new InputSource(new StringReader(body)),new DefaultHandler(){
             private long at=-1;
             private final StringBuilder text=new StringBuilder();
