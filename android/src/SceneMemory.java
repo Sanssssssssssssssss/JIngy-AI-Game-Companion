@@ -108,6 +108,22 @@ final class SceneMemory {
                 ||OPAQUE.matcher(value).find()?"":value;
     }
 
+    // Only a pair of finish times on the same results screen. A close
+    // finish earns a look, without assuming who won or reading times aloud.
+    private static final Pattern FINISH_TIME=Pattern.compile("(?<![0-9:])([0-9]{1,2}):([0-5][0-9])\\.([0-9]{3})(?![0-9])");
+    private static boolean closeFinish(String text){
+        if(!text.matches("(?i).*(?:终点成绩|完赛时间|比赛结果|race results|finish times).*"))return false;
+        Matcher times=FINISH_TIME.matcher(text);
+        int first=-1,count=0;
+        while(times.find()){
+            if(++count>2)return false;
+            int ms=Integer.parseInt(times.group(1))*60000+Integer.parseInt(times.group(2))*1000+Integer.parseInt(times.group(3));
+            if(first>=0&&Math.abs(first-ms)>100)return false;
+            first=ms;
+        }
+        return count==2;
+    }
+
     // Only a fresh, visible excerpt can cue a reaction. Do not treat a
     // character speculating about the outcome as a game result.
     static String glance(String excerpt){
@@ -118,6 +134,8 @@ final class SceneMemory {
         if(s.matches("(?i)[★☆ ]*(?:(?:任务|关卡|试炼)(?:达成|完成)|(?:本关|本场|战斗|挑战)?(?:胜利|勝利|大成功|通关成功|成功通关|过关成功|通关|挑战成功)|VICTORY|YOU WIN|(?:STAGE |QUEST |MISSION )?CLEAR(?:ED)?|クリア)[★☆！!。 .]*"))return "win";
         if(s.matches("(?i)(?:GAME OVER|YOU (?:DIED|LOSE)|DEFEAT|失败|失败了|挑战失败|战斗失败|任务失败|你死了|敗北|ゲームオーバー)[！!。 .]*"))return "lost";
         if(s.matches("(?i).*(?:(?:HP|生命值|体力) *[:：]? *1 */ *(?:[2-9]|[1-9][0-9]+)(?![0-9])|仅剩1点生命|濒死|危険！|DANGER!).*"))return "tense";
+        if(closeFinish(s)||s.matches("(?i)(?:.*[\\s·：:])?(?:险胜|逆转成功|惊险过关|photo finish|まさかの逆転)[！!。 .]*"))
+            return "surprise";
         if(s.matches("^(?:获得了?|发现了?|入手|已解锁|找到线索|新线索|アイテム入手|宝箱开启).{1,32}"))return "find";
         return "read";
     }
@@ -228,6 +246,19 @@ final class SceneMemory {
         for(int i=1;i<text.length();i++)set.add(text.substring(i-1,i+1));
         return set;
     }
+    // OCR sometimes adds the title or inventory heading on a second look.
+    // Only fold an extra heading for a complete item with the same quantity.
+    static boolean sameObservation(String game,String a,String b){
+        if(a==null||b==null||a.length()<4||b.length()<4)return false;
+        String x=itemText(game,a),y=itemText(game,b);
+        return !x.isEmpty()&&x.equalsIgnoreCase(y);
+    }
+    private static String itemText(String game,String s){
+        if(s.startsWith(game))s=s.substring(game.length());
+        String clean=s.replaceAll("[\\p{P}\\s]","");
+        return clean.replaceFirst("^(?:钓获物|战利品|获得物品|掉落物)(?=.{3,}×[0-9]+$)","");
+    }
+
     boolean repeated(String line,long now){
         expire(now);
         String body=words(line);

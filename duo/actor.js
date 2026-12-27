@@ -2,13 +2,13 @@
 const poses = ["倾听", "思考", "讲解", "吐槽", "关心", "开心"];
 const cues = {ready:"讲解", hi:"倾听", tease:"吐槽", stuck:"关心", hint:"思考", more:"讲解", clear:"开心"};
 // A pose describes what she is doing. Only emotional poses carry over to a weak reply.
-const moodHold = {开心:1450, 关心:2800, 吐槽:1650};
+const moodHold = {开心:1450, 关心:2800, 吐槽:1650, 惊讶:650};
 const aliases = {neutral:"倾听", happy:"开心", sad:"关心", angry:"关心",
-  curious:"思考", question:"思考", think:"思考", awkward:"吐槽", surprised:"思考"};
+  curious:"思考", question:"思考", think:"思考", awkward:"吐槽", surprised:"惊讶", surprise:"惊讶"};
 const realization=/想通了|恍然大悟|原来如此|我想到了|原来是这样|我懂了|我明白了/;
 
 function expression(line, tag="", listening=false) {
-  if (poses.includes(tag)) return tag;
+  if (tag==="惊讶"||poses.includes(tag)) return tag;
   if (Object.hasOwn(aliases,tag)) return aliases[tag];
   // Check the last correction before classifying a quoted success.
   const text=line.trim().split(/但是|不过[，,]|结果却|其实|后来/).at(-1).trim();
@@ -16,6 +16,7 @@ function expression(line, tag="", listening=false) {
   const lost=/没(?:有)?(?:赢|过关|打过|成功|抓到|通过|考过|修好|搞定|通关|做到)|没过(?!多久|一会|几天)|过不了|没能(?:过|赢)|不算赢|赢不了|不开心/;
   const hurt=/又死|输了|翻车|可惜|难受|委屈|好累|累死|心烦|烦死|崩溃|好疼|歇会|别急|没关系|不想打了/;
   if (lost.test(text) || hurt.test(text)) return "关心";
+  if (!listening && /^(?:诶|欸|啊|咦|哈)[?？!！]|[?？][!！]$/.test(text)) return "惊讶";
   if (/赢了|打过了|过关了|通关了|终于过|过啦|^(?:我)?过了[！!。]?$|抓到了|太好了|好耶|太棒|做到了|录取了|通过了|搞定了|修好了|成功了|好开心|太开心|恭喜|漂亮[！!]/.test(text)) return "开心";
   if (/差一点|还差点/.test(text)) return "关心";
   if (!listening && /我才没|我就知道|明明说|说好只|谁说|嘴硬|你管这|不是说好|才不/.test(text)) return "吐槽";
@@ -130,16 +131,18 @@ const articulation = [
   [22,13,-15,26,13], [23,16,-22,27,12], [24,19,-18,29,19],
   [25,17,-26,29,12], [14, 8,-13,15,10], [26,23,-17,35,25]
 ];
-function facial(skin,n) {
-  const [dx,dy]=faceOffsets[skin][n], [x,y]=lips[n];
-  const [rx,ry,tilt,width,height]=articulation[n];
+function facial(skin,n,startled=false) {
+  const extra=startled&&skin==="base";
+  const [dx,dy]=faceOffsets[skin][n], [x,y]=extra?[263,218]:lips[n];
+  const [rx,ry,tilt,width,height]=extra?[9,10,-14,14,17]:articulation[n];
   const unit=v=>(v/5.12)+"cqw";
-  const soft=n===4, smile=n===2||n===5;
+  const soft=n===4||startled, gasp=startled&&!extra, smile=!extra&&(n===2||n===5);
   // The corners stay in the face's coordinate system, including at a
   // syllable boundary. No frame samples or stretches the cheek or jaw.
-  let result=`<i class="lip${smile?" smile":""}" aria-hidden="true"
+  let result=`<i class="lip${smile||gasp?" smile":""}" aria-hidden="true"
     style="left:${unit(x+dx-26)};top:${unit(y+dy-23)};width:${unit(52)};height:${unit(46)};--rx:${unit(rx)};--ry:${unit(ry)}">
-    <svg viewBox="-26 -23 52 46"><g transform="rotate(${tilt}) scale(${width/28} ${height/15})">
+    <svg viewBox="-26 -23 52 46"><g transform="rotate(${tilt}) scale(${gasp ? .58 : width/28} ${height/15})">
+      ${gasp?'<ellipse class="seam" fill="#ac6363" rx="6.8" ry="4.2"/>':""}
       ${smile?'<path class="seam" fill="#985959" d="M-14 -1C-12 2 6 4 13 -2C10 3 -11 5 -14 0Z"/>':""}
       <g class="vowel">
         ${soft?`
@@ -152,7 +155,7 @@ function facial(skin,n) {
       </g>
     </g></svg>
   </i>`;
-  if (n===2) result+='<svg class="doodle" viewBox="0 0 80 55" fill="none" stroke="currentColor" stroke-width="2.35" stroke-linecap="round" stroke-linejoin="round"><path pathLength="1" d="M12 37C7 26 17 15 32 18S54 41 64 25Q58 18 61 12Q68 13 69 21Q73 14 78 16Q77 26 68 28C57 56 21 51 12 37M12 35Q19 39 24 34M26 29h1M38 37q4 8 10 2"/><path pathLength="1" d="M25 12Q21 5 16 9M29 12Q29 2 35 5M34 13Q41 7 43 12"/></svg>';
+  if (n===2&&!extra) result+='<svg class="doodle" viewBox="0 0 80 55" fill="none" stroke="currentColor" stroke-width="2.35" stroke-linecap="round" stroke-linejoin="round"><path pathLength="1" d="M12 37C7 26 17 15 32 18S54 41 64 25Q58 18 61 12Q68 13 69 21Q73 14 78 16Q77 26 68 28C57 56 21 51 12 37M12 35Q19 39 24 34M26 29h1M38 37q4 8 10 2"/><path pathLength="1" d="M25 12Q21 5 16 9M29 12Q29 2 35 5M34 13Q41 7 43 12"/></svg>';
   return result;
 }
 
@@ -160,7 +163,10 @@ const portrait=document.getElementById("portrait");
 const reduced=matchMedia("(prefers-reduced-motion: reduce)");
 function art(id) {return "portraits/"+id+".webp"}
 function showPose(skin,tag) {
-  const n=poses.indexOf(tag);
+  // The pointing cel has its own registered eyelids. Keep the outfit's own
+  // open eyes and mouth anchors on costumes without a matching drawing.
+  const startled=tag==="惊讶", extra=startled&&skin==="base";
+  const n=startled?(extra?2:0):poses.indexOf(tag);
   if (portrait.dataset.skin===skin && portrait.dataset.pose===tag) return;
   resetLids();
   if(portrait.dataset.skin!==skin){
@@ -170,10 +176,10 @@ function showPose(skin,tag) {
   }
   portrait.dataset.skin=skin;
   portrait.dataset.pose=tag;
-  portrait.style.backgroundImage='url("'+art(skin)+'")';
+  portrait.style.backgroundImage='url("'+(extra?"collection/extra.webp":art(skin))+'")';
   portrait.style.backgroundPosition=(n%3*50)+"% "+Math.floor(n/3)*100+"%";
-  portrait.innerHTML=facial(skin,n);
-  loadTake(portrait,skin,n);
+  portrait.innerHTML=facial(skin,n,startled);
+  loadTake(portrait,extra?"extra":skin,n);
   if (!window.stageAct && !reduced.matches) {
     // The standalone viewer has no director. In chat the director already
     // moves the whole figure on the syllable, leaving the cel free to breathe.

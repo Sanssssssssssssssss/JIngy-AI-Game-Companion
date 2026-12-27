@@ -60,6 +60,11 @@ public final class SceneMemoryCheck {
         assert !SceneMemory.requestsQuiet("他刚才叫我别说话？");
         assert !SceneMemory.requestsQuiet("先别说答案，给我一点提示。");
         checkContinuity();
+        assert SceneMemory.sameObservation("码头","旧雨靴 × 1","码头 钓获物 旧雨靴×1");
+        assert !SceneMemory.sameObservation("码头","旧雨靴 × 1","码头 钓获物 旧雨靴×2");
+        assert !SceneMemory.sameObservation("码头","右脚雨靴 × 1","左脚雨靴×1");
+        assert !SceneMemory.sameObservation("码头","旧雨靴 × 1","红色旧雨靴 × 1");
+        assert !SceneMemory.sameObservation("码头","任务已完成","尚未完成");
         checkPairBudget();
         assert SceneMemory.glance("").isEmpty();
         for(String line:new String[]{"彩花：要是我们赢了就好了。","没有通关","HP 11/40","HP 1/1","胜利条件：击败敌方","任务未完成","我没有获得那本书"})
@@ -69,6 +74,14 @@ public final class SceneMemoryCheck {
         assert SceneMemory.glance("我们赢了吗？").equals("ask");
         assert SceneMemory.glance("获得：古旧的钥匙").equals("find");
         assert SceneMemory.glance("STAGE CLEAR!").equals("win");
+        assert SceneMemory.glance("PHOTO FINISH!").equals("surprise");
+        assert SceneMemory.glance("终点成绩 你 00:59.999 对手 01:00.001").equals("surprise");
+        assert !SceneMemory.glance("终点成绩 01:21.200 01:22.000").equals("surprise");
+        assert !SceneMemory.glance("比赛结果 01:10.000 01:10.003 01:10.007").equals("surprise");
+        assert !SceneMemory.glance("分段时间 01:21.300 01:21.301").equals("surprise");
+        assert SceneMemory.glance("结算：逆转成功").equals("surprise");
+        assert SceneMemory.glance("逆转成功了吗？").equals("ask");
+        assert !SceneMemory.glance("没能逆转成功").equals("surprise");
         assert SceneMemory.glance("GAME OVER").equals("lost");
         SceneMemory m=new SceneMemory();
         m.spoken("这下连灯塔都晕船了。",0,true);

@@ -661,7 +661,8 @@ function play(m){
   }else{
     el("choice").textContent="先别说";
     deadline=setTimeout(()=>{bridge?.cancel(++rid);finish()},35000);
-    bridge?.speak(m.line,m.mood,rid);
+    const {head,final}=stageAct.plan(m);
+    bridge?.speak(m.line,head==="惊讶"?head:final,rid);
   }
 }
 function startWait(text){

@@ -42,7 +42,7 @@ final class Speech {
             try(java.io.DataInputStream data=new java.io.DataInputStream(assets.open("speech/suxin/preview-"+tone+".bin"))){
                 int rate=data.readInt(),frames=data.readInt();
                 if(rate<16000||rate>48000||frames<=0||frames>rate*5)throw new java.io.IOException();
-                Utterance sample=new Utterance(tone,frames);
+                Utterance sample=new Utterance(null,frames);
                 byte[] bytes=new byte[frames*Float.BYTES];
                 data.readFully(bytes);
                 java.nio.ByteBuffer.wrap(bytes).asFloatBuffer().get(sample.pcm);
@@ -95,16 +95,13 @@ final class Speech {
         final long requested=SystemClock.elapsedRealtime();
         volatile int frames;
         volatile long requiredLead;
-        final float scale;
-        Utterance(int speaker,int size){ scale=gain(speaker);pcm=new float[size]; }
+        final VoiceCurve curve;
+        Utterance(VoiceCurve curve,int size){this.curve=curve;pcm=new float[size];}
         int rate;
         volatile boolean done,failed;
         void append(float[] samples){
-            if(samples.length>pcm.length-frames)throw new IllegalArgumentException();
             requiredLead=Math.max(requiredLead,SystemClock.elapsedRealtime()-requested-frames*1000L/rate);
-            int offset=frames;
-            for(float v:samples)pcm[offset++]=Math.min(.98f,Math.max(-.98f,v*scale));
-            frames+=samples.length;
+            frames=curve.append(samples,pcm,frames);
         }
         // The director aligns clause turns to 80 ms voiced windows. Never wait
         // for the tail of a streaming line. Mouth shapes stay on the live head.
@@ -131,14 +128,15 @@ final class Speech {
         else if("关心".equals(mood))color-=.024f;
         else if("吐槽".equals(mood))color+=.012f;
         final int rate=Math.round((expressive?HojoVoice.RATE:voice.sampleRate(speaker))*color);
-        Utterance line=new Utterance(speaker,24000*22);
+        VoiceCurve curve=new VoiceCurve(rate,gain(speaker),text.length()<=52&&mood!=null?mood:"",text);
+        Utterance line=new Utterance(curve,24000*22);
         line.rate=rate;
         worker.execute(()->{
             try{
                 if(!owner.current(id))return;
                 prepare(speaker);
                 if(!owner.current(id))return;
-                if(expressive)hojo.stream(text,speaker,()->owner.current(id)&&!line.failed,line::append);
+                if(expressive)hojo.stream(VoiceCurve.prompt(text),speaker,()->owner.current(id)&&!line.failed,line::append);
                 else line.append(voice.synthesize(text.replace("等会儿","等一下").replace("欸","诶"),mood,speaker));
             }catch(Exception|LinkageError e){
                 failMetric(id,"synth",e,line.requested);

@@ -13,10 +13,14 @@ function speechTimes({line,track="",marks=[]}){
   // Offline voices have only amplitude samples. Match clause starts to nearby
   // re-entries after a pause, with voiced time as a fallback for the other words.
   if(!marks.length&&voiced.length){
+    // Punctuation occupies caption offsets, never voiced frames. A trailing
+    // “?!” must not pull a short last clause ahead of the actual breath.
+    const spoken=s=>s.replace(/[，。？！…、,!?；\s]/gu,"").length;
+    const count=spoken(line)||1;
     for(const cut of line.matchAll(/[，。？！…、,!?；]+/gu)){
       const i=cut.index+cut[0].length;
       if(i===line.length)continue;
-      const estimate=Math.round(i/line.length*(voiced.length-1));
+      const estimate=Math.min(voiced.length-1,Math.round(spoken(line.slice(0,i))/count*voiced.length));
       const reach=Math.max(2,Math.round(.12*voiced.length));
       let best=estimate;
       for(let d=0;d<=reach;d++){
@@ -98,9 +102,23 @@ function delivery(line,tag,question=""){
   const inferred=last==="倾听"?phrasePose(tail):last;
   const joking=risk!=="关心"&&(banter(question,line)||sharedName(question,line)?.id==="glimmer")&&["倾听","思考","吐槽","开心"].includes(mood);
   const target=joking?"吐槽":mood==="倾听"?inferred:mood;
-  const final=upset?"关心":target==="开心"&&risk?risk:target;
+  const final=upset?"关心":(target==="开心"||target==="惊讶")&&risk?risk:target;
   const simple={head:final,final,cut:0};
-  if(upset||risk||reduced.matches||line.length<6)return simple;
+  if(upset||risk||reduced.matches)return simple;
+  if(final==="惊讶"){
+    // A reaction on the first syllable can soften. A delayed reveal waits for
+    // the second breath. Neither branch needs a second sticker or cut-in.
+    const pause=/[？！。…!?；，,]+/u.exec(line);
+    if(!pause)return simple;
+    const cut=pause.index+pause[0].length, rest=line.slice(cut).trim();
+    if(pause.index===0||rest.length<2)return simple;
+    const lead=line.slice(0,cut);
+    if(pause.index>=3&&!/[？！!?]/.test(lead)&&/…|[？!！]|居然|竟然|怎么|又是/.test(pause[0]+rest))
+      return {head:phrasePose(lead),final,cut};
+    const next=phrasePose(rest);
+    return next==="惊讶"?simple:{head:final,final:next,cut};
+  }
+  if(line.length<6)return simple;
   if(final==="讲解"){
     const insight=realization.exec(line);
     if(insight&&expression(line.slice(0,insight.index))==="思考")
@@ -242,6 +260,19 @@ window.stageAct=(()=>{
   function pop(id,delay=0,duration=1540,direction=1){
     const node=el(id);
     if(!node)return;
+    if(id==="startle"){
+      move(node,[
+        {opacity:0,transform:"translate(-9px,9px) scale(.4)"},
+        {opacity:1,transform:"translate(2px,-2px) scale(1.1)",offset:.14},
+        {opacity:1,transform:"none",offset:.26},
+        {opacity:1,transform:"none",offset:.68},
+        {opacity:0,transform:"translate(5px,-5px) scale(.95)"}
+      ],820,delay,1,"linear");
+      [...node.children].forEach((ray,i)=>move(ray,
+        [{scale:0,opacity:0},{scale:1.13,opacity:1,offset:.14},{scale:1,opacity:1,offset:.24},{scale:1,opacity:1}],
+        820-32*i,delay+32*i,1,"ease-out"));
+      return;
+    }
     if(id==="glimmer"){
       // Two glints catch the light in succession, once, on the punchline.
       move(node,{opacity:[0,1,1,1,0]},960,delay);
@@ -395,6 +426,7 @@ window.stageAct=(()=>{
   }
   const gesture={
     倾听:["none","translateY(.86%) rotate(-.7deg)","translateY(-.22%)","none"],
+    惊讶:["none","translate(-1%,-1.2%) rotate(-2.1deg)","translate(.38%,.51%) rotate(.85deg)","translateY(-.18%)","none"],
     开心:["none","translateY(-.61%) rotate(-1deg)","translateY(.42%)","none"],
     关心:["none","translateY(1.4%) rotate(1deg)","none"],
     思考:["none","rotate(-1.65deg)","rotate(-1.4deg)","none"],
@@ -607,7 +639,7 @@ window.stageAct=(()=>{
     pop(effect.id,0,duration,effect.direction);
   }
   function plan(m){
-    if(m.reading)return {head:"讲解",final:"讲解",cut:0};
+    if(m.reading||m.used||m.via)return {head:"讲解",final:"讲解",cut:0};
     return delivery(m.text??m.line,m.expression||m.mood,m.cue||m.auto?"":question);
   }
   // Turn toward the upper screen under a blink. The original full cels carry
@@ -688,7 +720,7 @@ window.stageAct=(()=>{
     }
     const cue=({
       ask:["思考","question"],choice:["思考","fork"],tense:["关心","clutch",0],
-      win:["开心","shower",1],lost:["关心","shade"],find:["讲解","eureka",2]
+      win:["开心","shower",1],lost:["关心","shade"],find:["讲解","eureka",2],surprise:["惊讶","startle"]
     })[kind];
     if(!cue)return;
     const [face,prop,pose]=cue;
@@ -697,6 +729,7 @@ window.stageAct=(()=>{
     later(155,()=>{
       if(!available())return;
       stillOrPose(still,face);
+      if(face==="惊讶")move(touch,{transform:gesture[face]},560);
       pop(prop,40,1380);
     });
   }
@@ -837,7 +870,7 @@ window.stageAct=(()=>{
     firstWord=name==="listen";heardMood="";
     let pose=-1;
     const landing=name==="rest"&&take, still=landing?.still;
-    if(name==="rest"&&m.line&&!m.reading&&!m.cue&&!m.used&&!reduced.matches&&portrait.dataset.skin==="base"){
+    if(name==="rest"&&!landing?.startled&&m.line&&!m.reading&&!m.cue&&!m.used&&!reduced.matches&&portrait.dataset.skin==="base"){
       pose=ending(m.line,question,landing?.final||portrait.dataset.pose);
       if(take?.cue?.i===pose&&Number.isFinite(take.cue.end))pose=-1;
     }
@@ -963,13 +996,15 @@ window.stageAct=(()=>{
     const {head,final,cut,mid}=plan(m);
     const at=speechTimes({...m,track});
     const shapes=live?"":audio.native&&m.live===false?silentShapes(track):mouthShapes(track);
-    const onset=at(0), turn=cut?at(cut):onset;
+    const onset=at(0), startled=head==="惊讶"||final==="惊讶";
+    const turn=cut?Math.max(at(cut),onset+(head==="惊讶"?490:0)):onset;
     const canAct=!reading&&!m.cue&&!used;
     const name=canAct&&!m.auto&&!m.via&&final!=="关心"&&sharedName(question,line);
     if(name?.id==="glimmer")name.at=cut;
-    const effect=reading?null:name||detail(line,final,used,cut);
-    const cue=canAct&&portrait.dataset.skin==="base"?interjection(line,final,at):null;
+    const effect=reading||startled?null:name||detail(line,final,used,cut);
+    const cue=canAct&&!startled&&portrait.dataset.skin==="base"?interjection(line,final,at):null;
     const events=[],turns=[],waitVoice=live&&audio.native;
+    if(startled&&canAct)events.push([head==="惊讶"?onset:turn,()=>pop("startle")]);
     if(waitVoice&&portrait.dataset.pose!==head)events.push([0,()=>acting.start(line,head)]);
     if(cut){
       const t=mid&&at(mid.at);
@@ -997,7 +1032,7 @@ window.stageAct=(()=>{
     // One visual accent per line. A cut-in gets the stage to itself, even
     // when a slow WebView catches up with multiple cues on the same tick.
     if(effect&&(!cue||at(effect.at)>cue.end+250))accentAt(effect);
-    const after=!cut&&!cue&&!effect&&/.{2}[，,。！？…!?；;]+.{2}/u.test(line)
+    const after=!startled&&!cut&&!cue&&!effect&&/.{2}[，,。！？…!?；;]+.{2}/u.test(line)
       ?(final==="倾听"?460:880):0;
     if(!live){
       if(after){
@@ -1009,8 +1044,8 @@ window.stageAct=(()=>{
       pauseBlinks(events,track,m.marks);
     }
     events.sort((a,b)=>a[0]-b[0]);
-    const still=canAct&&prepareStill(line,final);
-    take={at,events,shapes,next:0,cue,still,live,turns,final,pickup:after,start:performance.now(),played:-1,waitVoice,onset};
+    const still=canAct&&!startled&&prepareStill(line,final);
+    take={at,events,shapes,next:0,cue,still,live,turns,final,startled,pickup:after,start:performance.now(),played:-1,waitVoice,onset};
     if(reduced.matches)return;
     resetLids();
     if(!waitVoice&&portrait.dataset.pose!==head)acting.start(line,head);

@@ -216,6 +216,8 @@
 #touch .sticker {position:absolute;inset:0;pointer-events:none;width:100%;height:100%;overflow:visible}
 #touch .decal {transform-box:fill-box;transform-origin:center;opacity:0;pointer-events:none}
 #touch .decal * {transform-box:fill-box;transform-origin:center}
+#startle {translate:3cqw 4.7cqw}
+#startle>* {opacity:0}
 #touch #finParfait .flan {transform-origin:50% 90%}
 #touch #finParfait .cherry {transform-origin:46% 82%}
 #touch #windStep .wing {transform-origin:90% 84%}

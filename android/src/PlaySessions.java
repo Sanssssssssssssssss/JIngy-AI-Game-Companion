@@ -15,6 +15,7 @@ import java.util.regex.Pattern;
 
 /** Private per-game checkpoints. One preference transaction replaces the run and its index. */
 final class PlaySessions {
+    static final Pattern MOODS=Pattern.compile("倾听|思考|讲解|吐槽|关心|开心|惊讶");
     private static final int GAMES=16, RUNS=5;
     private static final Object LOCK=new Object(); // Activity recreation can briefly leave two agents alive.
     private static final Pattern PRIVATE=Pattern.compile(
@@ -79,7 +80,7 @@ final class PlaySessions {
             String mood=pair==null?"":pair.optString(2,"");
             String reply=pair==null?"":safe(pair.opt(3),65);
             if(at<=0||at>now||now-at>=SceneMemory.TTL||question.isEmpty()||question.length()>96
-                    ||reply.isEmpty()||reply.length()>64||!mood.matches("倾听|思考|讲解|吐槽|关心|开心")
+                    ||reply.isEmpty()||reply.length()>64||!MOODS.matcher(mood).matches()
                     ||(question+reply).matches(".*(?:我叫|我住|账号|账户|微信|联系方式|[<>|]).*")){
                 out=new JSONArray();
             }else out.put(new JSONArray().put(at).put(question).put(mood).put(reply));

@@ -43,7 +43,7 @@ final class Backlog {
     void append(String title,String id,String question,String mood,String answer,String seen){
         File dir=directory(title,id);
         if(dir==null||answer==null||answer.length()>240||"安静".equals(answer)
-                ||question!=null&&question.length()>240||mood==null||!mood.matches("倾听|思考|讲解|吐槽|关心|开心"))return;
+                ||question!=null&&question.length()>240||mood==null||!PlaySessions.MOODS.matcher(mood).matches())return;
         long time=System.currentTimeMillis();
         IO.execute(()->{
             String q=PlaySessions.safe(question,240),line=PlaySessions.safe(answer,240);

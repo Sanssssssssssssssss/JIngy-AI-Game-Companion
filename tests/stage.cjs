@@ -1,0 +1,87 @@
+// Optional browser check. Run with Playwright and its Chromium installed.
+const assert = require('node:assert/strict')
+const path = require('node:path')
+const { pathToFileURL } = require('node:url')
+const { chromium } = require(process.env.PW || 'playwright')
+const stage = pathToFileURL(path.resolve(__dirname, '../duo/index.html')).href
+
+async function check(page, outfit) {
+  await page.goto(stage + '?outfit=' + outfit + '#11')
+  assert.equal(await page.getAttribute('#stage', 'data-beat'), 'react')
+  const active = () => page.evaluate(() => [...document.querySelectorAll('#touch .decal')]
+    .filter(node => +getComputedStyle(node).opacity > .1).map(node => node.id))
+  await page.click('#play')
+  await page.waitForFunction(() => +getComputedStyle(el('startle')).opacity > .7 && takes.get(portrait)?.ready)
+  assert.deepEqual(await active(), ['startle'])
+  assert.equal(await page.getAttribute('#portrait', 'data-skin'), outfit)
+  assert.equal(await page.getAttribute('#portrait', 'data-pose'), '惊讶')
+  assert.equal(await page.locator('#portrait .doodle').count(), 0)
+  assert(await page.evaluate(() => {
+    const fx=el('startle').getBoundingClientRect(), face=portrait.getBoundingClientRect()
+    return fx.right < face.right && fx.left > face.left + face.width*.62 &&
+      fx.top > 0 && fx.bottom < face.top + face.height*.38 &&
+      document.documentElement.scrollWidth <= innerWidth
+  }))
+  await page.click('#next')
+  assert.deepEqual(await active(), [])
+  // Drive the live path with 80ms samples. The last word follows a real gap.
+  await page.click('#play')
+  await page.click('#play')
+  await page.evaluate(() => {
+    const m={line:'钥匙找着了……门呢？！',mood:'惊讶',live:true,track:'0133222322233210000233320000000'}
+    direct('idle')
+    direct('speak',m)
+    audio.paused=false
+    stageAct.play(m)
+    stageAct.mouth(2)
+  })
+  await page.waitForTimeout(1130)
+  assert.notEqual(await page.getAttribute('#portrait','data-pose'), '惊讶')
+  assert.deepEqual(await active(), [])
+  await page.waitForFunction(() => +getComputedStyle(el('startle')).opacity > .5, null, {timeout:1200})
+  assert.equal(await page.getAttribute('#portrait','data-pose'), '惊讶')
+  await page.evaluate(() => direct('idle'))
+  assert.deepEqual(await active(), [])
+  assert.equal(await page.getAttribute('#portrait','data-mouth'), '0')
+  assert.equal(await page.getAttribute('#portrait','data-pose'), '倾听')
+  // A wordless glance cannot take over the caption or a player's next turn.
+  const before=await page.locator('#talk').innerText()
+  await page.evaluate(()=>{
+    el('watch').setAttribute('aria-pressed','true')
+    stageAct.glance('surprise')
+  })
+  await page.waitForFunction(()=>+getComputedStyle(el('startle')).opacity>.5)
+  assert.equal(await page.locator('#talk').innerText(),before)
+  await page.evaluate(()=>direct('mic'))
+  assert.deepEqual(await active(),[])
+  assert.equal(await page.getAttribute('#portrait','data-pose'),'倾听')
+}
+
+async function run() {
+  const browser = await chromium.launch()
+  try {
+    const errors=[]
+    for(const width of [480,640]){
+      const page=await browser.newPage({viewport:{width,height:width*3/4}})
+      page.on('pageerror',error=>errors.push(error.message))
+      page.setDefaultTimeout(4000)
+      for(const outfit of ['base','sakura','echo'])await check(page,outfit)
+      const poses=await page.evaluate(()=>[
+        delivery('我陪你。','惊讶','我好累'),delivery('过了吗？','开心'),
+        stageAct.plan({line:'啊？！',mood:'惊讶',reading:true}),
+        stageAct.plan({line:'啊？！',mood:'惊讶',via:'guide'})
+      ].map(p=>p.final))
+      assert.deepEqual(poses,['关心','思考','讲解','讲解'])
+      await page.emulateMedia({reducedMotion:'reduce'})
+      await page.goto(stage+'#11')
+      assert.equal(await page.getAttribute('#portrait','data-pose'),'惊讶')
+      assert.equal(await page.evaluate(()=>el('startle').getAnimations({subtree:true}).length),0)
+      await page.close()
+      console.log('Pass',width,'three outfits, reveal, interruption, rest and reduced motion')
+    }
+    assert.deepEqual(errors,[])
+  } finally {
+    await browser.close()
+  }
+}
+run().catch(e=>{console.error(e);process.exitCode=1})

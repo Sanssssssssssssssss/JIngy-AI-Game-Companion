@@ -616,8 +616,10 @@ public final class Companion {
                     else {
                         metric("seen_"+turnResult.seen.length(),elapsed,true,false);
                         if(!sameScene||SystemClock.elapsedRealtime()-start>COMMENT_WINDOW){finish(sameScene?"错过时机":"画面已变");return;}
-                        if(!reaction.isEmpty())send("glance",reaction);
-                        if(line.equals("安静")){spoken=sample;finish("主动安静");return;}
+                        if(line.equals("安静")){
+                            if(!reaction.isEmpty()&&!PocketAgent.quietPage(value.seen))send("glance",reaction);
+                            spoken=sample;finish("主动安静");return;
+                        }
                         if(mind.repeated(line,turnResult.seen)){spoken=sample;finish("已说过");return;}
                         event.mark("等空闲");
                         host.ifIdle(idle->{

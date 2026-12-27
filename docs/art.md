@@ -42,6 +42,8 @@
 
 说「累了」、看向上屏、想事情和打盹时，云里的小鲸会换表情。五个小表情和衣装配件都画在 [stickers 模板](../duo/index.html)里。画法参考 [CLIP STUDIO 的 Q 版绘制指南](https://www.clipstudio.net/how-to-draw/archives/155423)。
 
+第 11 幕和第 12 幕都用「惊讶」。听到“诶”就睁圆眼睛，接着歪头看箱子。换成“钥匙找着了……门呢”，她会在停顿结束时才往后一缩。潮汐手记用了举手的那张立绘，另两套保留原衣装，换小圆口型。朗读时收起惊叹符号。
+
 ## 👀 眨眼时，她在看哪儿
 
 <picture><source media="(prefers-reduced-motion: reduce)" srcset="blink-poses.webp"><img src="blink-poses.gif" alt="小鲸拿笔思考、抱着笔记本听你说话、戴着耳机侧眼偷看。三套衣装同步眨眼，先原速，再慢放四倍。" width="100%"></picture>
@@ -67,6 +69,8 @@
 ```
 
 从仓库根目录运行 `python scripts/preview.py --port 0`，打开终端里的网址，左上角选幕。地址末尾的 `#6` 表示第六幕。试试 `?outfit=sakura&room=bay#6`，分享链接可以临时指定穿搭，手动选择的偏好仍在本机。
+
+本地已有 Playwright 和 Chromium 时，运行 `node tests/stage.cjs` 可以在两种窗口、三套衣服下检查换幕、打断、眨眼帧载入和减少动态效果设置。
 
 网页用预写对白模拟发声，Android 的现场回答由模型生成。首页两段 GIF 取自网页第 1 幕和第 6 幕，每段 5.75 秒，每秒 20 帧。聊天和回看截图来自社区文字版打包的 WebView 页面，使用虚构的游戏名、对白和模拟接口。
 
