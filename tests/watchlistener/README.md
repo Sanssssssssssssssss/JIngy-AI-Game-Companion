@@ -21,3 +21,7 @@ python tests/watchlistener/run.py
 运行 node tests/watchlistener/stage.cjs 在 480、640 和 960 像素宽下操作真实页面。Android 桥由测试替身提供。基准脚本会把截图放在输出目录的 watch-stage 下。
 
 [自编陪看题](scenes.json)覆盖人物动机、改口、跟问、观众误导和拒绝剧透。previous 按玩家、小鲸轮流排列。expect 只供评分，不能送入模型。弹幕与评论用同一时刻的公开来源角色标记，不能替代画面证据。
+
+运行 `python tests/session/run.py --jvm --trace-dir build/trace-sample`。需要 Node、JDK、Android SDK 及 org.json，环境设置见会话测试。watch 子目录中每个文件都是 JVM 通过实际 AIRI 脚本生成的离线请求体，不含密钥。用新目录避免混入旧快照。历史轮次带有当前时间，对比两轮时可忽略历史发言前的日期和时分。
+
+在 scenes.json 追加一行即可扩展测试。aside 表示自主插话，includeAudience 表示允许包含经过过滤的观众内容。回归检查发言顺序、观众内容、评分标准泄漏和会话来源。模型回答的好坏需要另外评分。

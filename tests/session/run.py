@@ -61,6 +61,8 @@ final class MainActivity {
     names = 'SceneMemory PlaySessions AiriSession Backlog DialogueContext Performance WatchMoment PocketAgent WhaleBook ReplyTransport ScreenSource'.split()
     sources = [src / (name+'.java') for name in names] + list(work.glob('*.java')) + [here/'SessionMemory.java',here/'Observations.java',
         here/'ArchiveCapacity.java',here/'ContextWindow.java',here/'TurnOwnership.java',here/'LateFrames.java',here/'ProviderCheck.java']
+    if trace:
+        sources.extend([src/'BiliFeed.java',here/'WatchReplay.java'])
     flags = ['-XX:-UsePerfData', '-Dfile.encoding=UTF-8', '-Djava.io.tmpdir='+str(work)]
     subprocess.run(['javac', *['-J'+f for f in flags], '-encoding', 'UTF-8', '-cp', cp, '-d', work, *sources],
                    check=True, cwd=work)
@@ -68,6 +70,8 @@ final class MainActivity {
         trace = trace.resolve()
         trace.mkdir(parents=True, exist_ok=True)
         flags.append('-Dsession.trace='+str(trace))
+        subprocess.run(['java', *flags, '-ea', '-cp', cp, 'cn.xiaojing.duo.WatchReplay', root,
+                        os.environ.get('NODE','node')], check=True, cwd=work, timeout=65)
     for check in ('ProviderCheck','TurnOwnership','LateFrames','SessionMemory'):
         subprocess.run(['java', *flags, '-ea', '-cp', cp, 'cn.xiaojing.duo.'+check], check=True, cwd=work)
 
