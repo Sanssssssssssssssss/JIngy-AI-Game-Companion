@@ -17,11 +17,11 @@ for(const [source,rows] of Object.entries(cases)){
     for(const [question,line,wrong,expected] of rows){
       assert.ok(labels.includes(wrong)&&labels.includes(expected)&&wrong!==expected)
       for(const intensity of [1,2,3]){
-        for(const mood of [expected,wrong]){
+        for(const mood of labels){
           const cue=labels.indexOf(mood)+1
           const take=score.plan({line,mood,cue,intensity},question)
           assert.equal(take.final,expected,question+' → '+line+' / '+mood)
-          if(mood===wrong||intensity===1)assert.equal(take.action,0,question)
+          if(mood!==expected||intensity===1)assert.equal(take.action,0,question)
         }
       }
     }
@@ -189,4 +189,100 @@ test('自己猜输、朋友失利和描述笑点有不同的落点',()=>{
   assert.equal(tease('哈哈哈它在干什么呀','它先把自己的轮子拧掉了！').final,'讲解')
   assert.equal(tease('它把零件藏起来了哈哈哈','它先把自己锁在外面了。').final,'吐槽')
   assert.equal(tease('哈哈哈，下一步怎么用？','你先把第二个开关按下。').final,'讲解')
+})
+
+test('同一物件的揣测、反问、庆祝和转述，换标签也保留本意',()=>{
+  for(const item of ['脚印','红伞','🐋挂件'])for(const mood of labels){
+    for(const [question,line,expected] of [
+      ['他怎么把'+item+'藏起来了？','也许他还不想被发现。','思考'],
+      ['你说这是谁的'+item+'？','我想想，多半是店长的吧？','思考'],
+      ['你看这个'+item+'合适吗？','这也叫合适？明明都塞不进箱子。','吐槽'],
+      ['帮我找找'+item+'。','太棒了，终于找到了！','开心'],
+      ['纸上写了什么？','写的是「太棒了，找到'+item+'了！」。','讲解']
+    ]){
+      const p=score.plan({line,mood,cue:labels.indexOf(mood)+1,intensity:3},question)
+      assert.equal(p.final,expected,line+' / '+mood)
+      if(mood!==expected)assert.equal(p.action,0,line+' / '+mood)
+    }
+  }
+})
+
+test('省略分拍时，从不同分句里找到转折，保留字幕偏移',()=>{
+  for(const item of ['小船','T-7','🐋气球'])for(const sep of ['，','……','。 ']){
+    for(const [prefix,body,tail,poses] of [
+      ['我再想想','原来是'+item,'太好了！',['思考','讲解','开心']],
+      ['看见'+item+'了','可能是纸做的','居然真的浮起来了？！',['倾听','思考','惊讶']],
+      ['字条上写「啊？！'+item+'」','我算算','原来还要两天。',['倾听','思考','讲解']],
+      ['原来是'+item,'这也叫礼物？','别着急。',['讲解','吐槽','关心']],
+      ['别担心','我看看'+item,'你接着说。',['关心','思考','倾听']]
+    ]){
+      const line=[prefix,body,tail].join(sep)
+      const p=score.plan({line,mood:poses[2],cue:labels.indexOf(poses[2])+1},'')
+      assert.deepEqual([p.head,p.mid?.pose,p.final],poses,line)
+      assert.deepEqual([p.mid?.at,p.cut],[line.indexOf(body),line.indexOf(tail)],line)
+      assert.equal(p.voice,p.final)
+      const still=score.plan({line,mood:poses[2]},'',false,true)
+      assert.equal(still.cut,0)
+      assert.equal(still.action,0)
+    }
+  }
+})
+
+test('三段话的中间一拍不够长就跳过，避免重复同一个动作',()=>{
+  const plan=score.plan({line:'接着吧，我想想，接着说。',mood:'倾听',beats:[
+    {word:'我想想',mood:'思考'},{word:'接着说',mood:'倾听'}
+  ]},'')
+  for(const [t1,t2,poses] of [[820,1340,'倾听思考倾听'],[810,1400,'倾听'],[820,1339,'倾听']]){
+    const times=new Map([[0,340],[plan.mid.at,t1],[plan.cut,t2]])
+    const events=score.phrases(plan,i=>times.get(i))
+    assert.equal(events.map(e=>e.pose).join(''),poses)
+    assert.deepEqual([...events].map(e=>e.t),poses==='倾听'?[340]:[340,t1,t2])
+  }
+})
+test('推测有不同语境，玩笑、人称动机和数字不会混在一起',()=>{
+  const plan=(line,mood,question='')=>score.plan({line,mood,cue:labels.indexOf(mood)+1},question)
+  const joke=plan('可能台灯也要放寒假。','吐槽','怎么又不亮了？')
+  assert.deepEqual([joke.final,joke.action],['吐槽',4])
+  assert.equal(plan('他可能怕打扰同伴。','吐槽','他怎么不开灯？').final,'思考')
+  assert.equal(plan('电池还剩八成。','讲解','电量还剩多少？').final,'讲解')
+  assert.equal(plan('大概还有两层吧？','惊讶','你猜要多久？').final,'思考')
+  assert.equal(plan('你说，我在听。','吐槽','别替我难过，我想说说刚才的事。').final,'倾听')
+  assert.equal(plan('这里写的是「成功」，门还没开。','开心','牌子写了什么？').final,'讲解')
+  assert.equal(plan('我也很开心，真的怕来不及。','思考').final,'开心')
+  assert.equal(plan('太好了，连风向都变了！','吐槽').final,'开心')
+  assert.equal(plan('他才不开心呢。','开心','你说他怎么了？').final,'讲解')
+  assert.equal(plan('先休息。','开心','这家伙吓得我不敢动。').final,'关心')
+  assert.equal(plan('别急，我在呢。','关心').action,5)
+})
+
+test('时间限定修饰前一件事，后一个结果仍然有效',()=>{
+  for(const when of ['前','之前','以前'])for(const deadline of ['出局','团灭','清零']){
+    const before='在'+deadline+when
+    assert.equal(listeningFace(before+'拿回了道具。'),'倾听')
+    assert.equal(listeningFace(before+'获胜了！'),'开心')
+    assert.equal(listeningFace(before+'又输了。'),'关心')
+    assert.equal(listeningFace('我已经'+deadline+'。'),'关心')
+  }
+})
+test('让人继续说、描述用途和指导操作时，按角色和宾语判断',()=>{
+  for(const mood of labels){
+    const p=line=>score.plan({line,mood,cue:labels.indexOf(mood)+1,intensity:3},'')
+    for(const verb of ['念','看','讲','读'])assert.equal(p('好呀，您继续'+verb+'。').final,'倾听')
+    assert.equal(p('你看这个按钮，按下它。').final,'讲解')
+    assert.equal(p('我陪你看。').final,'倾听')
+    const reason=score.plan({line:'拿来挂衣服的。',mood,cue:labels.indexOf(mood)+1},'这是干嘛的？')
+    assert.equal(reason.final,'讲解')
+  }
+})
+test('单标签被纠正后压低强调，保留正确的强度与显式转折',()=>{
+  for(const intensity of [1,2,3]){
+    const line='我猜是下一层。'
+    const wrong=score.plan({line,mood:'开心',cue:6,intensity},'')
+    assert.deepEqual([wrong.voice,wrong.level,wrong.action],['思考',Math.min(intensity,2),0])
+    const right=score.plan({line,mood:'思考',cue:2,intensity},'')
+    assert.deepEqual([right.voice,right.level,right.action],['思考',intensity,intensity===1?0:2])
+    const hint=score.plan({line:'找到啦，原来如此。',mood:'开心',cue:6,intensity,
+      beats:[{word:'原来',mood:'讲解'}]},'')
+    assert.deepEqual([hint.voice,hint.final,hint.level,hint.action],['开心','讲解',intensity,intensity===1?0:6])
+  }
 })

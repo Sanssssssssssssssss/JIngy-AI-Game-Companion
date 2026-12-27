@@ -975,7 +975,9 @@ window.stageAct=(()=>{
     const effect=canAct&&!startled&&(name||detail(line,final,used,cut)||
       (level===3&&{id:performanceScore.accent(final),at:cut}));
     const action=canAct&&effect?.id!=="whiteFlag"?score.action:0;
-    const cue=canAct&&!score.hinted&&!action&&!startled&&portrait.dataset.skin==="base"?interjection(line,final,at):null;
+    // A short middle beat may have collapsed. Keep the moving mouth visible
+    // instead of replaying that word as an independent full-frame gesture.
+    const cue=canAct&&!score.hinted&&!score.mid&&!action&&!startled&&portrait.dataset.skin==="base"?interjection(line,final,at):null;
     const events=[],waitVoice=live&&audio.native;
     if(startled&&canAct)events.push([surprise.t,()=>accent({id:"startle"})]);
     if(waitVoice&&portrait.dataset.pose!==head)events.push([0,()=>acting.start(line,head)]);

@@ -41,9 +41,12 @@ const performanceScore=(()=>{
     const requested=m.intensity===1||m.intensity===3?m.intensity:2;
     const gentle=m.mood===parts.final||m.mood==="倾听"&&parts.final==="关心";
     const limit=parts.quiet||parts.restrained&&!gentle?1:parts.restrained?2:3;
-    const level=Math.min(requested,limit);
     const lead=!!parts.cut&&(parts.hinted||parts.head==="惊讶");
     const voice=lead?parts.head:parts.final;
+    // Keep a corrected line at its natural scale. The extra accent for
+    // intensity 3 was chosen for a different emotion.
+    const mismatch=emotions.includes(m.mood)&&voice!==m.mood;
+    const level=Math.min(requested,limit,mismatch?2:3);
     if(still)return {head:voice,final:voice,voice,cut:0,level:1,action:0};
     const id=m.action??m.cue;
     const allowed=Number.isInteger(id)&&moves[id]?.[1].includes(voice)&&voice===m.mood;
@@ -61,7 +64,9 @@ const performanceScore=(()=>{
       const t=at(mid.at);
       if(t-start>=480&&turn-t>=520)parts.push({pose:mid.pose,t});
     }
-    parts.push({pose:final,t:turn});
+    // A compressed A-B-A becomes one held look. Repeating A here would
+    // start a second shoulder motion and invent a silent alignment point.
+    if(parts.at(-1).pose!==final)parts.push({pose:final,t:turn});
     return parts;
   }
   return {plan,phrases,motion,accent:pose=>base[pose][1],slots:moves.length};
