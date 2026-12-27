@@ -12,7 +12,7 @@ out = root / 'build/session'
 out.mkdir(parents=True, exist_ok=True)
 
 
-def agent(work, trace):
+def agent(work, trace, watch_only=False):
     # Stub only the Android process boundary. Test the same session and prompt code as on-device.
     files = {
         'SystemClock': '''package android.os;
@@ -58,20 +58,22 @@ final class MainActivity {
     (work / 'persona.txt').write_bytes((root / '大肥鱼.md').read_bytes())
     android = Path(os.environ['ANDROID_HOME']) / 'platforms/android-35/android.jar'
     cp = os.pathsep.join(map(str, (work, Path(os.environ['JSON_JAR']).resolve(), android.resolve())))
-    names = 'SceneMemory PlaySessions AiriSession Backlog DialogueContext Performance WatchMoment PocketAgent WhaleBook ReplyTransport ScreenSource'.split()
+    names = 'SceneMemory PlaySessions AiriSession Backlog DialogueContext Performance WatchMoment WatchMemory PocketAgent WhaleBook ReplyTransport ScreenSource'.split()
     sources = [src / (name+'.java') for name in names] + list(work.glob('*.java')) + [here/'SessionMemory.java',here/'Observations.java',
         here/'ArchiveCapacity.java',here/'ContextWindow.java',here/'TurnOwnership.java',here/'LateFrames.java',here/'ProviderCheck.java']
     if trace:
-        sources.extend([src/'BiliFeed.java',here/'WatchReplay.java'])
+        sources.extend([src/'BiliFeed.java',here/'WatchReplay.java',here/'WatchVision.java',src/'WatchFrames.java',src/'PageHistory.java'])
     flags = ['-XX:-UsePerfData', '-Dfile.encoding=UTF-8', '-Djava.io.tmpdir='+str(work)]
     subprocess.run(['javac', *['-J'+f for f in flags], '-encoding', 'UTF-8', '-cp', cp, '-d', work, *sources],
                    check=True, cwd=work)
     if trace:
         trace = trace.resolve()
         trace.mkdir(parents=True, exist_ok=True)
-        flags.append('-Dsession.trace='+str(trace))
+        flags.extend(['-Djava.awt.headless=true','-Dsession.trace='+str(trace)])
         subprocess.run(['java', *flags, '-ea', '-cp', cp, 'cn.xiaojing.duo.WatchReplay', root,
                         os.environ.get('NODE','node')], check=True, cwd=work, timeout=65)
+    if watch_only:
+        return
     for check in ('ProviderCheck','TurnOwnership','LateFrames','SessionMemory'):
         subprocess.run(['java', *flags, '-ea', '-cp', cp, 'cn.xiaojing.duo.'+check], check=True, cwd=work)
 
@@ -90,10 +92,11 @@ if __name__ == '__main__':
     mode.add_argument('--web',action='store_true')
     mode.add_argument('--jvm',action='store_true')
     mode.add_argument('--wait',action='store_true',help='Only the WebView wait, interruption and stale reply checks')
+    mode.add_argument('--watch-only',action='store_true',help='Only build and replay viewing requests')
     parser.add_argument('--trace-dir',type=Path,help='New output folder for the three synthetic campaign traces')
     args=parser.parse_args()
     with TemporaryDirectory(dir=out) as temp:
         if not args.web and not args.wait:
-            agent(Path(temp),args.trace_dir)
-        if not args.jvm:
+            agent(Path(temp),args.trace_dir or (Path(temp) if args.watch_only else None),args.watch_only)
+        if not args.jvm and not args.watch_only:
             stage(Path(temp),args.wait)

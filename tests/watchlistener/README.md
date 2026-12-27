@@ -25,3 +25,5 @@ python tests/watchlistener/run.py
 运行 `python tests/session/run.py --jvm --trace-dir build/trace-sample`。需要 Node、JDK、Android SDK 及 org.json，环境设置见会话测试。watch 子目录中每个文件都是 JVM 通过实际 AIRI 脚本生成的离线请求体，不含密钥。用新目录避免混入旧快照。历史轮次带有当前时间，对比两轮时可忽略历史发言前的日期和时分。
 
 在 scenes.json 追加一行即可扩展测试。aside 表示自主插话，includeAudience 表示允许包含经过过滤的观众内容。回归检查发言顺序、观众内容、评分标准泄漏和会话来源。模型回答的好坏需要另外评分。
+
+快速生成请求可用 `python tests/session/run.py --watch-only --trace-dir build/watch-sample`。watch 收录文字题，vision 收录由 [自编画面](vision.json) 在 JVM 生成的两幕对照与单张题。检查当前帧与之前帧的顺序、数量、来源和评分信息隔离。没有连接模型。若要人工复看，确保系统有中文字体。时间、前后台切换、回拉和黑屏另由 JVM 夹具检查。

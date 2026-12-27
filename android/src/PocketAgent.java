@@ -722,14 +722,14 @@ public final class PocketAgent {
 
     // Project only the current video's delivered turns through the same AIRI
     // bridge and transport. The shared journal is addressed by medium and save.
-    private JSONArray watching(WatchMoment clip,String query,boolean aside,byte[] frame,ReplyTransport net) throws Exception {
+    private JSONArray watching(WatchMoment clip,String query,boolean aside,byte[] frame,byte[] previous,ReplyTransport net) throws Exception {
         String run;
         synchronized(this){if(active!=net)throw new InterruptedIOException();run=sessionId;}
         String persona=read(app.getAssets().open("persona.txt"),32768).split("##",2)[0];
         persona=persona.replaceFirst("你和朋友挤在一起打游戏[^。]*。","你和朋友坐一起看视频。");
         JSONArray messages=new JSONArray().put(message("system",persona+clip.instruction(aside)+Performance.PROMPT));
-        java.util.List<DialogueContext.Round> live=clip.history(sessions.backlog==null?java.util.Collections.emptyList():
-            sessions.backlog.fetch(clip.title,run,0,384,()->active!=net),aside,query);
+        java.util.List<DialogueContext.Round> live=WatchMemory.read(clip,sessions.backlog,run,aside,query,
+            frame!=null,()->active!=net);
         DialogueContext.bound(live,frame!=null,aside);
         long now=System.currentTimeMillis();
         String input=aside?"播放进度变化":query;
@@ -745,10 +745,19 @@ public final class PocketAgent {
                 .put(message("assistant","小鲸说"+JSONObject.quote(pair.answer)));
         }
         String text=clip.evidence(query,aside)+(aside?"\n现在适合插一句吗？":"\n朋友现在说"+JSONObject.quote(query));
+        String focus=aside?"":clip.focus(query,frame!=null);
         if(net.probe!=null)net.probe.memory(0,live.size(),clip.stamp());
-        if(frame==null)messages.put(message("user",text));
-        else messages.put(message("user",new JSONArray().put(image(frame))
-            .put(new JSONObject().put("type","text").put("text",text+"\n这是当时的一帧，优先看画面细节。"))));
+        if(frame==null)messages.put(message("user",focus.isEmpty()?text:text+"\n"+focus));
+        else{
+            JSONArray parts=new JSONArray();
+            if(previous!=null&&!aside){
+                parts.put(image(previous));
+                text+="\n第一张稍早，第二张是现在。直接说相关的细节，不推断中间过程。";
+            }else text+="\n这是当前画面。";
+            text+="可以引用看清的字幕，不要谈拍摄和识别过程。"+focus;
+            messages.put(message("user",parts.put(image(frame))
+                .put(new JSONObject().put("type","text").put("text",text))));
+        }
         return messages;
     }
     synchronized void heardWhileWatching(WatchMoment clip,String question,String spoken){
@@ -772,7 +781,7 @@ public final class PocketAgent {
         boolean reading=clip==null&&frame!=null&&!aside&&readAloud(query);
         if(reading&&expected!=null)expected.projection="字幕直读";
         if(reading&&probe!=null)probe.memory(folds(),0,"");
-        JSONArray messages=clip!=null?watching(clip,query,aside,frame,expected):reading?transcript(frame,query):dialogue(title,query,frame,previous,review,caption,aside,probe,claims,expected);
+        JSONArray messages=clip!=null?watching(clip,query,aside,frame,previous,expected):reading?transcript(frame,query):dialogue(title,query,frame,previous,review,caption,aside,probe,claims,expected);
         JSONObject body=new JSONObject().put("messages", messages)
             .put("max_tokens", aside ? 160 : DialogueContext.recap(query)?288:192).put("stream", false)
             .put("temperature", reading||!attribution(query).isEmpty() ? 0.1 : aside ? 0.76 : frame==null&&caption==null&&(DialogueContext.pastEvent(query)||DialogueContext.playerRecall(query))?0.05 : (frame!=null||caption!=null)&&(verifyQuote(query)||storyLink(query)||screenFacts(query))
@@ -1029,7 +1038,12 @@ public final class PocketAgent {
                 if(!emptyCompletion(envelope)||!net.retryEmpty())break;
             }
             Turn answer = parse(response,aside,clip==null&&frame!=null,words);
-            if(clip!=null)return active==net&&allowed.getAsBoolean()?answer:SKIP;
+            if(clip!=null){
+                if(active!=net||!allowed.getAsBoolean())return SKIP;
+                if(!aside&&WatchMoment.missingAudio(words,frame!=null,answer.spoken))
+                    return new Turn("倾听|这句原声我这边听不着。","");
+                return answer;
+            }
             if(!aside&&frame!=null)answer=identify(title,words,answer);
             if(!aside&&DialogueContext.seenOnly(words))answer=verifyRecap(answer,claims);
             synchronized (this) {

@@ -1581,7 +1581,7 @@ el("toggleFilm").onclick=()=>bridge.pauseVideoClock();
 el("returnGame").onclick=()=>selectGame(preference("gameName")||"秋之回忆");
 el("shareFilm").onclick=()=>{
   if(watching){bridge.watch(false,current);return}
-  el("filmHelp").textContent="只选 B 站窗口。小鲸会把缩小的画面发给 Command Code，受保护的内容可能是黑屏。";
+  el("filmHelp").textContent="只选 B 站窗口。本机暂存最近两幕，问到变化可将两张画面发给 Command Code。停止共享即清空。";
   if(el("shareFilm").textContent==="选窗口"){sheet.close();bridge.watch(true,current);return}
   el("shareFilm").textContent="选窗口";
 };

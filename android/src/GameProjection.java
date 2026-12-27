@@ -157,7 +157,9 @@ public final class GameProjection extends Service {
             this.jpeg=jpeg;this.version=version;this.source=source;
         }
     }
-    static synchronized Frame frame() {
+    static Frame frame() { return frame(1400); }
+    // Short background deadline bounds contention with a manual question.
+    static synchronized Frame frame(int timeoutMs) {
         GameProjection service = current;
         if (service == null || !service.canCapture() || Looper.myLooper() == Looper.getMainLooper()) return null;
         Shot shot = new Shot();
@@ -165,7 +167,7 @@ public final class GameProjection extends Service {
         service.main.post(() -> service.begin(shot));
         Bitmap image = null;
         try {
-            image = shot.result.get(1400, TimeUnit.MILLISECONDS);
+            image = shot.result.get(timeoutMs, TimeUnit.MILLISECONDS);
             if (image == null || !service.valid(shot)) return null;
             ByteArrayOutputStream jpeg = new ByteArrayOutputStream();
             if (!image.compress(Bitmap.CompressFormat.JPEG, 88, jpeg) || !service.valid(shot)) return null;

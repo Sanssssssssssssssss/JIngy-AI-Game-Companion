@@ -161,10 +161,10 @@ public final class WatchPartyCheck {
             WatchMoment unknown=moment("ep200",title,-1);
             assert !unknown.evidence().contains("窗边")&&!unknown.evidence().contains("试探");
             assert !now.evidence().contains("123456");
+            journal.append(now.title,run,"另一集","倾听","远处的钟",other.stamp());
             journal.append(now.title,run,"这是哪","讲解","小河",early.stamp());
             journal.append(now.title,run,"","思考","好像下雨了",early.stamp());
             journal.append(now.title,run,"谁敲门","倾听","船长",later.stamp());
-            journal.append(now.title,run,"另一集","倾听","远处的钟",other.stamp());
             journal.append(now.title,run,"不知时间","倾听","雾里",unknown.stamp());
             journal.append(WatchMoment.VIDEO,run,"另一个分类","讲解","隔离",early.stamp());
             journal.append(now.title,"another","另一个存档","讲解","隔离",early.stamp());
@@ -176,9 +176,13 @@ public final class WatchPartyCheck {
             List<DialogueContext.Round> aside=now.history(saved,true,"");
             assert aside.size()==1&&aside.get(0).player.isEmpty();
             List<DialogueContext.Round> recap=now.history(saved,false,"上一部呢");
-            assert recap.size()==3&&recap.get(2).answer.endsWith("远处的钟");
+            assert recap.size()==3&&recap.get(0).answer.endsWith("远处的钟");
+            assert !recap.get(0).answer.contains("123456");
             assert unknown.history(saved,false,"接着说").size()==1;
+            assert unknown.history(saved,false,"上一部呢").size()==1;
             assert later.history(saved,false,"接着说").size()==3;
+            // Return to the old item. The later visit is never a previous episode.
+            assert other.history(saved,false,"上一集讲了什么").size()==1;
         }
     }
     private static void limits() throws Exception {
@@ -186,22 +190,141 @@ public final class WatchPartyCheck {
         WatchMoment here=moment("av777/2","工作台",30000);
         WatchMoment part=moment("av777/1","工作台",15000);
         assert !part.key.equals(here.key);
+        for(int i=0;i<6;i++)journal.append(here.title,"many","之前呢","倾听","旧集"+i,part.stamp());
         for(int i=0;i<16;i++){
             journal.append(here.title,"many",i%2==0?"":"真有用吗","倾听","片段"+i,here.stamp());
         }
-        for(int i=0;i<6;i++)journal.append(here.title,"many","之前呢","倾听","旧集"+i,part.stamp());
         List<Backlog.Entry> saved=journal.recent(here.title,"many",32);
         List<DialogueContext.Round> chat=here.history(saved,false,"现在呢");
         assert chat.size()==8&&chat.get(0).answer.equals("片段8")&&chat.get(7).answer.equals("片段15");
         List<DialogueContext.Round> aside=here.history(saved,true,"上个视频");
         assert aside.size()==2&&aside.get(1).answer.equals("片段14");
         List<DialogueContext.Round> recall=here.history(saved,false,"上个视频也有吗");
-        assert recall.size()==8&&recall.get(5).answer.equals("片段15");
-        assert recall.get(6).answer.endsWith("旧集4")&&recall.get(7).answer.endsWith("旧集5");
+        assert recall.size()==8&&recall.get(7).answer.equals("片段15");
+        assert recall.get(0).answer.endsWith("旧集4")&&recall.get(1).answer.endsWith("旧集5");
+        assert part.history(saved,false,"上个视频也有吗").size()==6;
+    }
+    private static String recall(WatchMoment clip,Backlog journal,String run,String query,boolean screen){
+        List<DialogueContext.Round> live=WatchMemory.read(clip,journal,run,false,query,screen,()->false);
+        assert live.size()<=8;
+        DialogueContext.bound(live,screen,false);
+        StringBuilder result=new StringBuilder();
+        for(DialogueContext.Round r:live)
+            result.append(r.player).append(r.answer).append(r.observation).append('\n');
+        return result.toString();
+    }
+    private static void rewind(){
+        Backlog journal=new Backlog(new File("."));
+        WatchMoment a=moment("ep317","雨天",5000),b=moment("ep318","雪天",6000);
+        WatchMoment later=moment("ep317","雨天",32000),unknown=moment("ep318","雪天",-1);
+        journal.append(a.title,"loop","看见雨伞了","倾听","还没撑开",a.stamp());
+        assert recall(b,journal,"loop","上一集的雨伞呢",false).contains("还没撑开");
+        journal.append(a.title,"loop","雨伞改叫星船","倾听","后面的梗",later.stamp());
+        journal.append(a.title,"loop","雨伞就叫纸桥","倾听","换集了",b.stamp());
+        journal.append(a.title,"loop","看不清","倾听","未知进度",unknown.stamp());
+        journal.append(a.title,"loop","拉回来了","倾听","又是这把伞",a.stamp());
+        journal.append(a.title,"loop","非法时间","倾听","坏标记",a.key+"·00:78 ·雨天");
+        journal.append(a.title,"loop","游戏档","倾听","别的场景","上屏出现了雨伞");
+        for(String q:new String[]{"接着说","上一集","上次雨伞的梗","之前看雪天时呢","上个视频呢"}){
+            String hit=recall(a,journal,"loop",q,false);
+            assert hit.equals("看见雨伞了还没撑开\n拉回来了又是这把伞\n"):hit;
+        }
+        String next=recall(b,journal,"loop","上一集",false);
+        assert next.contains("还没撑开")&&next.contains("后面的梗")&&next.contains("换集了"):next;
+        assert !next.contains("又是这把伞")&&!next.contains("未知进度");
+    }
+    private static void episodeOrder(){
+        Backlog journal=new Backlog(new File("."));
+        WatchMoment now=moment("ep104","海风 第十一集",3000);
+        WatchMoment prev=moment("ep105","海风 第10集",74000);
+        WatchMoment later=moment("ep103","海风 第十二集",3000);
+        WatchMoment extra=moment("ep110","候鸟 第十集",3000);
+        journal.append(now.title,"order","船长就叫钓鱼王","倾听","地道",prev.stamp());
+        journal.append(now.title,"order","船长改叫灯塔","倾听","另一部",extra.stamp());
+        journal.append(now.title,"order","船长改叫海带","倾听","后续",later.stamp());
+        String earlier=recall(now,journal,"order","上一集的外号呢",false);
+        assert earlier.contains("钓鱼王")&&!earlier.contains("灯塔")&&!earlier.contains("海带"):earlier;
+        assert !recall(now,journal,"order","上次船长的梗呢",false).contains("海带");
+        journal.append(now.title,"order","","吐槽","瞧这架势",now.stamp());
+        for(int i=0;i<72;i++)journal.append(now.title,"order","怎么说","倾听","说到"+i,now.stamp());
+        List<DialogueContext.Round> aside=WatchMemory.read(now,journal,"order",true,"",false,()->false);
+        assert aside.size()==1&&aside.get(0).answer.equals("瞧这架势");
+        assert !aside.get(0).observation.contains(now.key);
+        assert !recall(now,journal,"order","之前看到那人了吗",true).contains("另一次观看");
+    }
+    private static void callbacks(){
+        Backlog journal=new Backlog(new File("."));
+        WatchMoment old=moment("ep319","走廊",52000),now=moment("ep320","门外",4000);
+        journal.append(old.title,"callback","纸船就叫漏斗","倾听","我可没带伞",old.stamp());
+        journal.append(old.title,"callback","不对，改叫饭碗","倾听","我可端稳了",old.stamp());
+        journal.append(old.title,"callback","我赌她走楼梯","思考","我押电梯",old.stamp());
+        journal.append(old.title,"callback","电梯的外号就叫扶梯","倾听","扶稳了",old.stamp());
+        journal.append(old.title,"callback","天气如何","讲解","出太阳了",old.stamp());
+        journal.append(old.title,"callback","到哪了","倾听","门口",old.stamp());
+        String hit=recall(now,journal,"callback","上次纸船那个梗你还记得吗",true);
+        assert hit.contains("漏斗")&&hit.contains("饭碗")&&!hit.contains("扶梯"):hit;
+        assert recall(now,journal,"callback","这集上次纸船的梗呢",true).isEmpty();
+        String bet=recall(now,journal,"callback","上一集咱们各猜了什么",true);
+        assert bet.contains("我赌她走楼梯")&&bet.contains("我押电梯"):bet;
+        WatchMoment back=moment("ep319","走廊",2000);
+        assert recall(back,journal,"callback","上次纸船那个梗",true).isEmpty();
+    }
+    private static void longRun(boolean series){
+        Backlog journal=new Backlog(new File("."));
+        WatchMoment older=new WatchMoment(series,"山谷","oak",85000,true,1,"","");
+        WatchMoment prev=new WatchMoment(series,"远航","boat",45000,true,1,"","");
+        WatchMoment now=new WatchMoment(series,"日落","dusk",16000,true,1,"","");
+        String title=now.title,run=series?"longShow":"longVideo",question=series?"上一集":"上个视频";
+        journal.append(title,run,"纸船就叫大鲸鱼","开心","山谷的船",older.stamp());
+        journal.append(title,run,"这只纸船就叫漏斗","倾听","漏不漏呀",prev.stamp());
+        journal.append(title,run,"纸船改叫饭碗","开心","那我端稳了",prev.stamp());
+        journal.append(title,run,"纸船的外号叫什么？","思考","猜错的绰号",prev.stamp());
+        journal.append(title,run,"这棵松树就叫门卫","开心","门卫打瞌睡",prev.stamp());
+        for(int i=0;i<24;i++)journal.append(title,run,"今天下雨","倾听","下雨"+i,prev.stamp());
+        journal.append(title,run,"纸船改叫手机 13800001111","倾听","私人信息",prev.stamp());
+        journal.append(title,"private","纸船改叫乌云","倾听","其他存档",prev.stamp());
+        journal.append("掌机游戏",run,"纸船改叫石头","倾听","游戏记忆",prev.stamp());
+        journal.append(series?WatchMoment.VIDEO:WatchMoment.SERIES,run,"纸船改叫南瓜","倾听","其他分类",prev.stamp());
+        String longLine=String.join("",java.util.Collections.nCopies(54,"云在飘"));
+        for(int i=0;i<1032;i++)journal.append(title,run,i>=1024?longLine:"天气如何","倾听","现在"+i,now.stamp());
+        Backlog.barrier();
+        long start=System.nanoTime();
+        String hit=recall(now,journal,run,question+"纸船的梗后来改成什么了",true);
+        long cold=System.nanoTime()-start;
+        assert hit.contains("漏斗")&&hit.indexOf("饭碗")>hit.indexOf("漏斗")&&hit.contains("现在1031"):hit;
+        assert !hit.contains("其他")&&!hit.contains("游戏")&&!hit.contains("私人")&&!hit.contains("猜错")&&!hit.contains("门卫");
+        assert !hit.contains("大鲸鱼")&&hit.contains("另一次观看")&&hit.contains("远航");
+        String last=recall(now,journal,run,question+"呢",false);
+        assert last.contains("下雨22")&&last.contains("下雨23")&&last.contains("现在1031");
+        assert recall(now,journal,run,"上次纸船那个梗呢",false).contains("饭碗");
+        assert recall(now,journal,run,"之前看山谷时纸船的梗呢",false).contains("大鲸鱼");
+        assert !recall(now,journal,run,"别提"+question,false).contains("另一次观看");
+        assert !recall(now,journal,run,"今天天气怎么样",false).contains("另一次观看");
+        assert WatchMemory.read(now,journal,run,true,question,false,()->false).isEmpty();
+        int[] checks={0};
+        assert WatchMemory.read(now,journal,run,false,question,false,()->++checks[0]>=6).isEmpty();
+        assert checks[0]>=6;
+        System.out.printf(java.util.Locale.ROOT,"%s depth>1024 first_recall_ms=%.2f%n",title,cold/1e6);
+        journal.delete(title,run);
+        assert recall(now,journal,run,question,false).isEmpty();
+    }
+    private static void missingTrack(){
+        for(String q:new String[]{"她口播是七分半还是八分半？","我把台词听成在打雷，对吧？","你听清他念什么了吗？"}){
+            assert WatchMoment.missingAudio(q,false,"字幕写的是七分半。");
+            assert WatchMoment.missingAudio(q,false,"嗯，你听得对。");
+            assert WatchMoment.missingAudio(q,true,"我也听到了，肯定没错。");
+            assert !WatchMoment.missingAudio(q,true,"原声没听到，字幕写的是七分半。");
+            assert !WatchMoment.missingAudio(q,false,"我听不着，没法帮你定。");
+        }
+        for(String q:new String[]{"配音太有趣了，哈哈哈","我听见她在喊人，为什么没人答？","这句台词谁说的？"})
+            assert !WatchMoment.missingAudio(q,false,"可能都在楼上。"):q;
     }
     public static void main(String[] args) throws Exception {
+        missingTrack();
         if(!WatchPartyCheck.class.desiredAssertionStatus())throw new IllegalStateException("run with -ea");
         timing();silence();manual();automatic();history();limits();
+        rewind();episodeOrder();callbacks();longRun(true);longRun(false);
+        System.out.println("PASS episode/video callbacks, corrections, private rows, run isolation, rewind, cancellation and erasure");
         System.out.println("PASS manual sync, automatic sessions, wall/media clocks, seek, stale answers, disk recall and spoiler isolation");
     }
 }

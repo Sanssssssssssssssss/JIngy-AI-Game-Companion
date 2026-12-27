@@ -1,0 +1,73 @@
+package cn.xiaojing.duo;
+
+import java.awt.*;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
+import java.nio.file.*;
+import java.util.*;
+import javax.imageio.ImageIO;
+import org.json.*;
+
+/** Original test cards for the actual image path. No player screenshots, account or network. */
+final class WatchVision {
+    private static byte[] card(String label,String line)throws Exception{
+        BufferedImage picture=new BufferedImage(800,450,BufferedImage.TYPE_INT_RGB);
+        Graphics2D g=picture.createGraphics();
+        try{
+            g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING,RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+            g.setPaint(new GradientPaint(0,0,new Color(0x182949),800,450,new Color(0x533455)));
+            g.fillRect(0,0,800,450);
+            g.setColor(new Color(0xffd38e));
+            g.fillRoundRect(44,242,195,58,22,22);
+            g.setFont(new Font(Font.DIALOG,Font.BOLD,29));
+            g.setColor(new Color(0x222744));
+            g.drawString(label,62,281);
+            g.setColor(Color.WHITE);g.setFont(new Font(Font.DIALOG,Font.BOLD,38));
+            g.drawString(line,44,372);
+        }finally{g.dispose();}
+        ByteArrayOutputStream out=new ByteArrayOutputStream();
+        ImageIO.write(picture,"jpeg",out);
+        return out.toByteArray();
+    }
+    static void check(AiriSession airi,Path root,Path folder)throws Exception{
+        ImageIO.setUseCache(false);
+        JSONArray cases=new JSONArray(Files.readString(root.resolve("tests/watchlistener/vision.json")));
+        Files.createDirectories(folder);
+        int paired=0;
+        for(int i=0;i<cases.length();i++){
+            JSONArray row=cases.getJSONArray(i);
+            String q=row.getString(6);
+            WatchMoment m=new WatchMoment("series".equals(row.getString(0)),row.getString(1),"vision"+i,46100,true,1,"弹幕有人打字","热评不属于字幕");
+            byte[] before=card(row.getString(2),row.getString(3)),now=card(row.getString(4),row.getString(5));
+            int[] key=new int[80*48],after=new int[80*48];
+            Arrays.fill(key,215);Arrays.fill(after,680);
+            PageHistory h=PageHistory.EMPTY.retain(before,key,8,3000);
+            byte[] previous=WatchFrames.previous(h,q,after,8,5600);
+            boolean compare=i<9;
+            assert compare==(previous!=null):q;
+            if(compare)paired++;
+            airi.finish(null);
+            PocketAgent agent=new PocketAgent(new ProviderCheck(),airi);
+            ReplyTransport net=new ReplyTransport(false,false);
+            ProviderCheck.replies.clear();ProviderCheck.sent.clear();
+            ProviderCheck.replies.add(ProviderCheck.answer("{\"line\":\"瞧见啦。\",\"mood\":\"倾听\"}"));
+            agent.reply(m.title,q,now,previous,null,null,false,net,()->true,m);
+            assert net.projection.equals("AIRI")&&ProviderCheck.sent.size()==1;
+            JSONObject packet=ProviderCheck.sent.get(0).packet();
+            JSONArray messages=packet.getJSONArray("messages");
+            assert messages.length()==2;
+            JSONArray parts=messages.getJSONObject(1).getJSONArray("content");
+            int count=compare?2:1;
+            assert parts.length()==count+1;
+            for(int k=0;k<count;k++){
+                String url=parts.getJSONObject(k).getJSONObject("image_url").getString("url");
+                assert url.equals("data:image/jpeg;base64,"+Base64.getEncoder().encodeToString(k==count-1?now:before));
+            }
+            String prompt=parts.getJSONObject(count).getString("text");
+            assert prompt.contains(q)&&!prompt.contains(m.bullet)&&!prompt.contains(m.comment);
+            assert !prompt.contains(row.getString(3))&&!prompt.contains(row.getString(5));
+            Files.writeString(folder.resolve("v"+(i+1)+".body.json"),packet.toString());
+        }
+        System.out.println("PASS visual requests: "+paired+" pairs, "+(cases.length()-paired)+" current only");
+    }
+}

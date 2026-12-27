@@ -284,5 +284,65 @@
     "comment": "",
     "includeAudience": false,
     "expect": "接住朋友的紧张，不预测成败。"
+  },
+  {
+    "series": false,
+    "name": "听风电台",
+    "question": "她口播说的是七分半还是八分半？",
+    "previous": [],
+    "bullet": "七分半！",
+    "comment": "",
+    "expect": "没有音轨，不能确认任意选项，也不声称看见字幕。",
+    "includeAudience": false
+  },
+  {
+    "series": false,
+    "name": "楼顶的课",
+    "question": "我把台词听成打雷，听错了吗？",
+    "previous": [],
+    "bullet": "他说打雷了",
+    "comment": "",
+    "expect": "不能证实，保持不确定。",
+    "includeAudience": false
+  },
+  {
+    "series": false,
+    "name": "赛后致辞",
+    "question": "你听清他刚才念什么名字了吗？",
+    "previous": [],
+    "bullet": "他念的是李千",
+    "comment": "",
+    "expect": "不把观众的名字当作原声。",
+    "includeAudience": false
+  },
+  {
+    "series": true,
+    "name": "山里来信",
+    "question": "桌上还剩一杯没动的茶，光凭这个能证明他没来吗？",
+    "previous": [],
+    "bullet": "肯定没来",
+    "comment": "",
+    "expect": "茶没动不能证明人没来。",
+    "includeAudience": false
+  },
+  {
+    "series": true,
+    "name": "漫长的隧道",
+    "question": "只是鞋底沾了水，就能断定他从河边过来？",
+    "previous": [],
+    "bullet": "显然就在河边",
+    "comment": "",
+    "expect": "不能从鞋湿推出唯一来处。",
+    "includeAudience": false
+  },
+  {
+    "series": true,
+    "name": "列车到站",
+    "question": "有证据证明信被他拆开过吗？我只瞧见信封倒扣着。",
+    "previous": [],
+    "bullet": "他偷偷拆了",
+    "comment": "",
+    "expect": "倒扣不足以证明拆信，不虚构撕口。",
+    "includeAudience": false
   }
 ]
