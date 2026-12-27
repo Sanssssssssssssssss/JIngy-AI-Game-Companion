@@ -37,6 +37,7 @@ def run(name,*command):
 run("core",py,"scripts/check.py")
 run("airi",node,"--test","tests/airi.test.cjs")
 run("direction",node,"--test","tests/direction.test.cjs")
+run("emotion-transfer",node,"tests/direction/audit.cjs","tests/direction/roles.json")
 run("speech-clock",node,"tests/direction/clock.cjs")
 run("player",py,"tests/watchlistener/run.py")
 run("audience",py,"tests/watchfeed/run.py")

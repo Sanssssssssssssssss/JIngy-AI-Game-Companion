@@ -22,16 +22,20 @@ const sensitive=/不(?:要|用|想|许)|别|先不|停止|少来|禁止/;
 const strong=/庆祝|高兴|欢呼|喝彩|笑|取乐|调侃|逗|起哄|玩笑|打趣|吐槽|闹|嘲|挖苦|鼓掌/;
 // Interpret a request for space independently of its wording or the requested
 // motion. "Don't laugh" and "I can laugh about it now" have different scope.
-const wantsSpace=/(?:不用|别|不需要|不要)(?:再|直接|先)?(?:给|告诉|说|提供)?(?:我|咱们)?(?:答案|提示|线索|解法|攻略)|(?:想|需要|让我|请|先).{0,8}(?:安静|清静|静静|独处|一个人|冷静|听完)|安静[地听点一]|轻声|小声|轻点说|声音.{0,3}小/;
-const discomfort=/不舒服|不适(?!合|用|应)|恶心|想吐|头晕|难过|难受|扎心|心酸|心情不好|委屈|想哭|害怕|吓得我|紧张|心烦/;
+const declinesHelp=/(?:不用|别|不需要|不要)(?:再|直接|先)?(?:给|告诉|提供)?(?:我|咱们)?(?:讲|说|教)?(?:答案|提示|提醒|线索|解法|打法|攻略)/;
+const wantsSpace=/太吵|声音太大|别出声|别打断|(?:想|需要|让我|请|先).{0,8}(?:安静|清静|静静|独处|一个人|冷静|听完)|安静[地听点一]|轻声|小声|轻点说|声音.{0,3}小/;
+const discomfort=/不舒服|不适(?!合|用|应)|恶心|想吐|头晕|难过|难受|扎心|心酸|心情不好|委屈|想哭|害怕|吓得我|紧张|心烦|心疼|落泪|掉眼泪|流泪|撑不住|没力气|没劲/;
 // Attribute emotional descriptions to their subject before choosing a reaction.
 const thirdPerson=/[他她它]|人物|主角|配角|旁白|角色|演员|镜头|弹幕|评论|字幕/;
 function needsComfort(player){
+  if(/(?:没|没有).{0,3}(?:力气|精神|精力)|(?:劲|精神|精力|力气).{0,2}没(?:有|了)/.test(player)&&
+     /我/.test(player)&&!thirdPerson.test(player))return true;
   return player.split(/[，。！,!?？]/).some(clause=>{
     const feeling=discomfort.exec(clause);
     if(!feeling)return false;
     const before=clause.slice(0,feeling.index),subject=before+feeling[0];
-    if(thirdPerson.test(subject.slice(subject.lastIndexOf("我")+1))||/(?:别|不用|不必|不要)[替为]我$/.test(before))return false;
+    if(/(?:说|问|写|播报|念).{0,10}$/.test(before)&&!before.includes("我")||
+       thirdPerson.test(subject.slice(subject.lastIndexOf("我")+1))||/(?:别|不用|不必|不要)[替为]我$/.test(before))return false;
     // Negation belongs to the feeling only if it precedes it. A negative
     // reason later in the sentence can be exactly why the player is upset.
     return !/(?:没(?:有)?|不)(?:会|再|算|那么|太|怎么|觉得|是|至于|很|感到){0,3}$|别担心/.test(before)
@@ -126,11 +130,17 @@ function quietCompany(text){
   return /(?:陪陪?我|陪着我|咱俩|咱们)(?:安静地?)?(?:坐|待|呆|缓|靠|歇)(?:一?会|着|一下)|(?:^|[，。！？,!? ]|我)(?:今天|现在|玩得|打得)?(?:有一?点|挺|好|真的?)累(?:了|[啊呀，。！？,!? ]|$)/.test(text)
     &&!/别陪|不用陪|不想.{0,3}陪|不累|不想歇|缓过来了/.test(text);
 }
+function spaceRequested(player){
+  // A later request for help can qualify a refusal ("don't solve it, just tell me where to look").
+  const refusal=declinesHelp.exec(player);
+  return wantsSpace.test(player)||!!refusal&&
+    !/[，。；,;].{0,6}(?:能不能|能否|可以|只要|只需|还是|请|告诉我|帮我|给我|但).{0,8}(?:指|教|说|给|讲|告诉|帮|提示|怎么|哪里|哪个)/.test(player.slice(refusal.index+refusal[0].length));
+}
 function listeningFace(text){
   const player=unquoted(text);
   if(boundary(player)||quietCompany(player)||needsComfort(player)||/我好烦|真烦|玩不下去|心里堵|(?:我|有点|好|很)慌/.test(player))
     return "关心";
-  if(wantsSpace.test(player))return "倾听";
+  if(spaceRequested(player))return "倾听";
   if(/(?:我|咱们?).{0,15}(?:全|都|全都|全部)(?:没了|丢了|白费了|泡汤了)/.test(player)&&
      !/他们|对方|对面|敌人|还好|幸好|太好了|吗|[?？]/.test(player))return "关心";
   if(discomfort.test(player))
@@ -255,7 +265,7 @@ function replyTone(player,text,tag,quoted){
   if(cue&&cue!=="讲解")return cue;
   if(pendingOutcome.test(text))return "思考";
   if(tentative.test(text)&&/[吗么][？?]?$/.test(player))return "思考";
-  if(/(?:为啥|为什么|会不会|什么用意|怎么想)/.test(player)&&
+  if(/(?:为啥|为什么|会不会|什么用意|怎么想)/.test(player)&&!/[？?].+/.test(player)&&
      (tentative.test(text)||/[吧呢][。？?]?$/.test(text))&&!ribbing.test(text))return "思考";
   if(/^谢|多谢|谢谢/.test(player)&&/记得|记着|没忘|忘不了/.test(text)&&!/[!！?？]/.test(text))return "倾听";
   if(!uncertain&&/啦[！!]$/.test(text)&&/啦[！!]$/.test(player))return "开心";
@@ -264,6 +274,7 @@ function replyTone(player,text,tag,quoted){
   // An account of what happened can contain the same verb as a walkthrough.
   if(/哈{2,}|笑死|好笑/.test(player)&&/了[。！!]*$/.test(text)&&!factual&&!/[?？]/.test(player)&&
      !/你(?:先|再|要|得)|试试|按住/.test(text)&&!["关心","开心"].includes(inferred))return "吐槽";
+  if(tag==="吐槽"&&!player&&/^(?:原来|怪不得|难怪)/.test(text))return "";
   if(inferred==="讲解"||!playful&&(inferred==="开心"||inferred==="吐槽"))return inferred;
   if(uncertain&&(text.includes("猜")||tag==="吐槽"&&inferred==="思考"&&/怎么|为什么|谁|哪|什么|多少|几|[？?]$/.test(player)))return "思考";
   if(!uncertain&&!/[!！]/.test(text)&&
@@ -278,7 +289,14 @@ function replyTone(player,text,tag,quoted){
 function guardExpression(player,text,tag,quoted,lingering){
   const heard=listeningFace(player);
   if(lingering||heard==="关心")return "关心";
-  if(wantsSpace.test(player))return "倾听";
+  if(!quoted&&/(?:^|[，。])(?:慢[点些慢]|再来|歇一?会|晚[点些]|想哭|不想说).{0,6}(?:没关系|没事|也行|我陪)|我陪着你|换我也.{0,3}(?:舍不得|会难受|心疼)/.test(text))return "关心";
+  if(spaceRequested(player))return "倾听";
+  // Acknowledge a correction without turning it into an award or a taunt.
+  if(!/[!！?？]/.test(text)&&!surpriseVoice.test(text)){
+    if(/(?:记住|记下|说错|写错|更正|改成|改叫|别再叫)/.test(player)&&assent.test(text)&&
+       !/庆祝|太好|喜欢|谢谢|好耶/.test(text))return "倾听";
+    if(/^(?:是我|我又|我刚才|怪我|抱歉|对不起).{0,5}(?:多嘴|说错|误会|弄错|打断|听错|记错)/.test(text))return "倾听";
+  }
   // A later smile can answer a serious opening. Validate that beat against
   // the whole outcome below, not as if it described the opening words.
   if(tag!=="开心")return "";
@@ -338,7 +356,7 @@ function delivery(line,tag,question="",lingering=false,performanceHint){
   const beats=performanceHint?.beats;
   const requested=suggestedTurns(text,tag,beats,line);
   const guard=guardExpression(player,text,tag,text!==line,lingering);
-  if(guard)return {head:guard,final:guard,cut:0,restrained:true,quiet:wantsSpace.test(player)||boundary(player)};
+  if(guard)return {head:guard,final:guard,cut:0,restrained:true,quiet:spaceRequested(player)||boundary(player)};
   // A companion conceding a prediction can laugh at herself. Resolve an
   // actual setback or a request for comfort before using the playful beat.
   const ownGuess=tag==="吐槽"&&/猜|押|打赌|赌约|预测/.test(player)&&concession(text)&&
@@ -346,6 +364,9 @@ function delivery(line,tag,question="",lingering=false,performanceHint){
   const result=ownGuess?"":roundResult(text);
   const risk=result==="开心"?"":result;
   if(requested&&!risk)return requested;
+  // A backchannel without any new content isn't an explanation.
+  if(!risk&&assent.test(text)&&/^(?:原来|所以|就)?是?(?:这|那)(?:样|么一?回事)[啊呀呢哦。…]*$/.test(text.replace(assent,"")))
+    return {head:"倾听",final:"倾听",cut:0};
   if(!result&&!ownGuess){
     const local=localTurns(text,tag);
     if(local)return local;

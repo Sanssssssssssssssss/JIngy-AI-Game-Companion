@@ -317,3 +317,17 @@ test('明确要自己解题时，错误的动作不能打扰',()=>{
     assert.deepEqual([p.level,p.action],[1,0])
   }
 })
+
+test('转述和改口归给原来的说话人，新的请求可以接回话头',()=>{
+  const plan=(question,line,mood='开心')=>score.plan({mood,line,cue:labels.indexOf(mood)+1},question)
+  for(const who of ['孩子','小老板','小猫']){
+    const p=plan('故事里说'+who+'很难过，地点在哪？','在北边的院子里。','讲解')
+    assert.equal(p.final,'讲解')
+  }
+  const quiet=plan('我玩的时候先别给我讲解法。','行，我先看看。')
+  assert.equal(quiet.quiet,true)
+  const resume=plan('不用给我答案，只需告诉我哪个键打开背包。','按下方那个。','讲解')
+  assert.equal(resume.final,'讲解')
+  const ack=plan('记住，甲板归我打扫。','嗯，甲板归你。','惊讶')
+  assert.equal(ack.action,0)
+})
