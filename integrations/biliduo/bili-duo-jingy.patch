@@ -767,6 +767,89 @@ index 0000000000000000000000000000000000000000..983a03db3fe9509f4ebab8119daa5ac2
 +        const val LEASE_NS = 3_500_000_000L
 +    }
 +}
+diff --git a/app/src/main/java/cn/xfangfang/biliduo/ui/search/SearchScreen.kt b/app/src/main/java/cn/xfangfang/biliduo/ui/search/SearchScreen.kt
+index 41ce1935baef5f129b2c60c7c3844f981ab2c524..1363bc9255625638c63d3ab4d3879dc76536649c 100644
+--- a/app/src/main/java/cn/xfangfang/biliduo/ui/search/SearchScreen.kt
++++ b/app/src/main/java/cn/xfangfang/biliduo/ui/search/SearchScreen.kt
+@@ -297,12 +297,17 @@ fun SearchScreen(
+         pendingSortEpoch = -1L
+     }
+ 
+-    val submitSearch: () -> Unit = {
+-        armResultFocus()
+-        viewModel.search()
++    fun submit(keyword: String, search: (String) -> Unit) {
++        val query = keyword.trim()
++        val direct = directBvid.matches(query)
++        if (!direct) armResultFocus()
+         focusManager.clearFocus()
+         keyboard?.hide()
+-        Unit
++        if (direct) onVideoClick(query) else search(keyword)
++    }
++
++    val submitSearch: () -> Unit = {
++        submit(viewModel.uiState.value.query) { viewModel.search() }
+     }
+ 
+     val sortKeyModifier = if (!searchFocused && state.hasSearched) {
+@@ -372,31 +377,16 @@ fun SearchScreen(
+         if (showSuggestions) {
+             SearchSuggestions(
+                 suggestions = state.suggestions,
+-                onPick = { keyword ->
+-                    armResultFocus()
+-                    focusManager.clearFocus()
+-                    keyboard?.hide()
+-                    viewModel.searchSuggestion(keyword)
+-                },
++                onPick = { submit(it, viewModel::searchSuggestion) },
+             )
+         } else if (!state.hasSearched) {
+             SearchInitialContent(
+                 history = state.searchHistory,
+                 hotSearches = state.hotSearches,
+-                onHistoryClick = {
+-                    armResultFocus()
+-                    focusManager.clearFocus()
+-                    keyboard?.hide()
+-                    viewModel.searchFromHistory(it)
+-                },
++                onHistoryClick = { submit(it, viewModel::searchFromHistory) },
+                 onHistoryDelete = viewModel::removeFromHistory,
+                 onClearHistory = viewModel::clearHistory,
+-                onHotClick = {
+-                    armResultFocus()
+-                    focusManager.clearFocus()
+-                    keyboard?.hide()
+-                    viewModel.searchHot(it)
+-                },
++                onHotClick = { submit(it, viewModel::searchHot) },
+             )
+         } else {
+             SearchTypeRow(
+diff --git a/app/src/main/java/cn/xfangfang/biliduo/ui/search/SearchViewModel.kt b/app/src/main/java/cn/xfangfang/biliduo/ui/search/SearchViewModel.kt
+index 2b3ddff7990cbf8ecc6123db37ee4c9b4644ca0b..fd385804f500b8f948db9c1bc72a89637776bb08 100644
+--- a/app/src/main/java/cn/xfangfang/biliduo/ui/search/SearchViewModel.kt
++++ b/app/src/main/java/cn/xfangfang/biliduo/ui/search/SearchViewModel.kt
+@@ -22,6 +22,8 @@ import kotlinx.coroutines.flow.asStateFlow
+ import kotlinx.coroutines.launch
+ import retrofit2.HttpException
+ 
++internal val directBvid = Regex("BV[0-9A-Za-z]{10}")
++
+ data class SearchSortOption(
+     val value: String,
+     val label: String
+@@ -136,7 +138,7 @@ class SearchViewModel(
+         } else {
+             _uiState.value = _uiState.value.copy(query = query, suggestions = emptyList())
+             val trimmed = query.trim()
+-            if (trimmed.isNotEmpty()) {
++            if (trimmed.isNotEmpty() && !directBvid.matches(trimmed)) {
+                 suggestJob = viewModelScope.launch {
+                     delay(250L)
+                     if (_uiState.value.query.trim() != trimmed) return@launch
 diff --git a/app/src/main/java/cn/xfangfang/biliduo/ui/settings/SettingsScreen.kt b/app/src/main/java/cn/xfangfang/biliduo/ui/settings/SettingsScreen.kt
 index 47c15ffd78bde61dfed67ee1f219f442b2a1c807..bfaa7fa2262df8028cee0158be8e6c87a97b4c76 100644
 --- a/app/src/main/java/cn/xfangfang/biliduo/ui/settings/SettingsScreen.kt
