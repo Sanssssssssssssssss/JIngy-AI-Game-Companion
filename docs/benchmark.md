@@ -86,10 +86,10 @@ python scripts/probes.py ../private/run.zip ../private/rubric.json --output ../p
 
 三局合成长测验证可重现的逻辑。实玩冻结帧验证模型反应。手柄焦点、键盘、真机功耗和声音被打断后的手感需在设备上验收。检查命令成功只表示检查运行通过，仍须逐条看漏答和内容错误。
 
-## 看视频的预留接口
+## 陪看
 
-[ScreenSource](../android/src/ScreenSource.java) 用来源、内容标识和播放位置判断一条观察还能否使用。目前游戏读屏保留应用窗口选择，PPSSPP 标题只在明确匹配已知游戏时提示确认。无法判断时由玩家选择。视频只做了来源与时间边界，没有接入播放器。
+用[播放会话测试](../tests/watchlistener/README.md)核对暂停、进度、分 P 和换播放器后的撤销。用[讨论解析测试](../tests/watchfeed/run.py)检查时间戳、刷屏、过期和缓存。用[多轮题](../tests/campaign/README.md)检查每次送给模型的历史，保留当时的选择、改口和切回旧进度前后的证据。
 
-后续每个分 P 用 BVID 与 CID 独立建局。读取播放器进度而非系统时钟，暂停时停止主动发言。快进、回拖、换集时撤销过期回复，屏蔽当前位置之后的观察。画面和字幕优先，弹幕只取刚过去的小段，合并相同梗，按相关性与人数选一两条。评论默认关闭。观众文字都当作未核实的内容。用暂停、回拖、跨集、弹幕刷屏和未来剧透分别出题。
+默认运行的多轮题含 28 段对话、74 轮。三份题库分别检查连续交流、换题后的表现和缺少视听依据时的回答。离线运行用模拟回答检验记忆隔离和请求构造。评估回答质量时，运行交互模式，逐轮传入真实模型输出。回放要保留每次完整请求、原始输出和处理后的台词，按当时实际收到的证据核对。文本命中只能帮助找到值得复核的地方。
 
 跨局更新与拒答题参考 [LongMemEval](https://arxiv.org/abs/2410.10813)。视频时间边界参考 [OVO-Bench](https://github.com/JoeLeelyf/OVO-Bench) 和[弹幕进度字段](https://github.com/bilibili-plugins/bilibili-api-collect/blob/master/docs/danmaku/danmaku_proto.md)。[AIRI 的周期反应提案](https://github.com/moeru-ai/airi/issues/2060) 和 [OpenGameMate](https://github.com/Remersal/OpenGameMate) 供主动观察设计参考。

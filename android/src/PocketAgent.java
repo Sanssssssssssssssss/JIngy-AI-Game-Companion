@@ -747,7 +747,10 @@ public final class PocketAgent {
         String text=clip.evidence(query,aside)+(aside?"\n现在适合插一句吗？":"\n朋友现在说"+JSONObject.quote(query));
         String focus=aside?"":clip.focus(query,frame!=null);
         if(net.probe!=null)net.probe.memory(0,live.size(),clip.stamp());
-        if(frame==null)messages.put(message("user",focus.isEmpty()?text:text+"\n"+focus));
+        if(frame==null){
+            text=clip.textContext(text,aside,!live.isEmpty());
+            messages.put(message("user",focus.isEmpty()?text:text+"\n"+focus));
+        }
         else{
             JSONArray parts=new JSONArray();
             if(previous!=null&&!aside){
@@ -871,7 +874,7 @@ public final class PocketAgent {
         Object mood = result.opt("mood"), raw = reading?seen:result.opt("line");
         if (!(raw instanceof String)) throw new Notice("这句话没接全。");
         String line = ((String)raw).trim();
-        if(aside&&line.isEmpty()&&(SILENT.equals(mood)||!seen.isEmpty()))return new Turn(SILENT,seen);
+        if(aside&&(SILENT.equals(mood)||line.isEmpty()&&!seen.isEmpty()))return new Turn(SILENT,seen);
         if(!reading&&seen.equals(line))seen="";
         if (aside && (line.equals(SILENT) || line.length() > 23 ||
             quietPage(seen) || line.matches(".*(?:[0-9０-９]|[零一二三四五六七八九十两]+(?:点[零一二三四五六七八九]+)?(?:毫秒|秒|分之)).*") ||
@@ -1040,6 +1043,7 @@ public final class PocketAgent {
             Turn answer = parse(response,aside,clip==null&&frame!=null,words);
             if(clip!=null){
                 if(active!=net||!allowed.getAsBoolean())return SKIP;
+                if(aside&&WatchMoment.announcedSilence(answer.spoken))return new Turn(SILENT,"");
                 if(!aside&&WatchMoment.missingAudio(words,frame!=null,answer.spoken))
                     return new Turn("倾听|这句原声我这边听不着。","");
                 return answer;

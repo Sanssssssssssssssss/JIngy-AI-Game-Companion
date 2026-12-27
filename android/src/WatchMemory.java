@@ -111,7 +111,10 @@ final class WatchMemory {
             String title=e.seen.substring(e.seen.indexOf(" ·")+2);
             prefix="[另一次观看「"+title+"」，不属于这一幕] ";
         }
-        return new DialogueContext.Round(e.time,e.question,prefix+e.answer,e.seen.substring(here.length()));
+        String at=e.seen.substring(here.length(),e.seen.indexOf(" ·"));
+        String clock=(prefix.isEmpty()?"[片内 ":"[旧片 ")+at+"] ";
+        return new DialogueContext.Round(e.time,e.question.isEmpty()?"":clock+e.question,
+            prefix+e.answer,e.seen.substring(here.length()));
     }
 
     List<DialogueContext.Round> select(List<Backlog.Entry> rows,boolean screen,BooleanSupplier stopped){

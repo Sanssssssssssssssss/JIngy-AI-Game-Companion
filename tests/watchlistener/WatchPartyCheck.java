@@ -50,6 +50,10 @@ public final class WatchPartyCheck {
         }
     }
     private static void silence(){
+        for(String line:new String[]{"倾听|那我先不说话了。","关心|嗯，我也安静会儿。","倾听|好，那我不打扰啦。"})
+            assert WatchMoment.announcedSilence(line):line;
+        for(String line:new String[]{"吐槽|我不说他就真信了？","思考|她突然安静了。","关心|嗯，我陪你。"})
+            assert !WatchMoment.announcedSilence(line):line;
         WatchClock c=new WatchClock();
         c.update("episode",0,0,true,1);
         for(int i=1;i<=24;i++){
@@ -319,7 +323,7 @@ public final class WatchPartyCheck {
         journal.append(a.title,"loop","游戏档","倾听","别的场景","上屏出现了雨伞");
         for(String q:new String[]{"接着说","上一集","上次雨伞的梗","之前看雪天时呢","上个视频呢"}){
             String hit=recall(a,journal,"loop",q,false);
-            assert hit.equals("看见雨伞了还没撑开\n拉回来了又是这把伞\n"):hit;
+            assert hit.equals("[片内 00:05] 看见雨伞了还没撑开\n[片内 00:05] 拉回来了又是这把伞\n"):hit;
         }
         String next=recall(b,journal,"loop","上一集",false);
         assert next.contains("还没撑开")&&next.contains("后面的梗")&&next.contains("换集了"):next;

@@ -76,10 +76,10 @@ final class ProviderCheck extends Context {
         }
         assert Performance.parse(hints.put("intensity",true),speech,"开心")==Performance.AUTO;
         String line=answer("{\"mood\":\"关心\",\"line\":\"陪你坐会儿。\"}");
-        for(String mode:List.of("ok","empty","twice","wrong-model","refusal","old-key","filtered","quiet","replace","resubmit","empty-busy")){
+        for(String mode:List.of("ok","empty","twice","wrong-model","refusal","old-key","filtered","quiet","quiet-draft","replace","resubmit","empty-busy")){
             ProviderCheck host=new ProviderCheck();
             PocketAgent agent=new PocketAgent(host);
-            boolean quiet=mode.equals("quiet");
+            boolean quiet=mode.startsWith("quiet");
             revoke=mode.equals("replace");limited=mode.equals("empty-busy");
             sent.clear();replies.clear();
             switch(mode){
@@ -90,6 +90,7 @@ final class ProviderCheck extends Context {
                 case "old-key" -> host.credential="rc-offline-test-value";
                 case "filtered" -> replies.add(answer("{}").replace("stop","content_filter"));
                 case "refusal" -> replies.add(answer("{}").replace("\"content\":","\"refusal\":\"no\",\"content\":"));
+                case "quiet-draft" -> replies.add(answer("{\"mood\":\"安静\",\"line\":\"要不我少说一句。\",\"seen\":\"暂停\"}"));
                 case "quiet" -> replies.add(answer("{\"mood\":\"安静\",\"line\":\"\",\"seen\":\"暂停\"}"));
                 default -> replies.add(line);
             }
