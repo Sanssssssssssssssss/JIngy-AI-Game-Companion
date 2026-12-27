@@ -37,6 +37,10 @@ def run(name,*command):
 run("core",py,"scripts/check.py")
 run("airi",node,"--test","tests/airi.test.cjs")
 run("direction",node,"--test","tests/direction.test.cjs")
+run("player",py,"tests/watchlistener/run.py")
+run("audience",py,"tests/watchfeed/run.py")
+env["WATCH_TEST_OUT"]=str(out/"watch-stage")
+run("watch-stage",node,"tests/watchlistener/stage.cjs")
 memory=run("memory",py,"tests/session/run.py","--trace-dir",out/"traces")
 if memory and args.tokenizer:
     run("tokens",py,"tests/session/tokens.py",out/"traces/windows",*(path.resolve() for path in args.tokenizer))

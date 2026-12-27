@@ -640,7 +640,7 @@ window.stageAct=(()=>{
   }
   // The native side sends a small cue after rechecking the current frame.
   function glance(kind="read"){
-    if(!available()||el("watch")?.getAttribute("aria-pressed")!=="true")return;
+    if(!available()||!el("watch")?.hasAttribute("data-video")&&el("watch")?.getAttribute("aria-pressed")!=="true")return;
     const now=performance.now(),important=kind!=="read"&&kind!=="start";
     if(now-glanced<((important||glanceKind==="start")&&kind!==glanceKind?1700:18000))return;
     if(!important&&(motions.size||portrait.hasAttribute("data-gesture")||portrait.dataset.pose!=="倾听"))return;
@@ -654,7 +654,7 @@ window.stageAct=(()=>{
       move(touch,{transform:["none","translate(-.8%,.62%) rotate(-1.45deg)","rotate(.3deg)","none"]},1160);
       return;
     }
-    const cue=({
+    const cue=emotions.includes(kind)?[kind,performanceScore.accent(kind)]:({
       ask:["思考","question"],choice:["思考","fork"],tense:["关心","clutch",0],
       win:["开心","shower",1],lost:["关心","shade"],find:["讲解","eureka",2],surprise:["惊讶","startle"]
     })[kind];

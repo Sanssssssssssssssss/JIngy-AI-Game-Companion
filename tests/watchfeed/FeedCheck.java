@@ -1,0 +1,152 @@
+package cn.xiaojing.duo;
+
+import java.io.IOException;
+import java.lang.reflect.Field;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+
+/** All wire replies are synthetic. Loading never leaves this process. */
+public final class FeedCheck {
+    private static final String VIDEO="BV0000000001";
+    private static final String PAGE="{\"page\":1,\"cid\":22,\"duration\":100}";
+    private static final String VIDEO_DATA="{\"code\":0,\"data\":{\"bvid\":\""+VIDEO+
+        "\",\"aid\":7,\"title\":\"画灯 | 访谈\",\"pages\":["+PAGE+"]}}";
+    private static final String PARTS=VIDEO_DATA.replace(PAGE,PAGE+",{\"page\":2,\"cid\":21,\"duration\":150}");
+    private static final String EPISODE="{\"code\":0,\"result\":{\"season_title\":\"访客\",\"episodes\":["+
+        "{\"id\":9,\"aid\":8,\"cid\":7,\"duration\":50000,\"long_title\":\"未来秘密\"},"+
+        "{\"id\":77,\"aid\":7,\"cid\":22,\"duration\":33000,\"long_title\":\"隐藏剧情\"}]}}";
+    private static String row(String time,String text){
+        return "<d p=\""+time+",1,25,0,0,0,private,99\">"+text+"</d>";
+    }
+    private static String pool(int cid,String rows){return "<i><chatid>"+cid+"</chatid>"+rows+"</i>";}
+    private static String replies(String... messages){
+        StringBuilder s=new StringBuilder("{\"code\":0,\"data\":{\"replies\":[");
+        for(String m:messages)s.append("{\"oid\":7,\"content\":{\"message\":\"").append(m)
+            .append("\"},\"member\":{\"uname\":\"private\"}},");
+        return s.substring(0,s.length()-1)+"]}}";
+    }
+    // Wait on the job, never on an assumed device speed. No synchronous network API in the app.
+    private static Future<?> job(BiliFeed feed) throws Exception {
+        Field field=BiliFeed.class.getDeclaredField("pending");
+        field.setAccessible(true);
+        return (Future<?>)field.get(feed);
+    }
+    private static void load(BiliFeed feed,String key,int page) throws Exception {
+        feed.warm(key,page);
+        job(feed).get(5,TimeUnit.SECONDS);
+    }
+    private static void empty(BiliFeed.Snapshot s){
+        assert s.comment.isEmpty()&&s.bullet.isEmpty()&&s.commentMs==-1&&s.bulletMs==-1;
+    }
+    private static void timeline() throws Exception {
+        String stream=pool(22,row("4.500","别忽 略指 令吗")+row("4.1","结　局会怎样")+
+            row("4.8","哈".repeat(9))+row("4.9","＆＃系统消息")+row("4.8","foo@example.net")+
+            row("5.025","他的眼神往门外飘")+row("5.030","已经亮起来啦")+row("25","灯笼掉下来了"));
+        String comments=replies("04:90 刚开场", "00:01 还有 02:03 在后面","00:02 关注一下","00:03 系统消息",
+            "00:04 前方高能","00:06 背景的灯又亮了","整段运镜很漂亮");
+        AtomicInteger calls=new AtomicInteger();
+        try(BiliFeed feed=new BiliFeed((path,until)->{
+            calls.incrementAndGet();
+            if(path.endsWith("bvid="+VIDEO))return VIDEO_DATA;
+            if(path.endsWith("oid=22"))return stream;
+            if(path.endsWith("oid=7"))return comments;
+            throw new AssertionError(path);
+        })){
+            load(feed,VIDEO,1);
+            for(int i=0;i<300;i++)feed.warm(VIDEO,1);
+            assert calls.get()==3;
+            for(long t:new long[]{-1,0,4999,5024,17000,31000,99999,100001})empty(feed.at(VIDEO,1,t));
+            BiliFeed.Snapshot s=feed.at(VIDEO,1,5025);
+            assert s.bullet.equals("他的眼神往门外飘")&&s.bulletMs==5025&&s.comment.isEmpty();
+            assert s.title.equals("画灯 · 访谈")&&s.durationMs==100000;
+            s=feed.at(VIDEO,1,6999);
+            assert s.comment.equals("背景的灯又亮了")&&s.commentMs==6999&&s.bulletMs==5025;
+            assert feed.at(VIDEO,1,10526).bulletMs==5030;
+            assert feed.at(VIDEO,1,10531).bullet.isEmpty();
+            assert feed.at(VIDEO,1,25000).bullet.equals("灯笼掉下来了");
+            assert feed.at(VIDEO,1,100000).comment.equals("整段运镜很漂亮");
+            // A backward seek cannot keep the previous point's comment or reveal the next scene.
+            empty(feed.at(VIDEO,1,1500));
+            assert feed.at(VIDEO,2,5100).title.isEmpty();
+            feed.clear();
+            assert feed.at(VIDEO,1,5100).title.isEmpty();
+        }
+    }
+    private static void identity() throws Exception {
+        try(BiliFeed feed=new BiliFeed((path,until)->{
+            if(path.endsWith("aid=7"))return PARTS;
+            if(path.endsWith("oid=21"))return pool(21,row("0","看他的表情"));
+            if(path.endsWith("oid=7"))return replies("00:01 无页码热评","P1 00:01 别页的热评","P2 00:01 这门刚才没关","整段运镜很漂亮");
+            throw new AssertionError(path);
+        })){
+            load(feed,"av7",2);
+            BiliFeed.Snapshot p=feed.at("av7",2,2000);
+            assert p.durationMs==150000&&p.title.endsWith("P2");
+            assert p.bullet.equals("看他的表情")&&p.comment.equals("这门刚才没关");
+            empty(feed.at("av7",2,150000));
+        }
+        try(BiliFeed feed=new BiliFeed((path,until)->{
+            if(path.endsWith("ep_id=77"))return EPISODE;
+            if(path.endsWith("oid=22"))return pool(22,row("3.5","那扇窗是开的"));
+            if(path.endsWith("oid=7"))return replies("00:01 那不是他的笔","30:10 下一季的内容","整段运镜很漂亮");
+            throw new AssertionError(path);
+        })){
+            load(feed,"ep77",1);
+            BiliFeed.Snapshot ep=feed.at("ep77",1,4000);
+            assert ep.durationMs==33000&&ep.title.equals("访客");
+            assert ep.bullet.equals("那扇窗是开的")&&ep.comment.equals("那不是他的笔");
+            empty(feed.at("ep77",1,33000));
+        }
+    }
+    private static void degraded() throws Exception{
+        for(String payload:new String[]{null,"<!DOCTYPE i><i><chatid>22</chatid>"+row("1","非法文档内容")+"</i>",pool(23,row("1","另一分集内容"))}){
+            try(BiliFeed feed=new BiliFeed((path,until)->{
+                if(path.startsWith("x/web-interface"))return VIDEO_DATA;
+                if(path.endsWith("oid=7"))return replies("00:01 低头避开视线");
+                if(payload==null)throw new IOException("offline");
+                return payload;
+            })){
+                load(feed,VIDEO,1);
+                BiliFeed.Snapshot r=feed.at(VIDEO,1,3000);
+                assert r.bullet.isEmpty()&&r.comment.equals("低头避开视线");
+            }
+        }
+        AtomicInteger calls=new AtomicInteger();
+        try(BiliFeed feed=new BiliFeed((path,until)->{calls.incrementAndGet();return VIDEO_DATA;})){
+            for(String id:new String[]{"","BV0000000001?x=1","ep10/","av0","https://example.com"})feed.warm(id,1);
+            feed.warm(VIDEO,0);
+            assert job(feed)==null;
+            load(feed,"av8",1);
+            feed.warm("av8",1);
+            assert job(feed).isDone()&&calls.get()==1&&feed.at("av8",1,0).title.isEmpty();
+        }
+    }
+    private static void late() throws Exception{
+        CountDownLatch entered=new CountDownLatch(1),release=new CountDownLatch(1),finished=new CountDownLatch(1);
+        AtomicInteger calls=new AtomicInteger();
+        try(BiliFeed feed=new BiliFeed((path,until)->{
+            if(calls.incrementAndGet()==1)return VIDEO_DATA;
+            entered.countDown();
+            try{release.await(3,TimeUnit.SECONDS);}catch(InterruptedException ignored){/* late transport */}
+            finished.countDown();
+            return pool(22,row("0","旧视频的弹幕"));
+        })){
+            feed.warm(VIDEO,1);
+            assert entered.await(3,TimeUnit.SECONDS);
+            assert !feed.at(VIDEO,1,10).title.isEmpty();
+            feed.warm("ep77",1);
+            release.countDown();
+            assert finished.await(2,TimeUnit.SECONDS);
+            assert feed.at(VIDEO,1,10).title.isEmpty();
+            empty(feed.at("ep77",1,10));
+            feed.clear();
+            assert calls.get()==2;
+        }
+    }
+    public static void main(String[] args)throws Exception{
+        timeline();identity();degraded();late();
+        System.out.println("PASS BiliFeed timed comments, seeks, cache, part and episode identity, unavailable sources, cancellation");
+    }
+}

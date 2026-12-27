@@ -58,7 +58,7 @@ final class MainActivity {
     (work / 'persona.txt').write_bytes((root / '大肥鱼.md').read_bytes())
     android = Path(os.environ['ANDROID_HOME']) / 'platforms/android-35/android.jar'
     cp = os.pathsep.join(map(str, (work, Path(os.environ['JSON_JAR']).resolve(), android.resolve())))
-    names = 'SceneMemory PlaySessions AiriSession Backlog DialogueContext Performance PocketAgent WhaleBook ReplyTransport ScreenSource'.split()
+    names = 'SceneMemory PlaySessions AiriSession Backlog DialogueContext Performance WatchMoment PocketAgent WhaleBook ReplyTransport ScreenSource'.split()
     sources = [src / (name+'.java') for name in names] + list(work.glob('*.java')) + [here/'SessionMemory.java',here/'Observations.java',
         here/'ArchiveCapacity.java',here/'ContextWindow.java',here/'TurnOwnership.java',here/'LateFrames.java',here/'ProviderCheck.java']
     flags = ['-XX:-UsePerfData', '-Dfile.encoding=UTF-8', '-Djava.io.tmpdir='+str(work)]

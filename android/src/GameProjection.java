@@ -102,7 +102,7 @@ public final class GameProjection extends Service {
         if (active()) return;
         try {
             MediaProjectionManager manager = owner.getSystemService(MediaProjectionManager.class);
-            message(owner, "请选择「单个应用」，再选择上屏正在玩的游戏。若只有整个屏幕，请取消。");
+            message(owner, "请选择「单个应用」，再选择上屏的游戏或视频应用。若只有整个屏幕，请取消。");
             owner.startActivityForResult(manager.createScreenCaptureIntent(
                     MediaProjectionConfig.createConfigForUserChoice()), requestCode);
         } catch (RuntimeException e) {
@@ -117,9 +117,9 @@ public final class GameProjection extends Service {
         int ticket = generation.incrementAndGet();
         MainActivity.showTouchDialog(new AlertDialog.Builder(owner)
                 .setTitle("确认共享范围")
-                .setMessage("请确认刚才只选择了游戏窗口。若选择了整个屏幕或不确定，请取消。")
+                .setMessage("只选择游戏或视频应用窗口。缩小的画面会发给 Command Code。若选择了整个屏幕或不确定，请取消。")
                 .setNegativeButton("取消", null)
-                .setPositiveButton("已选单个游戏窗口", (dialog, which) -> {
+                .setPositiveButton("已选单个窗口", (dialog, which) -> {
                     if (generation.get() != ticket || owner.isFinishing() || owner.isDestroyed()) return;
                     try {
                         owner.startForegroundService(new Intent(owner, GameProjection.class)
@@ -200,14 +200,14 @@ public final class GameProjection extends Service {
         session = ticket;
         try {
             getSystemService(NotificationManager.class).createNotificationChannel(
-                    new NotificationChannel(CHANNEL, "游戏窗口共享", NotificationManager.IMPORTANCE_LOW));
+                    new NotificationChannel(CHANNEL, "应用窗口共享", NotificationManager.IMPORTANCE_LOW));
             PendingIntent stop = PendingIntent.getService(this, 0,
                     new Intent(this, GameProjection.class).setAction(STOP),
                     PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
             Notification notification = new Notification.Builder(this, CHANNEL)
                     .setSmallIcon(android.R.drawable.ic_menu_view)
-                    .setContentTitle("JIngy 小鲸 · 游戏窗口共享")
-                    .setContentText("按需读取游戏画面，点此停止共享")
+                    .setContentTitle("JIngy 小鲸 · 应用窗口共享")
+                    .setContentText("按需读取窗口画面，点此停止共享")
                     .setOngoing(true).setContentIntent(stop)
                     .addAction(new Notification.Action.Builder(null, "停止共享", stop).build()).build();
             startForeground(701, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
@@ -223,7 +223,7 @@ public final class GameProjection extends Service {
             current = this;
             probe();
         } catch (RuntimeException e) {
-            message(this, "无法共享游戏窗口，请重新授权。");
+            message(this, "无法共享应用窗口，请重新授权。");
             shutdown();
         }
         return START_NOT_STICKY;

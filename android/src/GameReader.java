@@ -132,6 +132,17 @@ public final class GameReader extends AccessibilityService {
         }
         return null;
     }
+    // Metadata only, while the user has already enabled the Duo reader.
+    static ScreenSource foregroundTitle(){
+        GameReader r=bound;
+        try{
+            if(r==null||suspended||!r.getSystemService(PowerManager.class).isInteractive()
+                    ||r.getSystemService(KeyguardManager.class).isDeviceLocked())return null;
+            AccessibilityNodeInfo root=r.topGame();
+            AccessibilityWindowInfo window=root==null?null:root.getWindow();
+            return window==null?null:ScreenSource.game(window.getTitle());
+        }catch(RuntimeException lost){return null;}
+    }
     private int target(){
         AccessibilityNodeInfo game=topGame();
         return game==null?-1:game.getWindowId();

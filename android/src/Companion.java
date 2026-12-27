@@ -231,7 +231,7 @@ public final class Companion {
     }
 
     Companion(MainActivity activity){
-        host=activity;
+        host=activity;party=new WatchParty(host);
         log=new TurnLog(host.getFilesDir(),SystemClock::elapsedRealtime,host.version(),pins,
                 host.getSharedPreferences("review",0).getInt("auto",1)!=0);
         pins.execute(log::load);
@@ -413,7 +413,7 @@ public final class Companion {
     });}
     @JavascriptInterface public void changeGame(String title){main.post(()->{
         if(!host.active())return;
-        stop();mind.reset();game=title;
+        party.reset();stop();mind.reset();game=title;
     });}
     @JavascriptInterface public void editor(boolean active){
         main.post(()->{if(host.active())host.editOnLowerScreen(active);});
@@ -454,6 +454,10 @@ public final class Companion {
                 send("quietMode","好，等你叫我。");
                 return;
             }
+            if(party.on()){
+                if(!party.current.title.equals(title)){send("error","片子换了，原话留着了。");return;}
+                videoTurn(query,false,retry);return;
+            }
             if(!watching && (retry&&retryVersion!=0 || PocketAgent.readAloud(query) || PocketAgent.readPrevious(query))){
                 finish("未开看屏");send("error","先点「看上屏」，我才能读这句。");return;
             }
@@ -469,7 +473,7 @@ public final class Companion {
     @JavascriptInterface public int readerState(){return GameReader.state(host);}
     @JavascriptInterface public void readGame(String title){
         main.post(()->{
-            if(!host.active() || title==null || title.trim().isEmpty() || title.length()>96
+            if(party.on()||!host.active() || title==null || title.trim().isEmpty() || title.length()>96
                     || Recorder.sharing(host))return;
             if(answering){
                 if(manual){send("hint","等我说完这句再开。");return;}
@@ -492,6 +496,7 @@ public final class Companion {
         main.post(()->{
             if(!host.active())return;
             if(!on){
+                if(party.on()&&answering){boolean tell=manual;abort();if(tell)send("error","已停止看屏。");}
                 endShare();
                 if(answering&&frameTurn){boolean tell=manual;abort();if(tell)send("error","已经停止看屏。");}
                 return;
@@ -812,6 +817,128 @@ public final class Companion {
         for(int i=0;i<p.length;i++)p[i]=((p[i]>>16)&255)+2*((p[i]>>8)&255)+(p[i]&255);
         return p;
     }
+    private final WatchParty party;
+    @JavascriptInterface public void playerSettings(){main.post(()->{
+        if(host.active()&&!WatchListener.openSettings(host))send("hint","请在系统的通知使用权中找到小鲸。");
+    });}
+    @JavascriptInterface public void joinVideo(String mode,String link,long position,boolean audience){
+        main.post(()->{
+            if(!host.active()||link==null||link.length()>2048)return;
+            if(!party.start(mode,link.trim(),position,audience)){
+                send("hint","请填 BV、av、ep 号或完整播放链接。");return;
+            }
+            stop();mind.reset();game=party.current.title;
+            party.notifyPage();
+        });
+    }
+    @JavascriptInterface public void pauseVideoClock(){main.post(()->{
+        if(host.active()&&party.on()){party.toggle();party.notifyPage();}
+    });}
+    private boolean matchingTitle;
+    private long checkedTitle;
+    private void checkReturnToGame(){
+        long now=SystemClock.elapsedRealtime();
+        if(matchingTitle||now-checkedTitle<2400||GameReader.state(host)!=3)return;
+        checkedTitle=now;matchingTitle=true;
+        int generation=party.current.generation;
+        work.execute(()->{
+            ScreenSource source=GameReader.foregroundTitle();
+            String match=source==null?"":knownTitle(source,"");
+            main.post(()->{
+                matchingTitle=false;
+                WatchMoment m=party.current;
+                if(m==null||m.generation!=generation||match.isEmpty()||!host.active()
+                        ||match.equals(WatchMoment.SERIES)||match.equals(WatchMoment.VIDEO))return;
+                party.reset();stop();mind.reset();game=match;
+                host.js("window.whaleReceive?.({type:'matchedGame',text:"+JSONObject.quote(match)+"})");
+            });
+        });
+    }
+    private void followVideo(){
+        checkReturnToGame();
+        WatchMoment before=party.current;
+        boolean jumped=party.sample();
+        WatchMoment current=party.current;
+        if(current==null)return;
+        boolean changed=before!=null&&!before.key.equals(current.key);
+        if(changed){
+            if(watching)endShare();
+            abort();
+            host.js("window.whaleReceive?.({type:'mediaChange'})");
+        }
+        if(!game.equals(current.title)){
+            abort();mind.reset();game=current.title;
+        }else if(answering&&(jumped||!manual&&!current.playing)){
+            boolean tell=manual;abort();
+            if(tell)send("error","播放位置变了，刚才的问题留着了。");
+        }
+        party.notifyPage();
+        if(!answering&&autoAllowed&&!waitingForPlayer&&guideJob==null&&!party.cue(watching).isEmpty()){
+            host.ifObservable(()->{
+                if(!party.on()||party.current!=current||answering||waitingForPlayer||!autoAllowed||guideJob!=null)return;
+                String slot=party.cue(watching);
+                if(slot.isEmpty())return;
+                party.clock.take(SystemClock.elapsedRealtime(),slot);
+                videoTurn("",true,false);
+            });
+        }
+    }
+    private void videoTurn(String query,boolean aside,boolean retry){
+        final int id=turn;
+        final WatchMoment clip=party.current;
+        final long start=SystemClock.elapsedRealtime();
+        final long version=watching?GameProjection.version():-1;
+        boolean picture=watching&&GameProjection.active()&&version>=0;
+        if(aside){
+            releaseRow("切到旁观");row=log.begin("旁观","视频");row.question(clip.title,"");
+        }else party.clock.player(start);
+        final TurnLog.Row event=row;
+        ReplyTransport net=new ReplyTransport(aside,false,retry);
+        trace=net;answering=true;manual=!aside;frameTurn=companyOnly=false;
+        event.attach(net,picture?"看屏":"对话");event.source("视频");event.mark("组织上下文");
+        deadline=aside?5300:12000;
+        main.removeCallbacks(watchdog);main.postDelayed(watchdog,deadline);
+        if(!aside)send("waitLimit",Integer.toString(deadline));
+        work.execute(()->{
+            try{
+                GameProjection.Frame shot=picture?GameProjection.frame():null;
+                byte[] jpg=shot!=null&&shot.version==version&&SystemClock.elapsedRealtime()-shot.captured<1800?shot.jpeg:null;
+                if(aside&&jpg==null&&clip.bullet.isEmpty()&&clip.comment.isEmpty()){
+                    post(id,()->{answering=false;finish("主动安静");});return;
+                }
+                PocketAgent.Turn value=mind.reply(clip.title,query,jpg,null,null,null,aside,net,
+                    ()->current(id)&&party.current!=null&&party.current.generation==clip.generation&&(!aside||autoAllowed)
+                        &&(jpg==null||GameProjection.version()==version),clip);
+                post(id,()->{
+                    answering=false;main.removeCallbacks(watchdog);
+                    if(value==PocketAgent.SKIP||!party.accepts(clip,aside,start)||jpg!=null&&GameProjection.version()!=version){
+                        finish("错过时机");if(!aside)send("error","这句没跟上，原话留着了。");return;
+                    }
+                    event.seen(clip.stamp());timing(net,"视频");
+                    String line=value.spoken;
+                    if("安静".equals(line)){finish("主动安静");return;}
+                    Runnable show=()->result(line,()->{
+                        mind.heardWhileWatching(clip,aside?null:query,line);event.remembered();
+                    },false,value.performance);
+                    if(!aside){show.run();return;}
+                    host.ambientDelivery(mode->{
+                        if(!current(id)||event!=row)return;
+                        if(!autoAllowed||waitingForPlayer||!party.accepts(clip,true,start)||mode==MainActivity.Delivery.BUSY){
+                            finish("避免打扰");return;
+                        }
+                        if(mode==MainActivity.Delivery.REACT){
+                            send("glance",line.substring(0,line.indexOf('|')));finish("只做表情");return;
+                        }
+                        show.run();
+                    });
+                });
+            }catch(Exception error){
+                post(id,()->{answering=false;main.removeCallbacks(watchdog);failure(net);
+                    if(!aside)send("error",PocketAgent.publicMessage(error));});
+            }
+        });
+    }
+
     private void schedule(int interval){
         main.removeCallbacks(watchTick);
         main.postDelayed(watchTick,interval);
@@ -821,6 +948,7 @@ public final class Companion {
         schedule(PageCadence.IDLE);
         if(!host.active())return;
         syncSharing();
+        if(party.on()){schedule(850);followVideo();return;}
         sampleWindow();
     }
     private void syncSharing(){
@@ -830,7 +958,7 @@ public final class Companion {
             host.js("window.whaleReceive?.({type:'watch',on:"+active+"})");
             clearFrames();quietFrames=0;attempt=unstableSince=lastComment=0;
             next=active?SystemClock.elapsedRealtime()+6000:0;
-            if(!active&&answering&&frameTurn){
+            if(!active&&answering&&(frameTurn||party.on())){
                 boolean notify=manual;
                 abort();
                 if(notify)send("error","这次共享结束了。");
@@ -844,17 +972,24 @@ public final class Companion {
     // Match only metadata from the allowed foreground window against known games.
     // Never submit a frame from a positively identified different title to this session.
     private String mismatch(GameProjection.Frame frame,String selected){
-        if(frame==null||frame.source.window.isEmpty())return "";
+        return frame==null?"":knownTitle(frame.source,selected);
+    }
+    private String knownTitle(ScreenSource source,String selected){
+        if(source.window.isEmpty())return "";
         java.util.ArrayList<String> titles=new java.util.ArrayList<>();
         try{
             org.json.JSONArray names=new org.json.JSONArray(mind.games());
             for(int i=0;i<names.length();i++)titles.add(names.optString(i));
         }catch(org.json.JSONException ignored){return "";}
-        return frame.source.otherGame(selected,titles);
+        return source.otherGame(selected,titles);
     }
     private void suggestGame(String title){
-        stop();
-        send("suggestGame",title);
+        // ScreenSource matches a unique, known foreground title only.
+        if(!party.on()&&GameReader.active()&&(!answering||!manual)&&!title.equals(WatchMoment.SERIES)&&!title.equals(WatchMoment.VIDEO)){
+            abort();clearFrames();mind.reset();game=title;waitingForPlayer=false;
+            host.js("window.whaleReceive?.({type:'matchedGame',text:"+JSONObject.quote(title)+"})");return;
+        }
+        stop();send("suggestGame",title);
     }
     private void sampleWindow(){
         long revision=watching?Recorder.revision(host):-1;
@@ -934,8 +1069,8 @@ public final class Companion {
         main.removeCallbacks(watchdog);turn++;answering=false;forgetPending();mind.cancel();speech.stop();
         send("paused",requestingMic?"permission":"");
     }
-    void leave(){stop();mind.reset();}
+    void leave(){party.reset();stop();mind.reset();}
     void close(){
-        main.removeCallbacksAndMessages(null);leave();pins.shutdown();work.shutdownNow();speech.close();
+        main.removeCallbacksAndMessages(null);leave();party.close();pins.shutdown();work.shutdownNow();speech.close();
     }
 }

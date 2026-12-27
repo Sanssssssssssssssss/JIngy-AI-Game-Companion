@@ -720,6 +720,45 @@ public final class PocketAgent {
         return messages;
     }
 
+    // Project only the current video's delivered turns through the same AIRI
+    // bridge and transport. The shared journal is addressed by medium and save.
+    private JSONArray watching(WatchMoment clip,String query,boolean aside,byte[] frame,ReplyTransport net) throws Exception {
+        String run;
+        synchronized(this){if(active!=net)throw new InterruptedIOException();run=sessionId;}
+        String persona=read(app.getAssets().open("persona.txt"),32768).split("##",2)[0];
+        persona=persona.replaceFirst("你和朋友挤在一起打游戏[^。]*。","你和朋友坐一起看视频。");
+        JSONArray messages=new JSONArray().put(message("system",persona+clip.instruction(aside)+Performance.PROMPT));
+        java.util.List<DialogueContext.Round> live=clip.history(sessions.backlog==null?java.util.Collections.emptyList():
+            sessions.backlog.fetch(clip.title,run,0,384,()->active!=net),aside,query);
+        DialogueContext.bound(live,frame!=null,aside);
+        long now=System.currentTimeMillis();
+        String input=aside?"播放进度变化":query;
+        JSONArray projected=session==null?null:session.compose(PlaySessions.key(clip.title)+"/"+run+"/"+clip.key,
+            live,input,aside,DialogueContext.limit(aside,frame!=null)+1,now,()->active!=net);
+        net.projection=projected!=null?"AIRI":session==null?"本机":session.fallbackReason();
+        for(int i=0;i<live.size();i++){
+            DialogueContext.Round pair=live.get(i);
+            boolean notice=pair.player.isEmpty();
+            String source=projected==null?AiriSession.user(pair.time,notice?pair.observation:pair.player,notice,false)
+                :projected.getJSONObject(i*2).getString("content");
+            messages.put(message("user",(notice?"上次旁观时刻":"朋友说")+JSONObject.quote(source)))
+                .put(message("assistant","小鲸说"+JSONObject.quote(pair.answer)));
+        }
+        String text=clip.evidence(query,aside)+(aside?"\n现在适合插一句吗？":"\n朋友现在说"+JSONObject.quote(query));
+        if(net.probe!=null)net.probe.memory(0,live.size(),clip.stamp());
+        if(frame==null)messages.put(message("user",text));
+        else messages.put(message("user",new JSONArray().put(image(frame))
+            .put(new JSONObject().put("type","text").put("text",text+"\n这是当时的一帧，优先看画面细节。"))));
+        return messages;
+    }
+    synchronized void heardWhileWatching(WatchMoment clip,String question,String spoken){
+        if(!game.equals(clip.title)||spoken.indexOf('|')<0)return;
+        int split=spoken.indexOf('|');
+        String line=spoken.substring(split+1);
+        if(session!=null)session.finish(line);
+        sessions.append(game,sessionId,question==null?"":question,spoken.substring(0,split),line,clip.stamp());
+    }
+
     private byte[] request(String title, String query, byte[] frame, byte[] previous, String review, String caption, boolean aside) throws Exception {
         return request(title,query,frame,previous,review,caption,aside,null,null);
     }
@@ -727,10 +766,13 @@ public final class PocketAgent {
         return request(title,query,frame,previous,review,caption,aside,probe,claims,active);
     }
     private byte[] request(String title, String query, byte[] frame, byte[] previous, String review, String caption, boolean aside, ReplyTransport.Probe probe,StringBuilder claims,ReplyTransport expected) throws Exception {
-        boolean reading=frame!=null&&!aside&&readAloud(query);
+        return request(title,query,frame,previous,review,caption,aside,probe,claims,expected,null);
+    }
+    private byte[] request(String title,String query,byte[] frame,byte[] previous,String review,String caption,boolean aside,ReplyTransport.Probe probe,StringBuilder claims,ReplyTransport expected,WatchMoment clip) throws Exception {
+        boolean reading=clip==null&&frame!=null&&!aside&&readAloud(query);
         if(reading&&expected!=null)expected.projection="字幕直读";
         if(reading&&probe!=null)probe.memory(folds(),0,"");
-        JSONArray messages=reading?transcript(frame,query):dialogue(title,query,frame,previous,review,caption,aside,probe,claims,expected);
+        JSONArray messages=clip!=null?watching(clip,query,aside,frame,expected):reading?transcript(frame,query):dialogue(title,query,frame,previous,review,caption,aside,probe,claims,expected);
         JSONObject body=new JSONObject().put("messages", messages)
             .put("max_tokens", aside ? 160 : DialogueContext.recap(query)?288:192).put("stream", false)
             .put("temperature", reading||!attribution(query).isEmpty() ? 0.1 : aside ? 0.76 : frame==null&&caption==null&&(DialogueContext.pastEvent(query)||DialogueContext.playerRecall(query))?0.05 : (frame!=null||caption!=null)&&(verifyQuote(query)||storyLink(query)||screenFacts(query))
@@ -920,9 +962,13 @@ public final class PocketAgent {
 
     Turn reply(String game, String query, byte[] frame, byte[] previous, String review, String caption, boolean aside,
                ReplyTransport net, java.util.function.BooleanSupplier allowed) throws Exception {
+        return reply(game,query,frame,previous,review,caption,aside,net,allowed,null);
+    }
+    Turn reply(String game,String query,byte[] frame,byte[] previous,String review,String caption,boolean aside,
+               ReplyTransport net,java.util.function.BooleanSupplier allowed,WatchMoment clip) throws Exception {
         String title = game == null ? "" : game.trim();
         String words = query == null ? "" : query.trim();
-        if (aside && frame == null) return SKIP;
+        if (aside && frame == null && clip==null) return SKIP;
         if (frame != null && (frame.length < 4 || frame.length > 2_097_152
             || frame[0] != (byte)0xff || frame[1] != (byte)0xd8))
             throw new Notice("上屏画面没接好。");
@@ -943,7 +989,7 @@ public final class PocketAgent {
             }
             if (key.startsWith("rc-")||!key.matches("[A-Za-z0-9._~-]{12,256}")) throw new Notice("Command Code 密钥格式不对。");
             StringBuilder claims=WHO.matcher(words).find()||DialogueContext.seenOnly(words)?new StringBuilder():null;
-            byte[] body = request(title, words, frame, previous, review, caption, aside, net.probe,claims,net);
+            byte[] body = request(title, words, frame, previous, review, caption, aside, net.probe,claims,net,clip);
             if(active!=net||!allowed.getAsBoolean())return SKIP;
             if(net.probe!=null)net.probe.prepared(body,(frame==null?0:1)+(previous==null?0:1),ReplyTransport.MODEL);
             SharedPreferences times=app.getSharedPreferences("commandcode-window",Context.MODE_PRIVATE);
@@ -982,7 +1028,8 @@ public final class PocketAgent {
                 // Never resubmit after a timeout, refusal, partial reply or intentional silence.
                 if(!emptyCompletion(envelope)||!net.retryEmpty())break;
             }
-            Turn answer = parse(response,aside,frame!=null,words);
+            Turn answer = parse(response,aside,clip==null&&frame!=null,words);
+            if(clip!=null)return active==net&&allowed.getAsBoolean()?answer:SKIP;
             if(!aside&&frame!=null)answer=identify(title,words,answer);
             if(!aside&&DialogueContext.seenOnly(words))answer=verifyRecap(answer,claims);
             synchronized (this) {

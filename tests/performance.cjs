@@ -598,4 +598,5 @@ async function run(){
     if(errors.length||results.some(c=>c.errors.length)||Object.values(breakdown).some(g=>g.n<3))process.exitCode=1
   }finally{await browser.close()}
 }
-run().catch(e=>{console.error(e);process.exitCode=1})
+module.exports={pageFor,chromium}
+if(require.main===module)run().catch(e=>{console.error(e);process.exitCode=1})

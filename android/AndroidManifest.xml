@@ -17,6 +17,16 @@
             </intent-filter>
             <meta-data android:name="android.accessibilityservice" android:resource="@xml/game_reader"/>
         </service>
+        <service android:name=".WatchListener" android:exported="false"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
+            android:label="JIngy 小鲸 · B 站播放进度">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService"/>
+            </intent-filter>
+            <!-- Android 12+ can grant media session access with all notifications filtered. -->
+            <meta-data android:name="android.service.notification.default_filter_types" android:value=""/>
+            <meta-data android:name="android.service.notification.disabled_filter_types" android:value="1|2|4|8"/>
+        </service>
         <service android:name=".GameProjection" android:exported="false" android:foregroundServiceType="mediaProjection" android:stopWithTask="true"/>
         <activity android:name=".StartActivity" android:exported="true" android:theme="@android:style/Theme.NoDisplay">
             <intent-filter>
