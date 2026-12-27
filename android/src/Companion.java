@@ -497,9 +497,10 @@ public final class Companion {
         post(id,()->{
             boolean review=micGuard==null||micGuard.finish();
             micGuard=null;
-            boolean confirmed=micPart==null||(link.stopListening()&&!earlyOnly);
+            boolean tail=micPart!=null&&earlyOnly;
+            boolean confirmed=micPart==null||link.stopListening();
             micPart=null;
-            if(review||!clean||!confirmed)send("reviewMic","");
+            if(review||!clean||!confirmed||tail)send("reviewMic",tail?"tail":"");
         });
     }
     @JavascriptInterface public void ask(String title,String query){askTurn(title,query,false);}

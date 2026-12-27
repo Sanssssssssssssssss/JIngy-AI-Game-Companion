@@ -538,7 +538,9 @@ function hint(text){
   clearTimeout(noticeTimer);
   noticeTimer=setTimeout(()=>n.hidden=true,3600);
 }
+let micFragment="",speakerTail=false;
 function write(line,label="聊两句"){
+  micFragment="";
   reader.layout(line);
   el("choice").textContent=label;
 }
@@ -616,8 +618,20 @@ function completeMic(text,verified){
     return;
   }
   const other=a&&b&&a!==b?(keep?final:raw):"";
+  const chosen=keep?raw:final;
+  // Preserve a possible answer without leaving a stray syllable in the next question.
+  // A short result that appears only on the second pass can also come from room noise.
+  const unconfirmed=verified&&!a&&!preview&&b.length<=6;
+  const fragment=film?.duo&&!other&&(speakerTail||unconfirmed||Math.max(a.length,b.length)===1);
   clearWait();resetMic();
-  showDictation(keep?raw:final,other,!!keep||!verified);
+  if(fragment){
+    fill(beforeMic);
+    direct("draft",{uncertain:true});
+    write("刚才是「"+letters(chosen)+"」吗？","用这句");
+    micFragment=chosen;
+    return;
+  }
+  showDictation(chosen,other,!!keep||!verified);
 }
 const slowNotice="可以接着打字，或按话筒换一句。";
 const busyNotice="服务繁忙，原话已保留。";
@@ -745,7 +759,7 @@ function resetMic(){
   el("recording").hidden=true;delete stage.dataset.hearing;
   mic.disabled=false;words.readOnly=false;
   el("extra").disabled=false;
-  preview=candidate="";
+  preview=candidate="";speakerTail=false;
   capturing=micOpening=handsFree=false;mic.classList.remove("active");micLabel();
   syncSend();
 }
@@ -755,7 +769,7 @@ function interrupt(collecting=false){
     rid++;
     try{bridge?.cancel?.(rid)}catch{} // Retire the request even if Android has gone away.
   }
-  clearWait();pendingText=retryText="";alternate=null;beforeMic="";
+  clearWait();pendingText=retryText="";alternate=null;beforeMic=micFragment="";
   audio.pause();endThought();
   waiting=speaking=false;
   resetMic();direct("idle");syncQuickReads();
@@ -1067,7 +1081,7 @@ window.whaleReceive=m=>{
     case "quiet":
       if(capturing)fail(m.text);
       break;
-    case "reviewMic":handsFree=false;break;
+    case "reviewMic":handsFree=false;speakerTail||=m.text==="tail";break;
     case "candidate":
       if(capturing&&!micOpening&&letters(m.text||""))candidate=m.text;
       break;
@@ -1991,6 +2005,8 @@ el("talk").onclick=el("touch").onclick=e=>{
   const action=e.target.closest("#action")||(!e.detail&&e.currentTarget===el("talk"));
   if(waiting||capturing||speaking){
     if(action||speaking)cancelCurrent();
+  }else if(micFragment&&action){
+    showDictation(micFragment,"",false);
   }else if(alternate&&action){
     const swap=alternate;alternate=null;
     showDictation(swap.chosen,swap.other,swap.original,true);
@@ -2041,8 +2057,8 @@ mic.addEventListener("click",e=>{
 },true);
 mic.addEventListener("pointerdown",e=>{mic.dataset.down=capturing?"0":"1"},true);
 words.addEventListener("input",()=>{
-  if(!alternate||capturing)return;
-  alternate=null;
+  if(capturing||(!alternate&&!micFragment))return;
+  alternate=null;micFragment="";
   direct("idle");
   write(words.value?"改好再发就行。":"嗯？你说。",words.value?"改一下":"聊两句");
 });

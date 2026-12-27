@@ -90,6 +90,28 @@ async function reviewMic(browser){
     assert.deepEqual(result,{draft:(phase==='typed'?'我想问 ':'')+'水里那是什么',
      automatic:0,editable:true,sent:['水边那是什么']},phase)
    }
+   if(video){
+    const fragments=await p.evaluate(()=>{
+      const tryMic=(before,text,tail,stream=true)=>{
+        interrupt();fill(before);sentMic.length=0;mic.click()
+        const packet=(type,text='')=>whaleReceive({rid,type,text})
+        packet('listening');if(stream)packet('partial',text)
+        if(tail)packet('reviewMic','tail')
+        packet('recognizing');if(stream)packet('candidate',text);packet('draft',text+'。')
+        return [words.value,el('choice').textContent,sentMic.length]
+      }
+      const one=tryMic('','嗯',false)
+      el('action').click()
+      const recovered=[words.value,sentMic.length]
+      const offline=tryMic('','好像是她',false,false)
+      const two=tryMic('前文','原来',true)
+      fill('新草稿')
+      el('action').click()
+      return {one,recovered,offline,two,edited:words.value,sent:sentMic.length}
+    })
+    assert.deepEqual(fragments,{one:['','用这句',0],recovered:['嗯。',0],
+      offline:['','用这句',0],two:['前文','用这句',0],edited:'新草稿',sent:0})
+   }
    const next=await p.evaluate(()=>{
     interrupt();fill('');sentMic.length=0
     mic.click()
