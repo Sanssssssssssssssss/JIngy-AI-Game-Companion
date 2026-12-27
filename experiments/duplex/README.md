@@ -6,6 +6,8 @@
 
 [OpenSkydive 的实时语音说明](https://github.com/ThinkFlowLab/openSkydive/blob/main/docs/live-voice.md)介绍了连续传入 20 毫秒音频、本地检测语音、播放时允许插话，以及打断时丢弃旧音频的做法。这里用小鲸已有的 Silero 模型与合成音频验证本地链路。[Silero 的参考实现](https://github.com/snakers4/silero-vad/blob/master/src/silero_vad/utils_vad.py)说明了 16 kHz 输入的窗口与上下文。
 
+[四组音频回放](REPLAY.md)可以逐段对照扬声器声音、麦克风输入和打断时机。
+
 ## 复现
 
 使用已有的 Python 3、NumPy 和 ONNX Runtime。准备至少三组自制合成语音，每组两种音色，文件命名为 `r1-104.wav`、`r1-109.wav` 等。输入为单声道 PCM16 WAV，建议用 16 kHz，其他采样率以线性插值重采样。
