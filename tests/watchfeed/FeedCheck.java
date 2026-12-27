@@ -145,8 +145,56 @@ public final class FeedCheck {
             assert calls.get()==2;
         }
     }
+    private static void cues() throws Exception{
+        // The repeated line precedes its original on the wire. A rewind must still
+        // see the original at full strength, and questions may ask about the repeat.
+        String stream=pool(22,row("51.1","他明明 先看了右边！")+row("5","有人进门了")
+            +row("10.1","他明明先看了右边")+row("58.0","门口挂着一块褪色的招牌")
+            +row("96.5","站台那只猫"));
+        try(BiliFeed feed=new BiliFeed((path,until)->{
+            if(path.startsWith("x/web-interface"))return VIDEO_DATA;
+            if(path.endsWith("oid=7"))return replies("01:12 好像少了一个人");
+            return stream;
+        })){
+            load(feed,VIDEO,1);
+            WatchClock clock=new WatchClock();
+            int offered=0;
+            for(long t=0;t<100000;t+=850){
+                clock.update(VIDEO,t,t,true,1);
+                BiliFeed.Snapshot s=feed.at(VIDEO,1,t);
+                String call=clock.due(t,s.bulletMs,s.commentMs,false,s.cueQuality);
+                if(call.isEmpty())continue;
+                assert t==(offered==0?10200:58650):t;
+                assert clock.due(t,s.bulletMs,s.commentMs,false,s.cueQuality).equals(call);
+                clock.take(t,call);offered++;
+            }
+            assert offered==2;
+            BiliFeed.Snapshot repeat=feed.at(VIDEO,1,52000);
+            assert repeat.cueQuality==0&&!repeat.bullet.isEmpty();
+            BiliFeed.Snapshot earlier=feed.at(VIDEO,1,10200);
+            assert earlier.cueQuality>15&&earlier.bulletMs==10100;
+            assert feed.at(VIDEO,1,72998).cueQuality==0;
+            assert feed.at(VIDEO,1,72999).cueQuality>15;
+            int version=clock.generation;
+            assert clock.update(VIDEO,100500,10200,true,1);
+            assert !clock.fresh(version,99500,100500);
+            clock.update(VIDEO,103500,13200,true,1);
+            assert clock.due(103500,earlier.bulletMs,-1,false,earlier.cueQuality).isEmpty();
+            clock.update(VIDEO,104000,13700,false,1);
+            assert clock.due(104000,13700,-1,true,27).isEmpty();
+        }
+        WatchClock c=new WatchClock();
+        for(long t=0;t<=25000;t+=1000){
+            c.update("single",t,t,true,1);
+            assert c.due(t,t+1,-1,false,20).isEmpty();
+            assert c.due(t,t,-1,true,0).isEmpty();
+            assert c.due(t,t,-1,false,7).isEmpty()==(t<25000);
+            assert c.due(t,-1,-1,true,0).isEmpty()==(t<15000);
+        }
+    }
     public static void main(String[] args)throws Exception{
-        timeline();identity();degraded();late();
+        timeline();identity();degraded();late();cues();
+        System.out.println("PASS cue selection, timed comments, chronological repeats, cooldown, visual fallback and rewind");
         System.out.println("PASS BiliFeed timed comments, seeks, cache, part and episode identity, unavailable sources, cancellation");
     }
 }

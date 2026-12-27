@@ -9,7 +9,9 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.text.Normalizer;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.util.TreeMap;
 import java.util.concurrent.Future;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
@@ -32,10 +34,12 @@ final class BiliFeed implements AutoCloseable {
     static final class Snapshot {
         final String title,bullet,comment;
         final long durationMs,bulletMs,commentMs;
+        final int cueQuality;
         private Snapshot(String title,long duration,Line dm,Line reply){
             this.title=title;durationMs=duration;
             bullet=dm==null?"":dm.text;bulletMs=dm==null?-1:dm.ms;
             comment=reply==null?"":reply.text;commentMs=reply==null?-1:reply.ms;
+            cueQuality=Math.max(dm==null?0:dm.cueQuality,reply==null?0:reply.cueQuality);
         }
     }
     private static final Snapshot EMPTY=new Snapshot("",-1,null,null);
@@ -51,7 +55,8 @@ final class BiliFeed implements AutoCloseable {
         final String text;
         final long ms;
         final int score;
-        Line(long ms,String text,int score){this.ms=ms;this.text=text;this.score=score;}
+        int cueQuality;
+        Line(long ms,String text,int score){this.ms=ms;this.text=text;this.score=score;cueQuality=score;}
     }
 
     private static long now(){return System.nanoTime()/1_000_000;}
@@ -137,6 +142,7 @@ final class BiliFeed implements AutoCloseable {
                     String body=source.get(dm?"x/v1/dm/list.so?oid="+e.cid
                             :"x/v2/reply?type=1&sort=2&pn=1&ps=12&oid="+e.aid,until);
                     TreeMap<Long,Line> items=dm?bullets(body,e):comments(body,e,page);
+                    markRepeats(items);
                     synchronized(this){
                         if(!current(ticket))return;
                         if(dm)e.bullets=items;else e.comments=items;
@@ -217,6 +223,17 @@ final class BiliFeed implements AutoCloseable {
             if(best==null||l.score>best.score)best=l;
         }
         return best;
+    }
+
+    // The wire order need not match playback. Only earlier lines may affect a cue.
+    // Compute once on the worker, retaining no extra text when publishing the pool.
+    private static void markRepeats(TreeMap<Long,Line> lines){
+        HashMap<String,Long> latest=new HashMap<>();
+        for(Line line:lines.values()){
+            String key=SPACING.matcher(line.text).replaceAll("").toLowerCase(Locale.ROOT);
+            Long prior=latest.put(key,line.ms);
+            if(prior!=null&&line.ms-prior<180000)line.cueQuality=0;
+        }
     }
 
     private static TreeMap<Long,Line> comments(String body,Entry e,int page) throws Exception {

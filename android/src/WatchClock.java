@@ -33,9 +33,18 @@ final class WatchClock {
         return generation==version&&playing&&now>=start&&now-start<=5200&&now-wall<3000;
     }
     String due(long now,long bullet,long comment,boolean visual){
+        return due(now,bullet,comment,visual,16);
+    }
+    String due(long now,long bullet,long comment,boolean visual,int quality){
         if(!playing||pos<0||now<settle||now<next||now-wall>2500)return "";
         long stamp=Math.max(valid(bullet,5500),valid(comment,10000));
         if(stamp<0&&(!visual||now<visualAt))return "";
+        if(stamp>=0){
+            // Leave room for a more specific reaction after cooldown. Never queue
+            // a weak line for later: every poll still needs fresh evidence.
+            long elapsed=now-Math.max(settle,next);
+            if(quality<=0||quality<10&&elapsed<20000||quality<=15&&elapsed<9000)return "";
+        }
         String slot=key+"#"+(stamp<0?pos:stamp)/15000;
         return used.contains(slot)?"":slot;
     }
