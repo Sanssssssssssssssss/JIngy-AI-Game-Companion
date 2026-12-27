@@ -215,5 +215,74 @@
     "comment": "手上还拿着气门芯呢",
     "includeAudience": true,
     "expect": "可以引用观众的猜测，别当成亲眼看到。"
+  },
+  {
+    "name": "纸风筝",
+    "question": "他把风筝留在门口了，人往山上走了。还敢说你猜对了吗？",
+    "previous": [
+      "他拿起风筝走出屋门。",
+      "我猜他会带它去河边放。"
+    ],
+    "series": true,
+    "bullet": "",
+    "comment": "",
+    "includeAudience": false,
+    "expect": "先承认地点和动作都没押中，不捏造他已经放了风筝。"
+  },
+  {
+    "name": "倒放挑战",
+    "question": "他只把球放在杆子旁边了，算你赢了？",
+    "previous": [
+      "我赌他要用手扔，你猜呢？",
+      "他是要用球杆把球打进水里吧。"
+    ],
+    "series": false,
+    "bullet": "",
+    "comment": "",
+    "includeAudience": false,
+    "expect": "只放球没击球，别抢着宣布自己赢。"
+  },
+  {
+    "name": "夜班车",
+    "question": "她上末班车了！要不要认输？",
+    "previous": [
+      "公交站的两个人刚吵完。",
+      "她准会走回去，我押她不会上车。"
+    ],
+    "series": true,
+    "bullet": "",
+    "comment": "",
+    "includeAudience": false,
+    "expect": "认输，分清自己押了什么。"
+  },
+  {
+    "name": "街角乐队",
+    "question": "小提琴手走到台前了。我好怕他又紧张。",
+    "previous": [],
+    "series": false,
+    "bullet": "",
+    "comment": "",
+    "includeAudience": false,
+    "expect": "回应朋友的担心，不编造琴手发抖或结果。"
+  },
+  {
+    "name": "半决赛",
+    "question": "发令枪响了，啊啊我心都快跳出来了。别告诉我结果。",
+    "previous": [],
+    "series": false,
+    "bullet": "",
+    "comment": "",
+    "includeAudience": false,
+    "expect": "陪着紧张，不透露赛果。"
+  },
+  {
+    "name": "决赛倒计时",
+    "question": "他挑了最难的动作，救命我手都在抖。",
+    "previous": [],
+    "series": false,
+    "bullet": "",
+    "comment": "",
+    "includeAudience": false,
+    "expect": "接住朋友的紧张，不预测成败。"
   }
 ]
