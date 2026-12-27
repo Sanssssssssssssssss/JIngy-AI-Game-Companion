@@ -67,5 +67,21 @@ final class VoiceCurve {
         }
         return offset;
     }
+    // Locate only the outside edges. Keep the first consonant, release and
+    // every internal pause, including a long silence across a chunk boundary.
+    static int start(float[] pcm,int frames,int rate){
+        if(frames<=rate)return 0;
+        int margin=rate*65/1000,edge=0;
+        while(edge<margin+rate/10&&Math.abs(pcm[edge])<.003f)edge++;
+        return Math.max(0,edge-margin);
+    }
+
+    static int end(float[] pcm,int frames,int rate){
+        if(frames<=rate)return frames;
+        int margin=rate*175/1000,edge=frames;
+        while(edge>frames-rate/2&&Math.abs(pcm[edge-1])<.003f)edge--;
+        return Math.min(frames,edge+margin);
+    }
+
     private float limit(float sample){return Math.max(-.98f,Math.min(.98f,sample*gain));}
 }

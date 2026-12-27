@@ -92,6 +92,11 @@ function sharedName(query,line){
      &&/你.{0,5}(?:起|取|叫|说|定)的|记得[啊呀，,]|当然记得|忘不了/.test(line))
     return {id:"glimmer",at:0};
 }
+// Look for the moment she gives in, not a hypothetical or someone else's loss.
+function concession(line){
+  if(/如果|要是|假如|[？?]|(?:别|不|没).{0,4}(?:认栽|认输|举白旗|押错)/.test(line))return null;
+  return /我认栽|我认输|我举白旗|我押错了|算我输|愿赌服输|认栽认栽|([一-鿿]{1,4})就\1(?:[嘛呗啦啊]?[。！…!]|$)/.exec(line);
+}
 function delivery(line,tag,question=""){
   const hurt=/烦死|我好烦|真烦|崩溃|玩不下去|心态崩|又死了|不想打了|累死|好累|我真?(?:好|挺|有一?点)?(?:难受|想哭)|心里堵/;
   const upset=(hurt.test(question)||quietCompany(question))&&!/[但却].{0,5}(过了|赢了|通关)/.test(question);
@@ -117,6 +122,11 @@ function delivery(line,tag,question=""){
       return {head:phrasePose(lead),final,cut};
     const next=phrasePose(rest);
     return next==="惊讶"?simple:{head:final,final:next,cut};
+  }
+  if(final==="吐槽"){
+    const give=concession(line);
+    if(give?.index>=3&&/[，。…！!,]$/.test(line.slice(0,give.index)))
+      return {head:"思考",final,cut:give.index};
   }
   if(line.length<6)return simple;
   if(final==="讲解"){
@@ -342,6 +352,12 @@ window.stageAct=(()=>{
       move(node,{rotate:["0","-9deg","5deg","0"]},480,delay+170);
     }
     if(id==="whiteFlag"){
+      // The flag goes up just as she drops her shoulders.
+      move(touch,[
+        {transform:"none"},{transform:"translateY(1.85%) rotate(1.35deg)",offset:.26},
+        {transform:"translateY(1.45%) rotate(.98deg)",offset:.52},
+        {transform:"translateY(-.25%)",offset:.83},{transform:"none"}
+      ],720,delay);
       move(node,{rotate:["0","-12deg","10deg","-4deg","5deg","0"]},820,delay+90);
       move(node.querySelector(".cloth"),{scale:["1",".81 1","1 .94",".92 1","1"],rotate:["0","8deg","-4deg","4deg","0"]},830,delay+150);
     }
@@ -580,7 +596,8 @@ window.stageAct=(()=>{
     }
     if(tool==="web_guide")return null;
     if(personal){
-      const retreat=/我收回|我认栽|我举白旗|算我说早|当我没说|这锅我背|我改口/.exec(tail);
+      const retreat=(mood==="吐槽"&&concession(line)&&concession(tail))||
+        /我收回|我认栽|我举白旗|算我说早|当我没说|这锅我背|我改口/.exec(tail);
       if(retreat)return cue("whiteFlag",retreat);
       const prize=/颁给你|给你颁|奖归你|奖颁给|我封你为|颁个.{0,8}奖/.exec(tail);
       if(prize&&!/没颁|不颁|没拿到|没得奖|取消|收回|系统/.test(line))return cue("finMedal",prize);
@@ -1017,7 +1034,7 @@ window.stageAct=(()=>{
       if(head!==final||turns.length>1)events.push([Math.max(0,turn-95),()=>acting.start(line,final)]);
       if(!cue)inflect(events,head,onset,turns[0]-165);
     }
-    if(!reading)inflect(events,final,turn,Math.max(340,at(line.length)-turn));
+    if(!reading&&effect?.id!=="whiteFlag")inflect(events,final,turn,Math.max(340,at(line.length)-turn));
     if(cue){
       events.push([cue.start,()=>gesturePose(cue.i,true)]);
       if(Number.isFinite(cue.end))events.push([cue.end,hideGesture]);

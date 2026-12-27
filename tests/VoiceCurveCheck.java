@@ -14,6 +14,21 @@ public final class VoiceCurveCheck {
     }
 
     public static void main(String[] args) {
+        for(int rate:new int[]{16000,23424,24000,24600,48000}){
+            float[] phrase=new float[rate*3];
+            phrase[rate/5]=-.004f;
+            phrase[rate*2]=.004f;
+            int from=VoiceCurve.start(phrase,phrase.length,rate);
+            int until=VoiceCurve.end(phrase,phrase.length,rate);
+            assert from>0&&from<=rate/10;
+            assert until<phrase.length&&until>rate*2+rate/6;
+            assert VoiceCurve.start(phrase,rate,rate)==0;
+            assert VoiceCurve.end(phrase,rate,rate)==rate;
+            // Never shorten an unpadded word or silence between words.
+            phrase[0]=.006f;phrase[phrase.length-1]=-.006f;
+            assert VoiceCurve.start(phrase,phrase.length,rate)==0;
+            assert VoiceCurve.end(phrase,phrase.length,rate)==phrase.length;
+        }
         String line="钥匙找着了……门呢？！";
         float[] speech=new float[60000];
         for(int i=0;i<speech.length;i++)

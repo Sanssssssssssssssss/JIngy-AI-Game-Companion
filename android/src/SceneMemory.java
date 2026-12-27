@@ -246,6 +246,39 @@ final class SceneMemory {
         for(int i=1;i<text.length();i++)set.add(text.substring(i-1,i+1));
         return set;
     }
+    static boolean quietPage(String seen){
+        if(seen.matches("(?is).*(?:auto[ -]?sav|saves? data automatically|memory stick|自动保存|保存数据|存档警告|系统设置|音量设置|请选择|选择一项|选项菜单|永别了|别再?等我了|最后一次见面).*"))return true;
+        return seen.matches("(?is).*(?:press (?:the )?start|press any (?:key|button)|按下开始|按任意键|主菜单|main menu).*")
+            && !seen.matches("(?is).*(?:game over|clear(?:ed)?|you (?:ran|flew|win|lose)|victory|失败|通关).*");
+    }
+    static String stakes(String line){
+        // Use only an explicit forfeit or a named stake in her own sentence.
+        // A prediction about the next result is not itself a prize.
+        if(otherPlayerBet(line))return "";
+        Matcher match=STAKE.matcher(line);
+        return match.find()?match.group(1):"";
+    }
+    private static final Pattern STAKE=Pattern.compile(
+        "(?:输了[，,]?我(?:就)?|猜错了?[，,]?我(?:就)?|我赌(?=[一两三半][杯顿盒块罐瓶包份]))([^，,。！!?？…]{2,10})(?:[，,。！!…]|$)");
+    private static boolean otherPlayerBet(String line){
+        return line.matches(".*你(?:输了|猜错|押错).*");
+    }
+    static boolean prediction(String line){
+        return !otherPlayerBet(line)&&line.matches(".*(?:我[赌猜押]|猜错了?[，,]?我|我敢说|我保证|(?:肯定|一定)[能会不是]|了叫我|输了我|再.{1,6}我(?:就|来|负责|洗|请)).*")
+            &&!line.matches(".*(?:押错|猜错(?!了?[，,]?我)|猜对|赌输|我认输|不赌|不押|要是你|你说过).*");
+    }
+    // A second copy of the same reward only counts when another attempt
+    // was actually observed. Menus, a timer and a moving cursor are not proof.
+    boolean nextAttempt(String game,String original,long after){
+        if(original.isEmpty()||quietPage(original))return false;
+        for(Entry e:screen){
+            if(e.at<=after||sameObservation(game,original,e.text)||quietPage(e.text))continue;
+            if(e.text.matches(".*(?:是否|按下|按住|点击|等待选择|取消|未开始|[?？]).*"))continue;
+            if(e.text.matches("(?i).*(?:重新(?:开始|出发|挑战|抛竿)|(?:新一|下一?|第[一二三四五六七八九十0-9]+)(?:轮|局|回合|场|棒)(?:开始|进行中)|正在(?:抽取|收线|匹配|制作|开箱)|(?:战斗|回合|比赛|挑战)开始|round [0-9]+|new round|casting[. …]+).*"))return true;
+        }
+        return false;
+    }
+
     // OCR sometimes adds the title or inventory heading on a second look.
     // Only fold an extra heading for a complete item with the same quantity.
     static boolean sameObservation(String game,String a,String b){

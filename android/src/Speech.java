@@ -46,7 +46,7 @@ final class Speech {
                 byte[] bytes=new byte[frames*Float.BYTES];
                 data.readFully(bytes);
                 java.nio.ByteBuffer.wrap(bytes).asFloatBuffer().get(sample.pcm);
-                sample.rate=rate;sample.frames=frames;sample.done=true;
+                sample.rate=rate;sample.frames=frames;sample.finish();
                 play(id,sample,rate,false);
             }catch(java.io.IOException e){owner.post(id,()->owner.send("error","试听没播出来。"));}
         });
@@ -99,6 +99,12 @@ final class Speech {
         Utterance(VoiceCurve curve,int size){this.curve=curve;pcm=new float[size];}
         int rate;
         volatile boolean done,failed;
+        private int end;
+        void finish(){
+            end=VoiceCurve.end(pcm,frames,rate);
+            done=true;
+        }
+        int available(){return done?end:frames;}
         void append(float[] samples){
             requiredLead=Math.max(requiredLead,SystemClock.elapsedRealtime()-requested-frames*1000L/rate);
             frames=curve.append(samples,pcm,frames);
@@ -108,8 +114,9 @@ final class Speech {
         String cadence(int pos){
             if(!done||failed)return "";
             StringBuilder beats=new StringBuilder();
-            for(int from=pos,i=1;from<frames;i++){
-                int end=Math.min(frames,pos+(int)(i*80L*rate/1000));
+            int limit=available();
+            for(int from=pos,i=1;from<limit;i++){
+                int end=Math.min(limit,pos+(int)(i*80L*rate/1000));
                 double energy=0;
                 for(int j=from;j<end;j++)energy+=pcm[j]*pcm[j];
                 beats.append(energy>=.007*.007*(end-from)?'1':'0');
@@ -142,7 +149,7 @@ final class Speech {
                 failMetric(id,"synth",e,line.requested);
                 line.failed=true;
             }
-            finally{line.done=true;}
+            finally{line.finish();}
         });
         player.execute(()->play(id,line,rate,expressive&&text.length()>=27));
     }
@@ -166,23 +173,26 @@ final class Speech {
                     &&SystemClock.elapsedRealtime()-queuedAt<240)Thread.sleep(10);
             if(!owner.current(id))return;
             if(line.failed||line.frames<320)throw new IllegalStateException();
+            // The playback head starts at zero. Translate it back to the same
+            // PCM indices used by the director, even after the last block lands.
+            int first=VoiceCurve.start(line.pcm,line.frames,rate);
             // A mood adjustment can produce an odd rate. AudioTrack requires whole mono float frames.
             int minBytes=AudioTrack.getMinBufferSize(rate,AudioFormat.CHANNEL_OUT_MONO,AudioFormat.ENCODING_PCM_FLOAT);
             int buffer=Float.BYTES*Math.max((rate*3+1)/2,(minBytes+Float.BYTES-1)/Float.BYTES);
-            if(android.os.Build.VERSION.SDK_INT<31)buffer=Math.min(buffer,Float.BYTES*line.frames);
+            if(android.os.Build.VERSION.SDK_INT<31)buffer=Math.min(buffer,Float.BYTES*(line.available()-first));
             track=new AudioTrack.Builder().setAudioAttributes(new AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
                 .setAudioFormat(new AudioFormat.Builder().setSampleRate(rate).setEncoding(AudioFormat.ENCODING_PCM_FLOAT)
                 .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
                 .setBufferSizeInBytes(buffer).setTransferMode(AudioTrack.MODE_STREAM).build();
-            if(android.os.Build.VERSION.SDK_INT>=31)track.setStartThresholdInFrames(Math.min(rate/10,line.frames));
+            if(android.os.Build.VERSION.SDK_INT>=31)track.setStartThresholdInFrames(Math.min(rate/10,line.available()-first));
             output=track;
             setVolume(owner.currentVolume());
-            int written=0,last=-1,dropouts=0;
+            int written=first,last=-1,dropouts=0;
             boolean playing=false;
             while(owner.current(id)){
                 if(line.failed||SystemClock.elapsedRealtime()-line.requested>32500)throw new IllegalStateException();
-                int available=line.frames;
+                int available=line.available();
                 if(written<available){
                     int n=track.write(line.pcm,written,available-written,AudioTrack.WRITE_NON_BLOCKING);
                     if(n<0)throw new IllegalStateException();
@@ -190,17 +200,17 @@ final class Speech {
                 }
                 if(!owner.current(id))return;
                 if(!playing){track.play();playing=true;}
-                int pos=track.getPlaybackHeadPosition();
-                if(line.done&&pos>=line.frames-10)break;
-                if(pos==0){
+                int pos=first+track.getPlaybackHeadPosition();
+                if(line.done&&pos>=line.available()-10)break;
+                if(pos==first){
                     if(SystemClock.elapsedRealtime()-line.requested>8000)throw new IllegalStateException();
-                    if(line.done&&written==line.frames&&android.os.Build.VERSION.SDK_INT<31){
+                    if(line.done&&written>=line.available()&&android.os.Build.VERSION.SDK_INT<31){
                         float[] silence=new float[960];
                         track.write(silence,0,silence.length,AudioTrack.WRITE_NON_BLOCKING);
                     }
                     Thread.sleep(8);continue;
                 }
-                if(!line.done||written<line.frames)dropouts=track.getUnderrunCount();
+                if(!line.done||written<line.available())dropouts=track.getUnderrunCount();
                 if(last<0){
                     String cadence=line.cadence(pos);
                     owner.post(id,()->{owner.speechMetric("tts",line.requested);owner.started(cadence);});
@@ -215,7 +225,7 @@ final class Speech {
             }
             int gaps=dropouts;
             owner.post(id,()->{
-                owner.playbackMetric(gaps,line.requiredLead,line.frames*1000L/rate);
+                owner.playbackMetric(gaps,line.requiredLead,(line.available()-first)*1000L/rate);
                 owner.speechMetric(gaps==0?"played":"underrun",line.requested);
                 owner.send("end","");
             });

@@ -48,6 +48,32 @@ public final class SceneMemoryCheck {
         assert recent.size()==1 && recent.peekLast()==latest;
     }
 
+    private static void checkRematch(){
+        SceneMemory m=new SceneMemory();
+        String game="雾灯码头", catchText="玻璃瓶 × 1";
+        m.see("第二回合开始",1200);
+        m.see(catchText,2000);
+        m.see("是否重新开始？",3500);
+        m.see("主菜单，重新开始",4400);
+        m.see("更改音量",5300);
+        assert !m.nextAttempt(game,catchText,2100);
+        m.see("正在收线",6200);
+        m.see(catchText,7100);
+        assert m.nextAttempt(game,catchText,2100);
+        assert !m.nextAttempt(game,catchText,7200);
+        assert SceneMemory.prediction("我押黑桃，输了我洗锅。");
+        assert !SceneMemory.prediction("我押错了，认栽。");
+        assert SceneMemory.stakes("我押黑桃，输了我洗锅。").equals("洗锅");
+        assert SceneMemory.stakes("我赌一杯奶茶，下次肯定是鱼。").equals("一杯奶茶");
+        assert SceneMemory.stakes("我赌他不会回来。").isEmpty();
+        assert !SceneMemory.prediction("你输了我就不笑你了。");
+        assert SceneMemory.stakes("你猜错了我就笑你。").isEmpty();
+        assert SceneMemory.prediction("我押黑桃，猜错了我洗锅。");
+        assert SceneMemory.quietPage("悠：明天别等我了。");
+        m.clear();
+        assert !m.nextAttempt(game,catchText,2100);
+    }
+
     public static void main(String[] args) {
         SceneMemory recalled=new SceneMemory();
         String extra="我猜一分十五秒，你快了整整三秒呢";
@@ -60,6 +86,7 @@ public final class SceneMemoryCheck {
         assert !SceneMemory.requestsQuiet("他刚才叫我别说话？");
         assert !SceneMemory.requestsQuiet("先别说答案，给我一点提示。");
         checkContinuity();
+        checkRematch();
         assert SceneMemory.sameObservation("码头","旧雨靴 × 1","码头 钓获物 旧雨靴×1");
         assert !SceneMemory.sameObservation("码头","旧雨靴 × 1","码头 钓获物 旧雨靴×2");
         assert !SceneMemory.sameObservation("码头","右脚雨靴 × 1","左脚雨靴×1");
