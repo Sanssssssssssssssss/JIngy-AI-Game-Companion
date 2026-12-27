@@ -325,7 +325,7 @@ index 2b62643ae5afb5d50102bee2f59bbd100967da47..db4a377743cdaca2a1903a2eaeea71a9
      /**
 diff --git a/app/src/main/java/cn/xfangfang/biliduo/ui/player/WatchPlayback.kt b/app/src/main/java/cn/xfangfang/biliduo/ui/player/WatchPlayback.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..983a03db3fe9509f4ebab8119daa5ac25d4e90a6
+index 0000000000000000000000000000000000000000..14d4a4d5dd0f9bbc7d67d25f33d2b4035d227dc5
 --- /dev/null
 +++ b/app/src/main/java/cn/xfangfang/biliduo/ui/player/WatchPlayback.kt
 @@ -0,0 +1,438 @@
@@ -435,8 +435,9 @@ index 0000000000000000000000000000000000000000..983a03db3fe9509f4ebab8119daa5ac2
 +            images = frames
 +            expiresAt = issued + LEASE_NS
 +            val wasQuiet = savedVolume != null
-+            val previous = listeningSince
-+            if (micCid > 0L && micCid == boundCid && since in 0L..issued && rendered && sameSource(current())) {
++            val listening = micCid > 0L && micCid == boundCid && since in 0L..issued &&
++                rendered && sameSource(current())
++            if (listening) {
 +                quietPlayer()
 +                // Echo the current request even on failure so the caller can fail closed.
 +                listeningSince = since
@@ -444,9 +445,8 @@ index 0000000000000000000000000000000000000000..983a03db3fe9509f4ebab8119daa5ac2
 +                if (micCid > 0L && wasQuiet) finish()
 +                endListening()
 +            }
-+            if (changed || wasQuiet != (savedVolume != null) ||
-+                (listeningSince > 0L && previous != listeningSince)
-+            ) tick(true)
++            // Each mic renewal extends quietUntil even if the volume stayed at zero.
++            if (changed || listening || wasQuiet) tick(true)
 +        }
 +    }
 +    private val observer = LifecycleEventObserver { _, event ->

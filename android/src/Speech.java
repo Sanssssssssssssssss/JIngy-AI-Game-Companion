@@ -295,7 +295,7 @@ final class Speech {
                 float[] audio=listener.record(()->owner.current(id),auto,
                     level->owner.post(id,()->owner.send("level",Integer.toString(level))),live::add,
                     ()->owner.post(id,()->owner.send("listening","")),()->held,soft,correction::start,quick?correction::agrees:null);
-                owner.recorded(id,quiet);
+                owner.recorded(id,quiet,listener.earlyOnly());
                 restored=true;
                 if(!owner.current(id))return;
                 long start=SystemClock.elapsedRealtime();
@@ -341,7 +341,7 @@ final class Speech {
                 live.cancel();
                 owner.post(id,()->owner.send("error","话筒中断了，听到的字留在输入框里。"));
             }finally{
-                if(!restored)owner.recorded(id,false);
+                if(!restored)owner.recorded(id,false,false);
             }
         });
     }

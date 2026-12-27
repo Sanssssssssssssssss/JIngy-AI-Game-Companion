@@ -20,13 +20,25 @@ final class DuoLink extends BroadcastReceiver {
     boolean available(){return connected;}
     // Main thread only. The video app mutes its own player, never the shared media stream.
     private long listeningCid,listeningSince,lastQuiet,quietUntil;
-    private CompletableFuture<Boolean> quiet;
-    CompletableFuture<Boolean> startListening(){
+    // Earliest safe microphone start in the player's monotonic clock. Zero means unconfirmed.
+    // The mixer can still emit the preceding syllable after the player accepted volume = 0.
+    private static final long SPEAKER_TAIL_MS=160;
+    private CompletableFuture<Long> quiet;
+    // Playback ticks can stall during a seek or buffering. Renew the 3.5 s
+    // mute lease independently, only while this capture owns the same player.
+    private final Runnable renewMic=new Runnable(){
+        public void run(){
+            if(quiet==null||!registered||!connected||listeningCid!=cid||subscription==0)return;
+            signal();
+            main.postDelayed(this,1000);
+        }
+    };
+    CompletableFuture<Long> startListening(){
         stopListening();
-        if(!connected||cid<=0||subscription==0)return CompletableFuture.completedFuture(false);
-        CompletableFuture<Boolean> result=quiet=new CompletableFuture<>();
+        if(!connected||cid<=0||subscription==0)return CompletableFuture.completedFuture(0L);
+        CompletableFuture<Long> result=quiet=new CompletableFuture<>();
         listeningCid=cid;listeningSince=SystemClock.elapsedRealtimeNanos();
-        signal();
+        renewMic.run();
         return result;
     }
     boolean stopListening(){
@@ -38,9 +50,10 @@ final class DuoLink extends BroadcastReceiver {
         return confirmed;
     }
     private void clearListening(){
-        CompletableFuture<Boolean> old=quiet;
+        main.removeCallbacks(renewMic);
+        CompletableFuture<Long> old=quiet;
         quiet=null;quietUntil=lastQuiet=listeningSince=listeningCid=0;
-        if(old!=null)old.complete(false);
+        if(old!=null)old.complete(0L);
     }
     void skipCurrent(){
         skipped=cid;
@@ -82,8 +95,7 @@ final class DuoLink extends BroadcastReceiver {
             subscribe();
         }
     }
-    // One grant per registration/settings change. Renew only in response to
-    // actual playback, never from the companion's regular observation loop.
+    // Outside capture, only player events can renew an existing grant.
     private void subscribe(){
         subscription=SystemClock.elapsedRealtimeNanos();
         signal();
@@ -158,11 +170,11 @@ final class DuoLink extends BroadcastReceiver {
                     if(source.getBooleanExtra("micQuiet",false)&&age<1600&&until>SystemClock.elapsedRealtime()
                             &&(lastQuiet==0||t<quietUntil&&t-lastQuiet<3500)){
                         lastQuiet=t;quietUntil=until;
-                        quiet.complete(true);
+                        quiet.complete(player.playing?t+SPEAKER_TAIL_MS:t);
                     }else stopListening();
                 }
             }
-            if(SystemClock.elapsedRealtimeNanos()-renewed>=1_500_000_000L)signal();
+            if(quiet==null&&SystemClock.elapsedRealtimeNanos()-renewed>=1_500_000_000L)signal();
             skipped=0;
             Messenger next=images?source.getParcelableExtra("reader",Messenger.class):null;
             if(!connected||part!=cid||!java.util.Objects.equals(reader,next))revision++;

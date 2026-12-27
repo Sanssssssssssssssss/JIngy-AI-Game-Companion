@@ -20,6 +20,10 @@ public final class Listen {
     private final AssetManager assets;
     private volatile Capture current;
     private volatile boolean speechDetected;
+    private boolean earlyOnly;
+    // A speaker tail may be decoded as the same short word by both recognizers.
+    // Keep all PCM and the draft. Only suppress unattended delivery on linked speakers.
+    boolean earlyOnly(){ return earlyOnly; }
 
     public Listen() { app = null; assets = null; }
     public Listen(Context context) { app = context.getApplicationContext(); assets = app.getAssets(); }
@@ -138,6 +142,7 @@ public final class Listen {
         synchronized (this) {
             if (current != null) throw new IllegalStateException("话筒还在使用中。");
             speechDetected = false;
+            earlyOnly = false;
             current = c;
         }
         Recorder mic = null;
@@ -176,6 +181,7 @@ public final class Listen {
             }
             if (c.cancelled || !active.getAsBoolean()) return EMPTY;
             float[] result = gate.samples();
+            earlyOnly = gate.last > 0 && gate.last <= RATE / 3;
             if (result.length != 0 && !speechDetected) markSpeech(c);
             if (samples != null && gate.count > sent && !c.cancelled && active.getAsBoolean())
                 samples.accept(Arrays.copyOfRange(gate.data, sent, gate.count));

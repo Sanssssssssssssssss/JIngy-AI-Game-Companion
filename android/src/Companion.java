@@ -328,8 +328,9 @@ public final class Companion {
         acknowledgement=0;
         releaseRow("已打断");
         main.removeCallbacks(watchdog);
-        endListening();
-        turn++;answering=false;forgetPending();host.cancelMic();
+        // Invalidate first: releasing a pending mute acknowledgement wakes the capture worker.
+        turn++;answering=false;
+        endListening();forgetPending();host.cancelMic();
         mind.cancel();speech.stop();
         next=SystemClock.elapsedRealtime()+14000;
     }
@@ -466,7 +467,7 @@ public final class Companion {
         main.post(()->{if(host.active() && request==client && line!=null && line.length()<=240)speech.say(turn,line,mood);});
     }
     @JavascriptInterface public void hold(boolean held){main.post(()->speech.hold(held));}
-    private volatile CompletableFuture<Boolean> micPart;
+    private volatile CompletableFuture<Long> micPart;
     private Recorder.MicGuard micGuard;
     private void endListening(){
         if(micGuard!=null){micGuard.close();micGuard=null;}
@@ -481,16 +482,22 @@ public final class Companion {
         catch(RuntimeException failed){endListening();send("error","话筒没能打开。");}
     }
     boolean awaitQuiet(){
-        CompletableFuture<Boolean> request=micPart;
+        CompletableFuture<Long> request=micPart;
         if(request==null)return true;
-        try{return request.get(170,TimeUnit.MILLISECONDS);}
-        catch(Exception e){return false;}
+        try{
+            long ready=request.get(170,TimeUnit.MILLISECONDS);
+            if(ready<=0)return false;
+            long remaining=ready-SystemClock.elapsedRealtime();
+            if(remaining>0)Thread.sleep(remaining);
+            return request==micPart;
+        }catch(InterruptedException e){Thread.currentThread().interrupt();return false;}
+        catch(ExecutionException|TimeoutException e){return false;}
     }
-    void recorded(int id,boolean clean){
+    void recorded(int id,boolean clean,boolean earlyOnly){
         post(id,()->{
             boolean review=micGuard==null||micGuard.finish();
             micGuard=null;
-            boolean confirmed=micPart==null||link.stopListening();
+            boolean confirmed=micPart==null||(link.stopListening()&&!earlyOnly);
             micPart=null;
             if(review||!clean||!confirmed)send("reviewMic","");
         });
@@ -1348,13 +1355,14 @@ public final class Companion {
     }
     private void stop(){endShare();abort();waitingForPlayer=false;guideSource=null;}
     void pause(boolean requestingMic){
+        turn++;answering=false;
         endListening();link.pause();
         if(!requestingMic)releaseRow("退到后台");
         clearFrames();
-        main.removeCallbacks(watchdog);turn++;answering=false;forgetPending();mind.cancel();speech.stop();
+        main.removeCallbacks(watchdog);forgetPending();mind.cancel();speech.stop();
         send("paused",requestingMic?"permission":"");
     }
-    void leave(){link.pause();party.reset();stop();mind.reset();}
+    void leave(){stop();link.pause();party.reset();mind.reset();}
     void close(){
         main.removeCallbacksAndMessages(null);leave();party.close();pins.shutdown();work.shutdownNow();speech.close();
     }

@@ -4,6 +4,7 @@ from tempfile import TemporaryDirectory
 import os
 import subprocess
 import argparse
+import lease
 
 cli = argparse.ArgumentParser(description=__doc__)
 cli.add_argument("--depth", action="store_true", help="also exercise a 12,299-entry viewing archive")
@@ -29,6 +30,7 @@ with TemporaryDirectory(prefix="watch-", dir=work) as temp:
     # Check the real system listener against the device API before substituting events.
     subprocess.run([*compile_java, "-cp", android.resolve(strict=True), "-d", path / "device",
                     src / "WatchSnapshot.java", src / "WatchListener.java"], check=True, cwd=temp)
+    lease.run(src, path, android, compile_java, [tool("java"), *flags])
     (path / "SystemClock.java").write_text("""package android.os;
 public final class SystemClock {
     public static long now=1000000;
