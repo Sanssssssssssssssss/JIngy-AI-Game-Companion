@@ -217,6 +217,9 @@ function replyTone(player,text,tag,quoted){
   if(!uncertain&&(delighted.test(text)||/啦[！!]$/.test(text)&&/啦[！!]$/.test(player)))return "开心";
   // A laugh can be either shared joy or a tease. Preserve that distinction.
   const playful=tag==="开心"||tag==="吐槽";
+  // An account of what happened can contain the same verb as a walkthrough.
+  if(tag==="吐槽"&&inferred==="讲解"&&/哈{2,}|笑死|好笑/.test(player)&&
+     /了[。！!]*$/.test(text)&&!factual&&!/你(?:先|再|要|得)|试试|按住/.test(text))return tag;
   if(inferred==="讲解"||!playful&&(inferred==="开心"||inferred==="吐槽"))return inferred;
   // Distinguish a tentative reading of someone's motives from a confirmed fact.
   if(uncertain&&(!playful||/[？?]$/.test(text))&&
@@ -263,7 +266,11 @@ function delivery(line,tag,question="",lingering=false,performanceHint){
   const requested=suggestedTurns(text,tag,beats,line);
   const guard=guardExpression(player,text,tag,text!==line,lingering);
   if(guard)return {head:guard,final:guard,cut:0,restrained:true,quiet:wantsSpace.test(player)||boundary(player)};
-  const risk=outcome(text);
+  // A companion conceding a prediction can laugh at herself. Resolve an
+  // actual setback or a request for comfort before using the playful beat.
+  const ownGuess=tag==="吐槽"&&/猜|押|打赌|赌约|预测/.test(player)&&concession(text)&&
+    /我(?:赌|押|猜)输了/.test(text)&&!outcome(text.replace(/我(?:赌|押|猜)输了/g,""));
+  const risk=ownGuess?"":outcome(text);
   if(requested&&!risk)return requested;
 
   const tail=text.match(/[^。！？!?]+[。！？!?]*/gu)?.at(-1)||text;
@@ -271,7 +278,7 @@ function delivery(line,tag,question="",lingering=false,performanceHint){
   const mood=tone||expression(text,tag);
   const last=expression(tail.split(/[，,]/u).at(-1));
   const inferred=last==="倾听"?expression(tail):last;
-  const joking=!risk&&(banter(question,line)||sharedName(question,line)?.id==="glimmer")&&["倾听","思考","吐槽","开心"].includes(mood);
+  const joking=ownGuess||!risk&&(banter(question,line)||sharedName(question,line)?.id==="glimmer")&&["倾听","思考","吐槽","开心"].includes(mood);
   const target=joking?"吐槽":mood==="倾听"?inferred:mood;
   const final=risk&&["开心","惊讶","吐槽"].includes(target)?risk:target;
   const simple={head:final,final,cut:0};

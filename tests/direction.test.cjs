@@ -179,3 +179,14 @@ test('结尾的开心不改变提问后起头的思考，声音按首段走',()=
   const plan=score.plan({text,mood:'思考',action:9,beats},'还记得我们说过什么吗？')
   assert.deepEqual([plan.voice,plan.mid?.pose,plan.final,plan.action],['思考','倾听','开心',9])
 })
+
+test('自己猜输、朋友失利和描述笑点有不同的落点',()=>{
+  const tease=(q,line)=>score.plan({line,mood:'吐槽',cue:4,intensity:2},q)
+  const guess=tease('昨晚你押哪个来着？','好吧，我认输，明明是我押输了。')
+  assert.equal(guess.final,'吐槽')
+  assert.ok(guess.cut>0)
+  assert.equal(tease('我输了，你猜对了。','我认输，我赌输了。').final,'关心')
+  assert.equal(tease('哈哈哈它在干什么呀','它先把自己的轮子拧掉了！').final,'讲解')
+  assert.equal(tease('它把零件藏起来了哈哈哈','它先把自己锁在外面了。').final,'吐槽')
+  assert.equal(tease('哈哈哈，下一步怎么用？','你先把第二个开关按下。').final,'讲解')
+})
