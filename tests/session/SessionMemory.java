@@ -170,7 +170,8 @@ public final class SessionMemory extends Context {
                 assert questions[original].equals(pair.getString(1))&&answers[original].equals(pair.getString(3));
             }
             JSONArray body=new JSONArray(packet(title,"咱俩接着聊",false));
-            assert body.getJSONObject(body.length()-3).getString("content").equals("玩家说："+JSONObject.quote(questions[11]));
+            String user=body.getJSONObject(body.length()-3).getString("content");
+            assert user.startsWith("玩家说：\"[")&&user.endsWith(JSONObject.quote(questions[11]).substring(1));
             assert body.getJSONObject(body.length()-2).getString("content").equals("小鲸说："+JSONObject.quote(answers[11]));
         }
         System.out.println("PASS escaped_checkpoint_tail cases=3");
@@ -596,9 +597,59 @@ public final class SessionMemory extends Context {
         System.out.println("PASS legacy_titles cases=3");
         System.out.println("PASS private_titles cases=3");
     }
+    private void nameOrigins()throws Exception{
+        // Different nouns in the question and the original line. The answer is
+        // in the exchange, not an earlier frame or a generic game-level note.
+        String title="晴天港";
+        PocketAgent agent=open(title);
+        String player="我管开渡船的老爷爷叫薄荷糖。",echo="薄荷糖，倒是挺甜。";
+        agent.remember(title,player,"开心|"+echo);
+        Backlog.barrier();
+        for(String q:List.of("刚刚咱给船夫起的什么名？","你记得我给船夫取了啥名字吗？","薄荷糖这个外号是谁起的？",
+                "刚才那个名字是你取的吗？","那小名不是我先想出来的吗？","薄荷糖这称呼是不是你提的",
+                "谁先给船夫起的外号？","给他起名的人是谁？","他的名儿是我还是你起的？")){
+            assert PocketAgent.chatOnly(q)&&!DialogueContext.pastEvent(q):q;
+            JSONArray body=new JSONArray(packet(title,q,false));
+            assert body.length()==4:body;
+            assert body.getJSONObject(1).getString("role").equals("user")&&body.getJSONObject(1).getString("content").contains(player);
+            assert body.getJSONObject(2).getString("role").equals("assistant")&&body.getJSONObject(2).getString("content").contains(echo);
+            assert !body.toString().contains("上屏「」");
+        }
+        agent.remember(title,"给纸船取个名字吧。","吐槽|纸船就叫栗子壳吧。");
+        agent.remember(title,"栗子壳，好啊。","开心|那就这么定啦。");
+        for(int i=0;i<32;i++)agent.remember(title,"到第"+i+"站了。","倾听|接着走。");
+        Backlog.barrier();
+        String answer=packet(title,"之前你给纸船取的什么名字？",false);
+        assert answer.contains("小鲸「纸船就叫栗子壳吧。")&&!answer.contains("只认朋友的原话"):answer;
+        assert !packet(title,"",true).contains("栗子壳");
+        // Neither a previous guess nor a cached nickname is game evidence.
+        String plot="刚才船夫说他叫什么？";
+        String absent=packet(title,plot,false);
+        assert absent.contains("没有能核对的旧记录")&&!absent.contains("凭刚看到的原文")&&!absent.contains("薄荷糖"):absent;
+        agent.remember(title,"我猜他姓宋。","思考|或许姓陈。","船夫：我叫白叔。");
+        Backlog.barrier();
+        String seen=packet(title,plot,false);
+        assert seen.contains("船夫：我叫白叔")&&!seen.contains("薄荷糖")&&!seen.contains("姓宋")&&!seen.contains("姓陈"):seen;
+        assert !PocketAgent.chatOnly("看看上屏，船夫在游戏里叫什么名字？");
+        assert !DialogueContext.nameRecall("你给我取个什么名好呢？");
+        assert !DialogueContext.nameRecall("游戏里是谁给船夫起的名字？");
+        assert !DialogueContext.nameRecall("我给纸船起的名字是晨星。");
+        String q="还记得你给纸船取的什么名字吗？";
+        PlaySessions sessions=new PlaySessions(this);
+        String run=sessions.selected(title);
+        sessions.action(title,"new","");
+        for(String other:List.of(title,"晴天港外传")){
+            String fresh=packet(other,q,false);
+            assert !fresh.contains("栗子壳")&&fresh.contains("没有能核对的旧记录"):fresh;
+        }
+        sessions.action(title,"resume",run);
+        assert packet(title,q,false).contains("栗子壳");
+        System.out.println("PASS name origins, missing evidence, screen truth and save isolation");
+    }
     private static void projection()throws Exception{
+        long at=java.time.LocalDateTime.of(2026,12,27,10,30).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli();
         String clock="[2026-12-27 10:30] ";
-        List<DialogueContext.Round> history=List.of(new DialogueContext.Round(10,"我先捡剑","行。",""));
+        List<DialogueContext.Round> history=List.of(new DialogueContext.Round(at,"我先捡剑","行。",""));
         for(String extra:new String[]{"上局角色说","[Notice from 掌机上屏, not a message from the owner.]\n","漏掉的上下文", ""}){
             AiriSession[] port=new AiriSession[1];
             port[0]=new AiriSession(script->{
@@ -609,16 +660,48 @@ public final class SessionMemory extends Context {
                 port[0].projected(1,messages.toString());
             });
             port[0].loaded=true;
-            JSONArray messages=port[0].compose(history,"继续吗",false,6,()->false);
+            JSONArray messages=port[0].compose("local",history,"继续吗",false,6,at,()->false);
             assert (messages!=null)==extra.isEmpty();
             port[0].finish(null);
         }
         System.out.println("PASS AIRI_scope cases=4");
+        for(int count:new int[]{24,8,2}){
+            boolean ambient=count==2,screen=count!=24;
+            String notice="[Notice from 掌机上屏, not a message from the owner.]\n";
+            String quiet="\n[Speak about this notice only if it fits now, or stay quiet.]";
+            List<DialogueContext.Round> rounds=new ArrayList<>();
+            for(int i=0;i<50;i++)rounds.add(new DialogueContext.Round(at,ambient?"":"问"+i,"答"+i,"景"+i));
+            DialogueContext.bound(rounds,screen,ambient);
+            assert rounds.size()==count&&rounds.get(0).answer.equals("答"+(50-count));
+            JSONArray rows=new JSONArray();
+            for(int i=50-count;i<50;i++){
+                rows.put(new JSONObject().put("role","user").put("content",clock+(ambient?notice+"景"+i:"问"+i)));
+                rows.put(new JSONObject().put("role","assistant").put("content","答"+i));
+            }
+            rows.put(new JSONObject().put("role","user").put("content",clock+(ambient?notice+"现在"+quiet:"现在")));
+            AiriSession[] port=new AiriSession[1];
+            int[] id={0};
+            port[0]=new AiriSession(script->{if(script.contains(".begin("))port[0].projected(++id[0],rows.toString());});
+            port[0].loaded=true;
+            assert port[0].compose("local",rounds,"现在",ambient,count+1,at,()->false)!=null;
+            port[0].finish("收到。");
+            // A stale timestamp or an omitted complete pair invalidates the projection.
+            assert port[0].compose("local",rounds,"现在",ambient,count+1,at+60_000,()->false)==null;
+            rows.remove(0);rows.remove(0);
+            assert port[0].compose("local",rounds,"现在",ambient,count+1,at,()->false)==null;
+            assert port[0].fallbackReason().equals("格式拒收");
+            rounds.clear();
+            for(int i=0;i<50;i++)rounds.add(new DialogueContext.Round(at,ambient?"":"问".repeat(90),"答".repeat(90),"景".repeat(90)));
+            DialogueContext.bound(rounds,screen,ambient);
+            assert rounds.size()==(ambient?1:screen?5:12):rounds.size();
+        }
+        System.out.println("PASS AIRI_window full, stale, omitted and budget x 3 modes");
     }
 
     public static void main(String[] args)throws Exception{
         SessionMemory app=new SessionMemory();
         Observations.check();
+        new SessionMemory().nameOrigins();
         app.testGames();
         for(String scope:List.of("云梯","椰岛","纸舟")){
             String query="刚才一路发生什么了？只说你看到的。";

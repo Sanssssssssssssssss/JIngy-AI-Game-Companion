@@ -2,6 +2,8 @@
 
 一次回放要能回答四件事。她当时看见什么，记住什么，哪句话真的送达，那个表情出现得合不合时宜。
 
+[分句和动作检查](performance.md) 分两步跑。`direction` 校验每个转折落在哪个字、玩家要求安静时是否收住。建议正确、故意给错和缺省三种输入要分别统计。`acting` 在浏览器里看实际画面、声音停顿、抢话、冷却和打断。复盘时把模型给的 `requestedCue` 与页面真正执行的动作分开统计。新题先冻结再测，调过规则的题移入回归集。
+
 ## 跑一轮
 
 准备 Python 3.10+、JDK 17+、Android SDK 35、Node 20+ 和装好 Chromium 的 Playwright。配置 `ANDROID_HOME`、`JAVA_HOME` 和指向 org.json 20240303 的 `JSON_JAR`。若工具不在默认路径，可设置 `PW` 为 Playwright 模块路径，`NODE` 为可执行文件路径。每次使用新的本地输出目录。

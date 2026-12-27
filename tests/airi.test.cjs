@@ -121,3 +121,44 @@ test('late observers from another save cannot preempt a player or overfill the n
   session.finish(602, '雾散了。')
   assert.equal(await ambient.done, true)
 })
+
+test('resume retires a dropped foreground receipt, even when the next turn is an observer', { timeout: 2000 }, async () => {
+  const old = await begin(700, history, false, 25, 'game/a')
+  // Android paused before finish(700) could reach JS. Only native can tell
+  // the observer the player is no longer waiting for this answer.
+  const rows = once(events, '701')
+  const resumed = session.begin(701, history, '上屏', true, 3, 'game/a', 700)
+  const [messages] = await rows
+  assert.doesNotMatch(JSON.stringify(messages), /秘密|只告诉我/)
+  session.finish(700, '后台的旧回复')
+  session.finish(701, '回来了。')
+  assert.equal(await old.done, false)
+  assert.equal(await resumed, true)
+  // A cancellation sent on the main thread can arrive before a queued begin.
+  session.finish(702, null)
+  assert.equal(await session.begin(702, history, '过期', false, 25, 'game/a', 701), false)
+  const next = await begin(703, [], true, 3, 'game/a')
+  session.finish(703, '再来。')
+  assert.equal(await next.done, true)
+})
+
+test('native full windows keep 24, 8 and 2 complete pairs and the captured minute', { timeout: 2000 }, async () => {
+  const at = new Date(2025, 3, 1, 7, 59, 59, 999).getTime()
+  for (const count of [24, 8, 2]) {
+    const ambient = count === 2
+    const id = 800 - count
+    const pairs = Array.from({length:count}, (_, i) => [at - 60000, ambient ? '' : '问' + i, '答' + i, ambient ? '看到' + i : ''])
+    const request = once(events, String(id))
+    const pending = session.begin(id, pairs, '现在', ambient, count + 1, 'game/a', id - 1, at)
+    const [messages] = await request
+    assert.equal(messages.length, count * 2 + 1)
+    assert.ok(messages.at(-1).content.startsWith('[2025-04-01 07:59] '))
+    for (const [i, pair] of pairs.entries()) {
+      assert.ok(messages[i * 2].content.startsWith('[2025-04-01 07:58] '))
+      assert.ok(messages[i * 2].content.endsWith(pair[1] || pair[3]))
+      assert.equal(messages[i * 2 + 1].content, pair[2])
+    }
+    session.finish(id, '好。')
+    assert.equal(await pending, true)
+  }
+})

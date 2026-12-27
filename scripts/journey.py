@@ -86,6 +86,28 @@ def matches_line(response, line):
         return None
 
 
+def performance(meta):
+    # Old exports have no score. Never forward free text from a beat in a trace.
+    cue=meta.get("requestedCue")
+    level=meta.get("intensity")
+    beats=meta.get("beats")
+    steps=[]
+    if isinstance(beats,list) and len(beats)<=2:
+        for beat in beats:
+            if not isinstance(beat,dict):
+                steps=[]
+                break
+            at=beat.get("at")
+            mood=beat.get("mood")
+            if (type(at) is not int or not 0<at<128 or (steps and steps[-1]["at"]>=at)
+                    or mood not in ("倾听","思考","讲解","吐槽","关心","开心","惊讶")):
+                steps=[]
+                break
+            steps.append(dict(at=at,mood=mood))
+    return dict(cue=cue if type(cue) is int and 0<=cue<=11 else None,
+                intensity=level if type(level) is int and 1<=level<=3 else None,beats=steps)
+
+
 def mobile(source):
     # The exported file contains the same individual ZIPs as the pin viewer.
     with ZipFile(source) as outer:
@@ -102,13 +124,15 @@ def mobile(source):
                     raise ValueError("missing model input")
                 answer = json.loads(packed(z, "answer.json", 524288)) if meta["hasAnswer"] else None
                 usage = token_counts(meta.get("usage"))
-                cue = meta.get("requestedCue")
                 projection = meta.get("projection")
+                # Earlier builds marked a cached caption only by its local route.
+                if not projection and meta["route"]=="本机原文":
+                    projection="字幕直读"
                 yield dict(id=meta["id"], run=meta["journey"], index=meta["sequence"]-1,
                            frameReference=meta["frames"]>0, chatDateGap=chat_date_gap(request) if request else None,
                            rawLineMatches=matches_line(answer,turn.get("answer")),
                            usage=usage, tokens=usage.get("total_tokens"),
-                           cue=cue if type(cue) is int and 0<=cue<=7 else None,
+                           **performance(meta),
                            projection=projection if projection in ("AIRI","本机","字幕直读","未就绪","超时","空返回","格式拒收") else None,
                            retriedEmpty=meta.get("retriedEmpty") is True,
                            game=turn.get("game",""), question=turn.get("question",""),
@@ -285,8 +309,8 @@ def main():
                     event={k:r.get(k) for k in ("line","question","auto")}
                     event["session"]=sequence
                     event["mood"]=r.get("mood") or "倾听"
-                    if r.get("cue"):
-                        event["cue"]=r["cue"]
+                    for field in ("cue","intensity","beats"):
+                        if r.get(field):event[field]=r[field]
                     if r.get("projection")=="字幕直读":
                         event["reading"]=True
                     print(json.dumps(event,ensure_ascii=False),file=output)

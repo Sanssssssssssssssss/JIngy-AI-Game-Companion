@@ -24,8 +24,22 @@ final class DialogueContext {
         +"|(?:绰号|外号|暗号|队名|小名|台名).{0,24}(?:改过|起初|最初|初版|改版|后来|先后|原来|各叫)");
     private static final Pattern NAMING=Pattern.compile(
         "(?:就叫|管.{1,12}叫|叫它|取名|起名|改叫|改名|(?:暗号|绰号|外号|名字).{0,9}(?:是|叫|改成|换成)|(?:咱|我们).{0,9}(?:说好|约好|约定|不许|不准)|作废)");
+    // A nickname made up together can come from either speaker. Asking what
+    // a character was called in the story still requires screen evidence.
+    private static final String NAMER="(?:[谁你我]|小鲸|咱们?|咱俩|我们|我俩)";
+    private static final String LABEL="(?:名[字儿称]?|小名|外号|绰号|代号|称呼)";
+    private static final Pattern NAME_SOURCE=Pattern.compile(
+        "(?<![给替为帮])"+NAMER+"(?:刚才|刚刚?|上次|当时|之前|一起|各自|分别|最早|先|又){0,3}"
+        +"(?:(?:给|替|为|帮).{1,14}?)?(?:[起取想改定][了过的成个]{0,3}(?:什么|啥|哪个)?"+LABEL+"|管.{1,12}叫(?:什么|啥))"
+        +"|"+LABEL+".{0,9}"+NAMER+".{0,4}[起取想定改提]"
+        +"|[起取想定改提]的?"+LABEL+"的?人?(?:到底|究竟|是|先|最早){0,3}"+NAMER);
+    static boolean nameRecall(String q){
+        return q!=null&&!quoted(q)&&NAME_SOURCE.matcher(q).find()&&q.matches(".*(?:什么|啥|哪|谁|我还是你|你还是我|来着|还记得|记不记得|是不是|对不对|[吗么嘛？?]).*")
+                &&(RECALL.matcher(q).find()||q.matches(".*(?:刚|[起取想改定提](?:出来)?[了过的]|谁|我还是你|你还是我).*"))
+                &&!q.matches(".*(?:屏幕|上屏|画面|剧情|旁白|台词|原文|游戏里|角色说).*");
+    }
     static boolean callback(String q){
-        return q!=null&&!quoted(q)&&!named(q)&&CALLBACK.matcher(q).find()&&
+        return nameRecall(q)||q!=null&&!quoted(q)&&!named(q)&&CALLBACK.matcher(q).find()&&
                 (RECALL.matcher(q).find()||q.matches(".*(?:吗|呢|啥|哪|什么|怎么|谁|吐槽|调侃|挤兑|接一下|接一嘴|接一接|说说|说一句|发个|复习|顺序|先后|[？?]).*"));
     }
     private static final Pattern LIVE=Pattern.compile(
@@ -152,11 +166,11 @@ final class DialogueContext {
     // More room in the local cache must not send the full session on each turn.
     static void bound(List<Round> live,boolean screen,boolean ambient){
         int remaining=ambient?380:screen?1200:3072;
-        int start=live.size(),max=limit(ambient,screen)*(ambient?1:2);
+        int start=live.size(),max=limit(ambient,screen);
         while(start>0&&live.size()-start<max){
             Round r=live.get(start-1);
             remaining-=cost(r.player)+cost(r.answer)+cost(r.observation)+12;
-            if(remaining<0&&start<live.size())break;
+            if(remaining<0)break;
             start--;
         }
         if(start>0)live.subList(0,start).clear();
@@ -165,9 +179,9 @@ final class DialogueContext {
     // Match from the end, once per occurrence. A missing journal entry (write
     // still queued or filtered by the privacy guard) must not lose a live pair.
     static void merge(List<Backlog.Entry> rows,List<Round> live,boolean screen,boolean focused,boolean ambient,long now){
-        // Supply AIRI a bounded candidate set. Its conversation window cuts
-        // complete rounds. Ambient mode has its own, smaller scope.
-        int max=limit(ambient,screen)*(ambient?1:2);
+        // Fit the native and AIRI paths into one window. An oversized history
+        // would trigger AIRI's separate 90% cut only on the WebView path.
+        int max=limit(ambient,screen);
         if(ambient)live.clear();
         // The journal's ordinal is authoritative. Wall clock estimates on a
         // live receipt can drift by a few ms, even for adjacent lines.
@@ -354,6 +368,7 @@ final class DialogueContext {
             List<Backlog.Entry> observations=new ArrayList<>();
             for(Backlog.Entry r:rows)if(!r.seen.isEmpty()&&(observations.isEmpty()
                     ||!observations.get(observations.size()-1).seen.equals(r.seen)))observations.add(r);
+            if(observations.isEmpty())return EMPTY;
             TreeSet<Integer> selected=new TreeSet<>();
             if(resultRecall(query)){
                 // The player may ask in Chinese about a score rendered as "PTS".
@@ -431,13 +446,13 @@ final class DialogueContext {
         else name=find(rows,query,picked,stopped);
         int budget=LOOKUP-cost(HEADER);
         // Reserve room for corrections before adding older material. Present in story order.
-        boolean newest=!pinned&&callback(query);
+        boolean newest=!pinned&&callback(query)&&!nameRecall(query);
         Deque<String> lines=new ArrayDeque<>();
         String priority="";
         int count=0;
         for(int i:newest?picked.descendingSet():picked){
             Backlog.Entry e=rows.get(i);
-            boolean direct=name!=null&&(i==name.first||i==name.latest);
+            boolean direct=newest&&name!=null&&(i==name.first||i==name.latest);
             if(!direct&&skip[i]&&(e.question.isEmpty()||e.seen.isEmpty()))continue;
             String row,definition="";
             if(newest){
@@ -492,7 +507,7 @@ final class DialogueContext {
     private static final Pattern REVISED=Pattern.compile("改.{0,3}(?:叫|名|成|过)|作废|收回|换个名|换成|新版");
     private static final Pattern RULE=Pattern.compile("规矩|纪律|不许|不准|不得|说好|约好|约定|谁.{1,9}谁");
     static boolean named(String line){
-        return NAMING.matcher(line).find()&&!line.matches(".*(?:什么|忘了|[？?]|来着|记得吗|还记得|记不记得|多少|叫啥|哪个|哪里|哪儿|啥了|调侃|挤兑|接一下|说一句|吐槽|不许剧透).*");
+        return NAMING.matcher(line).find()&&!nameRecall(line)&&!line.matches(".*(?:什么|忘了|[？?]|来着|记得吗|还记得|记不记得|多少|叫啥|哪个|哪里|哪儿|啥了|调侃|挤兑|接一下|说一句|吐槽|不许剧透).*");
     }
     private static Set<String> keywords(String needle){
         Set<String> grams=new HashSet<>();

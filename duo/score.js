@@ -1,0 +1,68 @@
+// A single interpretation feeds the voice, portrait and props. This module
+// has no DOM, timers, model calls or knowledge of the current outfit.
+const performanceScore=(()=>{
+  // Shoulder motion in fractions of the original portrait (% x, % y, degrees).
+  // Intensity scales distance, never speech rate, facial anatomy or lip sync.
+  const base={
+    倾听:[480,"heard", [0,.86,-.7],[0,-.22]],
+    思考:[680,"question", [0,0,-1.65],[0,0,-1.4]],
+    讲解:[680,"eureka", [.9,0,1]],
+    吐槽:[680,"glimmer", [-.8,0,-1.5],[.35,0,.6]],
+    关心:[1050,"nest", [0,1.4,1]],
+    开心:[540,"cheeks", [0,-.61,-1],[0,.42]],
+    惊讶:[580,"startle", [-1,-1.2,-2.1],[.38,.51,.85],[0,-.18]]
+  };
+  // Wire IDs have stable meaning. Motion 8–11 can accompany different moods.
+  const moves=[
+    null,
+    [560,"倾听", [0,-.35],[0,1.65],[0,.3]],
+    [940,"思考", [0,0,-2.7],[0,0,-3.1],[0,0,-2.2]],
+    [690,"讲解", [1,.5,1.5],[.75,-1.15,.7],[.5,.35]],
+    [840,"吐槽", [-1.15,.8,-2.5],[-1.2,-.08,-2.6],[-1,.84,-2.3],[-.66,.1,-1.72]],
+    [1200,"关心", [.56,1.1,0,1.6],[.75,1.46,0,2.3],[.52,1,0,1.5]],
+    [680,"开心", [0,.58],[0,-1.68],[0,.64],[0,-.25]],
+    [650,"惊讶", [-.25,-.85,-1.65],[-.25,-.85,-1.65],[-.25,-.85,-1.65],[0,.34]],
+    [920,"倾听关心讲解", [-.42,.25,-.65,.8],[-1.25,.55,-1.9,1.7],[-1.19,.51,-1.75,1.47]],
+    [890,"思考惊讶吐槽", [.25,.46,.4],[1.35,-.28,2.65],[1.28,-.26,2.55],[.64,.13,.86]],
+    [810,"开心吐槽", [0,.56,-.45],[.2,-.72,.86],[0,.42,-.6],[-.21,-.56,.71],[0,.2]],
+    [840,"惊讶讲解思考", [0,-.51],[0,-.51],[-1.3,-.37,-2.35],[-.9,.15,-1.25]]
+  ];
+  function motion(pose,id=0,level=2){
+    const [duration,,...path]=id?moves[id]:base[pose];
+    const gain=level===1?.36:level===3?1.28:1;
+    const transform=path.map(([x,y,r=0,z=0])=>
+      `translate(${x*gain}%,${y*gain}%) rotate(${r*gain}deg) scale(${1+z*gain/100})`);
+    return {duration,transform:["none",...transform,"none"]};
+  }
+  function plan(m,question,lingering,still){
+    if(m.reading||m.used||m.via)return {head:"讲解",final:"讲解",voice:"讲解",cut:0,level:1,action:0};
+    const line=m.text??m.line;
+    const parts=delivery(line,m.expression||m.mood,question,lingering,m);
+    const requested=m.intensity===1||m.intensity===3?m.intensity:2;
+    const gentle=m.mood===parts.final||m.mood==="倾听"&&parts.final==="关心";
+    const limit=parts.quiet||parts.restrained&&!gentle?1:parts.restrained?2:3;
+    const level=Math.min(requested,limit);
+    const lead=!!parts.cut&&(parts.hinted||parts.head==="惊讶");
+    const voice=lead?parts.head:parts.final;
+    if(still)return {head:voice,final:voice,voice,cut:0,level:1,action:0};
+    const id=m.action;
+    const allowed=Number.isInteger(id)&&moves[id]?.[1].includes(voice)&&voice===m.mood;
+    const restrained=outcome(line)==="关心"||listeningFace(question)==="关心";
+    const action=level>1&&allowed&&(!restrained||voice==="关心"||voice==="倾听")?id:0;
+    return {...parts,voice,lead,level,action};
+  }
+  // A very short interjection shouldn't flash a third face for a few frames.
+  // Each change rides a syllable. The final expression can settle after speech.
+  function phrases({head,final,mid,cut},at){
+    const start=at(0),parts=[{pose:head,t:start}];
+    if(!cut)return parts;
+    const turn=Math.max(at(cut),start+(head==="惊讶"?490:260));
+    if(mid){
+      const t=at(mid.at);
+      if(t-start>=480&&turn-t>=520)parts.push({pose:mid.pose,t});
+    }
+    parts.push({pose:final,t:turn});
+    return parts;
+  }
+  return {plan,phrases,motion,accent:pose=>base[pose][1],slots:moves.length};
+})();

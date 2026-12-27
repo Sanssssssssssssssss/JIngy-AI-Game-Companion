@@ -23,14 +23,14 @@
 }
 #mascot { z-index:1; width:9cqw; top:-3cqw; left:3.45cqw }
 #mascot path:last-child {fill:#ffe599; stroke:#ffdfa3}
-#stage:is([data-beat=wait],[data-beat=react],[data-beat=guide]) #talk {
+#stage:is([data-beat=wait],[data-beat=guide]) #talk {
   --ink:#854d47;
   background:linear-gradient(165deg,#fff8ef,#ffe5d3);
 }
-#stage:is([data-beat=wait],[data-beat=react],[data-beat=guide]) #talk::after {content:"你"}
+#stage:is([data-beat=wait],[data-beat=guide]) #talk::after {content:"你"}
 #caption {font-size:2.63cqw; line-height:1.38; max-height:14.64cqw; overflow-wrap:anywhere; overscroll-behavior:contain}
 #action {flex:none; padding:.94cqw 1.5cqw; gap:.5cqw; color:#2e4562; background:#d9ecf3}
-#stage:is([data-beat=listen],[data-beat=wait],[data-beat=react],[data-beat=guide],[data-beat=ready],[data-beat=speak]) #action {
+#stage:is([data-beat=listen],[data-beat=wait],[data-beat=guide],[data-beat=ready],[data-beat=speak]) #action {
   background:#ffebd0; color:#764239; border-color:#e9c19e; box-shadow:0 .25cqw #e2b995;
 }
 #action svg {display:none}

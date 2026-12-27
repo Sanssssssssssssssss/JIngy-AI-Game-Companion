@@ -36,7 +36,6 @@ public final class JournalCheck {
         var transport=new ReplyTransport(aside,false);
         row.attach(transport,aside?"看屏":"对话");
         transport.projection="AIRI";
-        transport.cue=1;
         row.question(game,aside?"":"轮到谁了？");
         row.memory(n/5,n,"前情 "+n);
         byte[] body=new JSONObject().put("game",game).put("turn",n)
@@ -50,7 +49,7 @@ public final class JournalCheck {
         row.seen("画面 "+n);
         return row;
     }
-    private void offer(TurnLog.Row row){row.reply("轮到我啦。","倾听");row.mark("待显示");now+=50;}
+    private void offer(TurnLog.Row row){row.reply("轮到我啦。","倾听",Performance.parse(new JSONObject().put("cue",1),"轮到我啦。","倾听"));row.mark("待显示");now+=50;}
     private void confirm(TurnLog.Row row,boolean muted,boolean audio,boolean remember){
         row.delivery(muted,audio);
         row.mark("已显示");
@@ -118,7 +117,7 @@ public final class JournalCheck {
             check(t.json("request").getInt("turn")==i&&t.json("turn").getString("game").equals(game),"request");
             check(t.json("turn").getString("context").equals("前情 "+i),"wrong context");
             check(t.json("answer").getString("content").equals("回答 "+i),"wrong response");
-            check(t.meta.getString("projection").equals("AIRI")&&t.meta.getInt("requestedCue")==1,"missing direction "+i);
+            check(t.meta.getString("projection").equals("AIRI")&&t.meta.getInt("requestedCue")== (i%7!=0&&i%5!=0?1:0),"missing direction "+i);
             check(t.meta.getBoolean("remembered")== (i%7!=0&&i%5!=0),"memory receipt "+i);
         }
     }

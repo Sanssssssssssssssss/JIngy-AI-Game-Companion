@@ -7,7 +7,7 @@ const stage = pathToFileURL(path.resolve(__dirname, '../duo/index.html')).href
 
 async function check(page, outfit) {
   await page.goto(stage + '?outfit=' + outfit + '#11')
-  assert.equal(await page.getAttribute('#stage', 'data-beat'), 'react')
+  assert.equal(await page.getAttribute('#stage', 'data-beat'), 'wait')
   const active = () => page.evaluate(() => [...document.querySelectorAll('#touch .decal')]
     .filter(node => +getComputedStyle(node).opacity > .1).map(node => node.id))
   await page.click('#play')

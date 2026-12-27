@@ -1,6 +1,9 @@
 package cn.xiaojing.duo;
 
 import java.io.InterruptedIOException;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -15,8 +18,14 @@ final class AiriSession implements PocketAgent.Projection {
     private static final String NOTICE="[Notice from 掌机上屏, not a message from the owner.]\n";
     // AIRI appends this instruction to the current notice only, never to history.
     private static final String QUIET="\n[Speak about this notice only if it fits now, or stay quiet.]";
-    private static final java.util.regex.Pattern CLOCK=java.util.regex.Pattern.compile(
-        "\\[\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}\\] ");
+    private static final DateTimeFormatter CLOCK=DateTimeFormatter.ofPattern("'['yyyy-MM-dd HH:mm'] '",java.util.Locale.ROOT);
+
+    // One envelope for both the AIRI verifier and the offline path. The clock
+    // belongs to the captured request, even if the WebView replies a minute later.
+    static String user(long time,String text,boolean notice,boolean current){
+        String prefix=CLOCK.format(Instant.ofEpochMilli(time).atZone(ZoneId.systemDefault()));
+        return prefix+(notice?NOTICE+text+(current?QUIET:""):text);
+    }
     private static final class Pending {
         final int id;
         final boolean ambient;
@@ -54,10 +63,10 @@ final class AiriSession implements PocketAgent.Projection {
 
     @Override public JSONArray compose(List<DialogueContext.Round> rounds,String input,boolean ambient,
                                        int limit,BooleanSupplier stopped)throws InterruptedIOException{
-        return compose("local",rounds,input,ambient,limit,stopped);
+        return compose("local",rounds,input,ambient,limit,System.currentTimeMillis(),stopped);
     }
     @Override public JSONArray compose(String scope,List<DialogueContext.Round> rounds,String input,boolean ambient,
-                             int limit,BooleanSupplier stopped)throws InterruptedIOException{
+                             int limit,long now,BooleanSupplier stopped)throws InterruptedIOException{
         fallback.remove();
         if(!loaded||input.isEmpty()){fallback.set("未就绪");return null;}
         JSONArray pairs=new JSONArray();
@@ -71,7 +80,8 @@ final class AiriSession implements PocketAgent.Projection {
             if(ambient&&pending!=null&&!pending.ambient)throw new InterruptedIOException();
             close(pending,null);
             turn=pending=new Pending(++generation,ambient);
-            post.accept("window.JIngySession?.begin("+turn.id+","+pairs+","+JSONObject.quote(input)+","+ambient+","+limit+","+JSONObject.quote(scope)+")");
+            // The previous generation is closed here, even if pause dropped its JS receipt.
+            post.accept("window.JIngySession?.begin("+turn.id+","+pairs+","+JSONObject.quote(input)+","+ambient+","+limit+","+JSONObject.quote(scope)+","+(turn.id-1)+","+now+")");
         }
         boolean accepted=false;
         try{
@@ -86,14 +96,12 @@ final class AiriSession implements PocketAgent.Projection {
             fallback.set("格式拒收");
             if(turn.result==null)return null;
             JSONArray messages=new JSONArray(turn.result);
-            int kept=messages.length()/2,first=rounds.size()-kept;
-            if(messages.length()%2!=1||first<0||kept>=limit
-                    ||first>0&&rounds.size()<limit||kept==0&&!rounds.isEmpty())return null;
+            if(rounds.size()>=limit||messages.length()!=2*rounds.size()+1)return null;
             for(int i=0;i<messages.length();i++){
                 JSONObject m=messages.getJSONObject(i);
                 boolean user=(i&1)==0;
                 if(!(user?"user":"assistant").equals(m.getString("role")))return null;
-                DialogueContext.Round r=i/2<kept?rounds.get(first+i/2):null;
+                DialogueContext.Round r=i/2<rounds.size()?rounds.get(i/2):null;
                 String value=m.getString("content");
                 if(!user){
                     if(!r.answer.equals(value))return null;
@@ -103,9 +111,7 @@ final class AiriSession implements PocketAgent.Projection {
                 String original=r==null?input:notice?r.observation:r.player;
                 // Only the AIRI envelope may surround a scoped user turn.
                 // A matching substring could hide a stale game or another player's text.
-                String expected=notice?NOTICE+original+(r==null?QUIET:""):original;
-                if(!value.endsWith(expected)
-                        ||!CLOCK.matcher(value.substring(0,value.length()-expected.length())).matches())return null;
+                if(!value.equals(user(r==null?now:r.time,original,notice,r==null)))return null;
             }
             accepted=true;
             fallback.remove();

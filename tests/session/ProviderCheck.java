@@ -60,8 +60,21 @@ final class ProviderCheck extends Context {
             var agent=new PocketAgent(host);
             replies.add(answer("{\"mood\":\"关心\",\"line\":\"缓缓。\",\"cue\":"+cue+"}"));
             var response=agent.reply("渡口","我有点累",null,null,null,null,false,new ReplyTransport(false,false),()->true);
-            assert response.spoken.equals("关心|缓缓。")&&response.cue==(cue.equals("5")?5:0):cue;
+            assert response.spoken.equals("关心|缓缓。")&&response.performance.cue==(cue.equals("5")?5:cue.equals("8")?8:0):cue;
         }
+        String speech="前面有条小路，绕个弯，居然回来了！";
+        var hints=new JSONObject().put("cue",11).put("intensity",3)
+            .put("beats",new JSONArray().put(new JSONObject().put("word","绕个").put("mood","倾听"))
+                                        .put(new JSONObject().put("word","居然").put("mood","惊讶")));
+        var act=Performance.parse(hints,speech,"讲解");
+        assert act.cue==11&&act.intensity==3&&act.beats.length()==2;
+        assert act.beats.getJSONObject(1).getInt("at")==speech.indexOf("居然");
+        assert !act.beats.toString().contains("word");
+        for(String bad:List.of("有条","回来了","我没说过","绕个","")){
+            hints.getJSONArray("beats").getJSONObject(1).put("word",bad);
+            assert Performance.parse(hints,speech,"讲解").beats.length()==0;
+        }
+        assert Performance.parse(hints.put("intensity",true),speech,"开心")==Performance.AUTO;
         String line=answer("{\"mood\":\"关心\",\"line\":\"陪你坐会儿。\"}");
         for(String mode:List.of("ok","empty","twice","wrong-model","refusal","old-key","filtered","quiet","replace","resubmit","empty-busy")){
             ProviderCheck host=new ProviderCheck();

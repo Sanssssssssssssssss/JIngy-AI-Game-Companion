@@ -675,7 +675,9 @@ function finish(completed=false){
   }
 }
 function play(m){
-  clearWait();retryText=pendingText="";last=m;
+  clearWait();retryText=pendingText="";
+  m={...m,score:stageAct.plan(m)};
+  last=m;
   if(!m.auto){editRun=undefined;saveEdit()}
   waiting=false;resetMic();
   direct("speak",{...m,live:!pressed(mute)});reader.rewind();reader.cite(m);
@@ -688,8 +690,7 @@ function play(m){
   }else{
     el("choice").textContent="先别说";
     deadline=setTimeout(()=>{bridge?.cancel(++rid);finish()},35000);
-    const {head,final}=stageAct.plan(m);
-    bridge?.speak(m.line,head==="惊讶"?head:final,rid);
+    bridge?.speak(m.line,m.score.voice,rid);
   }
 }
 function guardReply(ms){
@@ -712,8 +713,7 @@ function startWait(text){
   },5400);
   awaitingLimit=!!text;
   guardReply(16700);
-  direct("wait");
-  if(text)direct("react",{question:text});
+  direct("wait",{question:text});
 }
 // Retry a short, explicitly declined turn once. A connection failure after sending
 // has an unknown outcome and must never start a second upload automatically.
@@ -829,7 +829,7 @@ window.whaleReceive=m=>{
       break;
     case "reply":
       if(!m.line||document.hidden||capturing||(!waiting&&window.whaleBusy()))return;
-      play({line:m.line,mood:m.mood,action:m.cue,reading:!!m.reading,auto:!waiting});
+      play({line:m.line,mood:m.mood,action:m.cue,intensity:m.intensity,beats:m.beats,reading:!!m.reading,auto:!waiting});
       if(m.ticket){
         const receipt=pendingDelivery={id:rid,line:last,ticket:m.ticket,muted:pressed(mute),covered:sheet.open||closet.open};
         requestAnimationFrame(()=>{if(pendingDelivery===receipt)confirmDelivery()});

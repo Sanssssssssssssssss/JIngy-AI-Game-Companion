@@ -129,6 +129,7 @@ final class TurnLog {
         private String game="",question="",line="",seen="",context="",mood="";
         private int folds=-1,history=-1;
         private JSONObject usage;
+        private Performance performance=Performance.AUTO;
         private boolean queued;
         private boolean preview(){return capture&&!(game.isEmpty()&&question.isEmpty()&&line.isEmpty()&&seen.isEmpty()&&context.isEmpty());}
         private boolean safe(String value){
@@ -143,9 +144,10 @@ final class TurnLog {
                 }
             }
         }
-        void reply(String text,String emotion){
+        void reply(String text,String emotion){reply(text,emotion,Performance.AUTO);}
+        void reply(String text,String emotion,Performance act){
             synchronized(TurnLog.this){
-                if(safe(text)&&safe(emotion)){line=text;mood=emotion;}
+                if(safe(text)&&safe(emotion)){line=text;mood=emotion;performance=act;}
             }
         }
         void reply(String text){synchronized(TurnLog.this){if(safe(text))line=text;}}
@@ -195,7 +197,7 @@ final class TurnLog {
         byte[] body,answer;
         Row(String kind,String route,boolean capture){this.kind=kind;this.route=route;this.capture=capture;if(order>0)pending++;}
         private int ms(){return (int)Math.min(Integer.MAX_VALUE,clock.getAsLong()-start);}
-        void erase(){capture=false;body=null;answer=null;usage=null;game=question=line=seen=context=mood="";}
+        void erase(){performance=Performance.AUTO;capture=false;body=null;answer=null;usage=null;game=question=line=seen=context=mood="";}
         void attach(ReplyTransport transport,String path){
             synchronized(TurnLog.this){net=transport;net.probe=this;route=path;}
         }
@@ -301,7 +303,7 @@ final class TurnLog {
                 "connected",t==null?-1:t.connected,"sent",t==null?-1:t.sent,"headers",t==null?-1:t.headers,
                 "received",t==null?-1:t.received,"retrySeconds",t==null?0:t.retrySeconds,"reconnected",t!=null&&t.reconnected,
                 "retriedEmpty",t!=null&&t.retriedEmpty,"projection",t==null?"":t.projection,
-                "requestedCue",t==null?0:t.cue);
+                "requestedCue",performance.cue,"intensity",performance.intensity,"beats",performance.beats);
         }
     }
 

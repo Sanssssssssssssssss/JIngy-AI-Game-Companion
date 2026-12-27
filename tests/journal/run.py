@@ -21,7 +21,7 @@ tools = Path(os.environ['JAVA_HOME'])/'bin' if os.environ.get('JAVA_HOME') else 
 flags = ['-XX:-UsePerfData', '-Dfile.encoding=UTF-8', '-Dstdout.encoding=UTF-8', f'-Djava.io.tmpdir={folder}']
 print(folder, flush=True)
 subprocess.run([str(tools/'javac'), *['-J'+flag for flag in flags], '-encoding', 'UTF-8',
-                '-cp', jar, '-d', folder, src/'TurnLog.java', src/'ReplyTransport.java',
+                '-cp', jar, '-d', folder, src/'TurnLog.java', src/'ReplyTransport.java', src/'Performance.java',
                 Path(__file__).with_name('JournalCheck.java')], check=True, env=env)
 r = subprocess.run([str(tools/'java'), *flags, '-ea', '-cp', os.pathsep.join([str(folder), str(jar)]),
                     'cn.xiaojing.duo.JournalCheck', folder], stdout=subprocess.PIPE,

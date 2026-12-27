@@ -1,30 +1,6 @@
-// The order is shared by all atlases. Each anchor is in a 512 px tile.
-const poses = ["倾听", "思考", "讲解", "吐槽", "关心", "开心"];
 const cues = {ready:"讲解", hi:"倾听", tease:"吐槽", stuck:"关心", hint:"思考", more:"讲解", clear:"开心"};
 // A pose describes what she is doing. Only emotional poses carry over to a weak reply.
 const moodHold = {开心:1450, 关心:2800, 吐槽:1650, 惊讶:650};
-const aliases = {neutral:"倾听", happy:"开心", sad:"关心", angry:"关心",
-  curious:"思考", question:"思考", think:"思考", awkward:"吐槽", surprised:"惊讶", surprise:"惊讶"};
-const realization=/想通了|恍然大悟|原来如此|我想到了|原来是这样|我懂了|我明白了/;
-
-function expression(line, tag="", listening=false) {
-  if (tag==="惊讶"||poses.includes(tag)) return tag;
-  if (Object.hasOwn(aliases,tag)) return aliases[tag];
-  // Check the last correction before classifying a quoted success.
-  const text=line.trim().split(/但是|不过[，,]|结果却|其实|后来/).at(-1).trim();
-  if (/^(?:要是|如果|假如|等我|要怎么|怎么才|能不能)|(?:了吗|了没|了么|了嘛|过了|赢了)[？?]$|(?:了吗|了么|了没)[。]?$/.test(text)) return "思考";
-  const lost=/没(?:有)?(?:赢|过关|打过|成功|抓到|通过|考过|修好|搞定|通关|做到)|没过(?!多久|一会|几天)|过不了|没能(?:过|赢)|不算赢|赢不了|不开心/;
-  const hurt=/又死|输了|翻车|可惜|难受|委屈|好累|累死|心烦|烦死|崩溃|好疼|歇会|别急|没关系|不想打了/;
-  if (lost.test(text) || hurt.test(text)) return "关心";
-  if (!listening && /^(?:诶|欸|啊|咦|哈)[?？!！]|[?？][!！]$/.test(text)) return "惊讶";
-  if (/赢了|打过了|过关了|通关了|终于过|过啦|^(?:我)?过了[！!。]?$|抓到了|太好了|好耶|太棒|做到了|录取了|通过了|搞定了|修好了|成功了|好开心|太开心|恭喜|漂亮[！!]/.test(text)) return "开心";
-  if (/差一点|还差点/.test(text)) return "关心";
-  if (!listening && /我才没|我就知道|明明说|说好只|谁说|嘴硬|你管这|不是说好|才不/.test(text)) return "吐槽";
-  if (!listening && realization.test(text) && !/[?？]$/.test(text)) return "讲解";
-  if (/[?？]|怎么|为什么|要不要|能不能|让我想|好像|等一下|等会儿|等一等|我想想/.test(text)) return "思考";
-  if (!listening && /试试|你看|先把|先去|按住|按下|往左|往右|弱[雷暗火冰]|用[雷火]|一环|三环|吸壶|第一步/.test(text)) return "讲解";
-  return "倾听";
-}
 
 // All timers belong to the current line. Clothes can be changed without touching this state.
 function createActing(display) {

@@ -39,169 +39,6 @@ function speechTimes({line,track="",marks=[]}){
     return Math.round(t+(u-t)*(offset-a)/(b-a));
   };
 }
-// Mood tags are suggestions. A conditional or a narrowly missed win should
-// not show a victory face, even briefly, while the words still say otherwise.
-const victory=/赢了|赢啦|打过了|过关了|通关(?:了|啦|成功|[！!。]|$)|拿下了|反杀了|(?:终于|这关)过了|过啦/;
-function setback(text){
-  if(/如果|假如|要是|万一|下次|哈哈|笑死|[「“？?]|[呢吗吧][。！!]*$/.test(text))return false;
-  return /(?:对面|对手|敌方|敌人|对方)(?:这(?:局|把)|又|居然|竟然|还是|刚才)?(?:赢[了啦]|获胜|反杀了)|(?:^|[，。！,!])(?:我|咱们?|我们)?(?:这(?:局|把))?(?:又|还是|刚才)?(?:输了|输啦|翻车了|又死了|没打过)(?:[啊呀…，。！,!]|$)/.test(text);
-}
-function outcome(text){
-  if(/^(?:那|如果|要是|万一)?你(?:要是|万一|真)?输了(?:呢|咋办|怎么办|赔什么|又怎么说)/.test(text))return "思考";
-  if(setback(text))return "关心";
-  if(/翻车|失败|输了|打不过|没过(?!多久|一会)/.test(text))return "关心";
-  if(!/赢|通关|过关|打过|过了|拿下|反杀|通过|成功|过啦|过不去|过不了/.test(text))return "";
-  if(/要是|如果|假如|万一|等到|等我|能不能|怎么|[吗？?]|[么吧][。！!]?$|不一定|下次|还早|说不定|或许/.test(text))return "思考";
-  return /[没未](?:有|能|算|真|打|打得|成功|法)?(?:赢|通关|过|打过|拿下|反杀|通过|成功)|不算|不是|不能|不可能|不了|过不去|差一?[步点]|以为|才怪|算不上|还没/.test(text)?"关心":"";
-}
-function phrasePose(text){
-  const guarded=outcome(text);
-  if(guarded)return guarded;
-  if(/^(?:咦|等等|等会|我猜|我想想|我看看|奇怪|不对劲|不会吧|真的假的|说不定|也许|大概|估计|搞不好|八成|应该是|多半|像是)/.test(text))return "思考";
-  if(/^(?:原来|怪不得|难怪|所以|我懂了|我明白了|你看这|(?:先|手动|可以|你再)?(?:翻一|找一|试一|搜一|点开|打开|按住|选中))/.test(text))return "讲解";
-  if(/^(?:好吧|说好|我才没|我没笑|你管这|又来这套|才不信|噗|嘿嘿|瞧你|你猜|我可没)|就差.{0,9}(?:写|说)|还装|装傻|这谁顶得住/.test(text))return "吐槽";
-  return expression(text);
-}
-// A dry answer to the player's joke can be shorter than the setup. Require
-// both sides of the exchange before giving an ordinary "像啊" a knowing look.
-function banter(query,line){
-  if(/你(?:要是|万一|真)?输了|敢不敢赌|打个赌/.test(query))
-    return /谁输谁赢|还不一定|走着瞧|谁怕谁|我才不会输/.test(line);
-  return /约会|约[他她]|暗恋|告白|表白|喜欢[他她]|吃醋|心虚|嘴硬|装傻|偷笑/.test(query)
-    &&/^(?:那还用[说问]|这还用[说问]|那不就是|可不|对呀|对啊|像[啊呀是]|是啊|八成|多半|我看[像是]|明摆着|有点像)/.test(line)
-    &&!/不是|不一定|不像|不敢|别闹|说不准|没看清/.test(line);
-}
-// Let a player asking for quiet company keep the floor. A character on the
-// game screen being tired, or a player saying they are not tired, is different.
-function quietCompany(text){
-  if(/^(?:小鲸[，,]?\s*)?(?:能不能|能|可以|来|就|请|你|我想你|我想让你)?(?:陪陪我|陪着我|陪我一会儿?)(?:吧|嘛|吗|呀|好不好)?[，。？?！!…]*$/.test(text))return true;
-  // Stuck but still solving it herself. Don't turn this into a guide cue.
-  if(/^(?:我|这关)?(?:又|还|老是|一直)?(?:卡(?:在|住|这|那|了)|过不去|打不过)/.test(text)
-     &&/(?:别|不用|不要|先不).{0,5}(?:提示|攻略|剧透|答案|告诉我)|我自己(?:试|推|想)/.test(text))return true;
-  return /(?:陪陪?我|陪着我|咱俩|咱们)(?:安静地?)?(?:坐|待|呆|缓|靠|歇)(?:一?会|着|一下)|(?:^|[，。！？,!? ]|我)(?:今天|现在|玩得|打得)?(?:有一?点|挺|好|真的?)累(?:了|[啊呀，。！？,!? ]|$)/.test(text)
-    &&!/别陪|不用陪|不想.{0,3}陪|不累|不想歇|缓过来了/.test(text);
-}
-function listeningFace(text){
-  // "赢了！你看到了吗？" celebrates an event. "赢了吗？" asks about it.
-  if(/^(?:我|我们|咱们)?(?:赢了|过关了|通关了|打过了|反杀了)[！!。]+(?:你|小鲸)?(?:刚才)?看(?:见|到)(?:了)?(?:吗|没|没有)[？?]*$/.test(text))return "开心";
-  return quietCompany(text)?"关心":outcome(text)||expression(text,"",true);
-}
-// A quoted line is evidence, not the player's present mood or a command.
-function playerAside(text){
-  return text.replace(/^(?:画面里|你说|我说)[「“].{1,180}[」”][，,]/,"");
-}
-// Recognition is about the exchange, not the model mentioning a name. Keep
-// no new memory here. The agent already owns recall across turns and games.
-function sharedName(query,line){
-  // A playful tag question can follow a confident answer. The answer still
-  // has to name who coined it, without guessing or admitting a memory gap.
-  const answer=line.replace(/[，。！,!]\s*(?:你忘(?:了|啦)|还用问)[？?]$/u,"");
-  if(!query||/[?？]|记错|记不|忘了|不记得|想不起来|不知道|没记|没听|不叫|不对|别叫|才不|可能|好像|大概|不确定|应该是/.test(answer))return;
-  const naming=query.replace(/[，,。]\s*(?:帮我)?记[住下好着][哦哈啊呀吧啦。！!]*$/u,"");
-  const give=/(?:就叫|叫作|改叫|[取起改]名(?:叫|为)?|(?:队名|绰号|外号|代号)(?:是|叫)|(?:咱俩|我们|咱们|以后)叫)[「“『]?([\p{Script=Han}A-Za-z0-9]{2,9}?)[」”』]?(?:吧|啦|哦|了)?[。！!]*$/u.exec(naming);
-  if(give&&!/不叫|不要|别叫|不许|叫什么|叫啥/.test(query)){
-    const at=line.indexOf(give[1]);
-    if(at>=0)return {at,item:[null,"treats",7]};
-  }
-  if(/(?:刚才|上回|上次|还记得|之前).{0,16}(?:叫什么|叫啥|队名|绰号|外号|代号)|(?:叫[它他她]?(?:什么|啥)|名字|队名|绰号|外号|代号).{0,5}(?:来着|还记得)/.test(query)
-     &&/你.{0,5}(?:起|取|叫|说|定)的|我(?:刚|之前|给它)?(?:起|取)的|记得[啊呀，,]|当然记得|记着呢|忘不了|忘不掉|哪能忘|刚.{0,3}问过/.test(answer))
-    return {id:answer!==line||/问过/.test(answer)?"glimmer":"keepsake",at:0};
-}
-// Look for the moment she gives in, not a hypothetical or someone else's loss.
-function concession(line){
-  if(/如果|要是|假如|[？?]|(?:别|不|没).{0,4}(?:认栽|认输|举白旗|押错)/.test(line))return null;
-  return /我认栽|我认输|我举白旗|我押错了|算我输|愿赌服输|认栽认栽|([一-鿿]{1,4})就\1(?:[嘛呗啦啊]?[。！…!]|$)/.exec(line);
-}
-// A playful comparison carries its own pause. Let the setup breathe before
-// changing expression. Never act out comparisons of scores, stats or items.
-function punchline(line){
-  if(/[0-9%％]|属性|伤害|装备|等级|数值|如果|假如|要是|[「“]|(?:刚才|上回|之前|原来|昨天).{0,4}(?:一样|似的)/.test(line))return;
-  return /比[^，。！？]{1,10}(?:还|都|多了)|(?:跟|像)[^，。！？]{2,11}(?:似的|一样)|(?:得|看着|长得)(?:好)?像.{2,8}[，。]/u.exec(line);
-}
-// The question alone is enough for a waiting pose. A narrated change needs
-// two time anchors in the reply. Hold the accent until the second event.
-function sceneChange(query,line){
-  if(!query||/[「“？?]|不知道|说不准|没看清|记不清|好像|应该|没(?:什么|有)?变|没动|一样|如果|可能/.test(line))return;
-  const recap=/剧情|故事|过程|发生(?:过|了)?什|这一路|回顾|复盘|捋一捋/.test(query);
-  const compare=/(?:刚才|之前|前面|上回|刚刚).{0,9}(?:不同|不一样|变化|变了|区别|比)|(?:变化|区别|变了|比).{0,8}(?:上回|之前|前面|刚才|刚刚)/.test(query);
-  if(!recap&&!compare)return;
-  const first=/(?:开头|起初|一开始|开局|最早|刚才|刚刚|刚看|先是|先|之前|原先|前面|上回).{2,35}?[，。,…！!]/u.exec(line);
-  if(!first)return;
-  const from=first.index+first[0].length;
-  const next=/(?:现在|这会儿?|如今|转眼|接着|后来|然后|结果|再后来|随后).{2}/u.exec(line.slice(from));
-  if(next)return {id:recap?"paperVoyage":"finder",at:from+next.index};
-}
-function delivery(line,tag,question="",lingering=false){
-  const hurt=/烦死|我好烦|真烦|崩溃|玩不下去|心态崩|又死了|不想打了|累死|好累|我真?(?:好|挺|有一?点)?(?:难受|想哭)|心里堵|心情不好|别开玩笑|别笑[我了，。！,!]|别起哄/;
-  const upset=(lingering||hurt.test(question)||quietCompany(question)||setback(question))&&!/[但却].{0,5}(过了|赢了|通关)/.test(question);
-  const tail=line.match(/[^。！？!?]+[。！？!?]*/gu)?.at(-1)||line;
-  const mood=expression(line,tag);
-  const risk=outcome(tail)||(!victory.test(tail)&&outcome(line))||(outcome(question)==="关心"?"关心":"");
-  const last=phrasePose(tail.split(/[，,]/u).at(-1));
-  const inferred=last==="倾听"?phrasePose(tail):last;
-  const joking=risk!=="关心"&&(banter(question,line)||sharedName(question,line)?.id==="glimmer")&&["倾听","思考","吐槽","开心"].includes(mood);
-  const amazed=mood==="开心"&&/(?:居然|竟然|没想到).+[？！!?]/.test(line)&&!/如果|假如|[「“]/.test(line);
-  const target=joking?"吐槽":amazed?"惊讶":mood==="倾听"?inferred:mood;
-  const final=upset?"关心":(target==="开心"||target==="惊讶")&&risk?risk:target;
-  const simple={head:final,final,cut:0};
-  if(upset||risk||reduced.matches)return simple;
-  if(final==="惊讶"){
-    // A reaction on the first syllable can soften. A delayed reveal waits for
-    // the second breath. Neither branch needs a second sticker or cut-in.
-    // A recap may have several ordinary clauses before the first reversal.
-    // Avoid reacting to the first comma in "等一下，… 。怎么…？".
-    const reveal=/[。…；，,]+(?=(?:怎么|居然|竟然|没想到|又是|难道)[^，。！？!?]{1,18}[！？!?])/u.exec(line);
-    const pause=reveal&&reveal.index>=3&&!/[？！!?「“]/.test(line.slice(0,reveal.index))
-      ?reveal:/[？！。…!?；，,]+/u.exec(line);
-    if(!pause)return simple;
-    const cut=pause.index+pause[0].length, rest=line.slice(cut).trim();
-    if(pause.index===0||rest.length<2)return simple;
-    const lead=line.slice(0,cut);
-    if(pause.index>=3&&!/[？！!?]/.test(lead)&&/…|[？!！]|居然|竟然|怎么|又是/.test(pause[0]+rest))
-      return {head:phrasePose(lead),final,cut};
-    const next=phrasePose(rest);
-    return next==="惊讶"?simple:{head:final,final:next,cut};
-  }
-  if(final==="吐槽"){
-    const give=concession(line);
-    if(give?.index>=3&&/[，。…！!,]$/.test(line.slice(0,give.index)))
-      return {head:"思考",final,cut:give.index};
-    const comparison=punchline(line);
-    if(comparison?.index>=3)return {head:"倾听",final,cut:comparison.index};
-  }
-  if(line.length<6)return simple;
-  if(final==="讲解"){
-    const insight=realization.exec(line);
-    if(insight&&expression(line.slice(0,insight.index))==="思考")
-      return {head:"思考",final,cut:stress(insight)};
-  }
-  // The face should not give away a punchline while the voice is still being made.
-  const clauses=[...line.matchAll(/[？！。…!?；，,]+/gu)];
-  const from=clauses.length?clauses[0].index+clauses[0][0].length:0;
-  for(const match of clauses.reverse()){
-    const cut=match.index+match[0].length;
-    const a=line.slice(0,cut), b=line.slice(cut);
-    if(a.length<3||b.length<3)continue;
-    const comma=/^[，,]$/.test(match[0]);
-    const head=phrasePose(a);
-    if(comma&&!joking&&last==="倾听"&&head!=="思考"&&!/^(可|但|原来|等等|结果|居然|啊|你竟|不过|没想到)/.test(b))continue;
-    // A distinct discovery between two reactions can carry a third pose.
-    // Ordinary lists and neutral bridge clauses don't change the picture.
-    if(from>=3&&match.index-from>=3&&!risk){
-      const start=phrasePose(line.slice(0,from)), middle=phrasePose(line.slice(from,cut));
-      if(middle!==start&&middle!==final&&/思考|讲解|吐槽/.test(middle))
-        return {head:start,mid:{at:from,pose:middle},final,cut};
-    }
-    if(head===final)continue;
-    if(comma||head!=="倾听"||/开心|吐槽|关心/.test(final)||/^(原来|等等|可|但|结果|却)/.test(b))
-      return {head,final,cut};
-  }
-  return simple;
-}
-// In “我懂了” or “我想到了”, the verb carries the change of thought.
-function stress(match){
-  return match.index+Number(match[0].startsWith("我"));
-}
 // Each cue belongs to one audible turn. Only local, named assets can be played.
 window.stageAct=(()=>{
   const touch=el("touch"), thought=el("thought");
@@ -486,37 +323,7 @@ window.stageAct=(()=>{
     });
     later(i===4||portrait.dataset.pose==="关心"?2850:1830,hideGesture);
   }
-  const gesture={
-    倾听:["none","translateY(.86%) rotate(-.7deg)","translateY(-.22%)","none"],
-    惊讶:["none","translate(-1%,-1.2%) rotate(-2.1deg)","translate(.38%,.51%) rotate(.85deg)","translateY(-.18%)","none"],
-    开心:["none","translateY(-.61%) rotate(-1deg)","translateY(.42%)","none"],
-    关心:["none","translateY(1.4%) rotate(1deg)","none"],
-    思考:["none","rotate(-1.65deg)","rotate(-1.4deg)","none"],
-    吐槽:["none","translateX(-.8%) rotate(-1.5deg)","translateX(.35%) rotate(.6deg)","none"],
-    讲解:["none","translateX(.9%) rotate(1deg)","none"]
-  };
-  // Stable wire IDs, independent of portrait or atlas order. The provider can
-  // request one inflection. It cannot schedule a timer, asset or pose change.
-  const actions=[
-    null,
-    ["倾听",560,"translateY(-.35%)","translateY(1.65%)","translateY(.3%)"],
-    ["思考",940,"rotate(-2.7deg)","rotate(-3.1deg)","rotate(-2.2deg)"],
-    ["讲解",690,"translate(1%,.5%) rotate(1.5deg)","translate(.75%,-1.15%) rotate(.7deg)","translate(.5%,.35%)"],
-    ["吐槽",840,"translate(-1.15%,.8%) rotate(-2.5deg)","translate(-1.2%,-.08%) rotate(-2.6deg)",
-      "translate(-1%,.84%) rotate(-2.3deg)","translate(-.66%,.1%) rotate(-1.72deg)"],
-    ["关心",1200,"translate(.56%,1.1%) scale(1.016)","translate(.75%,1.46%) scale(1.023)","translate(.52%,1%) scale(1.015)"],
-    ["开心",680,"translateY(.58%)","translateY(-1.68%) rotate(-1deg)","translateY(.64%)","translateY(-.25%)"],
-    ["惊讶",650,"translate(-.25%,-.85%) rotate(-1.65deg)","translate(-.25%,-.85%) rotate(-1.65deg)",
-      "translate(-.25%,-.85%) rotate(-1.65deg)","translateY(.34%)"]
-  ];
-  const lastAction=new Float64Array(actions.length).fill(-Infinity);
-  function requestAction({action:id,mood,line},pose){
-    if(!Number.isInteger(id)||!actions[id]||actions[id][0]!==pose||mood!==pose)return 0;
-    if((id===4||id===6||id===7)&&(outcome(line)==="关心"||outcome(question)==="关心"||
-       /别笑|别闹|别起哄|别庆祝|别开玩笑|心情不好/.test(question)))return 0;
-    const now=performance.now();
-    return now-lastAction[0]>=2400&&now-lastAction[id]>=18000?id:0;
-  }
+  const lastAction=new Float64Array(performanceScore.slots).fill(-Infinity);
   // Pick one cut-in from the same atlas as the art book. Never guess a model URL.
   const items=[
     [/薯片|点心|饼干|肚子|饿了/,"desk",6],
@@ -575,7 +382,7 @@ window.stageAct=(()=>{
   // until both the confetti and the controller pose have checked the result.
   function confirmedWin(line){
     const sentence=line.match(/[^。！？!?]+[。！？!?]*/gu)?.at(-1)||"";
-    if(outcome(sentence)||/没|未/.test(sentence))return;
+    if(roundResult(sentence)!=="开心")return;
     const win=victory.exec(sentence);
     if(win)win.index+=line.lastIndexOf(sentence);
     return win;
@@ -718,7 +525,7 @@ window.stageAct=(()=>{
       // Ring when we seal a promise, not when recalling or proposing one.
       const pact=/(?:一言为定|拉[勾钩]|说好[了啦]|成交|就这么定了)[啊呀啦哦]?(?=$|[，,。！!])/.exec(tail);
       if(pact&&personal&&/(?:^|[，,。！!])(?:咱们|咱俩|我们|那就?|好[呀啊]?)?$/.test(tail.slice(0,pact.index))&&
-         !/[没不别「“"]|作废|取消|反悔|算了/.test(line)&&
+         !/[没不别「“"]|作废|取消|反悔(?!的是)|算了/.test(line)&&
          !/记得|上次|上回|之前|来着|当时|当初|刚才|昨天|说过/.test(question+line))return cue("teamBells",pact);
     }
     for(const item of items){
@@ -767,9 +574,7 @@ window.stageAct=(()=>{
     pop(effect.id,0,duration,effect.direction);
   }
   function plan(m){
-    if(m.reading||m.used||m.via)return {head:"讲解",final:"讲解",cut:0};
-    const direct=!m.cue&&!m.auto;
-    return delivery(m.text??m.line,m.expression||m.mood,direct?question:"",direct&&lingering);
+    return m.score||performanceScore.plan(m,m.auto?"":question,!m.auto&&lingering,reduced.matches);
   }
   // Turn toward the upper screen under a blink. The original full cels carry
   // the eyelashes in every outfit. No independent eye patches or idle polling.
@@ -860,7 +665,7 @@ window.stageAct=(()=>{
     later(155,()=>{
       if(!available())return;
       stillOrPose(still,face);
-      if(face==="惊讶")move(touch,{transform:gesture[face]},560);
+      if(face==="惊讶")move(touch,{transform:performanceScore.motion(face).transform},560);
       // One reaction can span a silent glance and the next spoken aside.
       // Count the prop only after it actually had time to appear.
       careUntil=kind==="lost"?performance.now()+4800:0;
@@ -885,7 +690,7 @@ window.stageAct=(()=>{
     const guide=name==="guide";
     const read=/^(?:帮我|给我)?[念读](?:一下|一遍|读|念)?(?:上[一]?句|这句|这段|这行)(?:台词|对白)?[吧啊。？?！!]*$/.test(question);
     const query=question;
-    const quoted=name==="react"&&query!==m.question;
+    const quoted=!!m.question&&query!==m.question;
     const recap=/(?:回顾|复盘|从头|捋一捋|梳理|总结).{0,10}(?:这[一]?局|整局|剧情|故事|对话|全程)|(?:这[一]?局|整局|剧情|故事|全程).{0,10}(?:回顾|复盘|梳理|总结|捋)/.test(query);
     const recall=quoted||recap||/记得|还记|上次|上回|刚才|之前|来着|上一句|前面/.test(query);
     const correction=/不对|说错|我是说|我说的是|纠正|改成/.test(query);
@@ -967,7 +772,7 @@ window.stageAct=(()=>{
   }
   function attend(name,m){
     const now=performance.now();
-    if(name==="idle"&&["speak","wait","guide","react"].includes(beatName)&&now-entered>320){
+    if(name==="idle"&&["speak","wait","guide"].includes(beatName)&&now-entered>320){
       interrupted=now;
       move(touch,{transform:["none","translateY(.9%) rotate(-1.6deg)","rotate(.42deg)","none"]},365);
     }
@@ -993,7 +798,7 @@ window.stageAct=(()=>{
         else move(touch,{rotate:["0","1.5deg","0"]},1380);
       });
     }
-    if(name==="wait"||name==="react"||name==="guide")waitForReply(name,m);
+    if(name==="wait"||name==="guide")waitForReply(name,m);
     if(name==="check"){
       move(touch,{translate:["0","0 .96%","0"]},580);
       pop("memo",100,1180);
@@ -1016,7 +821,7 @@ window.stageAct=(()=>{
     if(["idle","rest","miss","draft","swap"].includes(name))standby();
   }
   function beat(name,m={}){
-    if(name==="idle"||name==="wait"||name==="react"||m.auto)waitAccent=null;
+    if(name==="idle"||name==="wait"||m.auto)waitAccent=null;
     firstWord=name==="listen";heardMood="";
     let pose=-1;
     const landing=name==="rest"&&take, still=landing?.still;
@@ -1024,19 +829,17 @@ window.stageAct=(()=>{
     // interruption or an automatic line must not renew this short hold.
     if(name==="rest"||m.auto)
       careUntil=landing?.final==="关心"&&!lingering&&listeningFace(question)==="关心"?performance.now()+4800:0;
-    if(name==="rest"&&!landing?.startled&&m.line&&!m.reading&&!m.cue&&!m.used&&!m.via&&!reduced.matches&&portrait.dataset.skin==="base"){
+    if(name==="rest"&&landing?.level>1&&!landing.startled&&m.line&&!m.reading&&!m.used&&!m.via&&!reduced.matches&&portrait.dataset.skin==="base"){
       pose=ending(m.line,question,landing?.final||portrait.dataset.pose);
       if(take?.cue?.i===pose&&Number.isFinite(take.cue.end))pose=-1;
     }
     cancel(pose!==-1&&portrait.dataset.gesture===String(pose));
-    if(name==="wait"||name==="react"||name==="guide"){
-      // Clear the viewer's fallback think() timer before it can replace a
-      // comforting expression. Only the active turn owns the thought cloud.
+    if(name==="wait"||name==="guide"){
       endThought();
       touch.setAttribute("aria-busy","true");
     }
-    if(name==="idle"||name==="wait"||m.cue||m.auto){question="";lingering=false}
-    if(name==="react"){
+    if(name==="idle"||name==="wait"||m.auto){question="";lingering=false}
+    if(name==="wait"&&m.question){
       question=playerAside(m.question);
       lingering=performance.now()<careUntil&&/^(?:唉+|哎+|呜+|嗯+|好吧|唔+)[…。]*$/.test(question);
       careUntil=0;
@@ -1133,21 +936,19 @@ window.stageAct=(()=>{
     if(wake)tick();
     if(portrait.dataset.mouth!==shape)portrait.dataset.mouth=shape;
   }
-  function inflect(events,pose,t,span,id=0){
-    const length=pose==="开心"?540:pose==="关心"?1050:pose==="倾听"?480:680;
-    if(span>=320)events.push([t,()=>{
+  function inflect(events,pose,t,span,id,level){
+    if(span<290)return;
+    events.push([t,()=>{
       if(portrait.hasAttribute("data-gesture"))return;
-      if(!id||take.live&&!take.voiced||portrait.dataset.pose!==pose){
-        move(touch,{transform:gesture[pose]},Math.min(length,span));
-        return;
-      }
-      const [,duration,...frames]=actions[id];
-      const a=move(touch,{transform:["none",...frames,"none"]},Math.min(duration,span));
-      if(a){
+      const now=performance.now();
+      if((take.live&&!take.voiced)||portrait.dataset.pose!==pose||
+         now-lastAction[0]<2400||now-lastAction[id]<18000)id=0;
+      const {duration,transform}=performanceScore.motion(pose,id,level);
+      const a=move(touch,{transform},Math.min(duration,span));
+      if(id&&a){
         a.id="cue-"+id;
-        // A cancelled setup never consumes the cooldown. Slot zero tracks
-        // all actions, while the seven individual clocks stay bounded.
-        lastAction[0]=lastAction[id]=performance.now();
+        // Only a motion the player actually saw consumes its cooldown.
+        lastAction[0]=lastAction[id]=now;
       }
     }]);
   }
@@ -1161,33 +962,31 @@ window.stageAct=(()=>{
   function play(m){
     const {line,used,live=false,reading}=m;
     const track=m.track||Array.from(line,c=>/[。？！…]/.test(c)?"000":/[，、]/.test(c)?"00":"11").join("");
-    const {head,final,cut,mid}=plan(m);
+    const score=plan(m);
+    const {head,final,level,cut,lead}=score;
     const at=speechTimes({...m,track});
     const shapes=live?"":audio.native&&m.live===false?silentShapes(track):mouthShapes(track);
-    const onset=at(0), startled=head==="惊讶"||final==="惊讶";
-    const turn=cut?Math.max(at(cut),onset+(head==="惊讶"?490:0)):onset;
-    const canAct=!reading&&!m.cue&&!used&&!m.via;
+    const parts=performanceScore.phrases(score,at);
+    const onset=parts[0].t, turns=parts.slice(1).map(p=>p.t);
+    const surprise=parts.find(p=>p.pose==="惊讶"), startled=!!surprise;
+    const canAct=level>1&&!reading&&!used&&!m.via;
     const name=canAct&&!m.auto&&final!=="关心"&&sharedName(question,line);
     if(name?.id==="glimmer")name.at=cut;
-    const effect=reading||m.via||startled?null:name||detail(line,final,used,cut);
-    const lead=cut&&head==="惊讶";
-    const action=canAct&&effect?.id!=="whiteFlag"&&requestAction(m,lead?head:final);
-    const cue=canAct&&!action&&!startled&&portrait.dataset.skin==="base"?interjection(line,final,at):null;
-    const events=[],turns=[],waitVoice=live&&audio.native;
-    if(startled&&canAct)events.push([head==="惊讶"?onset:turn,()=>accent({id:"startle"})]);
+    const effect=canAct&&!startled&&(name||detail(line,final,used,cut)||
+      (level===3&&{id:performanceScore.accent(final),at:cut}));
+    const action=canAct&&effect?.id!=="whiteFlag"?score.action:0;
+    const cue=canAct&&!score.hinted&&!action&&!startled&&portrait.dataset.skin==="base"?interjection(line,final,at):null;
+    const events=[],waitVoice=live&&audio.native;
+    if(startled&&canAct)events.push([surprise.t,()=>accent({id:"startle"})]);
     if(waitVoice&&portrait.dataset.pose!==head)events.push([0,()=>acting.start(line,head)]);
-    if(cut){
-      const t=mid&&at(mid.at);
-      if(mid&&!cue&&t-onset>=540&&turn-t>=680){
-        turns.push(t);
-        events.push([t-80,()=>acting.start(line,mid.pose)]);
-        inflect(events,mid.pose,t,turn-t-135);
-      }
-      turns.push(turn);
-      if(head!==final||turns.length>1)events.push([Math.max(0,turn-95),()=>acting.start(line,final)]);
-      if(!cue)inflect(events,head,onset,turns[0]-165,lead?action:0);
+    for(const [i,{pose,t}] of parts.entries()){
+      const last=i===parts.length-1;
+      if(i&&pose!==parts[i-1].pose)
+        events.push([Math.max(0,t-(score.hinted?0:85)),()=>acting.start(line,pose)]);
+      if(reading||effect?.id==="whiteFlag"||cue&&!last)continue;
+      const span=last?Math.max(340,at(line.length)-t):parts[i+1].t-t-110;
+      inflect(events,pose,t,span,(lead?i===0:last)?action:0,level);
     }
-    if(!reading&&effect?.id!=="whiteFlag")inflect(events,final,turn,Math.max(340,at(line.length)-turn),lead?0:action);
     if(cue){
       events.push([cue.start,()=>gesturePose(cue.i,true)]);
       if(Number.isFinite(cue.end))events.push([cue.end,hideGesture]);
@@ -1202,7 +1001,7 @@ window.stageAct=(()=>{
     // One visual accent per line. A cut-in gets the stage to itself, even
     // when a slow WebView catches up with multiple cues on the same tick.
     if(effect&&(!cue||at(effect.at)>cue.end+250))accentAt(effect);
-    const after=!action&&!startled&&!cut&&!cue&&!effect&&/.{2}[，,。！？…!?；;]+.{2}/u.test(line)
+    const after=canAct&&!action&&!startled&&!cut&&!cue&&!effect&&/.{2}[，,。！？…!?；;]+.{2}/u.test(line)
       ?(final==="倾听"?460:880):0;
     if(!live){
       if(after){
@@ -1215,7 +1014,7 @@ window.stageAct=(()=>{
     }
     events.sort((a,b)=>a[0]-b[0]);
     const still=canAct&&!startled&&prepareStill(line,final);
-    take={at,events,shapes,next:0,cue,still,live,turns,final,startled,pickup:after,start:performance.now(),played:-1,waitVoice,onset};
+    take={level,at,events,shapes,next:0,cue,still,live,turns,final,startled,pickup:after,start:performance.now(),played:-1,waitVoice,onset};
     if(reduced.matches)return;
     resetLids();
     if(!waitVoice&&portrait.dataset.pose!==head)acting.start(line,head);
@@ -1227,7 +1026,7 @@ window.stageAct=(()=>{
   // Replace a streaming estimate once the full PCM is available. Preserve the
   // active mouth and already played events. Move future cues with their word.
   function align(line,track,position){
-    if(!take?.live||audio.paused||position>=track.length*80||!track.includes("1"))return false;
+    if(!take?.live||audio.paused||position>=track.length*80||!/[123]/.test(track))return false;
     const at=speechTimes({line,track}), before=take.at;
     function remap(ms){
       let i=0;
@@ -1297,6 +1096,7 @@ window.stageAct=(()=>{
 })();
 
 function direct(beat,m={}){
+  if(beat==="react")beat="wait"; // Older preview pages send the question separately.
   el("stage").dataset.beat=beat;
   if(beat==="idle")window.reader?.cite();
   switch(beat){
@@ -1307,17 +1107,9 @@ function direct(beat,m={}){
     case "draft":
     case "swap":
     case "miss": endThought();acting.start("",beat==="miss"?"关心":"讲解");acting.finish();break;
-    case "wait": think(480,170000);break;
-    case "react": {
-      const text=playerAside(m.question);
-      const face=listeningFace(text);
-      if(face==="关心"||face==="开心"){
-        endThought();acting.start(text,face,true);
-        think(1500,170000);
-      }
+    case "guide":
+      if(el("here"))el("here").textContent=m.tool==="web_guide"?"对一下攻略…":"翻一下笔记…";
       break;
-    }
-    case "guide": think(0,170000);if(el("here"))el("here").textContent=m.tool==="web_guide"?"对一下攻略…":"翻一下笔记…";break;
     case "ready":
       endThought();acting.start(m.text,stageAct.plan(m).head);break;
     case "speak":

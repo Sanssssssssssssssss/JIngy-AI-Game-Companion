@@ -1,0 +1,110 @@
+// Use the same script as the stage, without a DOM, speech service or timers.
+const assert=require('node:assert/strict')
+const {test}=require('node:test')
+const fs=require('node:fs')
+const path=require('node:path')
+const vm=require('node:vm')
+const context=vm.createContext({})
+vm.runInContext(fs.readFileSync(path.join(__dirname,'../duo/direction.js'),'utf8'),context)
+const {delivery,expression,listeningFace,outcome}=context
+const score=vm.runInContext(fs.readFileSync(path.join(__dirname,'../duo/score.js'),'utf8')+';performanceScore',context)
+
+for(const [face,lines] of Object.entries({
+  开心:['刚才输了，但这局赢了！','昨天输了，不过这局通关了！','我们赢了，对面输了！',
+    '我把对面打赢了！','赢了！你看到了吗？','我们赢了，对手没赢。'],
+  关心:['上一把赢了，这局没打过。','我看见对面赢了！','差一点就赢了。','我们输了，敌方赢了。'],
+  思考:['如果输了怎么办？','赢了吗？','万一翻车了呢？','我输了就学青蛙叫。','我押小猫，输了洗碗。']
+})){
+  for(const line of lines)test('听和说都辨明结果 · '+line,()=>{
+    assert.equal(expression(line),face)
+    assert.equal(listeningFace(line),face)
+    assert.equal(outcome(line),face==='开心'?'':face)
+    assert.equal(delivery(line,'开心').final,face)
+    if(face==='开心')assert.equal(delivery('好耶！','开心',line).final,'开心')
+  })
+}
+test('屏幕上的人和玩家分开，不把赌注当作已经输掉',()=>{
+  for(const text of ['画面里「输了」，谁说的？','他输了。','过不去的是他。','如果输了怎么办？'])
+    assert.equal(delivery('让我看看。','思考',text).final,'思考')
+  assert.equal(listeningFace('没过多久，钟响了。'),'倾听')
+})
+
+const phrases=[
+  ['倾听','我听见了'],['思考','我想想'],['讲解','原来是这样'],
+  ['吐槽','嘴还挺硬'],['关心','歇一会儿'],['开心','好耶'],['惊讶','诶']
+]
+for(const [head,lead] of phrases){
+  test(head+'开口的转折，允许说完一句再回到原表情',()=>{
+    for(const [next,end] of phrases){
+      if(next===head)continue
+      const prefix=lead+'，', middle=end+'。'
+      const beats=[{at:prefix.length,mood:next}]
+      const two=delivery(prefix+middle,head,'',false,{beats})
+      assert.equal(two.hinted,true)
+      assert.deepEqual([two.head,two.final,two.cut],[head,next,prefix.length])
+      beats.push({at:prefix.length+middle.length,mood:head})
+      const three=delivery(prefix+middle+lead+'。',head,'',false,{beats})
+      assert.deepEqual([three.head,three.mid?.pose,three.mid?.at,three.final,three.cut],
+        [head,next,prefix.length,head,prefix.length+middle.length])
+    }
+  })
+  test(head+'不能盖过玩家明确要求安静陪伴',()=>{
+    const beats=[{at:3,mood:head==='开心'?'吐槽':'开心'}]
+    for(const q of ['我又输了，别笑我。','我现在心情不好。','小鲸，陪我一会儿。']){
+      const plan=delivery('在呢，我陪你。',head,q,false,{beats})
+      assert.deepEqual([plan.head,plan.final,plan.cut],['关心','关心',0])
+    }
+  })
+}
+test('拒绝错位、重复、越界、引文内部和多余的转折，按本地语义完整重算',()=>{
+  const line='听见了，🐋说“等等，慢点”，继续吧。'
+  const at=line.indexOf('继续'),next={at,mood:'思考'}
+  assert.equal(delivery(line,'倾听','',false,{beats:[next]}).cut,at)
+  for(const beats of [[null],[{at,mood:'喜悦'}],[{at,mood:'倾听'}],[next,next],
+      [next,{at:1,mood:'关心'}],[next,next,next],...[0,at-1,at+1,at+.1,'3',5,line.indexOf('慢点'),line.length].map(i=>[{...next,at:i}])]){
+    assert.deepEqual(delivery(line,'倾听','',false,{beats}),delivery(line,'倾听'))
+  }
+})
+test('不把逗号当变脸命令，笑点和转折等到对应的字',()=>{
+  for(const [line,mood,head,anchor] of [
+    ['钥匙找着了……门呢？！','惊讶','倾听','门呢'],
+    ['这翅膀比船还宽。','吐槽','倾听','比船'],
+    ['刚才输了，但这局赢了！','开心','关心','但这局'],
+    ['等一下，钥匙找到了。怎么又锁了？','惊讶','思考','怎么']
+  ]){
+    const plan=delivery(line,mood)
+    assert.deepEqual([plan.head,plan.final,plan.cut],[head,mood,line.indexOf(anchor)])
+  }
+  const plan=delivery('你说呢，原来是这样，我们赢了！','开心')
+  assert.deepEqual([plan.head,plan.mid?.pose,plan.final],['倾听','讲解','开心'])
+  assert.equal(delivery('蓝色，绿色，红色。','讲解').cut,0)
+})
+
+test('安静请求限制强度和动作，模型恰好猜对情绪也一样',()=>{
+  for(const intensity of [1,2,3])for(const [mood,question] of [['倾听','先小声一点。'],['关心','请让我安静一会儿，我有点委屈。']]){
+    const plan=score.plan({text:'嗯。',mood,intensity,action:8},question)
+    assert.deepEqual([plan.head,plan.level,plan.action],[mood,1,0])
+  }
+  const warm=score.plan({text:'好呀。',mood:'关心',intensity:3,action:8},'陪陪我吧。')
+  assert.deepEqual([warm.level,warm.action],[2,8])
+})
+
+test('替换主语、物件、引号和错误标签时，表情跟着说话人和台词走',()=>{
+  for(const item of ['风铃','团子🐋','R-01'])for(const mood of ['讲解','思考','倾听','开心','关心','吐槽','惊讶']){
+    const question='广播里写着什么？'
+    assert.equal(delivery('上面写着「'+item+'」的编号。',mood,question).final,'讲解')
+    const line='啊？！'+item+'居然飞起来了！'
+    for(const pair of ['「」','“”','‘’','『』','""']){
+      const quote=pair[0]+'好难受'+pair[1]
+      assert.equal(delivery(line,mood,'刚才有人说了'+quote+'。').final,'惊讶')
+    }
+    assert.equal(delivery(line,mood,'我好难受。').final,'关心')
+  }
+})
+
+test('结尾的开心不改变提问后起头的思考，声音按首段走',()=>{
+  const text='让我想想，等叶子长出来，我来剪第一朵！'
+  const beats=[{mood:'倾听',at:text.indexOf('等')},{mood:'开心',at:text.indexOf('我来')}]
+  const plan=score.plan({text,mood:'思考',action:9,beats},'还记得我们说过什么吗？')
+  assert.deepEqual([plan.voice,plan.mid?.pose,plan.final,plan.action],['思考','倾听','开心',9])
+})

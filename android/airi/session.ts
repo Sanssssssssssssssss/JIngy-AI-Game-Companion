@@ -25,7 +25,8 @@ class Round {
   delivered = false
   committed = false
   sequence = 0
-  constructor(readonly id: number, readonly scope: string, readonly ambient: boolean, readonly limit: number) {}
+  constructor(readonly id: number, readonly scope: string, readonly ambient: boolean, readonly limit: number,
+              readonly timestamp: number) {}
   next() { return this.id + '/' + (++this.sequence) }
 }
 
@@ -56,6 +57,7 @@ const runtime = createChatOrchestratorRuntime({
   getActiveSessionId: () => active?.scope ?? '',
   getActiveProvider: () => 'android',
   getContextWindow: scope => current(scope)?.limit,
+  now: () => active?.timestamp ?? Date.now(),
   createId: () => active!.next(),
   llm: {
     async stream(_, __, conversation, options) {
@@ -72,6 +74,8 @@ const runtime = createChatOrchestratorRuntime({
 })
 
 function finish(id: number, line?: string) {
+  // UI cancellation can overtake a begin still queued on the main thread.
+  if (id > newest) newest = id
   const turn = pending
   if (!turn || turn.id !== id) return
   pending = undefined
@@ -84,12 +88,16 @@ function finish(id: number, line?: string) {
   turn.answer.resolve(line)
 }
 
-async function begin(id: number, pairs: Pair[], input: string, ambient: boolean, limit: number, scope = 'local') {
+async function begin(id: number, pairs: Pair[], input: string, ambient: boolean, limit: number, scope = 'local',
+                     closedThrough = 0, timestamp = Date.now()) {
   if (id <= newest) return false
   newest = id
+  // Native can retire a request while the WebView is paused. An observer
+  // without that confirmation still cannot preempt the player's live turn.
+  if (pending && pending.id <= closedThrough && closedThrough < id) finish(pending.id)
   if (pending && ambient && !pending.ambient) return false
   if (pending) finish(pending.id)
-  const turn = pending = new Round(id, scope, ambient, limit)
+  const turn = pending = new Round(id, scope, ambient, limit, timestamp)
   // A displayed line is already authoritative. Let its local receipt flush
   // before starting the next generation, even when both arrive in one JS tick.
   if (active?.delivered) await active.settled.promise

@@ -32,7 +32,7 @@ def prepare_assets(dest, voice=False):
     index = (UI / "index.html").read_text("utf-8")
     (dest / "index.html").write_text(index, "utf-8")
     (dest / "pocket.html").write_text(pocket(index, voice), "utf-8")
-    names = ("stage.css", "perform.css", "preview.css", "actor.js", "stage.js",
+    names = ("stage.css", "perform.css", "preview.css", "direction.js", "actor.js", "stage.js", "score.js",
              "reader.js", "perform.js", "preview.js")
     public = [UI / name for name in names]
     for folder in ("portraits", "collection"):

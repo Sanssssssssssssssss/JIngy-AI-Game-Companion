@@ -19,7 +19,6 @@ final class ReplyTransport {
     Runnable afterUpload;
     String pendingName="";
     volatile String projection="";
-    volatile int cue;
     static final int FRAME_LIMIT_MS=24000;
     private volatile long frameVersion=-1;
     void singleFrame(long version){frameVersion=version;}

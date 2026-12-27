@@ -53,6 +53,7 @@
     const [, ,line,mood]=scenes[index];
     const track=Array.from(line,c=>/[。？！…]/.test(c)?"000":/[，、]/.test(c)?"00":"11").join("");
     const message={line,mood,track,live:false};
+    message.score=stageAct.plan(message);
     direct("speak",message);
     reader.rewind();
     label("speak","停下");
@@ -75,8 +76,7 @@
       reader.layout("……");
       stageAct.daydream(false);
     }else{
-      direct("wait");
-      direct("react",{question});
+      direct("wait",{question});
       reader.layout(question);
     }
     label("question","看回答");

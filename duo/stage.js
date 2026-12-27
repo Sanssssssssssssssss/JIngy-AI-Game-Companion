@@ -30,18 +30,8 @@ el("touch").insertAdjacentHTML("beforeend",`<svg id="thought" aria-hidden="true"
  <path d="M23 43C8 35 13 17 29 18C31 5 51 2 60 11C71 2 88 11 87 22C104 27 98 46 87 46C81 57 66 57 59 51C45 60 28 55 23 43Z"/>
  <path class="glint" fill="#ffd877" d="M89 1Q90 11 100 12Q90 13 89 23Q88 13 78 12Q88 11 89 1Z"/>
  </g><g class="dots" fill="#41648b"><circle cx="39" cy="33" r="3.5"/><circle cx="55" cy="33" r="3.5"/><circle cx="71" cy="33" r="3.5"/></g></svg>`);
-let thoughtTimer;
 function endThought() {
-  clearTimeout(thoughtTimer);
   el("touch").removeAttribute("aria-busy");
-}
-function think(delay=420,timeout=8000) {
-  endThought();
-  thoughtTimer=setTimeout(()=>{
-    acting.start("","思考");
-    el("touch").setAttribute("aria-busy","true");
-    thoughtTimer=setTimeout(()=>{endThought();acting.finish()},timeout);
-  },delay);
 }
 function note(line,tag) {
   endThought();

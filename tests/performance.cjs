@@ -3,7 +3,7 @@ const fs=require('node:fs'),path=require('node:path'),{execFileSync}=require('no
 const {chromium}=require(process.env.PW || 'playwright')
 const {values:args}=require('node:util').parseArgs({options:{
   output:{type:'string'},assets:{type:'string'},turns:{type:'string'},screens:{type:'string'},
-  'replay-only':{type:'boolean'}
+  'replay-only':{type:'boolean'},'direction-only':{type:'boolean'}
 }})
 const root=path.join(__dirname,'..'),origin='https://appassets.androidplatform.net/assets/'
 const app=args.assets?null:execFileSync(process.env.PYTHON||'python',
@@ -224,20 +224,71 @@ group('blockedCue',[
   {line:'行，听你的。',question:'别笑，我认真呢。',mood:'吐槽',cue:4,voiceMood:'关心'},
   {line:'赢了吗？',mood:'开心',cue:6,voiceMood:'思考'},
   {line:'我赢了！',mood:'讲解',reading:true,cue:3,voiceMood:'讲解'},
-  ...[0,8,-1,1.5,'1',true,{},[1]].map(cue=>({line:'嗯，你接着说。',mood:'倾听',cue}))
+  ...[0,12,-1,1.5,'1',true,{},[1]].map(cue=>({line:'嗯，你接着说。',mood:'倾听',cue}))
 ].map(c=>({...c,action:0,ms:630})))
 group('actionRun',[
   {cue:1,action:1},{cue:1,action:0},{cue:2,action:0},
   {cue:1,action:0,delay:2000},{cue:2,action:2},{cue:1,action:1,reset:true}
 ].map(c=>({sequence:'same-run',skin:'base',line:directions[c.cue-1][1],mood:directions[c.cue-1][0],ms:540,...c})))
+
+// Paired takes use the same words, clothes and voice. Judge visible motion,
+// not the requested number. Sample every mood equally in the intensity sweep.
+const directionStart=fixtures.length
+const takesByMood=directions.map(([mood],i)=>({
+  mood,line:['我听着呢。','让我捋捋。','我懂了。','还装呢。','我陪你。','好耶！','它居然会飞！'][i],
+  cue:i+1,skin:['base','sakura','echo'][i%3],want:mood,ms:980,track:'1111111111111'
+}))
+group('intensity',takesByMood.flatMap(t=>[1,2,3].map(intensity=>({
+  ...t,intensity,action:intensity===1?0:t.cue
+}))))
+group('variation',[[8,1],[8,3],[8,5],[9,2],[9,4],[9,7],[10,4],[10,6],[11,2],[11,3],[11,7]]
+  .map(([cue,base])=>({...takesByMood[base-1],cue,action:cue,intensity:2})))
+group('restraint',[
+  {mood:'开心',line:'打过了！',cue:8},
+  {mood:'倾听',line:'听着呢。',cue:9},
+  {mood:'讲解',line:'这是最后一页。',cue:10},
+  {mood:'关心',line:'别着急。',cue:11},
+  {question:'我又输了，别笑我。',line:'没事，我陪着呢。',mood:'开心',cue:10,want:'关心',avoid:'开心'},
+  {question:'我现在心情不好。',line:'嗯，我陪你。',mood:'吐槽',cue:9,want:'关心',avoid:'吐槽'}
+].map(c=>({...c,intensity:3,action:0,ms:770})))
+// The three spoken bursts and pauses are authored independently of the text
+// clock. Anchor the face and the prop to the *audible* word, including when
+// the duration is not known until after playback has already started.
+const scenes=[
+  [['倾听','思考','惊讶'],['你说得没错，','这扇门一直都打不开，','钥匙居然在门背后！'],'startle'],
+  [['讲解','倾听','关心'],['这里可以先停下，','后面那段咱们慢慢来，','喝口水吧。'],'tea'],
+  [['思考','吐槽','开心'],['怎么又绕回来了，','这船长还在看倒着的地图，','总算出发啦！'],'windStep']
+].map(([faces,parts,want],i)=>{
+  const track=['11111111111100000111111111111111100001111111111110000',
+    '111111111111110000111111111111111111000000111111110000',
+    '1111111111111100000111111111111111111111111000011111111110000'][i]
+  const beats=faces.slice(1).map((mood,j)=>({mood,at:parts.slice(0,j+1).join('').length}))
+  return {faces,beats,mood:faces[0],line:parts.join(''),want,track,quiet:380,intensity:2,ms:track.length*80}
+})
+group('speechTurns',scenes)
+group('streamTurns',scenes.map(c=>({...c,stream:true})))
+group('quietTurns',scenes.map(c=>({...c,cue:0,intensity:1,action:0,want:''})))
+group('cutTurns',scenes.map((c,i)=>({...c,want:'',ms:[580,1810,4190][i],stream:true})))
+group('scrollTurns',[
+  ['昨晚看见守卫把铜钥匙塞进了信箱，','可今天他一直挡在门口让我们往后退，','钥匙居然挂在门背后的钩子上！'],
+  ['我跟着她念了一遍纸条上写的地址，','你刚才也陪着她在这条街上走了半天，','喝口水吧。'],
+  ['好像又回到了刚才路过的那座小渔村，','船长这一整路都拿着张倒过来的地图，','总算出发啦！']
+].map((parts,i)=>{
+  const track='1'.repeat(28)+'00000'+'1'.repeat(30)+'0000'+'1'.repeat([23,8,10][i])+'0000'
+  const beats=scenes[i].beats.map((b,j)=>({...b,at:parts.slice(0,j+1).join('').length}))
+  return {...scenes[i],line:parts.join(''),beats,track,ms:track.length*80}
+}))
+group('readTurns',scenes.map(c=>({...c,faces:null,want:'讲解',reading:true,cue:6,action:0,quiet:0})))
+group('stillTurns',scenes.map(c=>({...c,faces:null,want:'',reduce:true,cue:7,action:0,quiet:0})))
+if(args['direction-only'])fixtures.splice(0,directionStart)
 const sessions=new Map()
 const replays=args.turns?fs.readFileSync(args.turns,'utf8').trim().split(/\r?\n/).filter(Boolean).map((raw,i)=>{
-  const {line,question,mood,reading,via,track,auto,session,cue}=JSON.parse(raw)
+  const {line,question,mood,reading,via,track,auto,session,cue,beats,intensity}=JSON.parse(raw)
   if(!line||typeof line!=='string'||line==='安静'||(track&&!/^[0-3]+$/.test(track)))
     throw Error('Expected a spoken turn with optional 80 ms track on line '+(i+1))
   // Keep one playthrough on one page. Never pass game names to the page or log.
   if(session!=null&&!sessions.has(session))sessions.set(session,sessions.size)
-  return {id:'replay-'+(i+1),kind:'replay',question,line,mood,reading,via,track,auto,cue,
+  return {id:'replay-'+(i+1),kind:'replay',question,line,mood,reading,via,track,auto,cue,beats,intensity,
     sequence:sessions.get(session)}
 }):[]
 if(args['replay-only']&&!replays.length)throw Error('Supply spoken turns for --replay-only')
@@ -255,14 +306,32 @@ async function drive(c){
   const inventory=[...document.querySelectorAll('#touch .decal,#charm')]
   const bubbles=['pages','memory','swimmer','bearings','loot','dots','miniHug','miniJoy','miniPeek','miniAsk','miniNap']
     .map(id=>[({miniHug:'hug',miniJoy:'joy',miniPeek:'peek',miniAsk:'think',miniNap:'nap'})[id]||id,document.querySelector('#thought .'+id)])
-  const seen={},log=[],errors=[]
+  const seen={},log=[],errors=[],curve=[]
+  const measure=kind==='intensity'||kind==='variation'
+  const bursts=c.faces?[...c.track.matchAll(/[123]+/g)].map(({index,0:s},i)=>({
+    from:index*80,to:(index+s.length)*80,face:c.faces[i],offset:i?c.beats[i-1].at:0
+  })):[]
+  // The caption is laid out immediately. Check the row containing the
+  // current word against the scroll viewport, not just textContent.
+  function wordVisible(offset){
+    const cap=el('caption'),box=cap.getBoundingClientRect()
+    if(cap.textContent!==c.line)return false
+    for(const row of cap.children){
+      if(offset<row.textContent.length){
+        const r=row.getBoundingClientRect()
+        return r.top>=box.top-2&&r.bottom<=box.bottom+2
+      }
+      offset-=row.textContent.length
+    }
+    return false
+  }
   const now=()=>Math.round(performance.now()-start)
   const visible=node=>{
     if(!node||+getComputedStyle(node).opacity<.25||!node.checkVisibility({opacityProperty:true,visibilityProperty:true}))return false
     const box=node.getBoundingClientRect()
     return box.width>1&&box.height>1&&box.right>0&&box.bottom>0&&box.left<innerWidth&&box.top<el('talk').getBoundingClientRect().top
   }
-  let state='',maxGap=0,last=0,voice,caption,capture,charm
+  let state='',maxGap=0,last=0,voice,caption,capture,charm,scrolled=false
   const start=performance.now()
   function sample(){
     const ms=now(),props=inventory.filter(visible).map(n=>n.id)
@@ -279,11 +348,37 @@ async function drive(c){
     if(voice!=null&&c.avoidDuringSpeech&&props.includes(c.avoidDuringSpeech))errors.push('duplicated wait cue')
     if(props.length>1)errors.push('stacked '+props.join('+'))
     if(kind==='glance'&&el('caption').textContent!==caption)errors.push('changed caption')
-    if(voice!=null&&['reading','guide','reduce'].includes(kind)&&(props.length||visible(el('gesture'))))errors.push('unwanted '+[...props,body])
+    if(voice!=null&&(c.reading||c.reduce||['guide','reduce'].includes(kind))&&(props.length||visible(el('gesture'))))errors.push('unwanted '+[...props,body])
+    if(stage.dataset.beat==='speak'){
+      if(c.intensity===1&&(props.length||visible(el('gesture'))))errors.push('loud accent on quiet line')
+      if(kind==='readTurns'&&body!=='讲解')errors.push('acted quoted line')
+      if(c.faces&&voice==null&&(props.length||action||mouth!=='0'))errors.push('performed before voice')
+      if(voice!=null&&measure&&visible(portrait)){
+        // Screen displacement of the face centre, normalized to a 480px screen.
+        const node=el('touch'),css=getComputedStyle(node),m=new DOMMatrixReadOnly(css.transform)
+        const [ox,oy]=css.transformOrigin.split(' ').map(parseFloat)
+        const x=node.offsetWidth*.5-ox,y=node.offsetHeight*.32-oy
+        const pos=m.transformPoint({x,y})
+        curve.push([ms-voice,...[pos.x-x,pos.y-y].map(n=>Math.round(n*4800/innerWidth)/10)])
+      }
+      if(voice!=null&&bursts.length){
+        const t=ms-voice,open=visible(portrait.querySelector('.lip .vowel'))
+        if(el('caption').scrollTop>0)scrolled=true
+        for(const b of bursts){
+          if(body===b.face)b.acted??=t
+          if(t>=b.from&&t<b.to){
+            if(open)b.lips??=t
+            if(wordVisible(b.offset))b.caption??=t
+            if(t>=b.from+230&&t<b.to-150&&body!==b.face)errors.push('lost '+b.face)
+          }
+        }
+        if(!bursts.some(b=>t>=b.from-40&&t<=b.to+145)&&open)errors.push('mouth during pause')
+      }
+    }
     if(kind==='guard'&&(cues.includes('开心')||props.some(id=>['shower','fan','finMedal'].includes(id))))errors.push('false win')
-    if(kind==='reduce'&&(mouth!=='0'||cloud.length||el('touch').getAnimations().length))errors.push('motion')
+    if((kind==='reduce'||c.reduce)&&(mouth!=='0'||cloud.length||el('touch').getAnimations().length))errors.push('motion')
     if(kind==='idle'&&mouth!=='0')errors.push('idle mouth')
-    if(kind==='cancel'&&stage.dataset.beat==='idle'&&(mouth!=='0'||props.length||cloud.length))errors.push('stale')
+    if((kind==='cancel'||kind==='cutTurns')&&stage.dataset.beat==='idle'&&(mouth!=='0'||props.length||cloud.length))errors.push('stale')
     if(mouth!=='0')cues.push('voiced')
     if(takes.get(portrait)?.step>0)cues.push('blink')
     for(const key of cues)seen[key]??=ms
@@ -318,7 +413,7 @@ async function drive(c){
     if(!c.line)await observe(c.ms||620)
     else{
       if(c.via)packet('guideReply',{line:c.line,found:true,via:'example.org'})
-      else packet('reply',{line:c.line,mood:c.mood,reading:c.reading,cue:c.cue})
+      else packet('reply',{line:c.line,mood:c.mood,reading:c.reading,cue:c.cue,beats:c.beats,intensity:c.intensity})
       if(!speaking)throw Error('reply not accepted '+c.id)
       if(c.voiceMood&&window.spokenMood!==c.voiceMood)errors.push('voice '+window.spokenMood)
       const track=c.track||(c.reveal?'01332223222332100002333222200000':
@@ -334,19 +429,22 @@ async function drive(c){
       let prev=-1,aligned=false
       while(performance.now()-frameStart<duration){
         const i=Math.floor((performance.now()-frameStart)/80)
-        if(kind==='streamTiming'&&!aligned&&i>=5){
+        if((kind==='streamTiming'||c.stream&&c.faces)&&!aligned&&i>=5){
           packet('cadence',{text:Math.round(performance.now()-frameStart)+'|'+track})
           aligned=true
         }
         const shape=track[i]||'0'
         if(shape!==prev)packet('mouth',{shape})
         prev=shape
-        sample();await wait(32)
+        sample();await wait(measure?14:32)
       }
-      if(kind==='cancel'){
+      if(kind==='cancel'||kind==='cutTurns'){
         const old=rid
-        interrupt();packet('mouth',{rid:old,shape:'3'});packet('end',{rid:old})
-        await observe(780)
+        interrupt()
+        if(kind==='cutTurns')packet('cadence',{rid:old,text:'400|'+track})
+        packet('mouth',{rid:old,shape:'3'});packet('end',{rid:old})
+        await observe(kind==='cutTurns'?track.length*80-duration+150:780)
+        if(kind==='cutTurns'&&(stage.dataset.beat!=='idle'||portrait.dataset.pose!=='倾听'||speaking))errors.push('resumed after cut')
       }else{
         packet('end');await observe(kind==='rest'||kind==='replay'?400:100)
         if(stageAct.speaking||portrait.dataset.mouth!=='0')errors.push('failed to close')
@@ -371,9 +469,42 @@ async function drive(c){
   const acted=Object.keys(seen).filter(key=>key.startsWith('cue-'))
   if(c.action!=null&&acted.join(' ')!==(c.action?'cue-'+c.action:''))errors.push('wrong action '+acted)
   if(c.reveal&&c.action&&Math.abs(seen['cue-'+c.action]-voice-c.reveal)>230)errors.push('action off beat')
-  if(c.line&&kind!=='reduce'&&seen.voiced===undefined)errors.push('silent mouth')
+  for(const b of bursts){
+    if(b.from+230>=c.ms)continue
+    if(b.acted==null||Math.abs(b.acted-b.from)>230)errors.push('mistimed face '+b.face)
+    if(b.lips==null||b.lips-b.from>145)errors.push('mistimed lips '+b.face)
+    if(b.caption==null||b.caption-b.from>230)errors.push('late caption '+b.face)
+  }
+  if(bursts.length&&c.want&&Math.abs(seen[c.want]-voice-bursts.at(-1).from)>230)errors.push('mistimed prop')
+  if(kind==='scrollTurns'&&!scrolled)errors.push('never advanced subtitle')
+  if(c.line&&kind!=='reduce'&&!c.reduce&&seen.voiced===undefined)errors.push('silent mouth')
   if(kind==='idle'&&!(seen[c.watch?'peek':'nap']>=0))errors.push('idle stalled')
-  return {id:c.id,kind,sequence:c.sequence,charm,skin:portrait.dataset.skin,width:innerWidth,ms:now(),voice,maxGap,seen,log,errors:[...new Set(errors)]}
+  const movement=measure?{curve,peak:Math.max(0,...curve.map(([,x,y])=>Math.hypot(x,y))),
+    mood:c.mood,intensity:c.intensity,cue:c.cue}:{}
+  return {id:c.id,kind,sequence:c.sequence,charm,skin:portrait.dataset.skin,width:innerWidth,ms:now(),
+    voice,maxGap,seen,log,...movement,bursts:c.faces?bursts:undefined,errors:[...new Set(errors)]}
+}
+
+// Compare what moved in the two performances. Renaming an Animation or
+// swapping a prop without moving the character cannot pass this comparison.
+function compareTakes(results){
+  const normal=results.filter(r=>r.kind==='intensity'&&r.intensity===2)
+  for(const ref of normal){
+    const others=results.filter(r=>r!==ref&&r.mood===ref.mood)
+    for(const row of others){
+      if(row.kind==='variation'){
+        // Use the nearest sample on the other trajectory. Allow one frame
+        // of jitter, and require more than a subpixel change of direction.
+        const distance=row.curve.map(([t,x,y])=>{
+          const near=ref.curve.filter(([ms])=>Math.abs(ms-t)<=45)
+          return near.length?Math.min(...near.map(([,u,v])=>Math.hypot(x-u,y-v))):0
+        })
+        row.difference=Math.max(0,...distance)
+        if(row.difference<1)row.errors.push('same visible motion as cue '+ref.cue)
+      }else if(row.intensity===1&&row.peak>=ref.peak*.9)row.errors.push('quiet motion not softer')
+      else if(row.intensity===3&&row.peak<=ref.peak*1.1)row.errors.push('strong motion not clearer')
+    }
+  }
 }
 
 async function pageFor(browser,skin,width,errors){
@@ -423,16 +554,20 @@ async function run(){
     await Promise.all(pages.map(async(page,i)=>{
       if(args.screens)await page.exposeFunction('snapshot',async id=>{await page.screenshot({path:path.join(args.screens,id+'.png')})})
       for(const c of lanes[i]){
-        if(args.screens)c.snapshot=({'company-1':385,'wait-1':3200,'wait-3':610,'cheer-1':330,'guide-1':1030,'rest-2':1480,'timing-1':1860,'nickname-1':730,'stuck-1':540,'comparison-1':960,
+        if(args.screens)c.snapshot=({'scrollTurns-1':6180,'scrollTurns-2':6130,'scrollTurns-3':6180,
+          'speechTurns-1':3660,'speechTurns-2':4070,'speechTurns-3':4420,
+          'streamTurns-1':2150,'streamTurns-2':2400,'streamTurns-3':2600,'quietTurns-1':3680,
+          'company-1':385,'wait-1':3200,'wait-3':610,'cheer-1':330,'guide-1':1030,'rest-2':1480,'timing-1':1860,'nickname-1':730,'stuck-1':540,'comparison-1':960,
           'recall-1':780,'timeline-1':1370,'change-3':1470,'clash-2':1050,'crossroads-2':1220,'dizzy-1':1500})[c.id]
-        if(c.kind==='reduce')await motion(page,'reduce')
+        if(c.kind==='reduce'||c.reduce)await motion(page,'reduce')
         const result=await page.evaluate(drive,c)
-        if(c.kind==='reduce')await motion(page,'no-preference')
-        if(result.errors.length)console.error(result.id,result.errors,result.seen)
+        if(c.kind==='reduce'||c.reduce)await motion(page,'no-preference')
         results.push(result)
       }
     }))
     results.sort((a,b)=>a.id.localeCompare(b.id,'en',{numeric:true}))
+    compareTakes(results)
+    for(const result of results)if(result.errors.length)console.error(result.id,result.errors,result.seen)
     function count(rows){
       const counts={}
       for(const row of rows)for(const key in row.seen)counts[key]=(counts[key]||0)+1

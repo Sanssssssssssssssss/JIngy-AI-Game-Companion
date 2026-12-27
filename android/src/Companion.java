@@ -236,7 +236,11 @@ public final class Companion {
                 host.getSharedPreferences("review",0).getInt("auto",1)!=0);
         pins.execute(log::load);
         book=new WhaleBook(activity);
-        session=new AiriSession(code->main.post(()->host.js(code)));
+        session=new AiriSession(code->{
+            // Pause hides the WebView before the next posted task can run.
+            if(android.os.Looper.myLooper()==main.getLooper())host.js(code);
+            else main.post(()->host.js(code));
+        });
         mind=new PocketAgent(activity,session);
         speech=new Speech(this,activity);
         main.postDelayed(watchTick,900);
@@ -288,20 +292,19 @@ public final class Companion {
     // Only delivered subtitles count as something the companion actually said.
     private void result(String value){result(value,null);}
     private void result(String value,Runnable shown){result(value,shown,false);}
-    private void result(String value,Runnable shown,boolean reading){result(value,shown,reading,0);}
-    private void result(String value,Runnable shown,boolean reading,int cue){
-        if(trace!=null)trace.cue=cue;
+    private void result(String value,Runnable shown,boolean reading){result(value,shown,reading,Performance.AUTO);}
+    private void result(String value,Runnable shown,boolean reading,Performance act){
         endAck();
         int split=value.indexOf('|');
         if(split<0){send("error","这次没收到回话。");return;}
         TurnLog.Row offered=row;
-        if(offered!=null){offered.reply(value.substring(split+1),value.substring(0,split));offered.mark("待显示");}
+        if(offered!=null){offered.reply(value.substring(split+1),value.substring(0,split),act);offered.mark("待显示");}
         onDisplay=()->{
             if(offered!=null)offered.mark("已显示");
             if(shown!=null)shown.run();
             if(offered!=null)offered.folded(mind.folds());
         };
-        host.js("window.whaleReceive?.({rid:"+client+",ticket:"+(++receipt)+",type:'reply',cue:"+cue+",reading:"+reading+",mood:"+JSONObject.quote(value.substring(0,split))
+        host.js("window.whaleReceive?.({rid:"+client+",ticket:"+(++receipt)+",type:'reply',cue:"+act.cue+",intensity:"+act.intensity+",beats:"+act.beats+",reading:"+reading+",mood:"+JSONObject.quote(value.substring(0,split))
             +",line:"+JSONObject.quote(value.substring(split+1))+"})");
     }
     // A visible subtitle, or completed audio behind a dialog, confirms a line.
@@ -610,7 +613,9 @@ public final class Companion {
                     post(id,()->{
                         answering=false;trace=null;
                         if(version!=Recorder.revision(host)){send("error","游戏窗口换了。");return;}
-                        event.source(back==null&&cached==null?"未找到上页":"本机原文");
+                        boolean hasText=cached!=null||back!=null;
+                        event.source(hasText?"本机原文":"未找到上页");
+                        if(hasText)net.projection="字幕直读";
                         if(cached!=null){
                             spoken=sample;
                             lastTiming="这句 · 本机 "+net.elapsed()+"ms";
@@ -731,7 +736,7 @@ public final class Companion {
                                 mind.remember(title,query,line,paired?"":turnResult.seen);event.remembered();
                             }
                             metric("context_"+mind.folds()+"_"+turnResult.seen.length(),elapsed,jpg!=null,false);
-                        },reading,turnResult.cue);
+                        },reading,turnResult.performance);
                     }
                     else {
                         metric("seen_"+turnResult.seen.length(),elapsed,true,false);
@@ -760,7 +765,7 @@ public final class Companion {
                                     if(!watching||Recorder.revision(host)!=version)return;
                                     spoken=sample;lastComment=SystemClock.elapsedRealtime();
                                     mind.remember(title,null,line,turnResult.seen);event.remembered();
-                                },false,turnResult.cue);
+                                },false,turnResult.performance);
                             }
                         });
                     }

@@ -12,7 +12,7 @@ sys.path.insert(0,str(scripts))
 from journey import analyze, mobile, desktop, campaigns
 
 
-def export(entries,usage=None,answers=None,extra=None,archive=None):
+def export(entries,usage=None,answers=None,extra=None,archive=None,lines=None):
     stream=BytesIO()
     with ZipFile(stream,"w") as outer:
         for i,(state,route,game,shown,audio,frames) in enumerate(entries):
@@ -28,9 +28,11 @@ def export(entries,usage=None,answers=None,extra=None,archive=None):
                 if usage is not None:
                     meta["usage"]=usage[i]
                 turn={"game":game}
+                if lines:
+                    turn.update(answer=lines[i],mood="倾听")
                 if answers:
                     meta["hasAnswer"]=True
-                    turn.update(answer="原话",mood="惊讶")
+                    turn.update(answer="诶，天亮了。",mood="惊讶") if extra else turn.update(answer="原话")
                     child.writestr("answer.json",json.dumps({"content":answers[i],"finish_reason":"stop"}))
                 child.writestr("meta.json",json.dumps(meta))
                 child.writestr("turn.json",json.dumps(turn))
@@ -51,18 +53,35 @@ with TemporaryDirectory() as folder:
     archive=Path(folder)/"turns.zip"
     heard=Path(folder)/"heard.jsonl"
     report=export([turn,turn,("已取消","对话","A",-1,-1,""),turn,turn,turn],answers=["{}"]*6,
-                  extra=[dict(projection="AIRI",requestedCue=7,retriedEmpty=True),
+                  extra=[dict(projection="AIRI",requestedCue=11,retriedEmpty=True,intensity=3,beats=[dict(at=2,mood="开心",extra="EXTRA_MARKER")]),
                          dict(projection="字幕直读",requestedCue=0),dict(projection="超时",requestedCue=4),
-                         dict(projection="EXTRA_MARKER",requestedCue=True),dict(requestedCue=8),{}],archive=archive)
+                         dict(projection="EXTRA_MARKER",requestedCue=True),dict(requestedCue=12,intensity=True,beats=[dict(at=True,mood="EXTRA_MARKER")]),{}],archive=archive)
     audit=report["traceAudit"]["manual"]
-    assert audit["requestedCue"]=={7:1,0:1} and audit["retriedEmpty"]==1
+    assert audit["requestedCue"]=={11:1,0:1} and audit["retriedEmpty"]==1
     assert audit["projection"]=={"AIRI":1,"字幕直读":1}
     subprocess.run([sys.executable,"-B",str(scripts/"journey.py"),str(archive),"--replay",str(heard)],
                    check=True,stdout=subprocess.DEVNULL)
     events=[json.loads(line) for line in heard.read_text("utf8").splitlines()]
-    assert [r.get("cue") for r in events]==[7,None,None,None,None]
+    assert [r.get("cue") for r in events]==[11,None,None,None,None]
+    assert events[0]["beats"]==[dict(at=2,mood="开心")] and events[0]["intensity"]==3
+    assert all("intensity" not in r and "beats" not in r for r in events[1:])
     assert [r.get("reading",False) for r in events]==[False,True,False,False,False]
 print("PASS delivered cue and direct reading survive export, cancelled and invalid gestures do not")
+with TemporaryDirectory() as folder:
+    archive=Path(folder)/"local.zip"
+    heard=Path(folder)/"local.jsonl"
+    routes=["本机原文","本机原文","未找到上页","本机说话人","本机原文"]
+    lines=["这一句。","上一句。","上一句我没赶上。","小航。","打断的原文。"]
+    report=export([("已显示字幕" if i<4 else "已取消",route,"A",60 if i<4 else -1,-1,"") for i,route in enumerate(routes)],
+                  extra=[dict(sent=-1,projection=p) for p in ("字幕直读","","","","字幕直读")],
+                  archive=archive,lines=lines)
+    assert report["requests"]==0
+    subprocess.run([sys.executable,"-B",str(scripts/"journey.py"),str(archive),"--replay",str(heard)],
+                   check=True,stdout=subprocess.DEVNULL)
+    events=[json.loads(line) for line in heard.read_text("utf8").splitlines()]
+    assert [r["line"] for r in events]==lines[:4]
+    assert [r.get("reading",False) for r in events]==[True,True,False,False]
+print("PASS local current and legacy previous captions replay as readings only after delivery")
 for invalid in [False,-1,"500",1.25,2**31,None]:
     report=export([turn]*3,[
         {"prompt_tokens":262144,"completion_tokens":0,"total_tokens":262144,"extra":"EXTRA_MARKER"},
