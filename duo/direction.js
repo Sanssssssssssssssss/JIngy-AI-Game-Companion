@@ -123,12 +123,13 @@ function banter(query,line){
 // Let a player asking for quiet company keep the floor. A character on the
 // game screen being tired, or a player saying they are not tired, is different.
 function quietCompany(text){
+  if(/(?:别|不用|不要|不需要)陪|不想.{0,3}陪/.test(text))return false;
   if(/^(?:小鲸[，,]?\s*)?(?:能不能|能|可以|来|就|请|你|我想你|我想让你)?(?:陪陪我|陪着我|陪我一会儿?)(?:吧|嘛|吗|呀|好不好)?[，。？?！!…]*$/.test(text))return true;
   // Stuck but still solving it herself. Don't turn this into a guide cue.
   if(/^(?:我|这关)?(?:又|还|老是|一直)?(?:卡(?:在|住|这|那|了)|过不去|打不过)/.test(text)
      &&/(?:别|不用|不要|先不).{0,5}(?:提示|攻略|剧透|答案|告诉我)|我自己(?:试|推|想)/.test(text))return true;
   return /(?:陪陪?我|陪着我|咱俩|咱们)(?:安静地?)?(?:坐|待|呆|缓|靠|歇)(?:一?会|着|一下)|(?:^|[，。！？,!? ]|我)(?:今天|现在|玩得|打得)?(?:有一?点|挺|好|真的?)累(?:了|[啊呀，。！？,!? ]|$)/.test(text)
-    &&!/别陪|不用陪|不想.{0,3}陪|不累|不想歇|缓过来了/.test(text);
+    &&!/不累|不想歇|缓过来了/.test(text);
 }
 function spaceRequested(player){
   // A later request for help can qualify a refusal ("don't solve it, just tell me where to look").
@@ -356,7 +357,12 @@ function delivery(line,tag,question="",lingering=false,performanceHint){
   const beats=performanceHint?.beats;
   const requested=suggestedTurns(text,tag,beats,line);
   const guard=guardExpression(player,text,tag,text!==line,lingering);
-  if(guard)return {head:guard,final:guard,cut:0,restrained:true,quiet:spaceRequested(player)||boundary(player)};
+  if(guard){
+    // Refusing a solution while still trying allows quiet company. A request
+    // for silence or a limit on joking always takes priority over gestures.
+    const quiet=boundary(player)||spaceRequested(player)&&(wantsSpace.test(player)||!quietCompany(player));
+    return {head:guard,final:guard,cut:0,restrained:true,quiet};
+  }
   // A companion conceding a prediction can laugh at herself. Resolve an
   // actual setback or a request for comfort before using the playful beat.
   const ownGuess=tag==="吐槽"&&/猜|押|打赌|赌约|预测/.test(player)&&concession(text)&&

@@ -160,6 +160,34 @@ test('安静请求限制强度和动作，模型恰好猜对情绪也一样',()=
   assert.deepEqual([warm.level,warm.action],[2,8])
 })
 
+test('确认新名字可以做轻微回应，答错、猜测和普通记事不能借机庆祝',()=>{
+  const take=(question,line,intensity=3)=>score.plan({line,mood:'开心',cue:6,intensity},question)
+  for(const [kind,name] of [['队名','云雀'],['代号','枫叶'],['绰号','散步星']]){
+    const q=kind+'叫'+name+'，帮我记住。'
+    for(const line of ['嗯，'+name+'。','好，'+name+'。']){
+      const p=take(q,line)
+      assert.deepEqual([p.voice,p.level,p.action],['倾听',2,0])
+      assert.equal(take(q,line,1).level,1)
+    }
+    for(const line of ['好，小树。','嗯，应该是'+name+'。','好，不叫'+name+'。'])
+      assert.equal(take(q,line).level,1)
+  }
+  assert.equal(take('这次在船上集合，记下。','嗯，船上集合。').level,1)
+})
+
+test('卡关时拒绝攻略仍能获得陪伴，拒绝陪伴或要求安静时保留低强度',()=>{
+  for(const q of ['一直过不去，先别给提示。','这关过不去，不要告诉我解法。']){
+    const plan=(extra,intensity=3)=>score.plan({line:'我陪你。',mood:'倾听',cue:1,intensity},q+extra)
+    const p=plan('')
+    assert.deepEqual([p.voice,p.level,p.action],['关心',2,0])
+    assert.equal(plan('',1).level,1)
+    for(const extra of ['安静点。','别陪我。','别笑我。','让我一个人想。']){
+      const t=plan(extra)
+      assert.deepEqual([t.level,t.action],[1,0],q+extra)
+    }
+  }
+})
+
 test('替换主语、物件、引号和错误标签时，表情跟着说话人和台词走',()=>{
   for(const item of ['风铃','团子🐋','R-01'])for(const mood of ['讲解','思考','倾听','开心','关心','吐槽','惊讶']){
     const question='广播里写着什么？'

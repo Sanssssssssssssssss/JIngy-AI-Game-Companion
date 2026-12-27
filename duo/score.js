@@ -39,7 +39,10 @@ const performanceScore=(()=>{
     const line=m.text??m.line;
     const parts=delivery(line,m.expression||m.mood,question,lingering,m);
     const requested=m.intensity===1||m.intensity===3?m.intensity:2;
-    const gentle=m.mood===parts.final||m.mood==="倾听"&&parts.final==="关心";
+    // The player and companion agreed on a name. Keep a simple assent on
+    // the face and let the local prop mark it, without a celebratory action.
+    const named=parts.restrained&&parts.final==="倾听"&&m.mood==="开心"&&!!sharedName(question,line)?.item;
+    const gentle=m.mood===parts.final||m.mood==="倾听"&&parts.final==="关心"||named;
     const limit=parts.quiet||parts.restrained&&!gentle?1:parts.restrained?2:3;
     const lead=!!parts.cut&&(parts.hinted||parts.head==="惊讶");
     const voice=lead?parts.head:parts.final;
