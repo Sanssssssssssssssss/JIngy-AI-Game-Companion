@@ -280,7 +280,7 @@ public final class MainActivity extends Activity {
     void cancelMic(){micTicket++;}
     @Override protected void onResume(){
         super.onResume();visible=true;stage.onResume();immersive();
-        GameProjection.foreground(this,true);GameReader.resume();pocket.resumeDiagnostics();
+        GameProjection.foreground(this,true);GameReader.resume();pocket.resumeDiagnostics();pocket.resumeViewing();
         suggestPadLock();
         if(controls!=null)stage.post(()->{
             if(visible&&padTarget()==1&&!isFinishing())controls.attach();

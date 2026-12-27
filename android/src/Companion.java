@@ -442,6 +442,14 @@ public final class Companion {
             if(!host.active()||query==null||title==null)return;
             abort();
             guideSource=null;
+            // Refresh before binding the player's question. A seek can arrive between polling ticks.
+            if(party.on()){
+                syncSharing();
+                if(refreshVideo(true))return;
+                if(!party.on()||!party.current.title.equals(title)){
+                    send("error","播放内容变了，原话留着了。");return;
+                }
+            }
             // An already active reader can outlive this activity. Bind its first title
             // without tearing down the window or the quote selected after reopening.
             if(game.isEmpty())game=title;
@@ -455,10 +463,7 @@ public final class Companion {
                 send("quietMode","好，等你叫我。");
                 return;
             }
-            if(party.on()){
-                if(!party.current.title.equals(title)){send("error","片子换了，原话留着了。");return;}
-                videoTurn(query,false,retry);return;
-            }
+            if(party.on()){videoTurn(query,false,retry);return;}
             if(!watching && (retry&&retryVersion!=0 || PocketAgent.readAloud(query) || PocketAgent.readPrevious(query))){
                 finish("未开看屏");send("error","先点「看上屏」，我才能读这句。");return;
             }
@@ -823,6 +828,9 @@ public final class Companion {
     @JavascriptInterface public void playerSettings(){main.post(()->{
         if(host.active()&&!WatchListener.openSettings(host))send("hint","请在系统的通知使用权中找到小鲸。");
     });}
+    @JavascriptInterface public boolean validMovie(String link){
+        return link!=null&&!WatchSnapshot.fromLink(link).mediaId.isEmpty();
+    }
     @JavascriptInterface public void joinVideo(String mode,String link,long position,boolean audience){
         main.post(()->{
             if(!host.active()||link==null||link.length()>2048)return;
@@ -836,6 +844,29 @@ public final class Companion {
     @JavascriptInterface public void pauseVideoClock(){main.post(()->{
         if(host.active()&&party.on()){party.toggle();party.notifyPage();}
     });}
+    @JavascriptInterface public void alignVideo(String shelf,int position,boolean audience){
+        main.post(()->{
+            if(!host.active())return;
+            WatchMoment before=party.current;
+            if(party.align(shelf,position,audience))updateVideo(before,true,false);
+        });
+    }
+    @JavascriptInterface public void videoControl(String operation,int value){
+        main.post(()->{
+            if(!host.active()||!party.on()||operation==null)return;
+            WatchMoment before=party.current;
+            boolean jumped=false;
+            switch(operation){
+                case "shift": jumped=party.shift(value);break;
+                case "rate": party.speed(value);break;
+                case "public":
+                    if(answering&&value==0){boolean tell=manual;abort();if(tell)send("error","已停用弹幕，原话留着了。");}
+                    party.audience(value==1);break;
+                default:return;
+            }
+            updateVideo(before,jumped,false);
+        });
+    }
     private boolean matchingTitle;
     private long checkedTitle;
     private void checkReturnToGame(){
@@ -856,35 +887,47 @@ public final class Companion {
             });
         });
     }
-    private void followVideo(){
-        checkReturnToGame();
+    void resumeViewing(){
+        if(party.on())schedule(0);
+    }
+    // Manual questions may follow the new playhead, never a different work or source.
+    private boolean refreshVideo(boolean asking){
         WatchMoment before=party.current;
         boolean jumped=party.sample();
+        return updateVideo(before,jumped,asking);
+    }
+    private boolean updateVideo(WatchMoment before,boolean jumped,boolean asking){
         WatchMoment current=party.current;
-        if(current==null)return;
-        boolean changed=before!=null&&!before.key.equals(current.key);
+        if(current==null)return true;
+        boolean changed=party.sourceChanged()||before!=null&&(!before.key.equals(current.key)||!before.title.equals(current.title));
         if(changed||jumped){
             filmFrames=new WatchFrames();
             if(changed&&watching)endShare();
             if(changed||answering)abort();
-            host.js("window.whaleReceive?.({type:'mediaChange',seek:"+!changed+"})");
+            if(changed||!asking)host.js("window.whaleReceive?.({type:'mediaChange',seek:"+!changed+"})");
         }else if(answering&&!manual&&!current.playing)abort();
         if(!game.equals(current.title)){
             mind.reset();game=current.title;
         }
         party.notifyPage();
-        if(answering||waitingForPlayer||guideJob!=null)return;
+        return changed;
+    }
+    private void followVideo(){
+        checkReturnToGame();
+        refreshVideo(false);
+        WatchMoment current=party.current;
         long version=watching?GameProjection.version():-1;
-        boolean sample=filmFrames.ready(SystemClock.elapsedRealtime(),version)&&!sampling
-            &&current.playing&&current.position>=0;
-        if(!sample&&(!autoAllowed||party.cue(version>=0).isEmpty()))return;
+        boolean sample=filmFrames.ready(SystemClock.elapsedRealtime(),version)&&!sampling;
+        if(answering||waitingForPlayer||guideJob!=null||current==null)return;
+        final boolean collect=sample&&current.playing&&current.position>=0;
+        if(!collect&&(!autoAllowed||party.cue(version>=0).isEmpty()))return;
         host.sampleMode(false,automatic->{
             if(party.current!=current||answering||waitingForPlayer||guideJob!=null)return;
             String slot=automatic&&autoAllowed?party.cue(watching&&GameProjection.version()>=0):"";
             if(!slot.isEmpty()){
                 party.clock.take(SystemClock.elapsedRealtime(),slot);
                 videoTurn("",true,false);
-            }else if(sample&&!sampling&&watching&&version==GameProjection.version()){
+            }else if(collect&&!sampling&&watching&&version==GameProjection.version()){
                 sampleFilm(current,version);
             }
         });
@@ -926,7 +969,7 @@ public final class Companion {
         final TurnLog.Row event=row;
         ReplyTransport net=new ReplyTransport(aside,false,retry);
         trace=net;answering=true;manual=!aside;frameTurn=companyOnly=false;
-        event.attach(net,picture?"看屏":"对话");event.source("视频");event.mark("组织上下文");
+        event.attachVideo(net);event.mark("组织上下文");
         deadline=aside?5300:12000;
         main.removeCallbacks(watchdog);main.postDelayed(watchdog,deadline);
         if(!aside)send("waitLimit",Integer.toString(deadline));
@@ -944,6 +987,7 @@ public final class Companion {
                     ()->current(id)&&party.matches(clip,aside)&&(!aside||autoAllowed)
                         &&(jpg==null||GameProjection.version()==version),clip);
                 post(id,()->{
+                    if(refreshVideo(false)||!current(id))return;
                     answering=false;main.removeCallbacks(watchdog);
                     if(value==PocketAgent.SKIP||!party.accepts(clip,aside,start)||jpg!=null&&GameProjection.version()!=version){
                         finish("错过时机");if(!aside)send("error","这句没跟上，原话留着了。");return;
@@ -956,8 +1000,9 @@ public final class Companion {
                     },false,value.performance);
                     if(!aside){show.run();return;}
                     host.ambientDelivery(mode->{
-                        if(!current(id)||event!=row)return;
-                        if(!autoAllowed||waitingForPlayer||!party.accepts(clip,true,start)||mode==MainActivity.Delivery.BUSY){
+                        if(!current(id)||event!=row||refreshVideo(false)||!current(id))return;
+                        if(!autoAllowed||waitingForPlayer||!party.accepts(clip,true,start)||mode==MainActivity.Delivery.BUSY
+                                ||jpg!=null&&version!=GameProjection.version()){
                             finish("避免打扰");return;
                         }
                         if(mode==MainActivity.Delivery.REACT){

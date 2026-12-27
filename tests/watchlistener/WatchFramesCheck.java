@@ -25,6 +25,14 @@ public final class WatchFramesCheck {
         assert WatchFrames.previous(h,"前一句说什么",key(0),7,6400)==null;
         assert WatchFrames.previous(h,"她原来在这吗",key(740),8,6400)==null;
         assert WatchFrames.previous(h,"之前呢",key(740),7,18200)==null;
+        WatchFrames sequence=new WatchFrames();
+        sequence.ready(0,7);
+        sequence.retain(a,key(300),7,500);
+        sequence.retain(b,key(450),7,9000);
+        sequence.ready(12500,7);
+        assert sequence.snapshot().mark(a)==null&&sequence.snapshot().mark(b)!=null;
+        sequence.ready(21000,7);
+        assert sequence.snapshot()==PageHistory.EMPTY;
         assert frames.offer(key(300))&&!frames.offer(key(310));
         assert frames.ready(6500,8)&&frames.offer(key(300));
         assert WatchFrames.previous(frames.snapshot(),"刚才呢",key(740),7,6600)==null;

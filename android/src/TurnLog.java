@@ -18,6 +18,29 @@ final class TurnLog {
     private final File dir,rolling,journeys;
     private String journey="";
     private int ordinal;
+    // A video turn can keep the text and delivery timings, but not the captured pixels.
+    // Rebuild only the text pieces. An unfamiliar payload is never saved as a fallback.
+    private static byte[] withoutImages(byte[] packet){
+        try{
+            JSONObject root=new JSONObject(new String(packet,UTF_8));
+            JSONArray messages=root.getJSONArray("messages");
+            for(int i=0;i<messages.length();i++){
+                JSONObject m=messages.getJSONObject(i);
+                if(m.get("content") instanceof String)continue;
+                JSONArray parts=m.getJSONArray("content");
+                JSONArray text=new JSONArray();
+                for(int j=0;j<parts.length();j++){
+                    JSONObject part=parts.getJSONObject(j);
+                    if("text".equals(part.optString("type")))
+                        text.put(new JSONObject().put("type","text").put("text",part.getString("text")));
+                }
+                m.put("content",text);
+            }
+            String value=root.toString();
+            return value.contains("data:image/")||value.contains("image_url")?null:value.getBytes(UTF_8);
+        }catch(JSONException malformed){return null;}
+    }
+
     private volatile int archived;
     private int pending;
     static final String ARCHIVE="journeys";
@@ -201,21 +224,30 @@ final class TurnLog {
         void attach(ReplyTransport transport,String path){
             synchronized(TurnLog.this){net=transport;net.probe=this;route=path;}
         }
+        private boolean video;
+        void attachVideo(ReplyTransport transport){
+            synchronized(TurnLog.this){video=true;attach(transport,"视频");}
+        }
         void source(String path){synchronized(TurnLog.this){route=path;}}
         @Override public void prepared(byte[] bytes,int count,String model){
-            boolean keep;
+            boolean keep,strip;
             synchronized(TurnLog.this){
                 if(terminal)return;
                 frames=count;this.model=model;prepared=ms();stage="";
-                keep=capture&&armed();
+                keep=capture&&armed();strip=video&&count>0;
             }
             if(!keep)return;
             String skip=bytes.length>MAX_BODY?"too_large":SECRET.matcher(new String(bytes,UTF_8)).find()?"sensitive":"";
+            byte[] stored=bytes;
+            if(strip&&skip.isEmpty()){
+                stored=withoutImages(bytes);
+                skip="video_frames";
+            }
             synchronized(TurnLog.this){
                 if(!capture||!armed()||terminal)return;
                 omitted=skip;
                 if("sensitive".equals(skip)){erase();discard(id);return;}
-                if(skip.isEmpty())body=bytes; // immutable bytes passed to the transport, never HTTP headers
+                body=skip.isEmpty()||"video_frames".equals(skip)?stored:null;
             }
         }
         @Override public void answered(String raw){

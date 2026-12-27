@@ -33,5 +33,5 @@ failed = [line[5:] for line in r.stdout.splitlines() if line.startswith('FAIL ')
 stats = dict(passed=passed, failed=failed, simulated_turns=[96, 144, 192])
 (folder/'results.json').write_text(json.dumps(stats, indent=2, ensure_ascii=False), 'utf8')
 r.check_returncode()
-if len(set(passed)) != 30:
+if len(set(passed)) != 33:
     raise ValueError('Incomplete run')

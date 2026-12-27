@@ -60,9 +60,19 @@ public final class WatchSnapshotCheck {
             assert !s.active&&!s.playing&&s.title.isEmpty()&&s.url.isEmpty()&&s.positionMs==-1;
         }
     }
+    private static void source(){
+        Object session=new Object();
+        WatchSnapshot id=WatchSnapshot.fromLink(BV);
+        WatchSnapshot player=WatchSnapshot.player(HD,"白昼",id,true,12000,30000,1.5f,100,session);
+        assert player.sameSource(player.at(500));
+        assert player.sameSource(WatchSnapshot.player(HD,"黄昏",id,false,13000,30000,1,500,session));
+        assert !player.sameSource(WatchSnapshot.player(HD,"白昼",id,true,12000,30000,1,100,new Object()));
+        assert !player.sameSource(WatchSnapshot.player("tv.danmaku.bili","白昼",id,true,12000,30000,1,100,session));
+        assert !player.sameSource(WatchSnapshot.empty(false,false));
+    }
     public static void main(String[] args){
         if(!WatchSnapshotCheck.class.desiredAssertionStatus())throw new IllegalStateException("run with -ea");
-        links();timeline();metadata();
+        links();timeline();metadata();source();
         System.out.println("PASS canonical media, package isolation, rate, pause, resume, seek, missing clocks and end");
     }
 }

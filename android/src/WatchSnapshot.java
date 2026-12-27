@@ -11,9 +11,12 @@ final class WatchSnapshot {
     final long positionMs,durationMs;
     final float speed;
     private final long sampled;
+    // A local marker for the selected playback session. Never serialize the controller token.
+    private final Object origin;
 
     private WatchSnapshot(boolean granted,boolean connected,String pkg,String title,String id,int page,
-                          boolean playing,long position,long duration,float speed,long sampled){
+                          boolean playing,long position,long duration,float speed,long sampled,Object origin){
+        this.origin=origin;
         this.granted=granted;this.connected=connected;this.pkg=pkg;active=!pkg.isEmpty();
         this.title=title;mediaId=id;this.page=page;
         url=id.isEmpty()?"":"https://www.bilibili.com/"+(id.startsWith("ep")?"bangumi/play/":"video/")
@@ -21,7 +24,10 @@ final class WatchSnapshot {
         this.playing=playing;positionMs=position;durationMs=duration;this.speed=speed;this.sampled=sampled;
     }
     static WatchSnapshot empty(boolean granted,boolean connected){
-        return new WatchSnapshot(granted,connected,"","","",1,false,-1,-1,0,0);
+        return new WatchSnapshot(granted,connected,"","","",1,false,-1,-1,0,0,null);
+    }
+    boolean sameSource(WatchSnapshot other){
+        return origin==other.origin&&pkg.equals(other.pkg)&&granted==other.granted&&connected==other.connected;
     }
     static boolean accepts(String pkg){
         return "tv.danmaku.bili".equals(pkg)||"tv.danmaku.bilibilihd".equals(pkg)
@@ -47,25 +53,29 @@ final class WatchSnapshot {
             Matcher part=PART.matcher(m.group(5));
             if(part.find())page=Integer.parseInt(part.group(1));
         }
-        return new WatchSnapshot(false,false,"","",id,page,false,-1,-1,0,0);
+        return new WatchSnapshot(false,false,"","",id,page,false,-1,-1,0,0,null);
     }
 
     static WatchSnapshot player(String pkg,String title,WatchSnapshot key,boolean playing,long position,
                                 long duration,float speed,long sampled){
+        return player(pkg,title,key,playing,position,duration,speed,sampled,null);
+    }
+    static WatchSnapshot player(String pkg,String title,WatchSnapshot key,boolean playing,long position,
+                                long duration,float speed,long sampled,Object origin){
         if(!accepts(pkg))return empty(true,true);
         duration=duration>0?duration:-1;
         position=position<0?-1:duration<0?position:Math.min(position,duration);
         String name=title==null?"":title.replaceAll("[\\p{Cntrl}\\p{Cf}]"," ").trim();
-        if(name.length()>160)name=name.substring(0,Character.isHighSurrogate(name.charAt(159))?159:160);
+        // WatchMoment bounds the display title after deriving the full media identity.
         float rate=playing&&speed>0&&speed<=16?speed:0;
         return new WatchSnapshot(true,true,pkg,name,key.mediaId,key.page,playing&&rate>0,
-                position,duration,rate,sampled);
+                position,duration,rate,sampled,origin);
     }
     WatchSnapshot at(long now){
         if(!playing||positionMs<0||sampled<=0||now<sampled)return this;
         long position=(long)(positionMs+(now-sampled)*(double)speed);
         boolean ended=durationMs>0&&position>=durationMs;
         return new WatchSnapshot(true,true,pkg,title,mediaId,page,!ended,
-                ended?durationMs:position,durationMs,ended?0:speed,now);
+                ended?durationMs:position,durationMs,ended?0:speed,now,origin);
     }
 }

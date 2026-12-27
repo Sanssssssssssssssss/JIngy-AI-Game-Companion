@@ -8,6 +8,8 @@ python tests/watchlistener/run.py
 
 先将系统监听服务对照 Android SDK 编译。JVM 用可控的时钟、播放器会话和页面替身，运行真实的 WatchParty、WatchClock、WatchMoment 和本地记录读写。测试覆盖倍速、暂停、前后拖动、过时回复、分 P、跨作品回忆、敏感标题与时间过滤。全部为虚构数据，不开启社区请求。弹幕评论解析另见 [watchfeed](../watchfeed/run.py)。
 
+安装项目使用的 Playwright 和 Chromium 后运行 `node tests/watchlistener/stage.cjs`。在 480、640 和 960 像素宽的窗口中检查手动对时、倍速、弹幕开关、窗口共享确认、切回自动进度和未答完的问题。页面截图保存在 `WATCH_TEST_OUT` 指定目录，默认写入 `build/watch-test`。
+
 ## 真机检查
 
 1. 先关闭通知使用权。小鲸应能继续手动陪看。打开授权页后取消，仍然可以返回，不应自动申请录屏。

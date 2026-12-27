@@ -31,8 +31,11 @@ final class PageHistory {
     private PageHistory(Page latest,Page older){this.latest=latest;this.older=older;}
 
     PageHistory expire(long version,long now){
-        if(latest==null || !latest.valid(version,now))return EMPTY;
-        return older!=null && !older.valid(version,now)?new PageHistory(latest,null):this;
+        return expire(version,now,TTL);
+    }
+    PageHistory expire(long version,long now,long span){
+        if(latest==null || !latest.valid(version,now)||now-latest.at>=span)return EMPTY;
+        return older!=null && (!older.valid(version,now)||now-older.at>=span)?new PageHistory(latest,null):this;
     }
     Page previous(int[] key,long version,long now){
         if(latest==null || !latest.valid(version,now))return null;

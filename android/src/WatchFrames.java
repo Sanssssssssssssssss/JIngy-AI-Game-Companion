@@ -14,8 +14,8 @@ final class WatchFrames {
             window=version;due=0;last=offered=null;quiet=0;latest=-1;pages=PageHistory.EMPTY;
         }
         if(latest>=0){
-            pages=pages.expire(version,now);
-            if(now-latest>LIFE){last=null;quiet=0;latest=-1;pages=PageHistory.EMPTY;}
+            pages=pages.expire(version,now,LIFE);
+            if(now-latest>=LIFE){last=null;quiet=0;latest=-1;pages=PageHistory.EMPTY;}
         }
         return version>=0&&now>=due;
     }
@@ -48,6 +48,6 @@ final class WatchFrames {
         if(!usable(current)||question==null||!question.matches("(?s).*(?:刚|之前|方才|前一|上一|上句|上次|前后|开始|先前|原来|本来|为什|怎么|咋|为啥|变化|变了|不同|对比|比起|突然|又|还记得).*"))
             return null;
         PageHistory.Page first=saved.previous(current,version,now);
-        return first!=null&&now-first.at<=LIFE?first.image:null;
+        return first!=null&&now-first.at<LIFE?first.image:null;
     }
 }

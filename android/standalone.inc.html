@@ -10,7 +10,34 @@
 #sheet #viewing .row button{flex:1}
 #sheet #viewing button[aria-pressed=true]{background:#38557c;color:#fff}
 #sheet #viewing input:not([type=checkbox]){min-width:0;width:0;flex:3;padding:1.6cqw;border-radius:2cqw;font-size:max(16px,3cqw);border:1px solid #c9b59f}
-#sheet #viewing #movieTime{flex:1}
+#sheet #viewing #movieTime{flex:1.15;font-variant-numeric:tabular-nums}
+#sheet #viewing #toggleFilm{flex:1.4}
+#sheet #viewing #rateFilm{flex:.8;font-variant-numeric:tabular-nums}
+#sheet #viewing #filmClock{font-variant-numeric:tabular-nums}
+#sheet #viewing #filmHelp{color:#a83c32;font-weight:700}
+#sheet #viewing #currentHelp{color:#6a594d}
+#sheet #filmInfo{background:none;width:44px;height:44px;padding:0;display:grid;place-items:center}
+#sheet #filmInfo svg{fill:none;stroke:#394d6a;stroke-width:2;stroke-linecap:round;width:24px;height:24px}
+#sheet:has(#filmInfo:not([hidden])) #sTitle{flex:1;padding-left:44px;text-align:center}
+#sheet #viewing #filmNotice p{white-space:pre-line}
+@media(max-width:395px){
+ #sheet #viewing button{padding:0 .9cqw}
+ #sheet #viewing .row{gap:4px}
+ #sheet #viewing #filmTransport button{padding:0}
+ #sheet #viewing #movieTime{flex:1.6}
+}
+#sheet #viewing #filmNotice{font-size:max(16px,3.5cqw);line-height:1.65;color:#302944}
+#sheet #viewing #filmNotice p{margin:1.5cqw 0 3cqw}
+#sheet #viewing #filmChoice{cursor:pointer}
+#sheet #viewing #filmActions button{min-height:max(46px,9cqw)}
+#sheet #viewing #filmStart{margin-top:.25cqw}
+#sheet #viewing #filmStart .primary{flex:2}
+#sheet #viewing #filmActions .primary{flex:1.5}
+#sheet #viewing #filmTransport{font-variant-numeric:tabular-nums}
+#sheet #viewing #syncPlayer,#sheet #viewing #editFilm{background:#fff9ed;color:#384b6c;border:1px solid #c0ccdd;border-radius:2.6cqw;min-width:18cqw}
+#sheet #viewing #filmClock{margin:0}
+#sheet #viewing #filmTitle{font-size:max(16px,3.4cqw)}
+#sheet #viewing input:focus-visible{outline:2px solid #4b668c;outline-offset:1px}
 #sheet #viewing small{display:block;font-size:max(13px,2.55cqw);line-height:1.5;margin:.6cqw 0}
 .audience{display:flex;gap:1cqw;align-items:center;min-height:40px}
 #sheet #viewing .audience input{flex:none;min-height:0;padding:0;width:21px;height:21px;accent-color:#38557c}
@@ -262,6 +289,7 @@
    <button type="button" id="readPrevious" aria-label="念上一句"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14M19 5l-10 7 10 7z"/></svg>上一句</button>
    <button type="button" id="readNow"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h5q4 0 4 3 0-3 4-3h5v15h-5q-4 0-4 2 0-2-4-2H3zM12 7v14"/></svg>念这句</button>
   </div>
+  <button id="filmInfo" aria-label="进度、记忆和隐私" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 1 1 4 3c-.8.4-1 1-1 2m0 3v.1"/></svg></button>
   <button id="latestLine" aria-label="回到末句" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 4v12m-5-5 5 5 5-5M5 20h14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
   <button id="fold" aria-label="收起">×</button>
  </div>
@@ -304,18 +332,33 @@
  <section id="viewing" hidden>
   <div id="nowPlaying"><svg aria-hidden="true" viewBox="0 0 32 32"><rect x="3" y="8" width="26" height="19" rx="5"/><path d="M9 2l6 6m8-6-6 6M11 15v4m10-4v4"/></svg>
     <div><b id="filmTitle">和小鲸一起看</b><small id="filmClock">打开上屏的哔哩哔哩，选一部开始。</small></div>
-    <button id="syncPlayer">连播放器</button>
+    <button id="syncPlayer">连播放器</button><button id="editFilm" hidden>换片</button>
   </div>
-  <div id="shelves" class="row" aria-label="观看记忆">
-   <button data-shelf="auto" aria-pressed="true">自动分组</button>
-   <button data-shelf="series" aria-pressed="false">一起追番</button>
-   <button data-shelf="video" aria-pressed="false">一起看视频</button>
+  <div id="filmEditor">
+   <div id="shelves" class="row" aria-label="观看记忆">
+    <button data-shelf="auto" aria-pressed="true">自动分组</button>
+    <button data-shelf="series" aria-pressed="false">一起追番</button>
+    <button data-shelf="video" aria-pressed="false">一起看视频</button>
+   </div>
+   <div class="row"><input id="movieLink" autocomplete="off" maxlength="2048" enterkeyhint="next" placeholder="BV、ep 或完整链接（可选）" aria-label="视频链接"><input id="movieTime" autocomplete="off" maxlength="9" enterkeyhint="done" placeholder="分:秒" aria-label="手动同步时间"></div>
+   <small id="filmHelp" role="status" hidden></small>
   </div>
-  <div class="row"><input id="movieLink" autocomplete="off" maxlength="2048" placeholder="BV、ep 或完整链接（可选）" aria-label="视频链接"><input id="movieTime" autocomplete="off" maxlength="9" placeholder="分:秒" aria-label="手动同步分秒"></div>
-  <label class="audience"><input type="checkbox" id="audience">带上此刻弹幕和评论，发给模型</label>
-  <div id="filmActions" class="row"><button id="returnGame" hidden>回游戏</button><button id="toggleFilm" hidden>暂停计时</button><button id="shareFilm" hidden>共享画面</button><button id="joinFilm" class="primary">一起看</button></div>
-  <small id="filmHelp" role="status">有 ep 号自动归到追番，其他归到视频。没读到进度时，填链接与当前时间手动同步。暂停或拖动后请再对一次。</small>
-  <small>连播放器需系统通知使用权。小鲸只读 B 站播放信息。已开启 PPSSPP 快捷伴读时，识别到上屏已知游戏会切回对应记忆。开启观众引用才用公开编号访问 B 站。聊天和主动接话会把片名、进度与选中的短引文发给 Command Code。画面另行授权。</small>
+  <div id="filmLive" hidden>
+   <div class="row" id="filmTransport">
+    <button data-shift="-5" aria-label="计时退五秒">−5 秒</button>
+    <button id="toggleFilm">暂停计时</button>
+    <button data-shift="5" aria-label="计时进五秒">+5 秒</button>
+    <button id="rateFilm" aria-label="切换计时倍速">1×</button>
+   </div>
+   <small id="currentHelp"></small>
+  </div>
+  <label id="filmChoice" class="audience"><input type="checkbox" id="audience">把此刻的弹幕和热评发给模型</label>
+  <div class="row" id="filmStart"><button id="goLive" hidden>返回</button><button id="followFilm" hidden>跟随上屏</button><button id="joinFilm" class="primary">一起看</button></div>
+  <div class="row" id="filmActions" hidden><button id="returnGame">回游戏</button><button id="shareFilm" class="primary">共享画面</button></div>
+  <div id="filmNotice" hidden>
+   <b id="noticeTitle"></b><p id="noticeText"></p>
+   <div class="row"><button id="backFilm">返回</button><button class="primary" id="approveFilm">选窗口</button></div>
+  </div>
  </section>
  <section id="prefs" hidden>
   <div class="row" id="company">看屏时<button data-company="talk">一起聊</button><button data-company="react">只做表情</button><button data-company="local">等我问</button></div>
@@ -1023,6 +1066,7 @@ function openSheet(id,title){
     el("network").textContent=status?"上次接话 · "+status:"";
   }
   for(const key of ["more","sound","records","rename","consent","prefs","diagnostics","logbook","viewing"])el(key).hidden=key!==id;
+  el("filmInfo").hidden=id!=="viewing"||!el("filmNotice").hidden;
   el("fold").before(readLines);
   syncQuickReads();
   el("backVoice").hidden=!["sound","records","prefs","diagnostics","logbook","viewing"].includes(id);
@@ -1249,7 +1293,7 @@ const turns=(()=>{
       const time=today?date.toTimeString().slice(0,8):(date.getMonth()+1)+"/"+date.getDate()+" "+date.toTimeString().slice(0,5);
       const seconds=t=>t>=1000?(t/1000).toFixed(1)+" 秒":t>=0?t+" 毫秒":"—";
       title.textContent=(index+1)+"/"+list.length+"　"+time+" · "+row.kind+" · "+row.stage;
-      details.textContent=[row.full?(row.frames>0?row.frames+" 张画面":"含原文"):row.preview?"有文字":"仅耗时和状态",
+      details.textContent=[row.omitted==="video_frames"?"未保存视频画面":row.full?(row.frames>0?row.frames+" 张画面":"含原文"):row.preview?"有文字":"仅耗时和状态",
         row.history>=0?"带入 "+row.history+" 条对话":"",row.folds>=0?"本局压缩 "+row.folds+" 次":""].filter(Boolean).join(" · ");
       timing.textContent="耗时 "+seconds(row.ms)+"　字幕 "+seconds(row.shown)+"　开口 "+seconds(row.audio);
       const kept=state.saved.find(s=>s.id===row.id);
@@ -1471,7 +1515,7 @@ el("openVoice").onclick=()=>{
   el("voiceNote").textContent=waiting?"等这一句说完再试听。":"";
   openSheet("sound","离线声音");
 };
-el("backVoice").onclick=()=>{if(!turns.back()){endSample();openSheet("more","一起玩")}};
+el("backVoice").onclick=()=>{if(!el("viewing").hidden&&!el("filmNotice").hidden){el("backFilm").click();return}if(!turns.back()){endSample();openSheet("more","一起玩")}};
 sheet.addEventListener("close",()=>{
   if(sheet.open)return;
   turns.leave();
@@ -1541,58 +1585,144 @@ function chooseShelf(mode){
   shelf=mode;
   for(const b of el("shelves").children)b.setAttribute("aria-pressed",b.dataset.shelf===mode);
 }
+function filmTime(ms){
+  if(ms<0)return "未同步";
+  const s=Math.floor(ms/1000),pair=n=>String(n).padStart(2,"0");
+  return (s>=3600?Math.floor(s/3600)+":"+pair(Math.floor(s/60)%60):Math.floor(s/60))+":"+pair(s%60);
+}
 function filmLabel(){
   if(!film)return;
-  const sec=Math.floor(film.ms/1000);
-  const t=sec<0?"未同步":Math.floor(sec/60)+":"+String(sec%60).padStart(2,"0");
-  watch.textContent=sec<0?"对时":(film.playing?"▶ ":"Ⅱ ")+t;
+  const t=filmTime(film.ms);
+  watch.textContent=film.ms<0?"对时":(film.playing?"▶ ":"Ⅱ ")+t;
   el("filmTitle").textContent=film.name||"等上屏开始播放";
-  el("filmClock").textContent=[film.manual?"手动计时":film.playing?"播放中":"等待播放",t,film.pulse?"有观众在聊":""].filter(Boolean).join(" · ");
-  el("toggleFilm").hidden=!film.manual;
+  el("filmClock").textContent=[film.manual?(film.playing?"手动计时":"计时暂停"):film.playing?"播放中":"等待播放",t,film.pulse?"有弹幕或热评":""].filter(Boolean).join(" · ");
+  el("filmTransport").hidden=!film.manual;
   el("toggleFilm").textContent=film.playing?"暂停计时":"继续计时";
-  if(watching||el("shareFilm").textContent!=="选窗口")el("shareFilm").textContent=watching?"停止共享":"共享画面";
+  el("rateFilm").textContent=(film.rate||100)/100+"×";
+  el("shareFilm").textContent=watching?"停止共享":"共享画面";
+  el("editFilm").textContent=film.manual?"对时 / 换片":"换片";
+  el("currentHelp").textContent=film.manual?"只调小鲸的进度，上屏照常播放。":
+    film.ms<0?"上屏没给进度。点「换片」可手动对时。":"进度跟着上屏走。";
+}
+function filmPanel(mode,keep=false){
+  const editor=mode==="edit",notice=mode==="share"||mode==="permission"||mode==="info";
+  el("filmEditor").hidden=!editor;
+  el("filmLive").hidden=editor||notice;
+  el("filmNotice").hidden=!notice;
+  el("nowPlaying").hidden=notice;
+  el("syncPlayer").hidden=!editor;
+  el("editFilm").hidden=editor;
+  el("filmChoice").hidden=notice;
+  el("filmStart").hidden=!editor;
+  el("filmActions").hidden=editor||notice;
+  el("filmInfo").hidden=notice;
+  el("approveFilm").hidden=mode==="info";
+  el("goLive").hidden=!editor||!film;
+  el("followFilm").hidden=!editor||!film?.manual;
+  if(!notice&&!keep)el("audience").checked=!!film?.publicData;
+  el("filmHelp").hidden=true;
+  if(notice){
+    const share=mode==="share";
+    el("filmNotice").dataset.notice=mode;
+    el("noticeTitle").textContent=share?"只选 B 站窗口":"连接上屏播放器";
+    el("noticeText").textContent=share?"本机短暂保留最近两幕。问到变化时，最多两张图会发给 Command Code。停止共享即清空缓存。图文回看只保留文字与时序。":
+      "需要系统通知使用权。小鲸只读 B 站的播放信息，不读通知正文。可以随时在系统里关闭。";
+    el("approveFilm").textContent=share?"选窗口":"去设置";
+  }
+  if(mode==="info"){
+    el("noticeTitle").textContent="进度、记忆和隐私";
+    el("noticeText").textContent="ep 号归到追番，其余归到视频。手动对时可填 3:20 或 1:03:20。快进后点「对时 / 换片」，只填新时间。\n聊天会把片名、进度和相关对话发给 Command Code。勾选讨论才会用公开编号访问 B 站，并引用弹幕或评论。共享画面需要另行授权。";
+  }
+  if(editor&&!keep){
+    el("movieLink").value=el("movieTime").value="";
+    el("movieTime").placeholder=film?.manual?filmTime(film.ms):"分:秒";
+    el("movieLink").placeholder=film?.manual?"换片才需要新链接":"BV、ep 或完整链接（可选）";
+    el("joinFilm").textContent=film?"对好进度":"一起看";
+    chooseShelf(film?.shelf||"auto");
+  }
+  sheet.scrollTop=0;
 }
 function openFilm(){
-  el("shareFilm").textContent="共享画面";
-  el("movieLink").value="";el("movieTime").value="";
-  el("shareFilm").hidden=el("returnGame").hidden=!film;
-  el("joinFilm").textContent=film?"重新同步":"一起看";
-  el("audience").checked=!!film?.publicData;
   if(!film){
-    chooseShelf("auto");el("toggleFilm").hidden=true;
     el("filmTitle").textContent="和小鲸一起看";
-    el("filmClock").textContent="打开上屏的哔哩哔哩，选一部开始。";
+    el("filmClock").textContent="先在上屏打开哔哩哔哩。";
   }
-  el("filmHelp").textContent="有 ep 号自动归到追番，其他归到视频。没读到进度时，填完整链接和分秒手动计时。拖动后请再同步。";
-  filmLabel();openSheet("viewing","一起看");
+  filmPanel(film?"live":"edit");
+  filmLabel();openSheet("viewing",film?.group||"一起看");
 }
 function mediaState(state){
   const changed=!film||current!==state.group;
   film=state;watch.dataset.video="";
+  if(!el("filmLive").hidden)el("audience").checked=!!film.publicData;
   if(changed){
     switchContext(state.group,true);
     write("坐近点，我也看。");
   }
   filmLabel();
 }
+function filmError(message){
+  const tip=el("filmHelp");
+  tip.hidden=false;tip.textContent=message;
+  tip.scrollIntoView({block:"nearest"});
+}
 el("watchTogether").onclick=openFilm;
-el("syncPlayer").onclick=()=>bridge.playerSettings();
+el("editFilm").onclick=()=>filmPanel("edit");
+el("goLive").onclick=()=>filmPanel("live");
+el("syncPlayer").onclick=()=>filmPanel("permission");
+el("filmInfo").onclick=()=>{
+  el("filmInfo").dataset.back=el("filmEditor").hidden?"live":"edit";
+  filmPanel("info");
+};
 el("toggleFilm").onclick=()=>bridge.pauseVideoClock();
 el("returnGame").onclick=()=>selectGame(preference("gameName")||"秋之回忆");
+el("backFilm").onclick=()=>{
+  const notice=el("filmNotice").dataset.notice;
+  filmPanel(notice==="info"?el("filmInfo").dataset.back:notice==="share"?"live":"edit",true);
+};
+el("approveFilm").onclick=()=>{
+  const share=el("filmNotice").dataset.notice==="share";
+  if(share){sheet.close();bridge.watch(true,current)}
+  else{filmPanel("edit",true);bridge.playerSettings()}
+};
 el("shareFilm").onclick=()=>{
-  if(watching){bridge.watch(false,current);return}
-  el("filmHelp").textContent="只选 B 站窗口。本机暂存最近两幕，问到变化可将两张画面发给 Command Code。停止共享即清空。";
-  if(el("shareFilm").textContent==="选窗口"){sheet.close();bridge.watch(true,current);return}
-  el("shareFilm").textContent="选窗口";
+  if(watching)bridge.watch(false,current);
+  else filmPanel("share");
+};
+el("audience").onchange=()=>{
+  if(film&&!el("filmLive").hidden)bridge.videoControl("public",Number(el("audience").checked));
+};
+for(const b of el("filmTransport").querySelectorAll("[data-shift]"))b.onclick=()=>bridge.videoControl("shift",Number(b.dataset.shift));
+el("rateFilm").onclick=()=>{
+  const rates=[100,125,150,200,50,75];
+  bridge.videoControl("rate",rates[(rates.indexOf(film.rate||100)+1)%rates.length]);
 };
 for(const b of el("shelves").children)b.onclick=()=>chooseShelf(b.dataset.shelf);
-el("joinFilm").onclick=()=>{
-  const link=el("movieLink").value.trim(),time=el("movieTime").value.trim();
-  const match=/^(\d{1,4})[:：]([0-5]\d)$/.exec(time);
-  if(time&&(!match||!link)){el("filmHelp").textContent="手动计时需要完整链接或编号。时间可以填 03:20。";return}
-  const ms=time?(Number(match[1])*60+Number(match[2]))*1000:-1;
+for(const name of ["movieLink","movieTime"])el(name).addEventListener("keydown",e=>{
+  if(e.isComposing||e.key!=="Enter")return;
+  e.preventDefault();
+  if(name==="movieLink")el("movieTime").focus();else el("joinFilm").click();
+});
+function followFilm(link,ms){
   interrupt();sheet.close();
   bridge.joinVideo(shelf,link,ms,el("audience").checked);
+}
+el("followFilm").onclick=()=>followFilm("",-1);
+el("joinFilm").onclick=()=>{
+  const link=el("movieLink").value.trim(),time=el("movieTime").value.trim();
+  const match=/^(?:(\d{1,2})[:：]([0-5]\d)|(\d{1,4}))[:：]([0-5]\d)$/.exec(time);
+  if(time&&!match){filmError("时间可以填 03:20 或 1:03:20。");return}
+  const ms=time?((Number(match[1]||0)*60+Number(match[2]||match[3]))*60+Number(match[4]))*1000:-1;
+  if(ms>359999000){filmError("请检查小时和分钟。");return}
+  if(film?.manual&&!link){
+    if(ms<0){filmError("填上屏的时间，或贴新片的编号。");return}
+    bridge.alignVideo(shelf,ms,el("audience").checked);
+    filmPanel("live",true);return;
+  }
+  if(ms>=0&&!link){filmError("手动计时还要填视频编号或完整链接。");return}
+  if(link&&bridge.validMovie&&!bridge.validMovie(link)){
+    filmError("请填 BV、av、ep 号，或打开短链后复制完整地址。");return;
+  }
+  followFilm(link,ms);
 };
 function selectGame(name){
   if(name==="一起追番"||name==="一起看视频"){openFilm();chooseShelf(name==="一起追番"?"series":"video");return}

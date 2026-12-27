@@ -13,7 +13,7 @@ final class WatchMoment {
     WatchMoment(boolean series,String name,String item,long ms,boolean playing,int generation,String bullet,String comment){
         title=series?SERIES:VIDEO;
         this.name=PlaySessions.safe(name,60);
-        key=PlaySessions.key(item.isEmpty()?"未命名":item.substring(0,Math.min(96,item.length()))).substring(0,12).replaceAll("[0-9_-]","X");
+        key=PlaySessions.watchKey(item);
         position=ms;
         this.playing=playing;
         this.generation=generation;

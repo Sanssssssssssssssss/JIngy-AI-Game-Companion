@@ -45,6 +45,14 @@ final class PlaySessions {
 
     static String key(String title){
         if(title==null || title.trim().isEmpty() || title.length()>96)return "";
+        return digest(title);
+    }
+    // A title-only player can put the episode number after a long series name.
+    // Keep the journal format and all existing short IDs, but use the whole source.
+    static String watchKey(String item){
+        return digest(item.trim().isEmpty()?"未命名":item).substring(0,12).replaceAll("[0-9_-]","X");
+    }
+    private static String digest(String title){
         try{
             byte[] digest=MessageDigest.getInstance("SHA-256").digest(title.trim().getBytes(StandardCharsets.UTF_8));
             return Base64.getUrlEncoder().withoutPadding().encodeToString(digest);

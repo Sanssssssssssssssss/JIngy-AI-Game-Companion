@@ -114,6 +114,98 @@ public final class WatchPartyCheck {
         return WatchSnapshot.player("tv.danmaku.bilibilihd",name,WatchSnapshot.fromLink(id),
                 true,ms,600000,1,SystemClock.now);
     }
+    private static void calibration() throws Exception {
+        int reads=WatchListener.reads;
+        try(WatchParty p=new WatchParty(new MainActivity())){
+            assert p.start("video","av259",10000,false);
+            long expected=10000;
+            for(int rate:new int[]{50,75,100,125,150,200}){
+                WatchListener.media=session("另一窗口","av881",60000);
+                p.speed(rate);
+                assert p.current.position==expected&&new JSONObject(p.status()).getInt("rate")==rate;
+                SystemClock.now+=1600;
+                expected+=16L*rate;
+                assert !p.sample()&&!p.sourceChanged()&&p.current.position==expected;
+            }
+            p.speed(900);
+            SystemClock.now+=250;
+            p.toggle();
+            expected+=500;
+            assert !p.current.playing&&p.current.position==expected;
+            WatchMoment stale=p.current;
+            SystemClock.now+=800;
+            p.speed(75);
+            assert p.shift(-5)&&!p.current.playing&&p.current.position==expected-5000;
+            assert !p.matches(stale,false);
+            stale=p.current;
+            assert p.calibrate(stale.position+50)&&!p.matches(stale,false);
+            assert !p.align("bogus",1010,false)&&p.current.position==stale.position+50;
+            assert p.align("series",1200,false)&&!p.current.playing&&p.current.position==1200;
+            assert "一起追番".equals(p.current.title)&&"series".equals(new JSONObject(p.status()).getString("shelf"));
+            assert p.align("auto",1450,false)&&"一起看视频".equals(p.current.title);
+            assert p.calibrate(1800)&&p.shift(-5)&&p.current.position==0;
+            assert !p.shift(1)&&!p.calibrate(-1)&&!p.calibrate(360000000);
+            SystemClock.now+=1500;
+            p.toggle();
+            assert p.current.playing&&p.current.position==0;
+            SystemClock.now+=1200;
+            assert p.shift(5)&&p.current.position==5900&&p.current.playing;
+            SystemClock.now+=1000;
+            p.sample();
+            assert p.current.position==6650;
+            assert WatchListener.reads==reads&&!p.sourceChanged();
+            // Test audience withdrawal without a public ID or a network request.
+            WatchListener.media=WatchSnapshot.empty(false,false);
+            assert p.start("auto","",-1,false);
+            assert !p.calibrate(500)&&!p.shift(5);
+            p.audience(true);
+            stale=p.current;
+            assert new JSONObject(p.status()).getBoolean("publicData");
+            p.audience(false);
+            assert !new JSONObject(p.status()).getBoolean("publicData")&&!p.matches(stale,false);
+        }
+    }
+    private static void sources() throws Exception {
+        try(WatchParty p=new WatchParty(new MainActivity())){
+            WatchListener.media=session("同一部","av251",7000);
+            assert p.start("auto","",-1,false)&&!p.sourceChanged();
+            WatchMoment prior=p.current;
+            String legacy=PlaySessions.key("av251/1").substring(0,12).replaceAll("[0-9_-]","X");
+            assert prior.key.equals(legacy);
+            WatchSnapshot id=WatchSnapshot.fromLink("av251");
+            for(int i=0;i<2;i++){
+                // Switch apps, then replace the player in the same app. Keep the playhead.
+                WatchListener.media=WatchSnapshot.player("tv.danmaku.bili","同一部",id,true,
+                        7000,600000,1,SystemClock.now,new Object());
+                assert p.sample()&&p.sourceChanged()&&prior.key.equals(p.current.key);
+                assert !p.matches(prior,true)&&!p.matches(prior,false);
+                prior=p.current;
+                assert !p.sample()&&!p.sourceChanged()&&p.matches(prior,false);
+            }
+            WatchListener.media=session("没有公开编号","",7000);
+            assert p.start("auto","av702",-1,false);
+            assert new JSONObject(p.status()).getBoolean("linked");
+            prior=p.current;
+            WatchListener.media=WatchSnapshot.empty(false,false);
+            assert p.sample()&&p.sourceChanged()&&!p.matches(prior,false);
+            assert !new JSONObject(p.status()).getBoolean("linked");
+            WatchMoment unidentified=p.current;
+            assert !p.sample()&&!p.sourceChanged()&&p.current.key.equals(unidentified.key);
+            WatchListener.media=session("第一幕","av774",10000);p.sample();
+            WatchListener.media=WatchSnapshot.empty(false,false);p.sample();
+            assert !p.current.key.equals(unidentified.key);
+            String prefix=String.join("",java.util.Collections.nCopies(90,"远航"));
+            WatchListener.media=session(prefix+"第六集","",2000);
+            p.sample();
+            prior=p.current;
+            WatchListener.media=session(prefix+"第七集","",4000);
+            assert p.sample()&&!p.sourceChanged()&&!prior.key.equals(p.current.key);
+            assert prior.name.equals(p.current.name)&&p.current.name.length()<=60;
+            Backlog.Entry previous=new Backlog.Entry(1,new org.json.JSONArray().put(1).put("刚才说了什么")
+                    .put("讲解").put("上一集的回答").put(prior.stamp()));
+            assert p.current.history(java.util.Collections.singletonList(previous),false,"现在呢").isEmpty();
+        }finally{WatchListener.media=WatchSnapshot.empty(false,false);}
+    }
     private static void automatic() throws Exception {
         try(WatchParty p=new WatchParty(new MainActivity())){
             assert p.start("auto","",-1,false);
@@ -322,7 +414,7 @@ public final class WatchPartyCheck {
     public static void main(String[] args) throws Exception {
         missingTrack();
         if(!WatchPartyCheck.class.desiredAssertionStatus())throw new IllegalStateException("run with -ea");
-        timing();silence();manual();automatic();history();limits();
+        timing();silence();manual();calibration();sources();automatic();history();limits();
         rewind();episodeOrder();callbacks();longRun(true);longRun(false);
         System.out.println("PASS episode/video callbacks, corrections, private rows, run isolation, rewind, cancellation and erasure");
         System.out.println("PASS manual sync, automatic sessions, wall/media clocks, seek, stale answers, disk recall and spoiler isolation");

@@ -101,6 +101,7 @@ public final class WatchListener extends NotificationListenerService {
         return paused!=null?paused:WatchSnapshot.empty(true,true);
     }
     private void attach(List<MediaController> list){
+        List<Player> prior=new ArrayList<>(players);
         clearPlayers();
         if(list==null)return;
         for(MediaController controller:list){
@@ -108,7 +109,16 @@ public final class WatchListener extends NotificationListenerService {
             try{
                 String pkg=controller.getPackageName();
                 if(!WatchSnapshot.accepts(pkg))continue;
-                player=new Player(controller,pkg);
+                // The system may rebuild the list when an unrelated player starts.
+                // Keep this session's local identity across such refreshes only.
+                Object origin=new Object();
+                for(Player previous:prior){
+                    if(previous.pkg.equals(pkg)&&previous.controller.getSessionToken().equals(controller.getSessionToken())){
+                        origin=previous.origin;
+                        break;
+                    }
+                }
+                player=new Player(controller,pkg,origin);
                 controller.registerCallback(player,main);
                 player.metadata(controller.getMetadata());
                 player.state(controller.getPlaybackState());
@@ -133,11 +143,12 @@ public final class WatchListener extends NotificationListenerService {
     private final class Player extends MediaController.Callback {
         final MediaController controller;
         final String pkg;
+        final Object origin;
         String title="";
         WatchSnapshot key=WatchSnapshot.empty(false,false),snapshot=WatchSnapshot.empty(true,true);
         long duration=-1,resync;
         PlaybackState last;
-        Player(MediaController controller,String pkg){this.controller=controller;this.pkg=pkg;}
+        Player(MediaController controller,String pkg,Object origin){this.controller=controller;this.pkg=pkg;this.origin=origin;}
         void detach(){
             try{controller.unregisterCallback(this);}
             catch(RuntimeException gone){}
@@ -177,7 +188,7 @@ public final class WatchListener extends NotificationListenerService {
                 snapshot=WatchSnapshot.empty(true,true);return;
             }
             snapshot=WatchSnapshot.player(pkg,title,key,status==PlaybackState.STATE_PLAYING,
-                    s.getPosition(),duration,s.getPlaybackSpeed(),s.getLastPositionUpdateTime());
+                    s.getPosition(),duration,s.getPlaybackSpeed(),s.getLastPositionUpdateTime(),origin);
         }
         @Override public void onMetadataChanged(MediaMetadata metadata){
             synchronized(WatchListener.this){

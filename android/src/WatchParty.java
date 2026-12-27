@@ -8,35 +8,70 @@ final class WatchParty implements AutoCloseable {
     final WatchClock clock=new WatchClock();
     private final BiliFeed feed=new BiliFeed();
     private final MainActivity host;
-    private WatchSnapshot selected;
-    private boolean enabled,community,manual,running;
+    private WatchSnapshot selected,observed;
+    private boolean enabled,community,manual,running,changedSource;
     private String unknown;
     private String mode="", bound="", last="";
+    private int percent=100,cueQuality;
     private long start,base,bullet=-1,comment=-1;
     volatile WatchMoment current;
     WatchParty(MainActivity host){this.host=host;}
     boolean on(){return enabled;}
+    boolean sourceChanged(){return changedSource;}
     boolean start(String kind,String link,long position,boolean publicData){
         if(!"auto".equals(kind)&&!"series".equals(kind)&&!"video".equals(kind))return false;
         WatchSnapshot parsed=WatchSnapshot.fromLink(link);
         if(!link.isEmpty()&&parsed.mediaId.isEmpty())return false;
         if(position < -1 || position>359999000 || position>=0&&parsed.mediaId.isEmpty())return false;
         reset();
-        unknown=java.util.UUID.randomUUID().toString();
         mode=kind;selected=parsed;community=publicData;enabled=true;
-        base=position;manual=position>=0;running=manual;start=SystemClock.elapsedRealtime();
+        percent=100;base=position;manual=position>=0;running=manual;start=SystemClock.elapsedRealtime();
         sample();
         return true;
     }
     void reset(){
-        enabled=false;current=null;bound=last="";clock.disconnect();
+        enabled=changedSource=false;current=null;observed=null;unknown=null;bound=last="";clock.disconnect();
         WatchListener.stop();feed.clear();
     }
     @Override public void close(){reset();feed.close();}
+    private long at(long now){
+        return Math.min(359999000L,base+(running?Math.round(Math.max(0,now-start)*(percent/100d)):0));
+    }
+    boolean align(String kind,int position,boolean publicData){
+        if(!manual||!enabled||position<0||position>359999000||
+           !("auto".equals(kind)||"series".equals(kind)||"video".equals(kind)))return false;
+        mode=kind;
+        if(community&&!publicData)feed.clear();
+        community=publicData;
+        return calibrate(position);
+    }
+    boolean shift(int seconds){
+        if(!manual||!enabled||(seconds!=-5&&seconds!=5))return false;
+        return calibrate(Math.max(0,Math.min(359999000L,at(SystemClock.elapsedRealtime())+seconds*1000L)));
+    }
+    boolean calibrate(long position){
+        if(!manual||!enabled||position<0||position>359999000L)return false;
+        start=SystemClock.elapsedRealtime();base=position;
+        clock.disconnect();
+        sample();
+        return true;
+    }
+    void speed(int value){
+        if(!manual||!enabled||!(value==50||value==75||value==100||value==125||value==150||value==200))return;
+        long now=SystemClock.elapsedRealtime();
+        base=at(now);start=now;percent=value;
+        sample();
+    }
+    void audience(boolean allow){
+        if(!enabled||community==allow)return;
+        community=allow;
+        if(!community){clock.disconnect();feed.clear();}
+        sample();
+    }
     void toggle(){
         if(!manual||!enabled)return;
         long now=SystemClock.elapsedRealtime();
-        if(running)base+=now-start;
+        base=at(now);
         running=!running;start=now;
         sample();
     }
@@ -44,15 +79,21 @@ final class WatchParty implements AutoCloseable {
         WatchMoment m=current;
         if(m==null)return "";
         return "{\"group\":"+JSONObject.quote(m.title)+",\"name\":"+JSONObject.quote(m.name)
-            +",\"ms\":"+m.position+",\"playing\":"+m.playing+",\"manual\":"+manual
+            +",\"shelf\":"+JSONObject.quote(mode)+",\"ms\":"+m.position+",\"playing\":"+m.playing+",\"manual\":"+manual+",\"rate\":"+percent
             +",\"publicData\":"+community+",\"linked\":"+(!selected.mediaId.isEmpty())
             +",\"pulse\":"+(!m.bullet.isEmpty()||!m.comment.isEmpty())+"}";
     }
     boolean sample(){
+        changedSource=false;
         if(!enabled)return false;
         long now=SystemClock.elapsedRealtime();
         WatchSnapshot media=manual?WatchSnapshot.empty(false,false):WatchListener.read(host);
+        changedSource=!manual&&observed!=null&&!media.sameSource(observed);
+        observed=media;
         String source=media.pkg+"/"+media.title;
+        if(changedSource&&!bound.isEmpty()){
+            selected=WatchSnapshot.empty(false,false);bound="";
+        }
         if(!manual&&!selected.mediaId.isEmpty()&&media.active){
             if(bound.isEmpty())bound=source;
             if(!source.equals(bound)||!media.mediaId.isEmpty()&&(!selected.mediaId.equals(media.mediaId)||selected.page!=media.page)){
@@ -63,20 +104,27 @@ final class WatchParty implements AutoCloseable {
         int page=selected.mediaId.isEmpty()?media.page:selected.page;
         boolean series=mode.equals("series")||mode.equals("auto")&&id.startsWith("ep");
         boolean playing=manual?running:media.playing;
-        long ms=manual?base+(running?now-start:0):media.positionMs;
+        long ms=manual?at(now):media.positionMs;
         if(community&&!id.isEmpty())feed.warm(id,page);
         BiliFeed.Snapshot data=feed.at(community?id:"",page,ms);
         if(manual&&data.durationMs>0&&ms>=data.durationMs){base=ms=data.durationMs;running=playing=false;}
         String name=media.title.isEmpty()?data.title:media.title;
         if(name.isEmpty())name=id;
         String item=id.isEmpty()?source:id+"/"+page;
-        if(id.isEmpty()&&media.title.isEmpty()){item=unknown;ms=-1;playing=false;}
-        boolean jumped=clock.update(item,now,ms,playing,manual?1:media.speed);
+        if(id.isEmpty()&&media.title.isEmpty()){
+            // An unidentified stretch ends when a player is recognized or replaced.
+            if(unknown==null||changedSource)unknown=java.util.UUID.randomUUID().toString();
+            item=unknown;ms=-1;playing=false;
+        }else unknown=null;
+        // A different controller may be playing exactly the same video at the same
+        // second. Reuse its content history but invalidate the pending delivery.
+        boolean jumped=clock.update(PlaySessions.watchKey(item),now,ms,playing,manual?percent/100f:media.speed);
+        if(changedSource&&!jumped)clock.disconnect();
         current=new WatchMoment(series,name,item,ms,playing,clock.generation,data.bullet,data.comment);
-        bullet=data.bulletMs;comment=data.commentMs;
-        return jumped;
+        bullet=data.bulletMs;comment=data.commentMs;cueQuality=data.cueQuality;
+        return jumped||changedSource;
     }
-    String cue(boolean visual){return clock.due(SystemClock.elapsedRealtime(),bullet,comment,visual);}
+    String cue(boolean visual){return clock.due(SystemClock.elapsedRealtime(),bullet,comment,visual,cueQuality);}
     boolean matches(WatchMoment clip,boolean aside){
         WatchMoment m=current;
         if(m==null||!m.key.equals(clip.key)||!m.title.equals(clip.title))return false;
