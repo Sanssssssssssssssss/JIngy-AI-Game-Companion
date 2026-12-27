@@ -22,7 +22,7 @@ const sensitive=/不(?:要|用|想|许)|别|先不|停止|少来|禁止/;
 const strong=/庆祝|高兴|欢呼|喝彩|笑|取乐|调侃|逗|起哄|玩笑|打趣|吐槽|闹|嘲|挖苦|鼓掌/;
 // Interpret a request for space independently of its wording or the requested
 // motion. "Don't laugh" and "I can laugh about it now" have different scope.
-const wantsSpace=/(?:想|需要|让我|请|先).{0,8}(?:安静|清静|静静|独处|一个人|冷静|听完)|安静[地听点一]|轻声|小声|轻点说|声音.{0,3}小/;
+const wantsSpace=/(?:不用|别|不需要|不要)(?:再|直接|先)?(?:给|告诉|说|提供)?(?:我|咱们)?(?:答案|提示|线索|解法|攻略)|(?:想|需要|让我|请|先).{0,8}(?:安静|清静|静静|独处|一个人|冷静|听完)|安静[地听点一]|轻声|小声|轻点说|声音.{0,3}小/;
 const discomfort=/不舒服|不适(?!合|用|应)|恶心|想吐|头晕|难过|难受|扎心|心酸|心情不好|委屈|想哭|害怕|吓得我|紧张|心烦/;
 // Attribute emotional descriptions to their subject before choosing a reaction.
 const thirdPerson=/[他她它]|人物|主角|配角|旁白|角色|演员|镜头|弹幕|评论|字幕/;
@@ -32,7 +32,10 @@ function needsComfort(player){
     if(!feeling)return false;
     const before=clause.slice(0,feeling.index),subject=before+feeling[0];
     if(thirdPerson.test(subject.slice(subject.lastIndexOf("我")+1))||/(?:别|不用|不必|不要)[替为]我$/.test(before))return false;
-    return !/没|不(?:太|怎么|觉得|再)?(?:怕|难|想哭|紧张)|别担心/.test(clause);
+    // Negation belongs to the feeling only if it precedes it. A negative
+    // reason later in the sentence can be exactly why the player is upset.
+    return !/(?:没(?:有)?|不)(?:会|再|算|那么|太|怎么|觉得|是|至于|很|感到){0,3}$|别担心/.test(before)
+      && !/才怪|已经好了/.test(clause.slice(feeling.index+feeling[0].length));
   });
 }
 function boundary(text){
@@ -55,7 +58,9 @@ function roundResult(text){
     if(/^(?:弹幕|评论|旁白|字幕|观众|剧中|视频里|动画里)/.test(part))continue;
     const other=opponent.exec(part);
     // A deadline can name a loss without announcing one.
-    const lost=loss.test(part)||/(?:败北|惜败|落败|战败|出局|阵亡|团灭|归零|清零|躺了|倒下了)(?![之以]?前)|差(?:了|半|一|两|点)(?!点?儿?就)/.test(part);
+    const gap=/差(?:了|半|一|两|点)(?!点?儿?就)/.test(part);
+    const measurement=/(?:相差|差距|误差)|差了?[零一二两三四五六七八九十半0-9.]+(?:秒|分[钟贝]|小时|米|度|克|厘米|毫米)/.test(part);
+    const lost=loss.test(part)||gap&&!measurement||/(?:败北|惜败|落败|战败|出局|阵亡|团灭|归零|清零|躺了|倒下了)(?![之以]?前)/.test(part);
     const won=victory.test(part)||/夺冠|胜出|获胜|拿到第一|^我?过了[！!。]?$/.test(part);
     const award=/(?:判给|颁给|归属|归了|让给|送给)/.test(part)&&/(?:分|奖|胜利|冠军|名次|第一)/.test(part);
     const passive=/被|让/.test(part)&&/击败|反杀|淘汰|打败|打倒/.test(part);
@@ -126,7 +131,9 @@ function listeningFace(text){
   if(boundary(player)||quietCompany(player)||needsComfort(player)||/我好烦|真烦|玩不下去|心里堵|(?:我|有点|好|很)慌/.test(player))
     return "关心";
   if(wantsSpace.test(player))return "倾听";
-  if(thirdPerson.test(player)&&discomfort.test(player))
+  if(/(?:我|咱们?).{0,15}(?:全|都|全都|全部)(?:没了|丢了|白费了|泡汤了)/.test(player)&&
+     !/他们|对方|对面|敌人|还好|幸好|太好了|吗|[?？]/.test(player))return "关心";
+  if(discomfort.test(player))
     return /[?？]|怎么|为什么/.test(player)?"思考":"倾听";
   return expression(player,"",true);
 }
@@ -201,7 +208,9 @@ function suggestedTurns(text,head,beats,line=text){
 // Strong evidence from the utterance can correct a single noisy tag. A
 // rhetorical question is not a request to read out a fact. In ambiguous
 // cases the model still has the conversation, while we see just this turn.
-const asksForFact=/谁|哪[一个位边种里儿]|多少|几[个位次名]|什么|为啥|为什么|干嘛|意思|区别|怎么用/;
+const asksForFact=/谁|哪(?!怕|有|能|知道)|多少|几[个次位名秒分米度张段步层页种]|什么|为啥|为什么|干嘛|意思|区别|怎么用/;
+const quantity=/[零一二两三四五六七八九十几半\d.]+(?:秒|分|米|度|克|次|步|层|个|张|页|天|岁|点|段|小时)/;
+const pendingOutcome=/(?:还没|尚未|没有|等).{0,5}(?:确定|结算|公布|揭晓|宣布|确认|判定)|(?:结算|结果|胜负|比赛|答案).{0,3}(?:还没|未定|待定)/;
 const surpriseVoice=/^(?:诶|欸|啊|咦|哈|哇|什么)[？！!?]|[?？][!！]|[!！][?？]/;
 const delighted=/^(?:太好|好[棒耶]|(?:真|太)棒|太厉害|好厉害|恭喜|漂亮[！!])|(?:终于|总算|成功|破纪录).*[！!啦]/;
 const considering=/^(?:让我|我(?:先|来|再)?)(?:想想|看看|算算|捋捋|想一想|琢磨|猜(?!对|错|中|到))|会不会|说不准|不一定|不确定|没看清/;
@@ -244,7 +253,11 @@ function replyTone(player,text,tag,quoted){
   if(/^哈{2,}|^噗[哈嗤]/.test(text))return "吐槽";
   const cue=clauseCue(text,tag);
   if(cue&&cue!=="讲解")return cue;
+  if(pendingOutcome.test(text))return "思考";
   if(tentative.test(text)&&/[吗么][？?]?$/.test(player))return "思考";
+  if(/(?:为啥|为什么|会不会|什么用意|怎么想)/.test(player)&&
+     (tentative.test(text)||/[吧呢][。？?]?$/.test(text))&&!ribbing.test(text))return "思考";
+  if(/^谢|多谢|谢谢/.test(player)&&/记得|记着|没忘|忘不了/.test(text)&&!/[!！?？]/.test(text))return "倾听";
   if(!uncertain&&/啦[！!]$/.test(text)&&/啦[！!]$/.test(player))return "开心";
   // A laugh can be either shared joy or a tease. Preserve that distinction.
   const playful=tag==="开心"||tag==="吐槽";
@@ -258,7 +271,7 @@ function replyTone(player,text,tag,quoted){
   if(uncertain&&(tag==="讲解"||tag==="开心"||report&&tag==="惊讶"))return "思考";
   if(factual&&!uncertain&&!/[!！]|[吧呗][。！!]*$/.test(text)&&!sharedName(player,text)&&
     !/好笑|哈哈|幽默|逗|调侃|玩笑|吐槽|打趣|猜/.test(player)&&
-    (report||/^(?:这|那|它|他|她|因为|就是)|是|表示|代表|写着|用[来于]|的。?$/.test(text)))return "讲解";
+    (report||quantity.test(text)||/^(?:这|那|它|他|她|因为|就是|从|在)|是|表示|代表|写着|用[来于]|的。?$/.test(text)))return "讲解";
   return "";
 }
 // A request for space outranks even an explicit series of emotional beats.
@@ -276,6 +289,7 @@ function guardExpression(player,text,tag,quoted,lingering){
   if(result==="开心")return "";
   if(quoted&&/文字|选项|标题|对白|台词|观众|弹幕|字幕|写|说/.test(text+player))return "讲解";
   if(boundary(text)||/假设|预演|模拟|才有机会/.test(text))return "思考";
+  if(pendingOutcome.test(text))return "思考";
   if(/尚未|还没/.test(text))return fact&&!result&&!/[？?]/.test(text)?"讲解":"思考";
   if(result||heard==="开心"||/夸[夸奖我]|欢呼|喝彩|鼓掌|加油/.test(player))return "";
   if(resultTerms.test(text+player)&&!delighted.test(text))return "倾听";

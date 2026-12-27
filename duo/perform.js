@@ -1,5 +1,10 @@
 // A line has at most two turns of its own. Read the voice clock, never the
 // duration of the network request. Character offsets match DOM string offsets.
+const spokenLength=s=>s.replace(/[，。？！…、,!?；;\s]/gu,"").length;
+function clauseStarts(line){
+  return Array.from(line.matchAll(/[，。？！…、,!?；;]+/gu),m=>m.index+m[0].length)
+    .filter(i=>spokenLength(line.slice(0,i))&&spokenLength(line.slice(i)));
+}
 function speechTimes({line,track="",marks=[]}){
   const first=track.search(/[123]/), voiced=[];
   for(let i=0;i<track.length;i++)if(+track[i])voiced.push(i*80);
@@ -15,12 +20,13 @@ function speechTimes({line,track="",marks=[]}){
   if(!marks.length&&voiced.length){
     // Punctuation occupies caption offsets, never voiced frames. A trailing
     // “?!” must not pull a short last clause ahead of the actual breath.
-    const spoken=s=>s.replace(/[，。？！…、,!?；\s]/gu,"").length;
-    const count=spoken(line)||1;
-    for(const cut of line.matchAll(/[，。？！…、,!?；]+/gu)){
-      const i=cut.index+cut[0].length;
-      if(i===line.length)continue;
-      const estimate=Math.min(voiced.length-1,Math.round(spoken(line.slice(0,i))/count*voiced.length));
+    const count=spokenLength(line)||1,cuts=clauseStarts(line);
+    const breaths=voiced.filter((t,j)=>j&&t-voiced[j-1]>=240);
+    for(const [n,i] of cuts.entries()){
+      // A slower first clause can take far more than its share of characters.
+      // If every boundary has its own pause, pair the onsets in speech order.
+      if(breaths.length===cuts.length){points.push([i,breaths[n]]);continue}
+      const estimate=Math.min(voiced.length-1,Math.round(spokenLength(line.slice(0,i))/count*voiced.length));
       const reach=Math.max(2,Math.round(.12*voiced.length));
       let best=estimate;
       for(let d=0;d<=reach;d++){
@@ -824,6 +830,13 @@ window.stageAct=(()=>{
     if(name==="idle"||name==="wait"||m.auto)waitAccent=null;
     firstWord=name==="listen";heardMood="";
     let pose=-1;
+    // A silent native buffer can still deliver an end callback. Do not
+    // introduce a final expression or victory pose after an unheard line.
+    if(name==="rest"&&take?.live&&!take.voiced&&take.quiet!=null){
+      cancel();acting.cancel(true);
+      beatName=name;entered=performance.now();standby();
+      return;
+    }
     const landing=name==="rest"&&take, still=landing?.still;
     // Give a sigh after a defeat one more beat of company. A new topic, an
     // interruption or an automatic line must not renew this short hold.
@@ -926,7 +939,14 @@ window.stageAct=(()=>{
       take.start=now-take.onset;
     }else{
       // Align only a plausible clause boundary, not every dip between syllables.
-      if(take.live&&gap>=128&&gap<=920){
+      if(take.estimated&&gap>=128){
+        // A pause closer to an earlier clause need not change the face.
+        const t=take.turns[take.nextTurn];
+        if(t!==undefined&&elapsed>=take.earliest[take.nextTurn]){
+          take.start=now-t;
+          take.nextTurn++;
+        }
+      }else if(take.live&&gap>=128&&gap<=920){
         const t=take.turns.find(t=>t-145>take.played&&t>=elapsed-350&&t<=elapsed+Math.min(530,t*.4));
         if(t!==undefined)take.start=now-t;
       }
@@ -1016,7 +1036,12 @@ window.stageAct=(()=>{
     }
     events.sort((a,b)=>a[0]-b[0]);
     const still=canAct&&!startled&&prepareStill(line,final);
-    take={level,at,events,shapes,next:0,cue,still,live,turns,final,startled,pickup:after,start:performance.now(),played:-1,waitVoice,onset};
+    const estimated=live&&m.estimated;
+    const boundaries=estimated?clauseStarts(line).map(at):[];
+    const earliest=turns.map(t=>(t+Math.max(0,...boundaries.filter(b=>b<t)))/2);
+    take={level,at,events,shapes,next:0,cue,still,live,turns,final,startled,pickup:after,start:performance.now(),played:-1,waitVoice,onset,
+      estimated,earliest,nextTurn:0};
+    if(waitVoice&&!/[123]/.test(track))take.quiet=take.start;
     if(reduced.matches)return;
     resetLids();
     if(!waitVoice&&portrait.dataset.pose!==head)acting.start(line,head);
@@ -1039,6 +1064,7 @@ window.stageAct=(()=>{
     }
     for(let i=take.next;i<take.events.length;i++)take.events[i][0]=remap(take.events[i][0]);
     take.turns=take.turns.map(remap);
+    take.estimated=false;
     take.at=at;
     take.onset=at(0);
     take.start=performance.now()-position;
@@ -1056,6 +1082,14 @@ window.stageAct=(()=>{
       const grace=take.onset+250-now;
       if(grace>0){alarm=setTimeout(tick,Math.max(12,grace));return}
       take.waitVoice=false;
+    }
+    // While synthesis is still streaming, leave room for the next breath
+    // before revealing a turn. Continuous speech has a bounded fallback.
+    const turn=take.estimated?take.turns[take.nextTurn]:undefined;
+    if(turn!==undefined&&now>=turn-180){
+      const remaining=turn+Math.min(800,turn*.7)-now;
+      if(remaining>0){alarm=setTimeout(tick,Math.max(12,remaining));return}
+      take.nextTurn++;
     }
     take.played=now;
     while(take.next<events.length&&events[take.next][0]<=now+4)events[take.next++][1]();

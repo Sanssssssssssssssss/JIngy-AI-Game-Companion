@@ -286,3 +286,34 @@ test('单标签被纠正后压低强调，保留正确的强度与显式转折',
     assert.deepEqual([hint.voice,hint.final,hint.level,hint.action],['开心','讲解',intensity,intensity===1?0:6])
   }
 })
+
+test('先辨认难过的是谁，原因里的否定不会取消安慰',()=>{
+  for(const question of ['我特别委屈，没人听我讲。','我心酸是因为他没赶上。','有点难过他没能看到这一幕。']){
+    for(const mood of labels){
+      const p=score.plan({line:'我在听呀。',mood,cue:labels.indexOf(mood)+1,intensity:3},question)
+      assert.equal(p.final,'关心',question)
+      assert.notEqual(p.action,6)
+    }
+  }
+  for(const question of ['其实我没那么委屈。','她心酸是因为我没回去吗？','主角说“我有一点难过”。','你走了我也不会难过。']){
+    const p=score.plan({line:'嗯，接着说。',mood:'倾听',cue:1},question)
+    assert.notEqual(p.final,'关心',question)
+  }
+})
+test('物理量的差异能保留后半段推断，明确的失利仍要收住',()=>{
+  for(const unit of ['秒','米','度']){
+    const line='相差两'+unit+'，原来起点不同。'
+    const r=score.plan({line,mood:'思考',beats:[{word:'原来',mood:'讲解'}]},'有多大偏差？')
+    assert.deepEqual([r.head,r.cut,r.final],['思考',line.indexOf('原来'),'讲解'],unit)
+  }
+  const p=score.plan({line:'只差一秒，我们还是输了。',mood:'开心',cue:6},'')
+  assert.equal(p.final,'关心')
+  assert.equal(p.action,0)
+})
+test('明确要自己解题时，错误的动作不能打扰',()=>{
+  for(const q of ['我再想一下，先别给我答案。','我自己推，不用提示了。','这道题不要给我线索。']){
+    const p=score.plan({line:'好，你慢慢想。',mood:'开心',cue:6,intensity:3},q)
+    assert.equal(p.final,'倾听',q)
+    assert.deepEqual([p.level,p.action],[1,0])
+  }
+})
