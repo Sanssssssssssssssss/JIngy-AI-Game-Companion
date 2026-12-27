@@ -222,6 +222,7 @@
 #deck .arrow{font-size:3vw}
 </style>
 <script src="pinyin.js"></script>
+<script src="airi.js"></script>
 <form id="ask">
  <button id="extra" type="button" aria-label="更多" aria-haspopup="dialog">＋</button>
  <textarea id="words" rows="1" maxlength="240" placeholder="打字，或点话筒…" aria-label="对小鲸说" autocomplete="off"></textarea>
@@ -624,6 +625,7 @@ function resetMic(){
   syncSend();
 }
 function interrupt(){
+  pendingDelivery=null;
   bridge?.cancel(++rid);
   clearWait();pendingText=retryText="";alternate=null;beforeMic="";
   audio.pause();endThought();
@@ -729,7 +731,7 @@ window.whaleSampleMode=()=>{
 };
 // Sound and initiative are separate. Always recheck after the model answers.
 window.whaleBusy=()=>company!=="talk"||window.whaleSampleMode()!==2;
-// A reply behind a modal has only reached the player if speech actually started.
+// Hearing the first sound behind a dialog does not confirm the whole answer.
 let pendingDelivery=null;
 function confirmDelivery(audible=false){
   const receipt=pendingDelivery;
@@ -764,16 +766,22 @@ window.whaleReceive=m=>{
   // An earlier refusal or sensitive fragment still counts if an ASR pass drops it.
   if(handsFree&&(m.type==="partial"||m.type==="candidate")&&m.text&&needsReview(m.text))handsFree=false;
   switch(m.type){
+    case "quietMode":
+      if(waiting){finish();write(m.text,"聊两句");pendingText=retryText="";saveEdit()}
+      break;
     case "reply":
       if(!m.line||document.hidden||capturing||(!waiting&&window.whaleBusy()))return;
       play({line:m.line,mood:m.mood,reading:!!m.reading,auto:!waiting});
       if(m.ticket){
-        pendingDelivery={id:rid,line:last,ticket:m.ticket,muted:pressed(mute),covered:sheet.open||closet.open};
-        requestAnimationFrame(()=>confirmDelivery());
+        const receipt=pendingDelivery={id:rid,line:last,ticket:m.ticket,muted:pressed(mute),covered:sheet.open||closet.open};
+        requestAnimationFrame(()=>{if(pendingDelivery===receipt)confirmDelivery()});
       }
       break;
     case "pcm":
-      if(speaking&&!pressed(mute)){confirmDelivery(true);animateLine(m.track)}
+      if(speaking&&!pressed(mute)){
+        if(pendingDelivery)pendingDelivery.audible=Number(loudness.value)>0;
+        animateLine(m.track);
+      }
       break;
     case "mouth":
       if(!speaking||pressed(mute)||!/^[0-3]$/.test(m.shape))return;
@@ -791,6 +799,7 @@ window.whaleReceive=m=>{
       else if(speaking)finish();
       break;
     case "end":
+      if(speaking&&pendingDelivery?.audible&&!pressed(mute)&&Number(loudness.value)>0)confirmDelivery(true);
       if(waiting)fail("这句话没接上。");
       else if(!micOpening)finish(true);
       break;
@@ -1457,7 +1466,8 @@ mic.onclick=()=>{
   sendButton.disabled=true;
   turnTimer=setTimeout(()=>{if(capturing)fail("听写超时了。")},38000);
   mic.textContent="取消";mic.classList.add("active");reader.cite();
-  syncQuickReads();direct("mic");write("……","取消");bridge.mic(autoEnd());
+  syncQuickReads();direct("mic");write("……","取消");
+  if(handsFree&&bridge.quickMic)bridge.quickMic();else bridge.mic(autoEnd());
 };
 // A tap uses endpointing. Holding the button gives the player control of the ending.
 let pressedAt=0,holdTimer;

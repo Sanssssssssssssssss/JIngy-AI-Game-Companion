@@ -1,0 +1,96 @@
+package cn.xiaojing.duo;
+
+import java.io.InterruptedIOException;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+/** One native request owns one AIRI round. Never wait on the UI or bridge threads. */
+final class AiriSession implements PocketAgent.Projection {
+    private static final class Pending {
+        final int id;
+        final CountDownLatch ready=new CountDownLatch(1);
+        String result;
+        Pending(int id){this.id=id;}
+    }
+    private final Consumer<String> post;
+    private int generation;
+    private Pending pending;
+    volatile boolean loaded;
+
+    AiriSession(Consumer<String> post){this.post=post;}
+
+    synchronized void projected(int id,String data){
+        if(pending==null||id!=pending.id||pending.ready.getCount()==0)return;
+        if(data!=null&&data.length()<=16384)pending.result=data;
+        pending.ready.countDown();
+    }
+
+    private void close(Pending turn,String line){
+        if(turn==null||pending!=turn)return;
+        pending=null;
+        turn.ready.countDown();
+        post.accept("window.JIngySession?.finish("+turn.id+","+(line==null?"null":JSONObject.quote(line))+")");
+    }
+    @Override public synchronized void finish(String line){close(pending,line);}
+
+    @Override public JSONArray compose(List<DialogueContext.Round> rounds,String input,boolean ambient,
+                                       int limit,BooleanSupplier stopped)throws InterruptedIOException{
+        if(!loaded||input.isEmpty())return null;
+        JSONArray pairs=new JSONArray();
+        for(DialogueContext.Round r:rounds){
+            if(ambient&&!r.player.isEmpty())throw new InterruptedIOException();
+            pairs.put(new JSONArray().put(r.time).put(r.player).put(r.answer).put(r.observation));
+        }
+        Pending turn;
+        synchronized(this){
+            if(stopped.getAsBoolean())throw new InterruptedIOException();
+            close(pending,null);
+            turn=pending=new Pending(++generation);
+            post.accept("window.JIngySession?.begin("+turn.id+","+pairs+","+JSONObject.quote(input)+","+ambient+","+limit+")");
+        }
+        boolean accepted=false;
+        try{
+            // Under load the same scoped transcript is usable natively. Never
+            // wait for a resumed WebView, or make a second provider request.
+            boolean arrived=turn.ready.await(180,TimeUnit.MILLISECONDS);
+            synchronized(this){
+                if(pending!=turn||stopped.getAsBoolean())throw new InterruptedIOException();
+            }
+            if(!arrived||turn.result==null||turn.result.isEmpty())return null;
+            JSONArray messages=new JSONArray(turn.result);
+            int kept=messages.length()/2,first=rounds.size()-kept;
+            if(messages.length()%2!=1||first<0||kept>=limit
+                    ||first>0&&rounds.size()<limit||kept==0&&!rounds.isEmpty())return null;
+            for(int i=0;i<messages.length();i++){
+                JSONObject m=messages.getJSONObject(i);
+                boolean user=(i&1)==0;
+                if(!(user?"user":"assistant").equals(m.getString("role")))return null;
+                DialogueContext.Round r=i/2<kept?rounds.get(first+i/2):null;
+                String value=m.getString("content");
+                if(!user){
+                    if(!r.answer.equals(value))return null;
+                    continue;
+                }
+                boolean notice=r==null?ambient:r.player.isEmpty();
+                String original=r==null?input:notice?r.observation:r.player;
+                if(value.length()>original.length()+180||!value.contains(original)
+                        ||notice&&!value.contains("[Notice from 掌机上屏,"))return null;
+            }
+            accepted=true;
+            return messages;
+        }catch(JSONException malformed){
+            return null;
+        }catch(InterruptedException e){
+            Thread.currentThread().interrupt();
+            throw new InterruptedIOException();
+        }finally{
+            if(!accepted)synchronized(this){close(turn,null);}
+        }
+    }
+}

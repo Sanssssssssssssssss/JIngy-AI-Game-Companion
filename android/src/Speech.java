@@ -247,6 +247,12 @@ final class Speech {
             job=new FutureTask<>(()->owner.current(id)?voice.recognize(pcm):"");
             worker.execute(job);
         }
+        boolean agrees(float[] pcm) {
+            if(job==null||frozen!=pcm||!job.isDone()||job.isCancelled())return false;
+            try{return VoicePause.agrees(live.preview(),job.get());}
+            catch(InterruptedException e){Thread.currentThread().interrupt();return false;}
+            catch(ExecutionException|java.util.concurrent.CancellationException e){return false;}
+        }
         String finish(float[] pcm) throws Exception {
             if(job==null || frozen!=pcm){
                 if(job!=null)job.cancel(false);
@@ -262,7 +268,7 @@ final class Speech {
             }
         }
     }
-    void listen(int id,boolean auto){
+    void listen(int id,boolean auto,boolean quick){
 
         capture.execute(()->{
             if(!owner.current(id))return;
@@ -275,7 +281,7 @@ final class Speech {
                 });
                 float[] audio=listener.record(()->owner.current(id),auto,
                     level->owner.post(id,()->owner.send("level",Integer.toString(level))),live::add,
-                    ()->owner.post(id,()->owner.send("listening","")),()->held,soft,correction::start);
+                    ()->owner.post(id,()->owner.send("listening","")),()->held,soft,correction::start,quick?correction::agrees:null);
                 if(!owner.current(id))return;
                 long start=SystemClock.elapsedRealtime();
                 owner.post(id,()->owner.send("recognizing",""));

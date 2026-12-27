@@ -2,6 +2,8 @@
 
 从仓库根目录执行 `python -B android/build.py`，默认生成 `build/android/JIngy-text-unsigned.apk`。文字版支持键盘、字幕演出、读屏和对话记录，无需录音权限或语音文件。安装前请用自己的签名证书签名。
 
+普通构建已经包含 [AIRI 会话核心](../android/airi/README.md)。自动看屏只使用游戏内容和小鲸近期的主动发言。说「我想安静一会儿」可以暂停主动接话，下一次提问时恢复。
+
 ## 构建环境
 
 准备 Python 3.10 及以上版本、JDK 17 或更高版本、Android SDK Platform 35 和 Build Tools 35.0.0。构建脚本只用 Python 标准库。构建临时文件和输出位于仓库内的 `build/android/`。

@@ -51,3 +51,5 @@ def prepare_assets(dest, voice=False):
     script = "\n".join((keys / n).read_text("utf-8") for n in ("pinyin.js", "compose.js", "keys.js"))
     (dest / "pinyin.js").write_text(script, "utf-8")
     shutil.copyfile(keys / "NOTICE.txt", dest / "pinyin-notice.txt")
+    shutil.copyfile(HERE / "airi" / "airi.js", dest / "airi.js")
+    shutil.copyfile(HERE / "airi" / "NOTICE.txt", dest / "airi-notice.txt")

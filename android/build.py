@@ -107,7 +107,8 @@ def build(pack):
         run(zipalign, "-c", "4", "aligned.apk")
         with zipfile.ZipFile(work / "aligned.apk") as z:
             required = {"assets/index.html", "assets/pocket.html", "assets/persona.txt",
-                        "assets/pinyin.js", "classes.dex", "AndroidManifest.xml", *entries}
+                        "assets/pinyin.js", "assets/airi.js", "assets/airi-notice.txt",
+                        "classes.dex", "AndroidManifest.xml", *entries}
             missing = required.difference(z.namelist())
             if missing or z.testzip():
                 raise ValueError(f"APK integrity check failed, missing {sorted(missing)}")

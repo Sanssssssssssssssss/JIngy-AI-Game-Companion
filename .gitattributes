@@ -2,3 +2,5 @@
 *.webp binary
 *.png binary
 *.gif binary
+# The HTML tokenizer contains literal whitespace inside generated template strings.
+android/airi/airi.js linguist-generated=true whitespace=-blank-at-eol

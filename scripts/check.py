@@ -14,7 +14,7 @@ def tool(name):
 def run(*args):
     subprocess.run(args, cwd=root, check=True)
 flags = ['-Dfile.encoding=UTF-8', '-XX:-UsePerfData', f'-Djava.io.tmpdir={out}']
-files = [src / (name+'.java') for name in ['SceneMemory','PageHistory','PageCadence','ReplyTransport']]
+files = [src / (name+'.java') for name in ['SceneMemory','PageHistory','PageCadence','ReplyTransport','VoicePause']]
 run(tool('javac'), *['-J'+s for s in flags], '-encoding', 'UTF-8', '-d', out, *files, *tests)
 for test in tests:
     run(tool('java'), *flags, '-ea', '-cp', out, 'cn.xiaojing.duo.' + test.stem)

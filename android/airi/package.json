@@ -1,0 +1,12 @@
+{
+  "name": "jingy-airi-bridge",
+  "private": true,
+  "description": "Build dependencies for JIngy's local AIRI runtime",
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "rehype-parse": "9.0.1",
+    "rehype-stringify": "10.0.1",
+    "unified": "11.0.5",
+    "unist-util-visit": "5.2.0"
+  }
+}

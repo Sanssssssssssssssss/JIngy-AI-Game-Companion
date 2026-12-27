@@ -153,6 +153,10 @@ public final class LiveDraft implements AutoCloseable {
     }
 
     /** The fallback can wait longer than the optional second candidate. */
+    String preview() {
+        Session s=current;
+        return s==null||s.finishing?"":s.last;
+    }
     public String finish() { return finish(1200); }
 
     String finish(int timeoutMs) {

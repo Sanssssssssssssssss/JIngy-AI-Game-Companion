@@ -128,6 +128,12 @@ public final class Listen {
     float[] record(BooleanSupplier active, boolean auto, IntConsumer meter,
                    Consumer<float[]> samples, Runnable ready, BooleanSupplier held, SoftReply soft,
                    Consumer<float[]> checkPause) throws Exception {
+        return record(active,auto,meter,samples,ready,held,soft,checkPause,null);
+    }
+
+    float[] record(BooleanSupplier active, boolean auto, IntConsumer meter,
+                   Consumer<float[]> samples, Runnable ready, BooleanSupplier held, SoftReply soft,
+                   Consumer<float[]> checkPause,java.util.function.Predicate<float[]> agrees) throws Exception {
         Capture c = new Capture();
         synchronized (this) {
             if (current != null) throw new IllegalStateException("话筒还在使用中。");
@@ -163,7 +169,10 @@ public final class Listen {
                 }
                 if (gate.onset < 0 && soft != null && soft.settled(gate.count) && auto) done = true;
                 if (done && (!held.getAsBoolean() || gate.count==RATE*LIMIT)) break;
-                if (checkPause != null && !done && !held.getAsBoolean()) gate.checkPause(checkPause);
+                if (checkPause != null && !done && !held.getAsBoolean()) {
+                    gate.checkPause(checkPause);
+                    if (agrees != null && gate.confirmed(agrees) && !held.getAsBoolean()) break;
+                }
             }
             if (c.cancelled || !active.getAsBoolean()) return EMPTY;
             float[] result = gate.samples();
@@ -216,6 +225,7 @@ public final class Listen {
         private int processed;
         private float envelope;
         private double meterPower, pausePower;
+        private final VoicePause pause=new VoicePause();
         private int graceUntil;
         private int meterSamples;
         private int count, onset = -1, last, votes;
@@ -262,6 +272,7 @@ public final class Listen {
             if (count == data.length) return true;
             if (!auto || onset < 0) return false;
             int gap=count-last;
+            if(vad!=null && gap>=FRAME*12 && power/n>Math.max(1e-6,6*pausePower))pause.burst(count);
             int cutoff=(last-onset<RATE?62:58)+(vad==null?6:0);
             if(gap<FRAME*12){pausePower=0;graceUntil=0;}
             else if(gap<FRAME*(cutoff-9))pausePower=.92*pausePower+.08*power/n;
@@ -287,6 +298,7 @@ public final class Listen {
                 processed += window.length;
                 vad.acceptWaveform(window);
                 if (vad.isSpeechDetected()) {
+                    pause.voice(n);
                     last = Math.min(count, processed);
                     if (onset < 0) onset = last;
                 }
@@ -313,6 +325,11 @@ public final class Listen {
             checks++;
             checked = clip();
             start.accept(checked);
+        }
+
+        boolean confirmed(java.util.function.Predicate<float[]> agrees) {
+            return auto && vad!=null && checked!=null && last==checkedUntil && graceUntil==0
+                    && pause.ready(count,last) && agrees.test(checked);
         }
 
         float[] samples() {

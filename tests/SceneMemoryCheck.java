@@ -49,6 +49,16 @@ public final class SceneMemoryCheck {
     }
 
     public static void main(String[] args) {
+        SceneMemory recalled=new SceneMemory();
+        String extra="我猜一分十五秒，你快了整整三秒呢";
+        assert extra.equals(recalled.quotedFact(extra,1));
+        recalled.spoken("下一圈我猜一分十五秒。",2,true);
+        assert "我猜一分十五秒。".equals(recalled.quotedFact(extra,3));
+        assert extra.equals(recalled.quotedFact(extra,130000));
+        assert SceneMemory.requestsQuiet("先别讲笑话啦，我想安静一会儿。");
+        assert SceneMemory.requestsQuiet("小鲸，先别说话。");
+        assert !SceneMemory.requestsQuiet("他刚才叫我别说话？");
+        assert !SceneMemory.requestsQuiet("先别说答案，给我一点提示。");
         checkContinuity();
         checkPairBudget();
         assert SceneMemory.glance("").isEmpty();

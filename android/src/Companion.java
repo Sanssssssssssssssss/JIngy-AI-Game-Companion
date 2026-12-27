@@ -69,7 +69,10 @@ public final class Companion {
             pendingNotice=null;
         }
     }
-    private void finish(String stage){if(row!=null)row.finish(stage);}
+    private void finish(String stage){
+        if(row!=null)row.finish(stage);
+        if(onDisplay==null)session.finish(null);
+    }
     private void releaseRow(String why){
         if(row!=null){row.interrupted(why);row=null;}
     }
@@ -79,11 +82,15 @@ public final class Companion {
             net.headers>=0?"读取失败":net.sent>=0?"响应中断":net.phase+"失败");
     }
     private final PocketAgent mind;
+    private final AiriSession session;
+    @JavascriptInterface public void sessionReady(){session.loaded=true;}
+    @JavascriptInterface public void projected(int id,String data){session.projected(id,data);}
     private final Speech speech;
     private final WhaleBook book;
     private volatile int turn;
     // The bridge can revoke permission while a background connection is opening.
     private volatile boolean autoAllowed;
+    private boolean waitingForPlayer,quickMic;
     @JavascriptInterface public void ambient(boolean enabled){
         autoAllowed=enabled;
         if(!enabled)main.post(()->{
@@ -175,7 +182,8 @@ public final class Companion {
                 host.getSharedPreferences("review",0).getInt("auto",1)!=0);
         pins.execute(log::load);
         book=new WhaleBook(activity);
-        mind=new PocketAgent(activity);
+        session=new AiriSession(code->main.post(()->host.js(code)));
+        mind=new PocketAgent(activity,session);
         speech=new Speech(this,activity);
         main.postDelayed(watchTick,900);
     }
@@ -217,8 +225,7 @@ public final class Companion {
         host.js("window.whaleReceive?.({rid:"+client+",ticket:"+(++receipt)+",type:'reply',reading:"+reading+",mood:"+JSONObject.quote(value.substring(0,split))
             +",line:"+JSONObject.quote(value.substring(split+1))+"})");
     }
-    // Receipt identifies what actually reached the player. A line queued behind a
-    // dialog becomes audible before the subtitle can be seen.
+    // A visible subtitle, or completed audio behind a dialog, confirms a line.
     @JavascriptInterface public void displayed(int request,int ticket){delivered(request,ticket,false,false);}
     @JavascriptInterface public void delivered(int request,int ticket,boolean muted,boolean byAudio){
         main.post(()->{
@@ -259,6 +266,7 @@ public final class Companion {
                 next=attempt=unstableSince=lastComment=0;
             }else stop();
             game=title;
+            waitingForPlayer=false;
             mind.session(title,op,id);
             String status="new".equals(op)?"另开了一局。":"resume".equals(op)?"接着上回玩。":
                 "delete".equals(op)?"这条记录删掉了。":"这款游戏的记录清空了。";
@@ -323,12 +331,21 @@ public final class Companion {
         main.post(()->{if(host.active())host.editOnLowerScreen(active);});
     }
     @JavascriptInterface public void settings(){main.post(()->{if(host.active())DeviceKey.settings(host);});}
-    @JavascriptInterface public void mic(boolean auto){main.post(()->{if(host.active()){abort();row=log.begin("语音","本机听写");autoEnd=auto;speech.hold(false);host.microphone();}});}
+    @JavascriptInterface public void mic(boolean auto){openMic(auto,false);}
+    @JavascriptInterface public void quickMic(){openMic(true,true);}
+    private void openMic(boolean auto,boolean quick){
+        main.post(()->{
+            if(!host.active())return;
+            abort();row=log.begin("语音","本机听写");
+            autoEnd=auto;quickMic=quick;
+            speech.hold(false);host.microphone();
+        });
+    }
     @JavascriptInterface public void speak(String line,String mood,int request){
         main.post(()->{if(host.active() && request==client && line!=null && line.length()<=240)speech.say(turn,line,mood);});
     }
     @JavascriptInterface public void hold(boolean held){main.post(()->speech.hold(held));}
-    void listen(){speech.listen(turn,autoEnd);}
+    void listen(){speech.listen(turn,autoEnd,quickMic);}
     @JavascriptInterface public void ask(String title,String query){askTurn(title,query,false);}
     @JavascriptInterface public void retry(String title,String query){askTurn(title,query,true);}
     private void askTurn(String title,String query,boolean retry){
@@ -345,6 +362,12 @@ public final class Companion {
             row=log.begin(retry?"重试":"提问","本机");
             row.question(title,query);
             if(!retry){retryVersion=0;retryKey=null;}
+            waitingForPlayer=SceneMemory.requestsQuiet(query);
+            if(waitingForPlayer){
+                finish("等玩家开口");
+                send("quietMode","好，等你叫我。");
+                return;
+            }
             if(!watching && (retry&&retryVersion!=0 || PocketAgent.readAloud(query) || PocketAgent.readPrevious(query))){
                 finish("未开看屏");send("error","先点「看上屏」，我才能读这句。");return;
             }
@@ -598,7 +621,7 @@ public final class Companion {
                         if(mind.repeated(line,turnResult.seen)){spoken=sample;finish("已说过");return;}
                         event.mark("等空闲");
                         host.ifIdle(idle->{
-                            if(!idle){event.finish("避免打扰");return;}
+                if(!idle){if(current(id))session.finish(null);event.finish("避免打扰");return;}
                             if(current(id)&&watching&&Recorder.revision(host)==version){
                                 result(line,()->{
                                     if(!watching||Recorder.revision(host)!=version)return;
@@ -685,7 +708,7 @@ public final class Companion {
         host.sampleMode(duo,observable->{
             if(!current(id)||session!=cadence||!canSample(duo)||revision!=Recorder.revision(host))return;
             sampling=true;
-            boolean candidate=observable&&autoAllowed&&!answering;
+            boolean candidate=observable&&autoAllowed&&!waitingForPlayer&&!answering;
             work.execute(()->{
                 GameProjection.Frame shot=null;
                 int[] pixels=null;
@@ -729,7 +752,7 @@ public final class Companion {
                     host.ifObservable(()->{
                         long at=SystemClock.elapsedRealtime();
                         if(!current(id)||answering||!watching||guideJob!=null||revision!=Recorder.revision(host)
-                                ||!autoAllowed||at<next||(attempt!=0&&at-attempt<AUTO_GAP)||at-frame.captured>1800)return;
+                                ||!autoAllowed||waitingForPlayer||at<next||(attempt!=0&&at-attempt<AUTO_GAP)||at-frame.captured>1800)return;
                         attempt=at;unstableSince=0;
                         run("",frame,true,false,false);
                     });
@@ -742,7 +765,7 @@ public final class Companion {
         watching=false;clearFrames();
         host.js("window.whaleReceive?.({type:'watch',on:false})");
     }
-    private void stop(){endShare();abort();guideSource=null;retryMini=null;}
+    private void stop(){endShare();abort();waitingForPlayer=false;guideSource=null;retryMini=null;}
     void pause(boolean requestingMic){
         if(!requestingMic)releaseRow("退到后台");
         clearFrames();
