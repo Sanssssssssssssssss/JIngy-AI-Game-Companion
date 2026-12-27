@@ -131,6 +131,14 @@ async function exercise(browser,width){
     await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]})
     if(!fast)await pause(p)
   }
+  const titleDrag=async distance=>{
+    const box=await el('#sTitle').boundingBox()
+    const contact=dy=>[{x:box.x+box.width/2,y:box.y+box.height-2-dy,id:1}]
+    await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:contact(0)})
+    for(const dy of [distance/2,distance])
+      await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:contact(dy)})
+    await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]})
+  }
   const bottom=()=>p.waitForFunction(()=>{
     const v=el('logScroll')
     return Math.abs(v.scrollHeight-v.clientHeight-v.scrollTop)<=1
@@ -203,7 +211,13 @@ async function exercise(browser,width){
     status.returnDistance=await el('#logScroll').evaluate(v=>(v.scrollHeight-v.scrollTop-v.clientHeight)/v.clientHeight)
     assert.ok(status.returnDistance<=1)
     await bottom()
-    await close()
+    // The title alone can dismiss the log. A short drag springs back in place.
+    await titleDrag(11)
+    await p.waitForTimeout(210)
+    assert.ok(await el('#sheet').isVisible())
+    await bottom()
+    await titleDrag(28)
+    await el('#sheet').waitFor({state:'hidden',timeout:1600})
     await drag(84,12)
     assert.ok(await el('#sheet').isHidden())
     await drag(0,24)

@@ -73,7 +73,7 @@
 #sheet #links button{min-width:0;min-height:max(46px,9.2cqw);padding:.6cqw;line-height:1.3;color:#394566;background:#f4e6d2}
 #sheet #links #openLog{background:#38476c;color:#fff8e9}
 #sheet #links #openLog svg{color:#ffdc99}
-body:has(#sheet[open] #logbook:not([hidden])) :is(#stage > header,#dialogue,#ask,#here,#notice){visibility:hidden}
+body:has(#sheet[open]:not([data-returning]) #logbook:not([hidden])) :is(#stage > header,#dialogue,#ask,#here,#notice){visibility:hidden}
 #sheet:has(#logbook:not([hidden])){
  width:100%;max-width:none;height:100%;max-height:none;box-sizing:border-box;margin:0;
  border:0;border-radius:0;overflow:hidden;padding:max(5px,1.7cqw) 5cqw max(8px,2.2cqw);
@@ -82,7 +82,7 @@ body:has(#sheet[open] #logbook:not([hidden])) :is(#stage > header,#dialogue,#ask
 #sheet:has(#logbook:not([hidden]))::backdrop{background:#151b345e}
 #sheet:has(#logbook:not([hidden])) .bar{display:grid;grid-template-columns:44px 1fr 44px 44px;align-items:center;
  min-height:44px;gap:0;margin:0;border-bottom:1px solid #9ba1bc70;padding-bottom:1cqw;color:#ffe5b0}
-#sheet:has(#logbook:not([hidden])) #sTitle{grid-column:2;text-align:center;padding-left:44px;letter-spacing:.17em;font-size:max(17px,3.3cqw)}
+#sheet:has(#logbook:not([hidden])) #sTitle{touch-action:none;user-select:none;grid-column:2;text-align:center;padding-left:44px;letter-spacing:.17em;font-size:max(17px,3.3cqw)}
 #sheet:has(#logbook:not([hidden])) #sTitle::before,#sheet:has(#logbook:not([hidden])) #sTitle::after{
  content:"✦";color:#f1c481;font-size:.65em;vertical-align:.2em;padding:0 2.2cqw}
 #sheet:has(#logbook:not([hidden])) #fold{grid-column:4;min-height:44px;font-size:max(24px,4cqw)}
@@ -96,10 +96,11 @@ body:has(#sheet[open] #logbook:not([hidden])) :is(#stage > header,#dialogue,#ask
 #stage[data-type=huge] #logScroll .said{font-size:max(20px,4.1cqw)}
 #sheet #logRows article{padding:.65cqw 0}
 #sheet #logRows button{border-radius:1.55cqw;scroll-margin-block:.55cqw}
-@keyframes turnPage{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+@keyframes turnPage{from{opacity:0;transform:translateY(-14px)}to{opacity:1;transform:none}}
 @keyframes shelfIn{from{opacity:.4}to{opacity:1}}
 @media(prefers-reduced-motion:no-preference){
  #sheet[open]:has(#logbook:not([hidden])){animation:shelfIn 155ms ease-out}
+ #sheet[open]:has(#logbook:not([hidden])) .bar{animation:turnPage 165ms ease-out}
  #sheet[open] #logbook{animation:turnPage 215ms cubic-bezier(.17,.83,.32,1)}
  #sheet #logRows button{transition:background-color .12s ease}
  #sheet #logScroll{scroll-padding-block:2px}
@@ -1128,7 +1129,8 @@ function openSheet(id,title){
   sheet.scrollTop=0;
 }
 el("extra").onclick=()=>{if(!capturing)openSheet("more",film?"一起看":"一起玩")};
-el("fold").onclick=el("later").onclick=()=>sheet.close();
+el("fold").onclick=()=>el("logbook").hidden?sheet.close():dialogueLog.dismiss();
+el("later").onclick=()=>sheet.close();
 sheet.onclick=e=>{
   if(e.target!==sheet||changingRun)return;
   const r=sheet.getBoundingClientRect();
@@ -1158,7 +1160,50 @@ const dialogueLog=(()=>{
     selected=null;attach.hidden=true;attach.onclick=null;
     tip.textContent="";
   }
+  // Slide the page by its title. The reading area keeps native momentum and selection.
+  const title=el("sTitle");
+  let lift,motion;
+  function resetLift(){
+    lift=null;
+    motion?.cancel();motion=null;
+    sheet.style.translate="";
+    delete sheet.dataset.returning;
+  }
+  function dismiss(close=true){
+    if(sheet.hasAttribute("data-returning"))return;
+    const from=sheet.style.translate||"0 0px";
+    const offset=lift?.offset||0;
+    resetLift();
+    if(reduced.matches||!sheet.animate){if(close)sheet.close();return}
+    if(close)sheet.dataset.returning="";
+    const to=close?{translate:"0 -"+(offset+14)+"px",opacity:0}:{translate:"0 0px"};
+    motion=sheet.animate([{translate:from},to],{duration:close?135:165,easing:"ease-out"});
+    motion.onfinish=e=>{
+      if(motion!==e.target)return;
+      resetLift();
+      if(close&&sheet.open)sheet.close();
+    };
+  }
+  title.addEventListener("pointerdown",e=>{
+    if(!e.isPrimary||e.button!==0||!belongs(page)||sheet.hasAttribute("data-returning"))return;
+    resetLift();
+    lift={id:e.pointerId,x:e.clientX,y:e.clientY,offset:0};
+    title.setPointerCapture(e.pointerId);
+  });
+  title.addEventListener("pointermove",e=>{
+    if(lift?.id!==e.pointerId)return;
+    const up=lift.y-e.clientY;
+    lift.offset=up>Math.abs(e.clientX-lift.x)?Math.min(36,up*.45):0;
+    if(!reduced.matches)sheet.style.translate="0 -"+lift.offset+"px";
+  });
+  title.addEventListener("lostpointercapture",e=>{
+    if(lift?.id===e.pointerId)resetLift();
+  });
+  title.addEventListener("pointerup",e=>{
+    if(lift?.id===e.pointerId)dismiss(lift.offset>=10);
+  });
   function leave(){
+    resetLift();
     clearTimeout(page?.timer);page=null;clearQuote();rows.replaceChildren();
   }
   function belongs(p){
@@ -1311,7 +1356,7 @@ const dialogueLog=(()=>{
     if(el("logbook").hidden||!sheet.open)return;
     if(document.hidden)leave();else start();
   });
-  return {leave,receive};
+  return {leave,receive,dismiss};
 })();
 // Pin the turn when + opens. A later ambient reply must not move the mark.
 const turns=(()=>{
