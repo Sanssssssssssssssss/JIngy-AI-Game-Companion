@@ -7,11 +7,18 @@ import java.io.*;
 import java.nio.file.Files;
 import java.util.*;
 import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicReferenceArray;
+import java.util.function.BooleanSupplier;
+import java.util.regex.Pattern;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
 /** Local text transcript of confirmed deliveries, independent of review screenshots. */
 final class Backlog {
-    private static final int BLOCK=64, LIMIT=8192;
+    // The 64-row layout is part of the public row ID. Keep it across upgrades.
+    // Even a one-character observation can cost only six formatted context units.
+    private static final int BLOCK=64;
+    static final int CAPACITY=768*BLOCK;
+    private static final Pattern BLOCK_NAME=Pattern.compile("[0-9]{1,12}\\.jsonl");
     // One queue covers overlapping Activity lifetimes. A read is ordered after prior writes.
     private static final ExecutorService IO=Executors.newSingleThreadExecutor(r->{
         Thread t=new Thread(r,"whale-backlog");t.setDaemon(true);return t;
@@ -63,13 +70,18 @@ final class Backlog {
         long last=0;
         String[] names=dir.list();
         if(names==null&&dir.exists())throw new IOException();
-        if(names!=null)for(String name:names)if(name.matches("[0-9]{1,12}\\.jsonl"))
+        if(names!=null)for(String name:names)if(BLOCK_NAME.matcher(name).matches())
             last=Math.max(last,Long.parseLong(name.substring(0,name.length()-6)));
         return last;
     }
     private static byte[] bytes(File file)throws IOException{
-        if(file.length()>BLOCK*8192)throw new IOException();
-        return file.exists()?Files.readAllBytes(file.toPath()):new byte[0];
+        long length=file.length();
+        if(length>BLOCK*8192)throw new IOException();
+        byte[] data=new byte[(int)length];
+        if(length!=0)try(DataInputStream in=new DataInputStream(new FileInputStream(file))){
+            in.readFully(data);
+        }
+        return data;
     }
     private static int complete(byte[] data){
         int n=data.length;
@@ -78,7 +90,7 @@ final class Backlog {
     }
     private static final class Tail {
         final File dir;
-        long last;
+        volatile long last;
         int end,rows;
         Tail(File dir)throws IOException{
             this.dir=dir;last=newest(dir);
@@ -96,11 +108,11 @@ final class Backlog {
             }
             end+=line.length;rows++;
             // A partly visible block is retained until its final row leaves the window.
-            if(rows==BLOCK&&last>=LIMIT/BLOCK)Files.deleteIfExists(block(dir,last-LIMIT/BLOCK).toPath());
+            if(rows==BLOCK&&last>=CAPACITY/BLOCK)Files.deleteIfExists(block(dir,last-CAPACITY/BLOCK).toPath());
         }
     }
-    // Only accessed on IO. Re-open after activity changes, deletion, or a torn write.
-    private static Tail tail;
+    // Only IO mutates the tail. The last block number lets active reads skip a directory scan.
+    private static volatile Tail tail;
     private static void write(File dir,byte[] line)throws IOException{
         if(tail==null||!tail.dir.equals(dir)||block(dir,tail.last).length()!=tail.end){
             if(!dir.isDirectory()&&!dir.mkdirs())throw new IOException();
@@ -108,55 +120,92 @@ final class Backlog {
         }
         try{tail.append(line);}catch(IOException e){tail=null;throw e;}
     }
-    private static List<Entry> read(File dir,long before,int count,java.util.function.BooleanSupplier stopped)throws IOException{
-        long last=newest(dir);
-        byte[] tail=bytes(block(dir,last));
-        int end=complete(tail);
+    private static boolean cancelled(BooleanSupplier stopped){
+        return Thread.currentThread().isInterrupted()||stopped!=null&&stopped.getAsBoolean();
+    }
+    // Full blocks are immutable. Cache one run, only short blocks, and never the
+    // writable tail. A reader holds no locks while it decodes or checks cancellation.
+    private static final class Pages {
+        final File dir;
+        final AtomicReferenceArray<Entry[]> ring=new AtomicReferenceArray<>(CAPACITY/BLOCK);
+        Pages(File dir){this.dir=dir;}
+        Entry[] sealed(long index)throws IOException{
+            int slot=(int)(index%ring.length());
+            Entry[] hit=ring.get(slot);
+            if(hit!=null&&hit[0].id==index*BLOCK+1)return hit;
+            byte[] data=bytes(block(dir,index));
+            Entry[] rows=decode(data,index);
+            if(rows.length==BLOCK&&rows[0]!=null&&data.length<=8192)ring.set(slot,rows);
+            return rows;
+        }
+    }
+    private static volatile Pages cached;
+    private static Entry[] decode(byte[] data,long index){
+        if(data.length==0)return new Entry[0];
+        String[] lines=new String(data,0,complete(data),UTF_8).split("\n");
+        Entry[] rows=new Entry[Math.min(BLOCK,lines.length)];
+        for(int i=0;i<rows.length;i++)if(!lines[i].isEmpty()){
+            try{rows[i]=new Entry(index*BLOCK+i+1,new JSONArray(lines[i]));}
+            catch(JSONException ignored){/* A broken row must not shift later IDs. */}
+        }
+        return rows;
+    }
+    private static List<Entry> read(File dir,long before,int count,BooleanSupplier stopped)throws IOException{
+        Tail writing=tail;
+        long last=writing!=null&&writing.dir.equals(dir)?writing.last:newest(dir);
+        Pages pages=cached;
+        if(pages==null||!pages.dir.equals(dir))cached=pages=new Pages(dir);
+        byte[] latest=bytes(block(dir,last));
+        int end=complete(latest);
         long total=last*BLOCK;
-        for(int i=0;i<end;i++)if(tail[i]=='\n')total++;
+        for(int i=0;i<end;i++)if(latest[i]=='\n')total++;
         long top=before==0?total:Math.min(total,before-1);
-        long floor=Math.max(0,total-LIMIT);
-        LinkedList<Entry> result=new LinkedList<>();
+        long floor=Math.max(0,total-CAPACITY);
+        List<Entry> result=new ArrayList<>((int)Math.min(count,Math.max(0,top-floor)));
         // Seek directly to the requested page. Never reparse the intervening dialogue.
         for(long b=(top-1)/BLOCK;top>floor&&b*BLOCK+BLOCK>floor&&result.size()<count;b--){
-            if(Thread.currentThread().isInterrupted()||stopped!=null&&stopped.getAsBoolean())return Collections.emptyList();
-            byte[] data=b==last?tail:bytes(block(dir,b));
-            String[] lines=new String(data,0,complete(data),UTF_8).split("\n");
-            for(int i=lines.length-1;i>=0&&result.size()<count;i--){
-                long id=b*BLOCK+i+1;
-                if(id>top||id<=floor||lines[i].isEmpty())continue;
-                try{result.addFirst(new Entry(id,new JSONArray(lines[i])));}
-                catch(JSONException ignored){/* Keep the other complete rows readable. */}
+            if(cancelled(stopped))return Collections.emptyList();
+            Entry[] rows=b==last?decode(latest,last):pages.sealed(b);
+            for(int i=rows.length-1;i>=0&&result.size()<count;i--){
+                Entry e=rows[i];
+                if(e!=null&&e.id<=top&&e.id>floor)result.add(e);
             }
         }
-        return new ArrayList<>(result);
+        if(cancelled(stopped))return Collections.emptyList();
+        Collections.reverse(result);
+        return result;
     }
-    private static boolean drained(boolean prompt){
+    private static boolean drained(BooleanSupplier stopped){
         try{
             Future<Boolean> ready=IO.submit(()->true);
             // Slow storage may delay older writes. A chat request can continue
             // with its in-memory turns. Explicit journal operations still wait.
-            return prompt?ready.get(250,TimeUnit.MILLISECONDS):ready.get();
+            if(stopped==null)return ready.get();
+            long until=System.nanoTime()+TimeUnit.MILLISECONDS.toNanos(250);
+            do{
+                try{return ready.get(Math.min(TimeUnit.MILLISECONDS.toNanos(20),until-System.nanoTime()),TimeUnit.NANOSECONDS);}
+                catch(TimeoutException busy){if(cancelled(stopped))return false;}
+            }while(System.nanoTime()<until);
         }
         catch(InterruptedException cancelled){Thread.currentThread().interrupt();}
-        catch(ExecutionException|TimeoutException failed){/* Return no entries if the writes cannot be observed. */}
+        catch(ExecutionException failed){/* Return no entries if the writes cannot be observed. */}
         return false;
     }
-    static void barrier(){drained(false);}
+    static void barrier(){drained(null);}
 
     // Wait only for preceding writes. Decode on the requesting thread so a deep
-    // model recall cannot hold up page turns, new appends or the 16-line fast path.
+    // model recall cannot hold up page turns, new appends or the recent-turn fast path.
     List<Entry> recent(String title,String id,int limit){return fetch(title,id,0,limit,null);}
-    List<Entry> fetch(String title,String id,long before,int limit,java.util.function.BooleanSupplier stopped){
+    List<Entry> fetch(String title,String id,long before,int limit,BooleanSupplier stopped){
         File dir=directory(title,id);
-        if(dir==null||limit<=0||!drained(stopped!=null))return Collections.emptyList();
-        try{return read(dir,before,Math.min(LIMIT,limit),stopped);}
+        if(dir==null||before<0||limit<=0||cancelled(stopped)||!drained(stopped))return Collections.emptyList();
+        try{return read(dir,before,Math.min(CAPACITY,limit),stopped);}
         catch(IOException unreadable){return Collections.emptyList();}
     }
     String page(String title,String id,long before,int limit){
         File dir=directory(title,id);
         String empty="{\"rows\":[],\"before\":0,\"more\":false}";
-        if(dir==null||before<0||limit<=0||!drained(false))return empty;
+        if(dir==null||before<0||limit<=0||!drained(null))return empty;
         int n=Math.min(80,limit);
         try{
             List<Entry> data=read(dir,before,n+1,null);
@@ -177,6 +226,7 @@ final class Backlog {
         if(folder==null||id==null)return;
         IO.execute(()->{
             tail=null;
+            cached=null;
             if(id.isEmpty()){
                 String[] runs=folder.list();
                 if(runs!=null)for(String name:runs)remove(run(folder,name));
@@ -187,7 +237,7 @@ final class Backlog {
     private static void remove(File dir){
         if(dir==null||Files.isSymbolicLink(dir.toPath()))return;
         File[] files=dir.listFiles();
-        if(files!=null)for(File f:files)if(f.getName().matches("[0-9]{1,12}\\.jsonl"))f.delete();
+        if(files!=null)for(File f:files)if(BLOCK_NAME.matcher(f.getName()).matches())f.delete();
         dir.delete();
     }
 }

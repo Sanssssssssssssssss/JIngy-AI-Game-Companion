@@ -37,16 +37,22 @@ public final class SceneMemoryCheck {
         ArrayDeque<String[]> recent=new ArrayDeque<>();
         // A long conversation should survive several full windows. Every fold
         // must retain a continuous suffix with the original timestamps.
-        for(int i=0;i<300;i++){
+        int last=0;
+        for(int i=0;i<7200;i++){
             recent.addLast(new String[]{"我在码头看见一只头顶行李箱的水鸟，第"+i+"次。","思考","行李都带了，它倒是上船呀。"});
-            memory.compact(recent,i*1500L);
-            if(i==39)assert memory.folds()==0 && recent.size()==40;
-            if(i>=40)assert recent.size()>=24;
+            memory.compact(recent,i*200L);
+            if(i==3599)assert memory.folds()==0 && recent.size()==3600;
+            if(memory.folds()==last)continue;
+            assert memory.folds()==++last && recent.size()>2500;
             int j=i+1-recent.size();
             for(String[] pair:recent)assert pair[0].endsWith("第"+(j++)+"次。");
-            assert memory.turnTimes()[0]==(i+1-recent.size())*1500L;
+            java.util.Iterator<Long> stamps=memory.newestTimes();
+            while(stamps.hasNext())assert stamps.next()==--j*200L;
+            assert j==i+1-recent.size();
         }
-        assert memory.folds()>=3 && recent.size()<100;
+        assert last>=3;
+        memory.compact(recent,SceneMemory.DIALOGUE_TTL+7200*200L);
+        assert recent.isEmpty()&&memory.folds()==last;
     }
 
     private static void checkRematch(){
@@ -175,7 +181,7 @@ public final class SceneMemoryCheck {
         String[] latest={"我看看","思考",new String(new char[270]).replace('\0','鱼')};
         recent.addLast(latest);
         m.compact(recent,300000);
-        assert recent.peekLast()==latest && m.folds()>=3;
+        assert recent.peekLast()==latest && m.folds()==0;
         String summary=m.context(300001);
         assert summary.contains("小周") && summary.contains("银钥匙") && summary.contains("蓝宝石");
         assert summary.contains("两张") && m.nameUsed();

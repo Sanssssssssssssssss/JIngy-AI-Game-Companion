@@ -4,6 +4,7 @@
 
 ```powershell
 python -B tests/journal/run.py $env:JSON_JAR build/journal-check
+python -B tests/journal/metrics.py
 ```
 
 每次生成独立目录。查看 `results.json` 获取逐项状态，`check.log` 保存失败堆栈。各题的 `journey.zip` 是应用导出的真实格式，向内一层是每轮独立的压缩包。运行使用虚拟时钟、合成输入和可控的串行写队列，实际调用 `TurnLog` 写盘、冷启动、导出，再读回每轮数据。全部文件保留在本机，勿提交。
@@ -11,6 +12,7 @@ python -B tests/journal/run.py $env:JSON_JAR build/journal-check
 | 检查维度 | 三种情形 |
 | --- | --- |
 | 长测 | 96、144、192 轮，按每 1、11、60 轮排空写队列，检查滚动窗口淘汰、序号、前情、回答与记忆回执 |
+| 用量 | 实际零值和冷启动、无效字段、超大请求省略正文时保留有效计数 |
 | 冻结 | 131072 字长上下文、手动标记后更新、结束后迟到事件 |
 | 导出与解压 | 取帧失败保留游戏名、连续三段编号复位、最后一轮仍在写盘 |
 | 冷启动 | 固定及滚动记录恢复、禁用记录后启动、接着录另一段 |
@@ -19,5 +21,7 @@ python -B tests/journal/run.py $env:JSON_JAR build/journal-check
 | 先听完再收到回执 | 正常播放、有卡顿、没有交付回执 |
 | 隐私 | 问句、请求体、回复分别带合成敏感标记，检查导出和冷启动后的记录 |
 | 清理隔离 | 清空长测、暂停回看、录制中拒绝清空并独立删除固定记录 |
+
+`scripts/journey.py` 汇总 `meta.json` 或桌面响应里 `usage` 的输入、输出和总 token 数。每项的 `n` 是有测量值的轮数，`sum` 和 `max` 分别是合计和峰值。桌面旧记录可沿用 `tokens`。缺少总数时显示 `null`。合成的 262144 只验证计数能写入和读回。
 
 这些检查覆盖本地日志写入和顺序。实机游戏、模型推理、Android 回调及 WebView 展示需另测。

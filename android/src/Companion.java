@@ -179,11 +179,14 @@ public final class Companion {
         lastTiming=t.timing();
     }
     @JavascriptInterface public String lastTiming(){return lastTiming;}
-    private static final int DEADLINE=16000, OBSERVE_LIMIT=10500, COMMENT_WINDOW=6500;
+    private static final int OBSERVE_LIMIT=10500, COMMENT_WINDOW=6500;
+    // Only an explicit full recap can take the longer path. The player can
+    // still interrupt it with another turn, including during an archive read.
+    private int deadline;
     private final Runnable watchdog=()->{
         if(!answering)return;
         boolean notify=manual;
-        metric(notify?"timeout":"aside_timeout",notify?DEADLINE:OBSERVE_LIMIT,frameTurn,false);
+        metric(notify?"timeout":"aside_timeout",deadline,frameTurn,false);
         if(trace!=null)finish(trace.phase+"超时");
         if(notify&&trace!=null){
             failedName(trace);
@@ -499,7 +502,7 @@ public final class Companion {
         companyOnly=company;
         // Keep interactive replies on the same model as caption reading.
         // Both live vision paths use the short, non-reasoning Qwen request.
-        ReplyTransport net=new ReplyTransport(aside,!needsFrame&&mini);
+        ReplyTransport net=new ReplyTransport(aside,!needsFrame&&mini,DialogueContext.recap(query));
         if(!aside&&!reading&&DialogueContext.named(query))net.pendingName=query;
         trace=net;
         if(aside){
@@ -511,7 +514,8 @@ public final class Companion {
         if(needsFrame)event.mark("取画面");
         main.removeCallbacks(watchdog);
         // A slow observation can still belong in memory. Speech has a shorter window.
-        main.postDelayed(watchdog,aside?OBSERVE_LIMIT:DEADLINE);
+        deadline=aside?OBSERVE_LIMIT:net.recap?36000:16000;
+        main.postDelayed(watchdog,deadline);
         long start=SystemClock.elapsedRealtime();
         work.execute(()->{
             try{
@@ -649,7 +653,7 @@ public final class Companion {
                 final String line=turnResult.spoken;
                 post(id,()->{
                     answering=false;
-                    String mode=aside?"auto":paired?"ask_pair":!needsFrame&&mini?"ask_alt":"ask";
+                    String mode=aside?"auto":paired?"ask_pair":net.mini?"ask_alt":"ask";
                     if(aside&&value==PocketAgent.SKIP){
                         if(net.sent<0){
                             attempt=0;

@@ -17,7 +17,8 @@ final class SceneMemory {
     static boolean requestsQuiet(String query){return QUIET.matcher(query.trim()).matches();}
     // Budget for unabridged in-process player exchanges. This is independent
     // of the prompt projection, freshness of screenshots and on-disk journal.
-    private static final int LIMIT=4096, KEEP=2560, NEARBY=2;
+    static final int WINDOW=256*1024;
+    private static final int KEEP=WINDOW*3/4, NEARBY=2;
     private static final Pattern PRIVATE=Pattern.compile(
         "(?i)密码|口令|密钥|秘钥|手机|电话|住址|地址|身份证|邮箱|微信|账号|验证码|银行卡|真名|token|bearer|password|(?:sk|rc)-|api.?key|https?[:：]|@|\\d{6}");
     // Keep word boundaries for ordinary English while still checking spaced secrets above.
@@ -90,7 +91,7 @@ final class SceneMemory {
     private Entry goal;
     private final ArrayDeque<Entry> facts = new ArrayDeque<>();
     private final ArrayDeque<Long> times = new ArrayDeque<>();
-    private int count;
+    private int count, units;
     private final ArrayDeque<Entry> delivered = new ArrayDeque<>();
     private final ArrayDeque<Entry> unanswered = new ArrayDeque<>();
     private Entry player,correction;
@@ -99,7 +100,7 @@ final class SceneMemory {
 
     void clear(){
         screen.clear();facts.clear();moves.clear();times.clear();delivered.clear();unanswered.clear();
-        clues.clear();goal=player=correction=null;subject=team=stake="";nameUsed=false;count=0;
+        clues.clear();goal=player=correction=null;subject=team=stake="";nameUsed=false;count=units=0;
     }
     int folds(){return count;}
 
@@ -364,32 +365,28 @@ final class SceneMemory {
     // original arrival time so folding old turns never refreshes their lifetime.
     void compact(ArrayDeque<String[]> recent,long nowMs){
         expire(nowMs);
-        int total=0,index=0;
-        for(String[] pair:recent){
-            if(index++>=times.size()){
-                times.addLast(nowMs);
-                said(pair[0],nowMs);
-                extract(pair[0],nowMs);
-            }
-            total+=cost(pair);
+        // New turns are appended by the caller. In the common case account for
+        // just the tail, without re-tokenizing the whole window on each keystroke.
+        int added=recent.size()-times.size();
+        if(added==1)arrive(recent.getLast(),nowMs);
+        else if(added>1){
+            int skip=times.size();
+            for(String[] pair:recent)if(skip--<=0)arrive(pair,nowMs);
         }
-        while(!times.isEmpty() && nowMs-times.peekFirst()>=DIALOGUE_TTL){
-            String[] pair=recent.removeFirst();
-            times.removeFirst();
-            total-=cost(pair);
-        }
-        if(total<=LIMIT || recent.size()<2)return;
-        int used=0,keep=0;
-        for(java.util.Iterator<String[]> it=recent.descendingIterator();it.hasNext();){
-            used+=cost(it.next());
-            // Always keep the latest turn. Let the two used for screen chat
-            // share the full budget before applying the smaller fold target.
-            int budget=keep<NEARBY?LIMIT:KEEP;
-            if(keep>0 && used>budget)break;
-            keep++;
-        }
-        while(recent.size()>keep){recent.removeFirst();times.removeFirst();}
+        while(!times.isEmpty() && nowMs-times.peekFirst()>=DIALOGUE_TTL)evict(recent);
+        if(units<=WINDOW || recent.size()<2)return;
+        while(recent.size()>1 && units>(recent.size()<=NEARBY?WINDOW:KEEP))evict(recent);
         count++;
+    }
+
+    private void arrive(String[] pair,long at){
+        restoredTurn(at,pair);
+        said(pair[0],at);
+        extract(pair[0],at);
+    }
+    private void evict(ArrayDeque<String[]> recent){
+        times.removeFirst();
+        units-=cost(recent.removeFirst());
     }
 
     // Aligned with recent after compact(). A short exchange can cross page turns.
@@ -402,8 +399,8 @@ final class SceneMemory {
         return n;
     }
     // Restore the original age without replaying old player instructions or renames.
-    void restoredTurn(long at){times.addLast(at);}
-    Long[] turnTimes(){return times.toArray(new Long[0]);}
+    void restoredTurn(long at,String[] pair){times.addLast(at);units+=cost(pair);}
+    java.util.Iterator<Long> newestTimes(){return times.descendingIterator();}
 
     String[] excerpts(boolean dialogue){
         ArrayDeque<Entry> source=dialogue?screen:facts;

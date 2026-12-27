@@ -32,7 +32,7 @@ public final class SessionMemory extends Context {
         });
     }
 
-    private PocketAgent open(String game) throws Exception {
+    PocketAgent open(String game) throws Exception {
         PocketAgent agent=new PocketAgent(this);
         Method method=PocketAgent.class.getDeclaredMethod("openSession",String.class);
         method.setAccessible(true);
@@ -270,7 +270,7 @@ public final class SessionMemory extends Context {
                 }
             }
             Backlog.barrier();
-            assert agent.folds()>=3;
+            assert agent.folds()==0;
             String recall=packet(name,"拿咱们改过名的那个梗，调侃一下"+object,false);
             assert recall.contains(test[2])&&recall.contains(test[3])&&recall.contains(test[4]):recall;
             String story=packet(name,"刚才一路发生什么了？只说你看到的。",false);
@@ -330,6 +330,26 @@ public final class SessionMemory extends Context {
         System.out.println("PASS missed_page_without_reply cases=3");
         System.out.println("PASS missed_page_scope cases=3");
     }
+    private void bilingualScenes()throws Exception{
+        for(String[] g:List.of(
+                new String[]{"雾夜","黄车","蛋黄包","Passengers must wait until morning.","乘客下车时还可以做什么？"},
+                new String[]{"空港","油罐","大可乐","The tank arrives on Friday.","油罐哪天送到？"},
+                new String[]{"林场","飞船","薄荷糖","The only landing site is on the hill.","飞船能在哪儿着陆？"})){
+            String title=g[0];
+            PocketAgent a=open(title);
+            a.remember(title,"咱们管"+g[1]+"叫"+g[2],"开心|那它能飞到月亮去。",g[3]);
+            for(int i=0;i<33;i++)a.remember(title,"走到第"+i+"站了","倾听|走吧。","Round "+i);
+            Backlog.barrier();
+            String shared=packet(title,"我说咱们那趟车上，"+g[4],false);
+            assert shared.contains(g[2])&&shared.contains(g[3])&&!shared.contains("月亮"):shared;
+            String story=packet(title,"后来那位司机提醒过，"+g[4],false);
+            assert story.contains(g[3])&&!story.contains(g[2])&&!story.contains("月亮"):story;
+            assert !DialogueContext.archiveOnly("所以刚才那场我算赢了吗？");
+            assert !DialogueContext.pastEvent("刚才我们聊过什么？");
+        }
+        System.out.println("PASS bilingual_gameplay cases=3");
+    }
+
     private void testMoves(){
         SceneMemory memory=new SceneMemory();
         for(String invalid:new String[]{"我用盾反打断冲锋吗？","我准备拿手刹漂移过弯","你说我用盾反打断冲锋","我用密码换跳跃技能","我想用冲刺躲开"}){
@@ -416,8 +436,7 @@ public final class SessionMemory extends Context {
                     }
                 }
             }
-            // Sparse play should not incur capacity folds. The separate dense
-            // callback campaign verifies retrieval across repeated compactions.
+            // Sparse play should not incur capacity folds.
             assert a.folds()==0;
             Backlog.barrier();
             List<Backlog.Entry> rows=sessions.backlog.recent(g[0],id,512);
@@ -510,9 +529,12 @@ public final class SessionMemory extends Context {
         app.screenAndDialogueAge();
         app.declarationOnly();
         app.longCallbacks();
+        app.bilingualScenes();
         app.testMoves();
         app.longCampaigns();
         app.migrationAndRetention();
+        ArchiveCapacity.check();
+        ContextWindow.check(app);
         projection();
         Backlog.barrier();
     }

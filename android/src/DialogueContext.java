@@ -6,24 +6,28 @@ import java.util.regex.Pattern;
 
 /** Select from a single playthrough, never across games. All disk reads run on the request worker. */
 final class DialogueContext {
-    // Approximate text units, not a provider tokenizer. Reserve room for instructions, live input and output.
-    static final int WINDOW=128*1024, RECAP=WINDOW-12*1024, LOOKUP=8192;
+    // Qwen4's 1M route has room for more than the 256K working set. The cost
+    // function is intentionally conservative for Chinese and English dialogue.
+    // The model reports actual usage separately. Only a recap can spend this much.
+    static final int RECAP=2*SceneMemory.WINDOW, LOOKUP=8192;
     private static final Pattern RECAP_REQUEST=Pattern.compile(
         "(?:从头(?:到尾)?|从一开始|从开局|从最开始|全程|整(?:个|场)?(?:局|流程|游戏)|所有(?:对话|剧情)|全部(?:对白|剧情|对话)|这(?:一)?局).{0,12}(?:回顾|梳理|回忆|总结|捋|复盘|讲一遍|发生了什么)"
         +"|(?:刚才|刚刚|之前|这)?一路(?:上|走来|玩下来)?(?:都|到底)?(?:发生(?:了?什么|了?啥)|经历了什么|做了什么|见过什么|看到(?:了?什么|了?啥))"
-        +"|(?:复盘|梳理|总结|回顾|捋一捋).{0,10}(?:整局|全程|这(?:一)?局|所有对白|全部对话|全部剧情)");
+        +"|(?:复盘|梳理|总结|回顾|捋一捋).{0,10}(?:整局|全程|这(?:一)?局|所有对白|全部对话|全部剧情|前一章|上(?:一)?章|这段剧情|整段剧情)"
+        +"|(?:前一章|上(?:一)?章|这段剧情|整段剧情).{0,8}(?:梳理|复盘|回顾|讲了什么|发生了什么)");
     private static final Pattern QUOTE=Pattern.compile("^(你说|我说|画面里)[「“](.{1,180})[」”][，,]");
     private static final Pattern RECALL=Pattern.compile(
         "还记得|记不记得|之前(?!(?:的)?(?:存档|进度|数据|记录))|上回|上次|很久|开头|开局|最早|起初|最初|最开始|一开始|第一(?:句|次|幕|轮|局|仗|场|关)|当初|当时|那时|那会|前面|先前|早些|那段|前几|聊过|说过|提过|提到过|老梗|叫什么来着|来着|回忆|回顾|翻翻|回想");
     // A callback can be a request to use a joke, without the words "do you remember".
     private static final Pattern CALLBACK=Pattern.compile(
         "(?:咱|我们|我给|你给|刚|之前|原来|那个|这个|改过|新版|原先|最早).{0,24}(?:梗|暗号|绰号|外号|小名|起的名|取的名|规矩|纪律|约定|不许|说好|定的|改叫|改.{0,6}(?:名字|称呼)|管.{0,8}叫)"
-        +"|(?:用|接|拿).{0,16}(?:梗|暗号|绰号|外号|起的名|改过名)|(?:咱|我|你).{0,12}起了?.{0,5}(?:名字|名儿)");
+        +"|(?:用|接|拿).{0,16}(?:梗|暗号|绰号|外号|起的名|改过名)|(?:咱|我|你).{0,12}起了?.{0,5}(?:名字|名儿)"
+        +"|(?:绰号|外号|暗号|队名|小名|台名).{0,24}(?:改过|起初|最初|初版|改版|后来|先后|原来|各叫)");
     private static final Pattern NAMING=Pattern.compile(
         "(?:就叫|管.{1,12}叫|叫它|取名|起名|改叫|改名|(?:暗号|绰号|外号|名字).{0,9}(?:是|叫|改成|换成)|(?:咱|我们).{0,9}(?:说好|约好|约定|不许|不准)|作废)");
     static boolean callback(String q){
         return q!=null&&!quoted(q)&&!named(q)&&CALLBACK.matcher(q).find()&&
-                (RECALL.matcher(q).find()||q.matches(".*(?:吗|呢|啥|哪|什么|怎么|谁|吐槽|调侃|挤兑|接一下|接一嘴|接一接|说说|说一句|发个|[？?]).*"));
+                (RECALL.matcher(q).find()||q.matches(".*(?:吗|呢|啥|哪|什么|怎么|谁|吐槽|调侃|挤兑|接一下|接一嘴|接一接|说说|说一句|发个|复习|顺序|先后|[？?]).*"));
     }
     private static final Pattern LIVE=Pattern.compile(
         "现在(?:的)?(?:屏幕|画面|上屏|这|剧情)|当前(?:屏幕|画面|上屏|这|剧情)|看(?:上屏|屏幕|画面)|这(?:一)?(?:句|页|幕|个画面)|跟现在|和现在|对比|比一比|屏幕上|上一页|这两句|现在.{0,8}(?:什么|哪|几|穿|拿|颜色|多少|变|还)|[他她它].{0,6}(?:手里|身上|穿着|拿着|戴着|表情)|这张图|这趟|这次.{0,6}(?:来|到|有|能|还)|顺便|屏幕里|此刻|高亮|光标|(?:会不会|会把|会不|要把|是否会).{0,6}(?:覆盖|删除).{0,8}(?:存档|数据|进度|记录)");
@@ -35,6 +39,15 @@ final class DialogueContext {
     }
     private static final Pattern PAST_EVENT=Pattern.compile(
         "(?:开场|开头|开局|最早|起初|最初|最开始|一开始|第一幕|当初|先前|之前|以前|刚才|刚刚|前面|早先|当时|那时|回忆一下|还记得).*(?:谁|哪个|哪里|哪儿|哪几|哪[一二两三四五六七八九]|什么|怎么|为何|为啥|是不是|有没有|对吧|发生了啥)");
+    // Spoken follow-ups often assume a shared scene ("后来谁接的电话？").
+    // Require a narrative cue and a question. Live HUD, plans and personal
+    // conversations keep their own source, even if phrased in the past tense.
+    private static final Pattern NARRATIVE=Pattern.compile(
+        "后来|以前|开场|出场|那会儿|当时|的时候|旁白|剧情|前情|讲过|教过|提过|提起过|谈过|提醒过|说过|解释过|复述过|听来|刚才|刚刚|打完|过后|之后|起初|上一章|还记得|最早|第一(?:关|幕|仗|次)|那(?:位|群|段|句|场|趟|两|几)|哪两|分别|先.{1,12}又|说的|说了");
+    private static final Pattern QUESTION=Pattern.compile(
+        "什么|哪|谁|怎么|为何|为什么|为啥|多少|干吗|几[位种项个天]|啥|叫|是不是|对吗|对吧|记得|吗|[？?]");
+    private static final Pattern PERSONAL=Pattern.compile(
+        "我们|咱之前|咱刚|咱当时|咱们之前|聊过|聊天|聊到|我用|我靠|我拿|我打|我选|我说|我猜|我刚|我的|我俩|我和|我给|我开|你给|你说|你猜|你刚|你我|咱俩|队名|赌|外号|绰号|暗号|梗|约定|说好|承诺|彩头|打法|操作|要不要|应该|建议|攻略|下一步|提示|按键|装备|设置|存档|帮我|打算|计划|目标是要|预测|假如|如果|能不能|想不想|觉得");
     private static final Pattern PAST_SCORE=Pattern.compile(
         "(?:几分|多少分|总分|得了?分|分数|成绩|第几名|多少点|多少米|跑了多远|纪录|记录是)");
     private static final Pattern SCORE_ROW=Pattern.compile(
@@ -46,6 +59,16 @@ final class DialogueContext {
     // A question about an earlier plot point should not turn our speculation into canon.
     static boolean pastEvent(String query){
         if(query==null||quoted(query)||recap(query)||callback(query)||LIVE.matcher(query).find())return false;
+        return explicitEvent(query)||QUESTION.matcher(query).find()&&
+                (sharedScene(query)||NARRATIVE.matcher(query).find()&&!PERSONAL.matcher(query).find());
+    }
+    private static boolean sharedScene(String q){
+        return q.matches(".*(?:咱们那|我说.{0,10}那|我开玩笑|我们说的|我们叫的).*(?:哪|谁|怎么|能|什么|分别).*")
+                &&!q.matches(".*(?:聊|说过|约定|规矩|猜|赌|攻略|操作|记得我|我说了).*");
+    }
+    // Retrieving relevant old dialogue does not imply we can skip the current
+    // frame. A follow-up like “所以刚才那场算赢了吗” may need both.
+    private static boolean explicitEvent(String query){
         if(resultRecall(query))return true;
         return PAST_EVENT.matcher(query).find()
             &&!query.replaceFirst("^你(?:还)?记得","").matches(".*(?:我|你|咱|赌|队名|约定|说好|约好|承诺|说过|聊过|聊到|聊天|外号|暗号|绰号|梗|打法|操作|要不要|攻略|建议|应该|下一步|出招|提示|彩头|第几次|存档|带我|给我|猜|上回合).*");
@@ -58,7 +81,7 @@ final class DialogueContext {
         if(query==null)return false;
         Matcher quote=QUOTE.matcher(query);
         if(quote.find())return !LIVE.matcher(query.substring(quote.end())).find();
-        return !named(query)&&!LIVE.matcher(query).find()&&(recap(query)||callback(query)||pastEvent(query)||
+        return !named(query)&&!LIVE.matcher(query).find()&&(recap(query)||callback(query)||explicitEvent(query)||
                 RECALL.matcher(query).find()&&query.matches("(?s).*(?:我们|咱|我说|你说|你当|开局|一开始|最早|第一|起初|之前|当时|以前|对白|剧情|说过|聊过|提过|哪句|外号|暗号|口号|约定|答应|回忆|记得).*"));
     }
 
@@ -168,7 +191,7 @@ final class DialogueContext {
         }
         boolean all=recap(query);
         boolean pinned=anchor>0&&!all&&quoted(query);
-        List<Backlog.Entry> rows=store.fetch(title,id,pinned?anchor+2:0,pinned?3:8192,stopped);
+        List<Backlog.Entry> rows=store.fetch(title,id,pinned?anchor+2:0,pinned?3:Backlog.CAPACITY,stopped);
         if(pinned){
             boolean found=false;
             for(Backlog.Entry r:rows)if(r.id==anchor)found=true;
@@ -181,7 +204,7 @@ final class DialogueContext {
         if(all){
             // A single chronological transcript already includes the most recent delivered turns.
             live.clear();
-            return overview(rows,seenOnly(query));
+            return overview(rows,seenOnly(query),stopped);
         }
         if(plot){
             List<Backlog.Entry> observations=new ArrayList<>();
@@ -193,7 +216,22 @@ final class DialogueContext {
                 for(int i=0;i<observations.size();i++)if(SCORE_ROW.matcher(observations.get(i).seen).find())selected.add(i);
                 while(selected.size()>6)if(query.matches(".*(?:第一|最早|起初).*"))selected.pollLast();else selected.pollFirst();
             }
-            if(selected.isEmpty())find(observations,query,selected,stopped);
+            boolean score=!selected.isEmpty();
+            if(!score)find(observations,query,selected,stopped);
+            if(stopped.getAsBoolean())return EMPTY;
+            // In multilingual games a Chinese paraphrase may share no character
+            // with the relevant dialogue. A keyword-only hit can even be a menu.
+            // Include a short continuous transcript when it fits. Otherwise use
+            // local matches and additional pages spread across the timeline.
+            if(!score&&!query.matches(".*(?:刚才|刚刚).*")){
+                int size=0,n=observations.size();
+                for(Backlog.Entry e:observations){
+                    size+=cost(e.seen)+7;
+                    if(size>3600)break;
+                }
+                if(size<=3600){for(int i=0;i<n;i++)selected.add(i);}
+                else if(selected.size()<12)for(int i=0;i<24;i++)selected.add(i*(n-1)/23);
+            }
             if(query.matches(".*(?:刚才|刚刚).*")){
                 // No words in common (often a paraphrase). Keep a little more of the
                 // exchange so the speaker's introduction doesn't get cut off.
@@ -208,6 +246,17 @@ final class DialogueContext {
             }
             StringBuilder snippets=new StringBuilder(HEADER);
             int budget=LOOKUP-cost(HEADER),kept=0;
+            // The player may refer to a vehicle or character by a shared nickname.
+            // Supply only the naming declarations, never earlier guesses or replies.
+            if(sharedScene(query)){
+                Deque<String> aliases=new ArrayDeque<>();
+                for(int i=rows.size()-1;i>=0&&aliases.size()<6;i--){
+                    if((i&63)==0&&stopped.getAsBoolean())return EMPTY;
+                    String q=rows.get(i).question;
+                    if(!q.isEmpty()&&named(q))aliases.addFirst("朋友「"+q+"」\n");
+                }
+                for(String alias:aliases){snippets.append(alias);budget-=cost(alias);kept++;}
+            }
             for(int i:selected){
                 String row="上屏「"+observations.get(i).seen+"」\n";
                 if(cost(row)>budget)continue;
@@ -362,7 +411,7 @@ final class DialogueContext {
             out.add(best.latest);
             // The scene may be in a different language from the player's joke.
             // Include the short exchange around its origin for an opening callback.
-            if(first)for(int i=best.first+1,pages=0;i<rows.size()&&pages<6;i++){
+            if(first||query.matches(".*(?:顺便|复习|一起|还有|当时).*"))for(int i=best.first+1,pages=0;i<rows.size()&&pages<6;i++){
                 Backlog.Entry row=rows.get(i);
                 if(!row.seen.isEmpty()&&!named(row.question)){out.add(i);pages++;}
             }
@@ -423,33 +472,54 @@ final class DialogueContext {
         }
     }
 
-    // If the full playthrough overflows, keep complete turns spread over the entire timeline.
-    private static DialogueContext overview(List<Backlog.Entry> rows,boolean onlySeen){
+    // Keep chronology and whole turns. When over budget, reserve both ends,
+    // plus a bounded share for promises, renames and cancellations (newest first).
+    private static DialogueContext overview(List<Backlog.Entry> rows,boolean onlySeen,
+                                            java.util.function.BooleanSupplier stopped){
         List<String> lines=new ArrayList<>();
-        int total=0;
+        BitSet agreements=new BitSet();
+        int total=0,scanned=0;
         for(Backlog.Entry entry:rows){
+            if((scanned++&63)==0&&stopped.getAsBoolean())return EMPTY;
             if(onlySeen&&entry.seen.isEmpty())continue;
             String line=onlySeen?"上屏「"+entry.seen+"」\n":format(entry);
             if(onlySeen&&!lines.isEmpty()&&line.equals(lines.get(lines.size()-1)))continue;
+            if(!onlySeen&&!entry.question.isEmpty()&&named(entry.question))agreements.set(lines.size());
             total+=cost(line);lines.add(line);
         }
         if(lines.isEmpty())return EMPTY;
-        int budget=RECAP-cost(HEADER)-80;
+        int budget=RECAP-cost(HEADER);
         StringBuilder result=new StringBuilder(HEADER);
         if(total<=budget){
             for(String s:lines)result.append(s);
             return new DialogueContext(result.toString(),lines.size());
         }
-        result.append("本局较长，按时间顺序节选，中间可能有遗漏。\n");
-        int count=0,used=0,scanned=0;
-        int left=budget-cost(lines.get(lines.size()-1));
-        for(int i=0;i<lines.size();i++){
-            String line=lines.get(i);int tokens=cost(line);
-            scanned+=tokens;
-            if(i==lines.size()-1||(used+tokens<=left&&used<(long)scanned*left/total)){
-                result.append(line);count++;used+=tokens;
-            }
+        String notice="本局较长，按时间顺序节选，中间可能有遗漏。\n";
+        result.append(notice);budget-=cost(notice);
+        int n=lines.size(),reserved=0;
+        BitSet keep=new BitSet(n);
+        keep.set(0);keep.set(n-1);
+        for(int i=agreements.length()-1;i>=0;i=agreements.previousSetBit(i-1)){
+            if(keep.get(i))continue;
+            reserved+=cost(lines.get(i));
+            if(reserved>budget/8)break;
+            keep.set(i);
         }
-        return new DialogueContext(result.toString(),count);
+        reserved=0;
+        for(int i=keep.nextSetBit(0);i>=0;i=keep.nextSetBit(i+1))reserved+=cost(lines.get(i));
+        int left=budget-reserved, pool=total-reserved, used=0;
+        scanned=0;
+        for(int i=0;i<n;i++){
+            if((i&63)==0&&stopped.getAsBoolean())return EMPTY;
+            String line=lines.get(i);
+            if(!keep.get(i)){
+                int units=cost(line);
+                scanned+=units;
+                if(used+units>left||(long)used*pool>=(long)scanned*left)continue;
+                used+=units;keep.set(i);
+            }
+            result.append(line);
+        }
+        return new DialogueContext(result.toString(),keep.cardinality());
     }
 }

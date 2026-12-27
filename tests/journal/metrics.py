@@ -3,13 +3,14 @@ from io import BytesIO
 import json
 from pathlib import Path
 import sys
+from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[2]/"scripts"))
-from journey import analyze, mobile, campaigns
+from journey import analyze, mobile, desktop, campaigns
 
 
-def export(entries):
+def export(entries,usage=None):
     stream=BytesIO()
     with ZipFile(stream,"w") as outer:
         for i,(state,route,game,shown,audio,frames) in enumerate(entries):
@@ -20,13 +21,51 @@ def export(entries):
                           shown=shown,audio=audio,byAudio=state=="仅音频",received=-1,
                           sent=-1 if state=="未发送" else 40,status=429 if state=="服务限流" else 0,
                           gaps=-1,remembered=False,omitted="")
+                if usage is not None:
+                    meta["usage"]=usage[i]
                 child.writestr("meta.json",json.dumps(meta))
                 child.writestr("turn.json",json.dumps({"game":game}))
                 if frames:
                     content=[{"type":"image_url","image_url":{"url":t}} for t in frames]
                     child.writestr("request.json",json.dumps({"messages":[{"content":content}]}))
             outer.writestr(str(i)+".zip",raw.getvalue())
-    return analyze(list(mobile(stream)))
+    rows=list(mobile(stream))
+    assert "EXTRA_MARKER" not in json.dumps(rows)
+    return analyze(rows)
+
+
+turn=("已读","对话","A",800,900,"")
+assert export([turn])["tokens"] is None
+for invalid in [False,-1,"500",1.25,2**31,None]:
+    report=export([turn]*3,[
+        {"prompt_tokens":262144,"completion_tokens":0,"total_tokens":262144,"extra":"EXTRA_MARKER"},
+        {"prompt_tokens":42,"completion_tokens":invalid,"total_tokens":invalid},
+        {"prompt_tokens":invalid,"completion_tokens":4,"total_tokens":100}])
+    assert report["tokens"]==262244
+    assert report["usage"]=={"prompt_tokens":dict(n=2,sum=262186,max=262144),
+                             "completion_tokens":dict(n=2,sum=4,max=4),
+                             "total_tokens":dict(n=2,sum=262244,max=262144)}
+assert export([turn],[{"total_tokens":0}])["tokens"]==0
+
+with TemporaryDirectory() as folder:
+    root=Path(folder)
+    plan=[]
+    for i in range(3):
+        entry=dict(id=str(i),index=i,question="",game="A")
+        plan.append(json.dumps(entry))
+        path=root/"events"/str(i)
+        path.mkdir(parents=True)
+        response=dict(ms=10)
+        if i==1:
+            response["usage"]={"prompt_tokens":10,"completion_tokens":3,"total_tokens":13,"extra":"EXTRA_MARKER"}
+        event=dict(entry,ms=10,state="delivered",tokens=[9,999,"EXTRA_MARKER"][i])
+        for name,data in [("event",event),("response",response),("request",{"messages":[{}]}),("before",{}),("after",{})]:
+            (path/(name+".json")).write_text(json.dumps(data),"utf8")
+    (root/"plan.jsonl").write_text("\n".join(plan),"utf8")
+    rows=list(desktop(root))
+    assert [r["tokens"] for r in rows]==[9,13,None]
+    assert "EXTRA_MARKER" not in json.dumps(rows)
+print("PASS optional usage, invalid counts, real zeros and legacy desktop totals")
 
 
 for state in ["已找到","未找到","已取消"]:

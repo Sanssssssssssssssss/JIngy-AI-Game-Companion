@@ -118,6 +118,19 @@ public class TransportCheck {
             route2.finish(body,false,0);
             assert route2.choose(false,60000)==(delay>=4500);
         }
+        // A long recap must not send ordinary chat to the backup model.
+        ReplyTransport full=new ReplyTransport(false,true,true);
+        Channel longRead=new Channel("ok");
+        full.send(()->longRead,"test",new byte[1024*1024],()->true,()->{});
+        assert !full.mini && longRead.getReadTimeout()>20000;
+        full.received=full.sent+18000;
+        var next=new ReplyTransport.TextRoute();
+        next.finish(full,false,0);
+        assert !next.choose(false,1);
+        ReplyTransport chat=new ReplyTransport(false,false);
+        Channel largePhoto=new Channel("ok");
+        chat.send(()->largePhoto,"test",new byte[1024*1024],()->true,()->{});
+        assert largePhoto.getReadTimeout()<16000;
         System.out.println("PASS recall default, pre-body failure, 429, fast, slow headers or body, timeout, 503, recovery");
     }
 }

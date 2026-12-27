@@ -119,6 +119,37 @@ public final class JournalCheck {
             check(t.meta.getBoolean("remembered")== (i%7!=0&&i%5!=0),"memory receipt "+i);
         }
     }
+    private void usage(int test)throws Exception{
+        start();
+        var row=log.begin("提问","对话");
+        byte[] request=test==2?new byte[6*1024*1024+1]:"{\"messages\":[{}]}".getBytes(UTF_8);
+        row.prepared(request,0,"synthetic");
+        var counts=new JSONObject().put("provider_secret","EXTRA_MARKER")
+            .put("prompt_tokens_details",new JSONObject().put("cached_tokens",777))
+            .put("prompt_tokens",262144).put("completion_tokens",0).put("total_tokens",262144);
+        if(test==1)counts.put("prompt_tokens","262144").put("completion_tokens",-1).put("total_tokens",5.5);
+        if(test==2)counts.put("completion_tokens",true).put("total_tokens",2147483648L);
+        var response=new JSONObject().put("usage",counts).append("choices",
+            new JSONObject().put("message",new JSONObject().put("content","到啦。")));
+        row.answered(response.toString());
+        row.finish("结束");
+        var turn=only();
+        check(!turn.meta.toString().contains("EXTRA_MARKER"),"provider data leaked");
+        if(test==0){
+            check(turn.meta.getJSONObject("usage").toMap().equals(Map.of(
+                "prompt_tokens",262144,"completion_tokens",0,"total_tokens",262144)),"wrong counters");
+            check(!turn.json("answer").toString().contains("EXTRA_MARKER"),"raw usage copied");
+            restart(true);
+            check(state().getJSONArray("recent").getJSONObject(0).getJSONObject("usage")
+                .getInt("completion_tokens")==0,"lost real zero after restart");
+        }else if(test==1){
+            check(!turn.meta.has("usage")&&turn.meta.getBoolean("hasAnswer"),"coerced invalid usage or lost answer");
+        }else{
+            check(turn.meta.getJSONObject("usage").toMap().equals(Map.of("prompt_tokens",262144)),"partial counters");
+            check("too_large".equals(turn.meta.getString("omitted"))&&!turn.meta.getBoolean("full")
+                &&!turn.meta.getBoolean("hasAnswer"),"oversized body retained");
+        }
+    }
     private void snapshot(int test)throws Exception{
         start();var row=sample("墨水",1);
         if(test==0){
@@ -220,6 +251,7 @@ public final class JournalCheck {
     }
     private void privacy(int test)throws Exception{
         start();var r=sample("花园",1);flush();
+        r.answered("{\"usage\":{\"prompt_tokens\":2123},\"choices\":[{\"message\":{\"content\":\"测试\"}}]}");
         String marker="Bearer synthetic_fixture";
         if(test==0)r.question("花园",marker);
         else if(test==1)r.prepared(marker.getBytes(UTF_8),0,"synthetic");
@@ -227,6 +259,7 @@ public final class JournalCheck {
         r.finish("已过滤");var t=only();
         check(t.files.size()==1&&t.meta.getString("omitted").equals("sensitive"),"kept sensitive text");
         check(!t.meta.toString().contains("synthetic_fixture"),"marker in metadata");
+        check(!t.meta.has("usage"),"filtered turn retained provider counters");
         check(log.preview(r.id,false)==null,"rolling copy visible");
         restart(true);check(log.freeze(r.id,"")==null,"rolling copy on disk");
     }
@@ -246,6 +279,7 @@ public final class JournalCheck {
     private void run(String group,int n)throws Exception{
         switch(group){
             case "marathon" -> marathon(n);
+            case "usage" -> usage(n);
             case "snapshot" -> snapshot(n);
             case "archive" -> archive(n);
             case "cold" -> cold(n);
@@ -260,7 +294,7 @@ public final class JournalCheck {
     public static void main(String[] args)throws Exception{
         Path out=Path.of(args[0]);
         int failed=0;
-        for(String group:"marathon snapshot archive cold cancel mute audioFirst privacy clear".split(" ")){
+        for(String group:"marathon usage snapshot archive cold cancel mute audioFirst privacy clear".split(" ")){
             for(int n=0;n<3;n++){
                 String id=group+"-"+(n+1);
                 try{

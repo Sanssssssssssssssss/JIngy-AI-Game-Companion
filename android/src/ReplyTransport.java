@@ -34,7 +34,7 @@ final class ReplyTransport {
             return now<until?preferMini:recall;
         }
         boolean finish(ReplyTransport t,boolean failed,long now){
-            if(t.sent<0 || (t.status!=0 && t.status!=200 && t.status<500))return false;
+            if(t.recap || t.sent<0 || (t.status!=0 && t.status!=200 && t.status<500))return false;
             if(failed || Math.max(t.received,t.headers)-t.sent>=4500){
                 preferMini=!t.mini;
                 until=now+120000;
@@ -64,8 +64,13 @@ final class ReplyTransport {
             return Math.min(86_400_000L,Math.max(0,ms));
         }catch(java.time.DateTimeException|ArithmeticException invalid){return 0;}
     }
-    final boolean mini;
-    ReplyTransport(boolean aside,boolean mini){this.aside=aside;this.mini=mini;}
+    final boolean mini,recap;
+    ReplyTransport(boolean aside,boolean mini){this(aside,mini,false);}
+    ReplyTransport(boolean aside,boolean mini,boolean recap){
+        this.aside=aside;
+        this.recap=recap&&!aside;
+        this.mini=mini&&!this.recap;
+    }
     int elapsed(){return (int)((System.nanoTime()-start)/1000000L);}
     String timing(){
         StringBuilder s=new StringBuilder(mini?"MiniCPM · ":"Qwen4 · ").append(phase);
@@ -100,7 +105,7 @@ final class ReplyTransport {
             c.setInstanceFollowRedirects(false);
             c.setUseCaches(false);
             c.setConnectTimeout(attempt==0?3500:2000);
-            c.setReadTimeout(aside?8800:14500);
+            c.setReadTimeout(aside?8800:recap&&bytes.length>=256*1024?32000:14500);
             c.setRequestMethod("POST");
             c.setRequestProperty("Content-Type","application/json; charset=utf-8");
             c.setRequestProperty("Authorization","Bearer "+key);

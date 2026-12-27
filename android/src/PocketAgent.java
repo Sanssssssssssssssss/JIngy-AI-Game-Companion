@@ -128,21 +128,23 @@ public final class PocketAgent {
             JSONArray tail=PlaySessions.history(s.optJSONArray("turns"));
             for(int i=0;i<tail.length();i++){
                 JSONArray p=tail.getJSONArray(i);
-                scene.restoredTurn(now-(wall-p.getLong(0)));
                 recent.addLast(new String[]{p.getString(1),p.getString(2),p.getString(3)});
+                scene.restoredTurn(now-(wall-p.getLong(0)),recent.getLast());
             }
             scene.compact(recent,now);
         }catch(JSONException ignored){saved="";}
     }
     private JSONArray recentPairs(){
         JSONArray pairs=new JSONArray();
-        Long[] times=scene.turnTimes();
+        java.util.Iterator<Long> times=scene.newestTimes();
+        java.util.Iterator<String[]> turns=recent.descendingIterator();
+        java.util.ArrayDeque<JSONArray> tail=new java.util.ArrayDeque<>();
         long epoch=System.currentTimeMillis()-SystemClock.elapsedRealtime();
-        int i=0;
-        for(String[] p:recent){
-            if(i>=times.length-PlaySessions.RESUME_PAIRS)pairs.put(new JSONArray().put(epoch+times[i]).put(p[0]).put(p[1]).put(p[2]));
-            i++;
+        while(turns.hasNext()&&tail.size()<PlaySessions.RESUME_PAIRS){
+            String[] p=turns.next();
+            tail.addFirst(new JSONArray().put(epoch+times.next()).put(p[0]).put(p[1]).put(p[2]));
         }
+        for(JSONArray pair:tail)pairs.put(pair);
         return pairs;
     }
     private void checkpoint(){
@@ -398,7 +400,9 @@ public final class PocketAgent {
         if(DialogueContext.named(q))return "朋友刚给这件事定了新说法。用朋友刚说的原词顺着玩一句，别报幕，也别说记下了。";
         if(q.matches(".*(?:算赢|算输|赢了吗|输了吗|算过关|通关了吗|都通了|全灭了|都消灭了|已经.{0,6}(?:赢|输|过关|打完|通关)).*"))
             return "先核对画面和之前的摘录。只能凭明确的结果判断胜负和通关。中断、转场、敌人倒下都不能当获胜。告诉朋友看到的结果，没分出胜负就直说，别替谁认输。";
-        if(DialogueContext.pastEvent(q))return "上屏摘录按先后排列。先看后面有没有转折，朋友问的可能刚好说反了。直接说原文能证明的结果，别附和猜测。没看到结果就说不知道。";
+        if(DialogueContext.pastEvent(q))return "按上屏出现顺序找依据。问了两件就都说，核对人名、先后和转折，别跟着猜。英文对白用中文说，专名和按键照原文。看不出来的那部分直说没瞧见。";
+        if(DialogueContext.callback(q)&&q.matches(".*(?:先后|最初|初版|按顺序|原来|后来).*"))
+            return "朋友想听名字怎么变的。按当时的两次说法，先说最早的原词，再说后来改成什么。缺一条别编。";
         if(DialogueContext.callback(q)&&q.matches(".*(?:规矩|纪律|不许|不准|约好|说好).*"))return "朋友问你俩定下的规矩，直接说当时答应要做或不能做的那件事，别光说外号。";
         if(DialogueContext.callback(q))return "只用朋友为这件事定的名字或规矩，改口用最新的，别串别的约定。"+(q.contains("顺便")?"两件事都要回答，先说原词，再根据游戏原文说另一件事。":"朋友让你接梗时，保留原词，顺着相关上屏事实开个玩笑，别拿人出气。")+"没有依据就坦白。";
         if(DialogueContext.archiveOnly(q))return "先找本局里你俩说过的原话，分清谁说的。问起外号、约定或起的名字，第一句直接说原词，别临时改名。不确定就说没翻到，别往后编。";
@@ -498,6 +502,9 @@ public final class PocketAgent {
     }
 
     private JSONArray dialogue(String title, String query, byte[] frame, byte[] previous, String review, String caption, boolean aside, ReplyTransport.Probe probe,StringBuilder claims) throws Exception {
+        return dialogue(title,query,frame,previous,review,caption,aside,probe,claims,active);
+    }
+    private JSONArray dialogue(String title, String query, byte[] frame, byte[] previous, String review, String caption, boolean aside, ReplyTransport.Probe probe,StringBuilder claims,ReplyTransport expected) throws Exception {
         String persona = read(app.getAssets().open("persona.txt"), 32768).split("## 攻略和进度", 2)[0];
         boolean screen=frame!=null || caption!=null;
         boolean roles=!aside&&frame!=null&&previous==null&&review==null&&roleCheck(query);
@@ -518,31 +525,31 @@ public final class PocketAgent {
         java.util.ArrayList<DialogueContext.Round> live=new java.util.ArrayList<>();
         String run;
         long anchor;
-        ReplyTransport transport;
         synchronized (this) {
+            // Loading the persona can overlap a new turn. Only the original request
+            // may consume the quote, select the session or open an AIRI round.
+            if(active!=expected)throw new InterruptedIOException();
             run=game.equals(title)?sessionId:"";
-            transport=active;
             anchor=run.equals(quoteRun)&&quoted&&query.startsWith(quotePrefix)?quoteId:0;
             if(!aside){quoteId=0;quoteRun=quotePrefix="";}
             long now=SystemClock.elapsedRealtime();
             scene.compact(recent,now);
             personal=!aside && !checking && (!screen||reward||sharedTopic(query)||recall(query)||scene.asksMemory(query)||query.matches(".*(我们|咱俩|我刚|你刚|外号|取名|叫它|叫什么|叫啥|谁起的|取的名|我说过|说错).*"));
             // Preserve who said what. Ambient observations never include private chat.
-            int skip=(aside||checking)?recent.size():personal&&!team?0:recent.size()-scene.nearbyTurns(now);
-            Long[] times=scene.turnTimes();
+            // Walk just the candidates the projection can actually take.
+            int take=aside||checking?0:personal&&!team?2*DialogueContext.limit(false,screen):scene.nearbyTurns(now);
+            java.util.Iterator<Long> times=scene.newestTimes();
             long epoch=System.currentTimeMillis()-now;
-            int index=-1;
-            for (String[] pair : recent) {
-                index++;
-                if(skip-->0||!lookup&&now-times[index]>=SceneMemory.TTL)continue;
-                // Keep the previous voice line verbatim. Mood metadata is not dialogue.
+            for(java.util.Iterator<String[]> it=recent.descendingIterator();take-->0&&it.hasNext();){
+                String[] pair=it.next();
+                long at=times.next();
+                if(!lookup&&now-at>=SceneMemory.TTL)break;
+                // A private exchange forms a boundary. Never reach through it.
                 if(PlaySessions.safe(pair[0],240).isEmpty()||PlaySessions.safe(pair[2],240).isEmpty()
-                        ||(pair[0]+pair[2]).matches(".*(?:我叫|我住|账户|联系方式|[<>|]).*")){
-                    live.clear();
-                    continue;
-                }
-                live.add(new DialogueContext.Round(epoch+times[index],pair[0],pair[2],""));
+                        ||(pair[0]+pair[2]).matches(".*(?:我叫|我住|账户|联系方式|[<>|]).*"))break;
+                live.add(new DialogueContext.Round(epoch+at,pair[0],pair[2],""));
             }
+            java.util.Collections.reverse(live);
             history=linking||recall(query)||scene.asksMemory(query)||query.matches(".*(?:目标|计划|进度|约定|下一步).*");
             if(now-asideAt>=120_000L)lastAside="";
             if(aside&&game.equals(title)&&!lastAside.isEmpty()){
@@ -562,12 +569,12 @@ public final class PocketAgent {
         // Reading long history must never hold the lock used for cancellation or display receipts.
         boolean narrow=!aside&&!DialogueContext.pastEvent(query)&&(checking&&!quoted||team||!lookup&&(upset(query)||EXPLAIN.matcher(spokenQuery(query)).matches()));
         DialogueContext past=narrow?DialogueContext.EMPTY:
-                DialogueContext.select(sessions.backlog,title,run,query,live,screen,chat,aside,claims,anchor,()->active!=transport);
+                DialogueContext.select(sessions.backlog,title,run,query,live,screen,chat,aside,claims,anchor,()->active!=expected);
         String input=aside?"游戏画面变化":roles?"这里是谁在跟谁说话，说了什么？":query;
         DialogueContext.bound(live,screen,aside);
         int limit=DialogueContext.limit(aside,screen);
         JSONArray projected=session==null||checking||quoted||DialogueContext.recap(query)?null:
-                session.compose(live,input,aside,limit+1,()->active!=transport);
+                session.compose(live,input,aside,limit+1,()->active!=expected);
         int kept=projected!=null?projected.length()/2:Math.min(live.size(),limit);
         if(kept<live.size())live.subList(0,live.size()-kept).clear();
         java.util.Set<String> cited=new java.util.HashSet<>();
@@ -582,7 +589,7 @@ public final class PocketAgent {
         }
         if(projected!=null)input=projected.getJSONObject(projected.length()-1).getString("content");
         synchronized(this){
-            if(active!=transport)throw new InterruptedIOException();
+            if(active!=expected)throw new InterruptedIOException();
             evidence=roles||hud||chat&&(!history&&!story||team)?"":scene.context(SystemClock.elapsedRealtime(),personal,history||story,!chat||story,cited);
             if(!aside&&!checking)evidence+=scene.sharedPrompt(query);
         }
@@ -632,15 +639,18 @@ public final class PocketAgent {
         return request(title,query,frame,previous,review,caption,aside,mini,null,null);
     }
     private byte[] request(String title, String query, byte[] frame, byte[] previous, String review, String caption, boolean aside, boolean mini, ReplyTransport.Probe probe,StringBuilder claims) throws Exception {
+        return request(title,query,frame,previous,review,caption,aside,mini,probe,claims,active);
+    }
+    private byte[] request(String title, String query, byte[] frame, byte[] previous, String review, String caption, boolean aside, boolean mini, ReplyTransport.Probe probe,StringBuilder claims,ReplyTransport expected) throws Exception {
         boolean reading=frame!=null&&!aside&&readAloud(query);
         if(reading&&probe!=null)probe.memory(folds(),0,"");
-        JSONArray messages=reading?transcript(frame,query):dialogue(title,query,frame,previous,review,caption,aside,probe,claims);
+        JSONArray messages=reading?transcript(frame,query):dialogue(title,query,frame,previous,review,caption,aside,probe,claims,expected);
         JSONObject body=new JSONObject().put("messages", messages)
             .put("max_tokens", aside ? 128 : DialogueContext.recap(query)?256:144).put("stream", false)
             .put("temperature", reading ? 0.1 : aside ? 0.76 : (frame!=null||caption!=null)&&(verifyQuote(query)||storyLink(query)||screenFacts(query))
                         ||frame==null&&recall(query)&&chatOnly(query) ? 0.2 : review!=null||chatOnly(query) ? 0.42 : 0.62)
             .put("response_format", new JSONObject().put("type", "json_object"));
-        if(!mini)body.put("model","Qwen4-35B-A3B").put("reasoning_effort","none");
+        if(!mini||DialogueContext.recap(query))body.put("model","Qwen4-35B-A3B").put("reasoning_effort","none");
         else body.put("model","MiniCPM-V-4.7-35B-A3B");
         return body.toString().getBytes(StandardCharsets.UTF_8);
     }
@@ -822,7 +832,8 @@ public final class PocketAgent {
             }
             if (!key.matches("[A-Za-z0-9._~-]{12,256}")) throw new Notice("AMD 密钥格式不对。");
             StringBuilder claims=WHO.matcher(words).find()||DialogueContext.seenOnly(words)?new StringBuilder():null;
-            byte[] body = request(title, words, frame, previous, review, caption, aside, net.mini, net.probe,claims);
+            byte[] body = request(title, words, frame, previous, review, caption, aside, net.mini, net.probe,claims,net);
+            if(active!=net||!allowed.getAsBoolean())return SKIP;
             if(net.probe!=null)net.probe.prepared(body,(frame==null?0:1)+(previous==null?0:1),net.mini?"MiniCPM":"Qwen4");
             SharedPreferences times=app.getSharedPreferences("radeon-window",Context.MODE_PRIVATE);
             reserve(times,aside,false);

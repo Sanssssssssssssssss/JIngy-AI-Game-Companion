@@ -128,6 +128,7 @@ final class TurnLog {
         boolean remembered,muted,byAudio;
         private String game="",question="",line="",seen="",context="",mood="";
         private int folds=-1,history=-1;
+        private JSONObject usage;
         private boolean queued;
         private boolean preview(){return capture&&!(game.isEmpty()&&question.isEmpty()&&line.isEmpty()&&seen.isEmpty()&&context.isEmpty());}
         private boolean safe(String value){
@@ -194,7 +195,7 @@ final class TurnLog {
         byte[] body,answer;
         Row(String kind,String route,boolean capture){this.kind=kind;this.route=route;this.capture=capture;if(order>0)pending++;}
         private int ms(){return (int)Math.min(Integer.MAX_VALUE,clock.getAsLong()-start);}
-        void erase(){capture=false;body=null;answer=null;game=question=line=seen=context=mood="";}
+        void erase(){capture=false;body=null;answer=null;usage=null;game=question=line=seen=context=mood="";}
         void attach(ReplyTransport transport,String path){
             synchronized(TurnLog.this){net=transport;net.probe=this;route=path;}
         }
@@ -216,9 +217,24 @@ final class TurnLog {
             }
         }
         @Override public void answered(String raw){
-            synchronized(TurnLog.this){if(body==null||!armed()||terminal)return;}
+            synchronized(TurnLog.this){if(!capture||!armed()||terminal)return;}
             try{
-                JSONObject c=new JSONObject(raw).getJSONArray("choices").getJSONObject(0);
+                JSONObject response=new JSONObject(raw);
+                JSONObject reported=response.optJSONObject("usage"),counts=new JSONObject();
+                // Keep measured counts even if an oversized request could not be pinned.
+                // Never copy provider extensions, coerced strings or per-token metadata.
+                if(reported!=null)for(String key:new String[]{"prompt_tokens","completion_tokens","total_tokens"}){
+                    Object value=reported.opt(key);
+                    if(!(value instanceof Integer||value instanceof Long))continue;
+                    long n=((Number)value).longValue();
+                    if(n>=0&&n<=Integer.MAX_VALUE)counts.put(key,(int)n);
+                }
+                synchronized(TurnLog.this){
+                    if(!capture||!armed()||terminal)return;
+                    if(counts.length()>0)usage=counts;
+                    if(body==null)return;
+                }
+                JSONObject c=response.getJSONArray("choices").getJSONObject(0);
                 Object text=c.getJSONObject("message").opt("content");
                 String finish=c.optString("finish_reason","");
                 if(!(text instanceof String)||SECRET.matcher((String)text).find())return;
@@ -275,7 +291,7 @@ final class TurnLog {
             return json("schema",1,"journey",run,"sequence",order,"version",version,"id",id,"time",time,"label",tag,"kind",kind,"stage",now,
                 "route",route,"screenMemory",memory,"remembered",remembered,"muted",muted,"byAudio",byAudio,"ms",elapsed,"status",t==null?0:t.status,"frames",frames,"shown",shown,"audio",audio,
                 "preview",preview(),"history",history,"folds",folds,"full",body!=null,"omitted",omitted,"hasAnswer",answer!=null,"ended",ended,"offered",offered,
-                "prepared",prepared,"gaps",gaps,"model",model,
+                "prepared",prepared,"gaps",gaps,"model",model,"usage",usage,
                 "connected",t==null?-1:t.connected,"sent",t==null?-1:t.sent,"headers",t==null?-1:t.headers,
                 "received",t==null?-1:t.received,"retrySeconds",t==null?0:t.retrySeconds,"reconnected",t!=null&&t.reconnected);
         }

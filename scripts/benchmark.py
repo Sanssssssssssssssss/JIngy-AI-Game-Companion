@@ -11,6 +11,8 @@ p=argparse.ArgumentParser(description=__doc__)
 p.add_argument("out",type=Path)
 p.add_argument("--live-guides",action="store_true",help="Also query public walkthroughs using built-in test terms")
 p.add_argument("--journey",type=Path,help="Optional private local export. Its dialogue will be replayed by the stage.")
+p.add_argument("--tokenizer",type=Path,nargs=2,metavar=("LLAMA_TOKENIZE","GGUF"),
+               help="Count synthetic request text with a local llama.cpp vocabulary")
 args=p.parse_args()
 if not os.getenv("JSON_JAR") or not os.getenv("ANDROID_HOME"):
     p.error("Set JSON_JAR and ANDROID_HOME before running")
@@ -34,7 +36,9 @@ def run(name,*command):
 
 run("core",py,"scripts/check.py")
 run("airi",node,"--test","tests/airi.test.cjs")
-run("memory",py,"tests/session/run.py","--trace-dir",out/"traces")
+memory=run("memory",py,"tests/session/run.py","--trace-dir",out/"traces")
+if memory and args.tokenizer:
+    run("tokens",py,"tests/session/tokens.py",out/"traces/windows",*(path.resolve() for path in args.tokenizer))
 run("archive",py,"tests/journal/run.py",Path(env["JSON_JAR"]).resolve(),out)
 run("metrics",py,"tests/journal/metrics.py")
 run("probes",py,"tests/journal/probes.py")

@@ -9,6 +9,23 @@ from pathlib import Path
 from zipfile import ZipFile
 
 
+TOKEN_FIELDS = ("prompt_tokens", "completion_tokens", "total_tokens")
+
+
+def valid_tokens(n):
+    return type(n) is int and 0 <= n <= 2**31-1
+
+
+def token_counts(raw, legacy_total=None):
+    counts = {}
+    if isinstance(raw, dict):
+        counts = {key: raw[key] for key in TOKEN_FIELDS if valid_tokens(raw.get(key))}
+    # Older desktop traces recorded only a total in event.json.
+    if "total_tokens" not in counts and valid_tokens(legacy_total):
+        counts["total_tokens"] = legacy_total
+    return counts
+
+
 def packed(z, name, limit):
     entry = z.getinfo(name)
     if entry.file_size > limit or entry.is_dir():
@@ -44,7 +61,9 @@ def mobile(source):
                     raise ValueError("missing model input")
                 if meta["hasAnswer"]:
                     json.loads(packed(z, "answer.json", 524288))
+                usage = token_counts(meta.get("usage"))
                 yield dict(id=meta["id"], run=meta["journey"], index=meta["sequence"]-1,
+                           usage=usage, tokens=usage.get("total_tokens"),
                            game=turn.get("game",""), question=turn.get("question",""),
                            auto=meta["kind"]=="旁观", line=turn.get("answer",""),mood=turn.get("mood",""),
                            frameHash=current_frame(request),byAudio=meta.get("byAudio",False),
@@ -78,7 +97,8 @@ def desktop(source):
         if v["index"] and prior[run]!=before:
             raise ValueError(key+" discontinuous checkpoint")
         prior[run]=after
-        yield dict(**v, run=run, status=v["state"], full=True, delivered=v["state"]=="delivered",
+        usage = token_counts(response.get("usage"), v.get("tokens"))
+        yield dict(v, usage=usage, tokens=usage.get("total_tokens"), run=run, status=v["state"], full=True, delivered=v["state"]=="delivered",
                    http=response.get("status",0),frameHash=current_frame(request))
 
 
@@ -140,8 +160,13 @@ def analyze(rows):
         return min((t for t in (r.get("shown",r["ms"]),r.get("audio",-1)) if t>=0),default=-1)
     auto=[r for r in rows if r["auto"]]
     flagged=[r["id"] for r in rows if r.get("remembered") and not r["delivered"]]
+    counters=defaultdict(list)
+    for row in rows:
+        for key,n in token_counts(row.get("usage"),row.get("tokens")).items():
+            counters[key].append(n)
+    usage={key:dict(n=len(v),sum=sum(v),max=max(v)) for key,v in counters.items()}
     return dict(campaigns=campaigns(runs),turns=len(rows),runs=len(runs),games=len({r["game"] for r in rows if r["game"]}),
-                requests=sum(r["full"] for r in rows),tokens=sum(r.get("tokens",0) for r in rows) or None,
+                requests=sum(r["full"] for r in rows),tokens=usage.get("total_tokens",{}).get("sum"),usage=usage,
                 direct=len(asks),delivered=sum(r["delivered"] for r in asks),
                 localCompany=[r["id"] for r in asks if r.get("route")=="本机陪伴"],
                 providerUnanswered=[r["id"] for r in asks if r.get("submitted",True) and

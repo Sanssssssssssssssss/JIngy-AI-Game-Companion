@@ -37,7 +37,10 @@ public final class AssetManager {
 }''',
         'Bindings': '''package cn.xiaojing.duo;
 final class DeviceKey {
-    static String read(android.content.Context c) throws java.io.IOException {throw new AssertionError("offline");}
+    static String read(android.content.Context c) throws java.io.IOException {
+        if(c instanceof TurnOwnership)return ((TurnOwnership)c).key();
+        throw new AssertionError("offline");
+    }
 }
 final class MainActivity {
     static android.app.AlertDialog showTouchDialog(android.app.AlertDialog.Builder b){throw new AssertionError("offline");}
@@ -48,7 +51,8 @@ final class MainActivity {
     android = Path(os.environ['ANDROID_HOME']) / 'platforms/android-35/android.jar'
     cp = os.pathsep.join(map(str, (work, Path(os.environ['JSON_JAR']).resolve(), android.resolve())))
     names = 'SceneMemory PlaySessions AiriSession Backlog DialogueContext PocketAgent WhaleBook ReplyTransport ScreenSource'.split()
-    sources = [src / (name+'.java') for name in names] + list(work.glob('*.java')) + [here/'SessionMemory.java',here/'Observations.java']
+    sources = [src / (name+'.java') for name in names] + list(work.glob('*.java')) + [here/'SessionMemory.java',here/'Observations.java',
+        here/'ArchiveCapacity.java',here/'ContextWindow.java',here/'TurnOwnership.java']
     flags = ['-XX:-UsePerfData', '-Dfile.encoding=UTF-8', '-Djava.io.tmpdir='+str(work)]
     subprocess.run(['javac', *['-J'+f for f in flags], '-encoding', 'UTF-8', '-cp', cp, '-d', work, *sources],
                    check=True, cwd=work)
@@ -56,7 +60,8 @@ final class MainActivity {
         trace = trace.resolve()
         trace.mkdir(parents=True, exist_ok=True)
         flags.append('-Dsession.trace='+str(trace))
-    subprocess.run(['java', *flags, '-ea', '-cp', cp, 'cn.xiaojing.duo.SessionMemory'], check=True, cwd=work)
+    for check in ('TurnOwnership','SessionMemory'):
+        subprocess.run(['java', *flags, '-ea', '-cp', cp, 'cn.xiaojing.duo.'+check], check=True, cwd=work)
 
 
 def stage(work, waits_only):
