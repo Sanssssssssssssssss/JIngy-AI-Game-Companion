@@ -1,0 +1,187 @@
+package cn.xiaojing.duo;
+
+import android.Manifest;
+import android.content.Context;
+import android.content.pm.PackageManager;
+import android.media.*;
+import android.os.SystemClock;
+import java.io.IOException;
+import java.util.Arrays;
+import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
+
+/** One worker owns the player. A second worker owns capture during playback only. */
+final class LabSession {
+    private static final String DEMO="路边那家小店还亮着灯，我们可以先去补给，再绕过前面的石桥，看看山顶上的风景。";
+    final boolean manual;
+    private final Context app;
+    private final AudioManager audio;
+    private final AudioDeviceInfo sink;
+    private final PocketVoice voice;
+    private final Listen listen;
+    private final Consumer<String> status;
+    private final TrialPermit permit;
+    private final Recorder.Binding binding;
+    private volatile AndroidTrial trial;
+    private volatile boolean released,captureFailed;
+    private AudioTrack track;
+    private PcmBridge.Action action=PcmBridge.Action.PLAY;
+    private int position,primed;
+
+    LabSession(Context context,AudioDeviceInfo sink,PocketVoice voice,boolean manual,
+               BooleanSupplier foreground,Consumer<String> status){
+        app=context.getApplicationContext();
+        audio=app.getSystemService(AudioManager.class);
+        this.sink=sink;this.voice=voice;this.manual=manual;this.status=status;
+        listen=new Listen(app);
+        permit=new TrialPermit(sink.getId(),true,()->foreground.getAsBoolean()&&permitted(app));
+        binding=new Recorder.Binding(permit,()->connected()&&(manual?!released:routed()==permit.sink));
+    }
+    static boolean permitted(Context app){
+        return app.checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED;
+    }
+    static AudioDeviceInfo wired(AudioManager audio,int id){
+        for(AudioDeviceInfo d:audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS)){
+            if(!d.isSink()||(id!=0&&d.getId()!=id))continue;
+            int t=d.getType();
+            if(t==AudioDeviceInfo.TYPE_WIRED_HEADPHONES||t==AudioDeviceInfo.TYPE_WIRED_HEADSET||
+               t==AudioDeviceInfo.TYPE_USB_HEADSET)return d;
+        }
+        return null;
+    }
+    private boolean connected(){return wired(audio,permit.sink)!=null;}
+    private int routed(){
+        AudioDeviceInfo routed=track.getRoutedDevice();
+        return routed==null?0:routed.getId();
+    }
+    boolean removed(int id){return permit.removed(id);}
+    void finishPress(){
+        released=true;
+        listen.finish();
+    }
+    void cancel(){
+        permit.cancel();
+        synchronized(this){
+            if(track!=null){
+                try{track.pause();track.flush();}catch(IllegalStateException ignored){}
+            }
+        }
+        listen.stop();
+        AndroidTrial current=trial;
+        if(current!=null)current.close();
+    }
+    String run(){
+        try{
+            if(!permit.allowed()||!connected())return "测试已结束";
+            return manual?record():speak();
+        }catch(Exception|LinkageError e){
+            return "测试已停止，请检查耳机、话筒和本机语音包";
+        }finally{
+            cancel();
+            synchronized(this){
+                if(track!=null){track.release();track=null;}
+            }
+        }
+    }
+    private String record()throws Exception{
+        if(released)return "按住说话，松开后识别";
+        float[] samples;
+        Recorder.owner.set(binding);
+        try{
+            samples=listen.record(permit::allowed,false,null,null,
+                ()->{if(released)listen.finish();else status.accept("正在听，松开后本机识别");},()->!released);
+        }finally{Recorder.owner.remove();}
+        try{
+            if(!permit.allowed()||samples.length==0)return "没有听清，请按住再说一次";
+            status.accept("正在本机识别");
+            String text=voice.recognize(samples);
+            return permit.allowed()?"本机识别　"+text:"测试已结束";
+        }catch(PocketVoice.AsrFailure missed){return "没有听清，请按住再说一次";}
+        finally{Arrays.fill(samples,0f);}
+    }
+    private void prepareTrack()throws IOException{
+        int hz=voice.sampleRate(),mono=AudioFormat.CHANNEL_OUT_MONO,pcm=AudioFormat.ENCODING_PCM_FLOAT;
+        int min=AudioTrack.getMinBufferSize(hz,mono,pcm);
+        if(min<=0)throw new IOException();
+        AudioTrack player=new AudioTrack.Builder()
+            .setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+            .setAudioFormat(new AudioFormat.Builder().setSampleRate(hz).setChannelMask(mono).setEncoding(pcm).build())
+            .setBufferSizeInBytes(Math.max(min,hz/8*4)).setTransferMode(AudioTrack.MODE_STREAM).build();
+        synchronized(this){track=player;}
+        if(!player.setPreferredDevice(sink))throw new IOException();
+        // Establish the actual route with silence. No speech or capture until it is verified.
+        float[] silence=new float[player.getBufferSizeInFrames()];
+        if(!permit.use(connected(),()->{
+            primed=player.write(silence,0,silence.length,AudioTrack.WRITE_NON_BLOCKING);
+            if(primed>0)player.play();
+        })||primed<=0)throw new IOException();
+        long deadline=SystemClock.elapsedRealtime()+800;
+        while(permit.allowed()&&SystemClock.elapsedRealtime()<deadline){
+            int actual=routed();
+            if(actual==permit.sink)return;
+            if(actual!=0)break;
+            SystemClock.sleep(10);
+        }
+        throw new IOException();
+    }
+    private void capture(AndroidTrial current){
+        Recorder.owner.set(binding);
+        try{current.capture();}
+        catch(Exception|LinkageError error){captureFailed=true;cancel();}
+        finally{Recorder.owner.remove();}
+    }
+    private String speak()throws Exception{
+        status.accept("正在准备本机语音，暂未开麦");
+        voice.prepareAsr();
+        if(!permit.allowed())return "测试已结束";
+        float[] spoken=voice.synthesize(DEMO);
+        try(AndroidTrial.LocalAsr decoder=new AndroidTrial.LocalAsr(voice)){
+            if(!permit.allowed())return "测试已结束";
+            prepareTrack();
+            AndroidTrial current=AndroidTrial.open(app,true,permit::allowed,listen,decoder,track,PcmBridge.Policy.CONFIRM);
+            if(current==null)return "未确认耳机输出或本机语音不可用";
+            trial=current;
+            // Even an immediately revoked trial runs capture() exactly once to release its VAD.
+            Thread reader=new Thread(()->capture(current),"lab-mic");
+            reader.start();
+            try{
+                if(!binding.started.await(1500,TimeUnit.MILLISECONDS)||!permit.allowed())
+                    return "录音未就绪，已停止";
+                return play(spoken);
+            }finally{
+                cancel();
+                reader.join();
+            }
+        }finally{Arrays.fill(spoken,0f);}
+    }
+    private void step(float[] spoken){
+        action=trial.poll();
+        if(action!=PcmBridge.Action.PLAY)return;
+        if(routed()!=permit.sink)throw new IllegalStateException();
+        if(position<spoken.length){
+            int n=track.write(spoken,position,Math.min(441,spoken.length-position),AudioTrack.WRITE_NON_BLOCKING);
+            if(n<0)throw new IllegalStateException();
+            position+=n;
+        }
+    }
+    private String play(float[] spoken){
+        long deadline=SystemClock.elapsedRealtime()+25000;
+        status.accept("正在播放和收音，可以说「嗯」或「暂停」");
+        Runnable next=()->step(spoken);
+        while(permit.allowed()&&SystemClock.elapsedRealtime()<deadline){
+            boolean held=action==PcmBridge.Action.HOLD;
+            // A paused track reports no route. The removal callback and a fresh
+            // sink enumeration must both allow the old track to resume.
+            if(!permit.playback(!held||connected(),held,held?0:routed(),next))return "耳机输出改变，已停止";
+            if(action==PcmBridge.Action.CUT)return captureFailed?"话筒不可用，已停止":"本轮播放已中断";
+            if(held!=(action==PcmBridge.Action.HOLD))
+                status.accept(held?"从暂停处继续播放":"已暂缓，正在听你说");
+            if(action==PcmBridge.Action.PLAY&&position==spoken.length&&
+                track.getPlaybackHeadPosition()>=primed+position)return "播放完毕，话筒已关闭";
+            SystemClock.sleep(10);
+        }
+        return "测试已停止";
+    }
+}

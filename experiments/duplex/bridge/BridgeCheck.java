@@ -1,0 +1,191 @@
+package cn.xiaojing.duo;
+
+import java.util.Arrays;
+import java.util.concurrent.*;
+import java.util.function.Consumer;
+
+/** Deterministic timing, stale work and microphone ownership. No native libraries. */
+public final class BridgeCheck {
+    static final class Track implements PcmBridge.Player {
+        int cursor,holds,resumes,flushes;
+        boolean paused;
+        public void pause(){assert !paused;paused=true;holds++;}
+        public void resume(){assert paused&&flushes==0;paused=false;resumes++;}
+        public void flush(){assert paused;flushes++;}
+    }
+    private static final class Run {
+        long now;
+        int submissions,samples;
+        boolean busy;
+        Runnable duringDetection;
+        final Track track=new Track();
+        final short[] frame=new short[320];
+        Consumer<String> pending;
+        final PcmBridge bridge;
+        Run(){this(PcmBridge.Policy.ORIGINAL);}
+        Run(PcmBridge.Policy policy){
+            bridge=new PcmBridge(true,true,true,x->{
+                if(duringDetection!=null)duringDetection.run();
+                return x[0]>.05f;
+            },(pcm,done)->{
+                submissions++;samples=pcm.length;
+                if(busy)return false;
+                pending=done;
+                return true;
+            },()->now,track,policy);
+        }
+        void feed(int ms,boolean voice){
+            Arrays.fill(frame,(short)(voice?5000:0));
+            for(int i=0;i<ms/20;i++){
+                now+=20;
+                if(bridge.accepting())assert bridge.samples(frame,320);
+                if(bridge.poll()==PcmBridge.Action.PLAY)track.cursor++;
+            }
+        }
+        void shortSound(){
+            feed(1100,false);
+            assert submissions==0&&track.holds==0;
+            feed(200,true);
+            assert track.paused&&track.holds==1;
+            int held=track.cursor;
+            feed(800,false);
+            assert (busy?track.cursor>held:track.cursor==held)&&submissions==1&&samples>=16000;
+        }
+    }
+    private static Run waitForReview(){
+        Run run=new Run(PcmBridge.Policy.REVIEW);
+        run.feed(1100,false);run.feed(1450,true);
+        assert run.track.holds==1&&run.track.flushes==0&&run.submissions==0;
+        int head=run.track.cursor;
+        run.feed(800,false);
+        assert head==run.track.cursor&&run.pending!=null;
+        return run;
+    }
+    private static void review(){
+        for(String answer:new String[]{"别暂停。","你继续说","我在听","","不用停下来"}){
+            Run r=waitForReview();int head=r.track.cursor;
+            r.pending.accept(answer);r.feed(60,false);
+            assert r.track.cursor==head+3&&r.track.resumes==1&&r.track.flushes==0;
+            assert r.bridge.localDraft()==null;
+        }
+        Run newTurn=waitForReview();
+        newTurn.pending.accept("刚才为什么暂停？");
+        assert newTurn.bridge.poll()==PcmBridge.Action.CUT;
+        assert "刚才为什么暂停？".equals(newTurn.bridge.localDraft());
+        Run expired=waitForReview();
+        expired.feed(400,false);expired.pending.accept("暂停。");
+        assert expired.bridge.poll()==PcmBridge.Action.PLAY&&expired.track.resumes==1;
+        Run unplugged=waitForReview();
+        unplugged.bridge.close();unplugged.pending.accept("继续");
+        assert unplugged.bridge.poll()==PcmBridge.Action.CUT&&unplugged.track.resumes==0;
+        // Align to a 512-sample boundary so the very next verdict contains new speech.
+        Run racing=waitForReview();
+        racing.feed(20,false);
+        racing.duringDetection=()->racing.pending.accept("刚才谁在说话");
+        racing.feed(80,true);
+        assert racing.track.flushes==1&&racing.track.resumes==0&&!racing.bridge.accepting();
+        assert "刚才谁在说话".equals(racing.bridge.localDraft());
+        Run longTurn=new Run(PcmBridge.Policy.REVIEW);
+        longTurn.feed(2200,true);
+        assert longTurn.track.flushes==1&&longTurn.submissions==0;
+        for(String text:new String[]{"请你接着说吧。","我不是让你接着说！"}){
+            Run slow=new Run(PcmBridge.Policy.CONFIRM);
+            slow.feed(1100,false);slow.feed(2400,true);slow.feed(800,false);
+            assert slow.track.holds==1&&slow.track.flushes==0;
+            slow.pending.accept(text);slow.feed(60,false);
+            boolean resume=text.startsWith("请");
+            assert slow.track.resumes==(resume?1:0)&&slow.track.flushes==(resume?0:1);
+            assert resume?slow.bridge.localDraft()==null:text.equals(slow.bridge.localDraft());
+        }
+    }
+    private static void commands(){
+        for(String word:new String[]{"暂停。","等等","等一下！","停","别说了","嗯","别停","不要停","听","暂停一下",""}){
+            Run r=new Run();r.shortSound();
+            r.pending.accept(word);
+            r.pending.accept("暂停");
+            r.feed(60,false);
+            boolean stop=Arrays.asList("暂停。","等等","等一下！","停","别说了").contains(word);
+            assert r.track.flushes==(stop?1:0)&&r.track.resumes==(stop?0:1):word;
+        }
+        Run slow=new Run();slow.shortSound();slow.now+=450;slow.bridge.poll();
+        slow.pending.accept("停");
+        assert slow.bridge.poll()==PcmBridge.Action.PLAY&&slow.track.resumes==1;
+        Run busy=new Run();busy.busy=true;busy.shortSound();
+        assert busy.track.resumes==1&&busy.track.flushes==0;
+        Run stale=new Run();stale.shortSound();
+        stale.bridge.close();stale.pending.accept("嗯");
+        assert stale.bridge.poll()==PcmBridge.Action.CUT&&stale.track.resumes==0;
+        assert !stale.bridge.samples(stale.frame,320)&&!stale.bridge.packet(new byte[640]);
+        Run resumed=new Run();resumed.shortSound();Consumer<String> old=resumed.pending;
+        resumed.feed(220,true);old.accept("停");
+        assert resumed.bridge.poll()==PcmBridge.Action.HOLD;
+        resumed.feed(800,false);resumed.pending.accept("嗯");
+        assert resumed.bridge.poll()==PcmBridge.Action.PLAY;
+    }
+    private static void longSpeech(){
+        Run r=new Run();
+        r.feed(17000,false);r.feed(1600,true);
+        assert r.track.holds==1&&r.track.flushes==1&&r.submissions==0;
+        r.feed(900,false);
+        assert r.submissions==1&&r.samples>=3*16000&&!r.bridge.accepting();
+        assert r.track.resumes==0&&r.track.flushes==1;
+        r.pending.accept("合成的玩家草稿");
+        assert "合成的玩家草稿".equals(r.bridge.localDraft())&&r.bridge.localDraft()==null;
+        Run full=new Run();full.feed(16000,true);
+        assert full.submissions==1&&!full.bridge.accepting()&&full.samples<13*16000;
+        full.bridge.close();full.pending.accept("迟到");
+        assert full.bridge.localDraft()==null;
+    }
+    private static void stream(){
+        for(int key=0;key<7;key++){
+            PcmBridge denied=new PcmBridge((key&1)!=0,(key&2)!=0,(key&4)!=0,
+                pcm->{throw new AssertionError();},null,()->0,new Track());
+            assert !denied.packet(new byte[640])&&!denied.samples(new short[320],320);
+            assert denied.poll()==PcmBridge.Action.PLAY;
+        }
+        int[] seen={0};
+        PcmBridge b=new PcmBridge(true,true,true,w->{
+            for(float v:w)assert v==(short)(seen[0]++)/32768f:seen[0];
+            return false;
+        },(pcm,done)->{throw new AssertionError();},()->0,new Track());
+        assert !b.packet(new byte[639]);
+        int sent=0;
+        short[] s=new short[320];
+        byte[] raw=new byte[640];
+        for(int i=0;i<1500;i++){
+            if(i%3==0){
+                for(int j=0;j<320;j++,sent++){raw[2*j]=(byte)sent;raw[2*j+1]=(byte)(sent>>8);}
+                assert b.packet(raw);Arrays.fill(raw,(byte)0);
+            }else{
+                for(int count:new int[]{173,147}){
+                    for(int j=0;j<count;j++)s[j]=(short)sent++;
+                    assert b.samples(s,count);Arrays.fill(s,(short)0);
+                }
+            }
+        }
+        assert seen[0]==sent/512*512;
+        b.close();
+        System.out.printf("PCM frames=1500 samples=%d complete_windows=%d trailing=%d%n",sent,seen[0]/512,sent-seen[0]);
+    }
+    private static void revokeDuringDetection()throws Exception{
+        CountDownLatch entered=new CountDownLatch(1),release=new CountDownLatch(1);
+        Track track=new Track();
+        PcmBridge b=new PcmBridge(true,true,true,pcm->{
+            entered.countDown();
+            try{if(!release.await(2,TimeUnit.SECONDS))throw new AssertionError();}
+            catch(InterruptedException e){throw new AssertionError(e);}
+            return true;
+        },null,()->0,track);
+        FutureTask<Boolean> f=new FutureTask<>(()->b.packet(new byte[640])&&b.packet(new byte[640]));
+        new Thread(f).start();
+        assert entered.await(2,TimeUnit.SECONDS);
+        b.close();release.countDown();
+        assert !f.get(2,TimeUnit.SECONDS)&&b.poll()==PcmBridge.Action.CUT;
+        assert track.flushes==1&&track.resumes==0;
+    }
+    public static void main(String[] args)throws Exception{
+        if(!BridgeCheck.class.desiredAssertionStatus())throw new AssertionError("enable assertions");
+        stream();commands();review();longSpeech();revokeDuringDetection();
+        System.out.println("PASS permissions, partial reads, ring wrap, hold, review, confirm, cut, resume, timeout, expiry and stale ASR");
+    }
+}
