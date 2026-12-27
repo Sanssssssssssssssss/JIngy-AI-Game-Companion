@@ -3,6 +3,8 @@ package cn.xiaojing.duo;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /** Per-line suggestions. Only validated IDs, clause offsets and moods reach the stage. */
 final class Performance {
@@ -16,11 +18,10 @@ final class Performance {
     };
     static final String PROMPT=prompt();
     private static String prompt(){
-        StringBuilder s=new StringBuilder("\nmood 是开口时的心情。cue 按意图选一次动作，平常聊天或安静填0。");
+        StringBuilder s=new StringBuilder("\nmood 是小鲸开口的语气。分清剧中人、观众和朋友，别照搬引文的情绪。揣测动机用思考，确认事实用讲解。cue 选一次相符动作，平常或安静填0。");
         for(int i=1;i<ACTIONS.length;i++)s.append(i).append(ACTIONS[i][0]).append('(').append(ACTIONS[i][1]).append(") ");
         return s+"intensity 必填：1轻声或陪伴，2自然，3情绪强烈。"
-            +"一句里发生转折时，mood 留给前半句，把后续心情写入 beats。没有转折填 []，最多两次，格式 [{\"word\":\"后半句开头原字\",\"mood\":\"新心情\"}]。word 须紧跟标点，能唯一定位。"
-            +"按实际语境选择，不为表演加长台词，动作不念出来。";
+            +"语气变了就把后半句写入 beats，最多两次 [{\"word\":\"后半句开头原字\",\"mood\":\"新心情\"}]。word 紧跟标点，引文外，不超过12字，须唯一。没有变化填 []，别为表演加词。";
     }
     final int cue,intensity;
     final JSONArray beats;
@@ -29,35 +30,53 @@ final class Performance {
     }
     private static int number(JSONObject o,String key,int fallback){
         Object value=o.opt(key);
-        return value instanceof Integer?(Integer)value:fallback;
+        if(!(value instanceof Number))return fallback;
+        Number n=(Number)value;
+        return n.doubleValue()==n.intValue()?n.intValue():fallback;
     }
     private static boolean mood(String name){
         for(int i=1;i<=7;i++)if(ACTIONS[i][1].equals(name))return true;
         return false;
     }
+    private static final Pattern QUOTE=Pattern.compile("「[^」]*」|“[^”]*”|『[^』]*』|‘[^’]*’|\"[^\"]*\"");
+    // Preserve the DOM's UTF-16 offsets. Quoted text cannot open a new beat.
+    private static String unquoted(String line){
+        Matcher m=QUOTE.matcher(line);
+        StringBuilder text=new StringBuilder(line);
+        while(m.find())for(int i=m.start();i<m.end();i++)text.setCharAt(i,' ');
+        return text.toString();
+    }
+    private static boolean spoken(String text,int start,int end){
+        for(int i=start;i<end;i+=Character.charCount(text.codePointAt(i)))
+            if(Character.isLetterOrDigit(text.codePointAt(i)))return true;
+        return false;
+    }
     static Performance parse(JSONObject raw,String line,String head) throws JSONException {
+        if(!mood(head))return AUTO;
         int cue=number(raw,"cue",0),level=number(raw,"intensity",2);
-        if(cue<1||cue>=ACTIONS.length||!mood(head)||!ACTIONS[cue][1].contains(head))cue=0;
+        if(cue<1||cue>=ACTIONS.length||!ACTIONS[cue][1].contains(head))cue=0;
         if(level<1||level>3)level=2;
         JSONArray hints=raw.optJSONArray("beats"),steps=new JSONArray();
         // Count offsets in UTF-16 just like DOM ranges. No guesswork on repeated words.
-        if(hints!=null&&hints.length()<=2){
+        if(hints!=null&&hints.length()>0&&hints.length()<=2){
+            String text=unquoted(line);
             int last=0;
             String prior=head;
             for(int i=0;i<hints.length();i++){
                 JSONObject b=hints.optJSONObject(i);
-                if(b==null)break;
+                if(b==null||b.length()!=2)break;
                 String next=b.optString("mood","");
                 Object word=b.opt("word");
                 int at=number(b,"at",-1);
                 if(word instanceof String){
                     String anchor=(String)word;
                     at=line.indexOf(anchor);
-                    if(anchor.isEmpty()||anchor.length()>12||at!=line.lastIndexOf(anchor))break;
+                    if(anchor.isEmpty()||anchor.codePointCount(0,anchor.length())>12||
+                       at!=line.lastIndexOf(anchor)||!text.startsWith(anchor,at))break;
                 }
-                if(!mood(next)||next.equals(prior)||at<=last||at>=line.length()||
-                   "，。！？…；,!?;".indexOf(line.charAt(at-1))<0||
-                   !Character.isLetterOrDigit(line.codePointAt(at)))break;
+                if(!mood(next)||next.equals(prior)||at<=last||at>=text.length()||
+                   "，。！？…；,!?;".indexOf(text.charAt(at-1))<0||
+                   !Character.isLetterOrDigit(text.codePointAt(at))||!spoken(text,last,at))break;
                 steps.put(new JSONObject().put("at",at).put("mood",next));
                 prior=next;last=at;
             }

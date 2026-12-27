@@ -24,9 +24,16 @@ const strong=/庆祝|高兴|欢呼|喝彩|笑|取乐|调侃|逗|起哄|玩笑|�
 // motion. "Don't laugh" and "I can laugh about it now" have different scope.
 const wantsSpace=/(?:想|需要|让我|请|先).{0,8}(?:安静|清静|静静|独处|一个人|冷静|听完)|安静[地听点一]|轻声|小声|轻点说|声音.{0,3}小/;
 const discomfort=/不舒服|不适(?!合|用|应)|恶心|想吐|头晕|难过|难受|扎心|心酸|心情不好|委屈|想哭|害怕|紧张|心烦/;
+// Attribute emotional descriptions to their subject before choosing a reaction.
+const thirdPerson=/[他她它]|人物|主角|配角|旁白|角色|演员|镜头|弹幕|评论|字幕/;
 function needsComfort(player){
-  return player.split(/[，。！,!?？]/).some(clause=>discomfort.test(clause)&&
-    !/^\s*[他她它]|没|不(?:太|怎么|觉得|再)?(?:怕|难|想哭|紧张)|别担心|[他她它]说|角色/.test(clause));
+  return player.split(/[，。！,!?？]/).some(clause=>{
+    const i=clause.search(discomfort);
+    if(i<0)return false;
+    const before=clause.slice(0,i);
+    if(thirdPerson.test(before.slice(before.lastIndexOf("我")+1)))return false;
+    return !/没|不(?:太|怎么|觉得|再)?(?:怕|难|想哭|紧张)|别担心/.test(clause);
+  });
 }
 function boundary(text){
   const speech=unquoted(text);
@@ -44,6 +51,8 @@ function roundResult(text){
   for(let i=clauses.length-1;i>=0;i--){
     const part=clauses[i].trim();
     if(!part)continue;
+    // Captions and spectator predictions are not a score change for the player.
+    if(/^(?:弹幕|评论|旁白|字幕|观众|剧中|视频里|动画里)/.test(part))continue;
     const other=opponent.exec(part);
     const lost=loss.test(part)||/败北|惜败|落败|战败|出局|阵亡|团灭|归零|清零|躺了|倒下了|差(?:了|半|一|两|点)(?!点?儿?就)/.test(part);
     const won=victory.test(part)||/夺冠|胜出|获胜|拿到第一|^我?过了[！!。]?$/.test(part);
@@ -53,7 +62,8 @@ function roundResult(text){
       if(correction.test(part)&&i>0&&victory.test(clauses[i-1]))return "思考";
       continue;
     }
-    if((hypothetical.test(part)&&!/^.*[输赢]了就(?:别|不|算)/.test(part))||text.includes("押")&&/[输赢]了\p{L}{2}/u.test(part))return "思考";
+    if((hypothetical.test(part)&&!/^.*[输赢]了就(?:别|不|算)/.test(part))||text.includes("押")&&/[输赢]了\p{L}{2}/u.test(part)||
+      /(?:不会|别|避免|防止|可能|差点儿?)翻车/.test(part))return "思考";
     if(/^(?:他|她|它|主角|队友)|的是[他她它]/.test(part))continue;
     if(!lost&&!won&&!award&&!passive)continue;
     if(/不算|不是|不能|不可能|以为|才怪|算不上|差一?[步点]/.test(part))return won?"关心":"思考";
@@ -115,6 +125,8 @@ function listeningFace(text){
   if(boundary(player)||quietCompany(player)||needsComfort(player)||/我好烦|真烦|玩不下去|心里堵|(?:我|有点|好|很)慌/.test(player))
     return "关心";
   if(wantsSpace.test(player))return "倾听";
+  if(thirdPerson.test(player)&&discomfort.test(player))
+    return /[?？]|怎么|为什么/.test(player)?"思考":"倾听";
   return expression(player,"",true);
 }
 // A quoted line is evidence, not the player's present mood or a command.
@@ -164,14 +176,21 @@ function sceneChange(query,line){
 }
 // A suggestion names the first character of the next phrase. Validate the
 // entire sequence before using it, so one bad offset cannot shift a later cue.
-function suggestedTurns(text,head,beats){
+function suggestedTurns(text,head,beats,line=text){
   if(!emotions.includes(head)||!Array.isArray(beats)||!beats.length||beats.length>2)return;
   let final=head,cut=0,mid;
   for(const beat of beats){
-    const {at,mood}=beat||{};
+    if(!beat||Object.keys(beat).length!==2)return;
+    const {word,mood}=beat;
+    let at=beat.at;
+    // Web previews can take the raw model output. Android sends validated offsets.
+    if(typeof word==="string"){
+      at=line.indexOf(word);
+      if(!word.length||[...word].length>12||at!==line.lastIndexOf(word)||!text.startsWith(word,at))return;
+    }
     if(!emotions.includes(mood)||mood===final||!Number.isInteger(at)||at<=cut||at>=text.length||
-       !/[，。！？…；,!?;]/.test(text[at-1])||!/^[\p{L}\p{N}]/u.test(text.slice(at))||
-       !/[\p{L}\p{N}]/u.test(text.slice(cut,at)))return;
+       !/[，。！？…；,!?;]/.test(text[at-1])||!/^[\p{L}\p{Nd}]/u.test(text.slice(at))||
+       !/[\p{L}\p{Nd}]/u.test(text.slice(cut,at)))return;
     if(cut)mid={at:cut,pose:final};
     cut=at;
     final=mood;
@@ -188,12 +207,24 @@ function replyTone(player,text,tag,quoted){
   const uncertain=/[？?]$|(?:可能|说不准|也许|好像|没看清|不确定|会不会)/.test(text);
   const factual=asksForFact.test(player);
   const report=quoted||/说[的过他她]|喊的|台词|对白|字幕|写[的着]|文字|原话/.test(player);
-  if(roundResult(text)==="开心"||/^(?:让我|我先|我来)(?:想|看|听|找|查|捋)/.test(text))return "";
+  const inferred=expression(text);
+  if(roundResult(text)==="开心")return "开心";
+  if(/^(?:让我|我先|我来)(?:想|看|听|找|查|捋)/.test(text))return "思考";
   if(/^(?:嗯|好|行|知道|明白|收到)[啊哦呀啦的了]?[，,]?(?:你|您)?(?:接着|继续|慢慢|说吧|先说)/.test(text))return "倾听";
   if(/^哈{2,}|^噗[哈嗤]/.test(text))return "吐槽";
   const reveal=/(?:居然|竟然|没想到).+[？！!?]/.test(text)&&!/如果|假如|要是/.test(text);
   if(surpriseVoice.test(text)||reveal&&(!tag||tag==="开心"))return "惊讶";
   if(!uncertain&&(delighted.test(text)||/啦[！!]$/.test(text)&&/啦[！!]$/.test(player)))return "开心";
+  // A laugh can be either shared joy or a tease. Preserve that distinction.
+  const playful=tag==="开心"||tag==="吐槽";
+  if(inferred==="讲解"||!playful&&(inferred==="开心"||inferred==="吐槽"))return inferred;
+  // Distinguish a tentative reading of someone's motives from a confirmed fact.
+  if(uncertain&&(!playful||/[？?]$/.test(text))&&
+    (/也许|可能|会不会|说不准|不确定|猜|没看清|不一定|像是|大概|好像|未必/.test(text)||
+     tag==="吐槽"&&inferred==="思考"&&/怎么|为什么|谁|哪|什么|多少|几|[？?]$/.test(player)))return "思考";
+  const ack=/^(?:嗯+|哦+|好|行|知道|明白|收到|在|我在|我听|听|记住)[啊哦呢呀啦的了着]*[。…，,]*$/;
+  if(ack.test(text.trim())||!uncertain&&!/[!！]/.test(text)&&
+    /^(?:我|咱们?)?(?:听|看|等|在)[着你呢]|(?:慢慢|接着|继续|尽管).{0,4}(?:说|聊|讲|看|听)|我.{0,3}(?:听|等)着/.test(text))return "倾听";
   if(uncertain&&(tag==="讲解"||tag==="开心"||report&&tag==="惊讶"))return "思考";
   if(factual&&!uncertain&&!/[!！]|[吧呗][。！!]*$/.test(text)&&!sharedName(player,text)&&
     !/笑|幽默|逗|调侃|玩笑|吐槽|打趣|猜/.test(player)&&
@@ -229,7 +260,7 @@ function delivery(line,tag,question="",lingering=false,performanceHint){
   const text=unquoted(line);
   const player=unquoted(question);
   const beats=performanceHint?.beats;
-  const requested=suggestedTurns(text,tag,beats);
+  const requested=suggestedTurns(text,tag,beats,line);
   const guard=guardExpression(player,text,tag,text!==line,lingering);
   if(guard)return {head:guard,final:guard,cut:0,restrained:true,quiet:wantsSpace.test(player)||boundary(player)};
   const risk=outcome(text);

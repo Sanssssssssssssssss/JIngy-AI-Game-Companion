@@ -8,6 +8,77 @@ const context=vm.createContext({})
 vm.runInContext(fs.readFileSync(path.join(__dirname,'../duo/direction.js'),'utf8'),context)
 const {delivery,expression,listeningFace,outcome}=context
 const score=vm.runInContext(fs.readFileSync(path.join(__dirname,'../duo/score.js'),'utf8')+';performanceScore',context)
+const schema=require('../docs/performance.schema.json')
+const labels=schema.$defs.mood.enum
+const cases=require('./direction/scenes.json')
+
+for(const [source,rows] of Object.entries(cases)){
+  test(source+' · 同一段对白遇到错误标签时，三档情绪都要稳住',()=>{
+    for(const [question,line,wrong,expected] of rows){
+      assert.ok(labels.includes(wrong)&&labels.includes(expected)&&wrong!==expected)
+      for(const intensity of [1,2,3]){
+        for(const mood of [expected,wrong]){
+          const cue=labels.indexOf(mood)+1
+          const take=score.plan({line,mood,cue,intensity},question)
+          assert.equal(take.final,expected,question+' → '+line+' / '+mood)
+          if(mood===wrong||intensity===1)assert.equal(take.action,0,question)
+        }
+      }
+    }
+  })
+}
+
+test('模型的动作编号在三档强度下都符合公开协议',()=>{
+  assert.deepEqual([...vm.runInContext('emotions',context)],labels)
+  for(const {properties:{mood,cue}} of schema.oneOf){
+    for(const intensity of [1,2,3])for(let id=0;id<=schema.properties.cue.maximum;id++){
+      const take=score.plan({line:'接到了。',mood:mood.const,cue:id,intensity},'')
+      assert.equal(take.action,intensity>1&&cue.enum.includes(id)?id:0,mood.const+' '+id)
+    }
+  }
+})
+
+function contractPackets(){
+  const rows=[]
+  for(const mood of labels)for(let cue=0;cue<=11;cue++)
+    rows.push({mood,cue,line:'捡到一张票。',intensity:2,beats:[]})
+  const line='这里有🐋，旁边写着「等等，别走」，我看看。'
+  const turn={word:'旁边',mood:'倾听'},end={word:'我看看',mood:'思考'}
+  for(const beats of [
+    [turn,end],[end],[{at:line.indexOf('旁边'),mood:'开心'}],
+    [turn,{word:'别走',mood:'关心'}],[turn,{...end,at:line.indexOf(end.word)}],
+    [{word:'走',mood:'思考'}],[null],[end,turn],[turn,turn],[end,turn,end]
+  ])rows.push({mood:'讲解',cue:11,intensity:3,line,beats})
+  for(const word of ['𐐀'.repeat(12),'甲'.repeat(13),'里','Ⅴ','!!'])
+    rows.push({mood:'讲解',cue:'3',intensity:true,line:'这里，'+word+'。',beats:[{...turn,word}]})
+  rows.push({mood:'讲解',cue:-1,intensity:-1,line:'「引语」，我看看。',beats:[end]})
+  return rows
+}
+test('原文锚点要唯一，忽略引语内部，字数按码点，下标保持 UTF-16',()=>{
+  const plans=contractPackets().slice(84).map(row=>score.plan(row,''))
+  assert.deepEqual(plans.map(p=>!!p.hinted),[true,true,true,false,false,false,false,false,false,false,true,false,false,false,false,false])
+  assert.equal(plans[0].mid.at,6)
+})
+
+test('同一批原始 JSON 经 Android 解析或直接在网页演出，决策一致',
+  {skip:!process.env.JSON_JAR&&'Set JSON_JAR for the JVM comparison'},()=>{
+  const {execFileSync}=require('node:child_process')
+  const classes=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'jingy-parse-'))
+  const rows=contractPackets()
+  try{
+    const jar=path.resolve(process.env.JSON_JAR)
+    execFileSync('javac',['-encoding','UTF-8','-d',classes,'-cp',jar,
+      path.resolve(__dirname,'../android/src/Performance.java'),path.join(__dirname,'direction/Parse.java')])
+    const output=JSON.parse(execFileSync('java',['-cp',classes+path.delimiter+jar,'cn.xiaojing.duo.Parse'],
+      {input:JSON.stringify(rows),encoding:'utf8'}))
+    assert.equal(output.length,rows.length)
+    rows.forEach((row,i)=>{
+      const transfer=output[i]
+      assert.deepEqual(score.plan(row,''),score.plan({...row,...transfer,action:transfer.cue},''),JSON.stringify(row))
+      assert.equal(!!transfer.beats.length,!!score.plan(row,'').hinted)
+    })
+  }finally{fs.rmSync(classes,{recursive:true,force:true})}
+})
 
 for(const [face,lines] of Object.entries({
   开心:['刚才输了，但这局赢了！','昨天输了，不过这局通关了！','我们赢了，对面输了！',

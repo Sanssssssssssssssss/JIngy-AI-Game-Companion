@@ -45,7 +45,7 @@ const performanceScore=(()=>{
     const lead=!!parts.cut&&(parts.hinted||parts.head==="惊讶");
     const voice=lead?parts.head:parts.final;
     if(still)return {head:voice,final:voice,voice,cut:0,level:1,action:0};
-    const id=m.action;
+    const id=m.action??m.cue;
     const allowed=Number.isInteger(id)&&moves[id]?.[1].includes(voice)&&voice===m.mood;
     const restrained=outcome(line)==="关心"||listeningFace(question)==="关心";
     const action=level>1&&allowed&&(!restrained||voice==="关心"||voice==="倾听")?id:0;
