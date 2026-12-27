@@ -87,16 +87,22 @@ public final class WatchPartyCheck {
             long start=SystemClock.now;
             for(int i=0;i<4;i++){SystemClock.now+=850;p.sample();}
             assert p.current.position==18400&&p.accepts(first,true,start);
+            WatchMoment asking=p.current;
             p.toggle();
+            assert p.matches(asking,false)&&!p.matches(asking,true);
+            WatchMoment paused=p.current;
             SystemClock.now+=2000;p.sample();
             assert !p.current.playing&&p.current.position==18400;
             assert !p.accepts(first,true,start);
             p.toggle();SystemClock.now+=900;p.sample();
             assert p.current.playing&&p.current.position==19300;
+            assert p.accepts(asking,false,start)&&p.accepts(paused,false,start);
+            assert !p.accepts(asking,true,SystemClock.now)&&!p.accepts(paused,true,SystemClock.now);
             assert !p.accepts(first,true,start);
             WatchMoment pending=p.current;
             assert p.start("series","ep457",90000,false);
             assert !p.accepts(pending,false,SystemClock.now);
+            assert !p.matches(asking,false)&&!p.matches(paused,false);
             assert p.start("video","av259",0,false);
             assert p.current.title.equals(WatchMoment.VIDEO);
             assert WatchListener.reads==before;

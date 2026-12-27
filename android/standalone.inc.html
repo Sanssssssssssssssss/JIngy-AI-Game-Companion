@@ -815,7 +815,11 @@ function confirmDelivery(audible=false){
 }
 for(const dialog of [sheet,closet])dialog.addEventListener("close",()=>requestAnimationFrame(()=>confirmDelivery()));
 window.whaleReceive=m=>{
-  if(m.type==="mediaChange"){if(waiting)fail("换片了，这句留在输入框里。");else if(speaking)interrupt();last=null;return}
+  if(m.type==="mediaChange"){
+    if(waiting)fail(m.seek?"进度变了，这句留在输入框里。":"换片了，这句留在输入框里。");
+    else if(speaking)interrupt();
+    last=null;return;
+  }
   if(m.type==="media"){mediaState(m.state);return}
   if(m.type==="diagnostics"){turns.receive(m);return}
   if(m.rid!=null&&m.rid!==rid)return;

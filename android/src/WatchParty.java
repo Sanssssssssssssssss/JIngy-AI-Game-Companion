@@ -29,7 +29,7 @@ final class WatchParty implements AutoCloseable {
         return true;
     }
     void reset(){
-        enabled=false;current=null;bound=last="";clock.generation++;
+        enabled=false;current=null;bound=last="";clock.disconnect();
         WatchListener.stop();feed.clear();
     }
     @Override public void close(){reset();feed.close();}
@@ -77,11 +77,15 @@ final class WatchParty implements AutoCloseable {
         return jumped;
     }
     String cue(boolean visual){return clock.due(SystemClock.elapsedRealtime(),bullet,comment,visual);}
-    boolean accepts(WatchMoment clip,boolean aside,long start){
+    boolean matches(WatchMoment clip,boolean aside){
         WatchMoment m=current;
-        return m!=null&&m.key.equals(clip.key)&&m.title.equals(clip.title)&&m.generation==clip.generation&&
-            (aside?clock.fresh(clip.generation,start,SystemClock.elapsedRealtime()):
-             m.position<0&&clip.position<0||m.position>=0&&clip.position>=0&&m.position+900>=clip.position);
+        if(m==null||!m.key.equals(clip.key)||!m.title.equals(clip.title))return false;
+        if(aside)return m.generation==clip.generation&&m.playing;
+        return clock.sameScene(clip.generation)&&(m.position<0&&clip.position<0||
+            m.position>=0&&clip.position>=0&&m.position+900>=clip.position);
+    }
+    boolean accepts(WatchMoment clip,boolean aside,long start){
+        return matches(clip,aside)&&(!aside||clock.fresh(clip.generation,start,SystemClock.elapsedRealtime()));
     }
     void notifyPage(){
         String json=status();

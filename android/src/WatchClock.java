@@ -8,6 +8,11 @@ final class WatchClock {
     private boolean playing;
     private final java.util.LinkedHashSet<String> used=new java.util.LinkedHashSet<>();
     int generation;
+    // An explicit question survives pausing and resuming the same scene.
+    // A spontaneous remark needs uninterrupted playback.
+    private volatile int segment;
+    void disconnect(){segment=++generation;}
+    boolean sameScene(int version){return version>=segment;}
 
     // A long polling gap, rewinding or jumping forward invalidates queued remarks.
     boolean update(String id,long now,long ms,boolean running,float speed){
@@ -16,7 +21,7 @@ final class WatchClock {
         long predicted=pos+(playing?Math.round(gap*(double)rate):0);
         boolean jump=item||gap<0||gap>4500||(ms<0)!=(pos<0)||ms>=0&&(ms+300<pos||Math.abs(ms-predicted)>2200);
         if(jump||playing!=running){
-            generation++;
+            if(jump)disconnect();else generation++;
             settle=now+(item?4200:2500);
             visualAt=now+15000;
             if(item)next=Math.max(next,now+4200);

@@ -861,16 +861,13 @@ public final class Companion {
         WatchMoment current=party.current;
         if(current==null)return;
         boolean changed=before!=null&&!before.key.equals(current.key);
-        if(changed){
-            if(watching)endShare();
-            abort();
-            host.js("window.whaleReceive?.({type:'mediaChange'})");
-        }
+        if(changed||jumped){
+            if(changed&&watching)endShare();
+            if(changed||answering)abort();
+            host.js("window.whaleReceive?.({type:'mediaChange',seek:"+!changed+"})");
+        }else if(answering&&!manual&&!current.playing)abort();
         if(!game.equals(current.title)){
-            abort();mind.reset();game=current.title;
-        }else if(answering&&(jumped||!manual&&!current.playing)){
-            boolean tell=manual;abort();
-            if(tell)send("error","播放位置变了，刚才的问题留着了。");
+            mind.reset();game=current.title;
         }
         party.notifyPage();
         if(!answering&&autoAllowed&&!waitingForPlayer&&guideJob==null&&!party.cue(watching).isEmpty()){
@@ -907,7 +904,7 @@ public final class Companion {
                     post(id,()->{answering=false;finish("主动安静");});return;
                 }
                 PocketAgent.Turn value=mind.reply(clip.title,query,jpg,null,null,null,aside,net,
-                    ()->current(id)&&party.current!=null&&party.current.generation==clip.generation&&(!aside||autoAllowed)
+                    ()->current(id)&&party.matches(clip,aside)&&(!aside||autoAllowed)
                         &&(jpg==null||GameProjection.version()==version),clip);
                 post(id,()->{
                     answering=false;main.removeCallbacks(watchdog);
