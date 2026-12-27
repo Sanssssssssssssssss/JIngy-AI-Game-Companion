@@ -110,7 +110,7 @@ public final class JournalCheck {
         }
         var turns=export(size);
         String run=turns.get(0).meta.getString("journey");
-        check(!run.isEmpty()&&state().getJSONArray("recent").length()==8,"rolling cap");
+        check(!run.isEmpty()&&state().getJSONArray("recent").length()==50,"rolling cap");
         for(int i=1;i<=size;i++){
             var t=turns.get(i-1);
             check(t.meta.getInt("sequence")==i&&t.meta.getString("journey").equals(run),"sequence");
@@ -119,6 +119,156 @@ public final class JournalCheck {
             check(t.json("answer").getString("content").equals("回答 "+i),"wrong response");
             check(t.meta.getString("projection").equals("AIRI")&&t.meta.getInt("requestedCue")== (i%7!=0&&i%5!=0?1:0),"missing direction "+i);
             check(t.meta.getBoolean("remembered")== (i%7!=0&&i%5!=0),"memory receipt "+i);
+        }
+    }
+    private void window(List<String> ids)throws Exception{
+        var rows=state().getJSONArray("recent");
+        check(rows.length()==50,"expected 50 recent turns");
+        for(int i=0;i<50;i++){
+            var meta=rows.getJSONObject(i);
+            check(meta.getString("id").equals(ids.get(ids.size()-1-i)),"rolling order "+i);
+            check(meta.getBoolean("preview")&&meta.getBoolean("full"),"lost body at "+i);
+        }
+        try(var files=Files.list(base.resolve("diagnostics/recent"))){
+            check(files.count()==50,"rolling files not trimmed");
+        }
+        if(ids.size()>50)check(log.preview(ids.get(0),false)==null,"evicted preview visible");
+        check(!state().getBoolean("storageError"),"unexpected write error");
+    }
+    private void rolling(int test)throws Exception{
+        var ids=new ArrayList<String>();
+        String game="水巷";
+        if(test==2){
+            // More distinct image-bearing requests than fit in the test JVM's heap.
+            // The inline executor also exercises final-write vs. archive ordering.
+            log=new TurnLog(base.toFile(),()->now,"synthetic");
+            log.load();
+            String payload="Q".repeat(1536*1024);
+            long bytes=0,start=System.nanoTime();
+            for(int i=1;i<=51;i++){
+                if(i==51)start();
+                var row=log.begin("提问","看屏");
+                row.question(game,"哪座桥？");
+                byte[] body=("{\"turn\":"+i+",\"image_url\":\"data:image/jpeg;base64,"+payload+"\"}").getBytes(UTF_8);
+                row.prepared(body,1,"synthetic");bytes+=body.length;
+                row.finish("已显示字幕");ids.add(row.id);
+            }
+            long elapsed=System.nanoTime()-start;
+            window(ids);
+            int size=log.list().getBytes(UTF_8).length;
+            check(size<128*1024,"payload in list");
+            check(only().json("request").getInt("turn")==51,"archive lost final image");
+            log.save(log.freeze(ids.get(1),"slow"));
+            ByteArrayOutputStream out=new ByteArrayOutputStream();
+            log.export(ids.get(1),out);
+            String body=new String(unzip(out.toByteArray()).get("request.json"),UTF_8);
+            check(new JSONObject(body).getString("image_url").endsWith(payload),"oldest image not recoverable");
+            long cold=System.nanoTime();restart(true);cold=System.nanoTime()-cold;
+            window(ids);
+            System.out.printf(Locale.ROOT,"rolling input_bytes=%d heap_max=%d list_bytes=%d write_ms=%.1f reload_ms=%.1f%n",
+                bytes,Runtime.getRuntime().maxMemory(),size,elapsed/1e6,cold/1e6);
+            return;
+        }
+        start();
+        for(int i=1;i<=50;i++){
+            var row=sample(game,i);
+            row.finish("完成");ids.add(row.id);
+            if(i%9==0)flush();
+        }
+        flush();window(ids);
+        if(test==0){
+            for(int i=0;i<6;i++)log.save(log.freeze(ids.get(i),"wrong"));
+            check(state().getJSONArray("saved").length()==5&&!log.known(ids.get(5)),"pin cap changed");
+        }else{
+            log.endRun();
+            restart(true);window(ids);
+            log.save(log.freeze(ids.get(0),"memory"));
+            // Allow a new question before the startup scan runs on the disk worker.
+            log=new TurnLog(base.toFile(),()->now,"synthetic",writes::add,true);
+            writes.add(log::load);
+        }
+        var latest=sample(game,51);latest.finish("完成");ids.add(latest.id);
+        flush();window(ids);
+        restart(true);window(ids);
+        check(log.preview(ids.get(1),false).getString("seen").equals("画面 2"),"wrong oldest preview");
+        check(log.preview(ids.get(0),true).getString("seen").equals("画面 1"),"pin evicted with recent");
+        log.relabel(ids.get(0),"slow");
+        check(log.known(ids.get(0))&&log.freeze(ids.get(0),"")==null,"pin revived evicted row");
+        var first=export(test==0?51:50).get(0);
+        check(first.id().equals(ids.get(0))&&first.meta.getString("label").isEmpty(),"archive inherited pin label");
+        log.clearRuns();restart(true);window(ids);
+        check(!log.canExport()&&log.known(ids.get(0)),"independent archive deletion");
+    }
+    private void recovery(int test)throws Exception{
+        if(test==0){
+            var old=sample("木桥",1);old.finish("完成");flush();
+            log.save(log.freeze(old.id,"slow"));
+            // The settings switch can run before the startup job reaches the disk.
+            log=new TurnLog(base.toFile(),()->now,"synthetic",writes::add,true);
+            writes.add(log::load);
+            log.stop();log.start();
+            flush();
+            check(state().getJSONArray("recent").isEmpty(),"revived a cleared index");
+            check(log.preview(old.id,true)!=null&&log.freeze(old.id,"")==null,"pin or draft after reset");
+        }else if(test==1){
+            // 0.3.16 has no rollingOrder, journey or usage fields. Its compressed
+            // request is separate from both the list and the single-turn preview.
+            Path recent=Files.createDirectories(base.resolve("diagnostics/recent"));
+            var ids=new ArrayList<String>();
+            String pixels="data:image/jpeg;base64,"+"Z".repeat(128*1024);
+            var expected=new HashMap<String,Map<String,byte[]>>();
+            for(int i=1;i<=8;i++){
+                String id=UUID.randomUUID().toString();ids.add(id);
+                var meta=new JSONObject().put("schema",1).put("version","0.3.16").put("id",id).put("time",i)
+                    .put("label","").put("kind","提问").put("stage","已显示字幕")
+                    .put("frames",1).put("full",true).put("hasAnswer",true).put("preview",true);
+                var files=Map.of("request.json",new JSONObject().put("turn",i).put("image_url",pixels).toString().getBytes(UTF_8),
+                    "answer.json",new JSONObject().put("content","回复 "+i).toString().getBytes(UTF_8),
+                    "turn.json",new JSONObject().put("game","旧港").put("answer","回复 "+i).toString().getBytes(UTF_8));
+                expected.put(id,files);
+                try(var zip=new ZipOutputStream(Files.newOutputStream(recent.resolve(id+".zip")))){
+                    zip.putNextEntry(new ZipEntry("meta.json"));zip.write(meta.toString().getBytes(UTF_8));zip.closeEntry();
+                    for(var file:files.entrySet()){
+                        zip.putNextEntry(new ZipEntry(file.getKey()));zip.write(file.getValue());zip.closeEntry();
+                    }
+                }
+            }
+            restart(true);
+            check(state().getJSONArray("recent").getJSONObject(0).getString("id").equals(ids.get(7)),"legacy order");
+            for(String id:ids.subList(0,5)){
+                log.save(log.freeze(id,"silent"));
+                log.relabel(id,"wrong");log.relabel(id,"memory");
+            }
+            for(int n=9;n<=51;n++){
+                var row=sample("旧港",n);ids.add(row.id);row.finish("完成");
+            }
+            restart(true);window(ids);
+            check(!log.list().contains("data:image/"),"image in WebView list");
+            for(String id:ids.subList(0,5)){
+                check(!log.preview(id,true).toString().contains("data:image/"),"image in text preview");
+                var out=new ByteArrayOutputStream();log.export(id,out);
+                var actual=unzip(out.toByteArray());
+                check(new JSONObject(new String(actual.get("meta.json"),UTF_8)).getString("label").equals("memory"),"lost tag");
+                for(var file:expected.get(id).entrySet())
+                    check(Arrays.equals(file.getValue(),actual.get(file.getKey())),"legacy payload changed");
+            }
+        }else{
+            // A non-directory at the destination simulates persistent write failure
+            // without filling the real drive. Keep 50 text previews under the heap cap.
+            Files.createFile(Files.createDirectories(base.resolve("diagnostics")).resolve("recent"));
+            String first="",last="";
+            for(int i=1;i<=51;i++){
+                var row=log.begin("提问","看屏");
+                row.question("渡船","船票 "+i);
+                row.prepared(new byte[1536*1024],1,"synthetic");
+                row.finish("已显示字幕");flush();
+                if(i==2)first=row.id;
+                last=row.id;
+            }
+            check(state().getBoolean("storageError")&&state().getJSONArray("recent").length()==50,"unreported failure");
+            check(log.preview(first,false).getString("question").equals("船票 2"),"text preview lost on I/O failure");
+            log.save(log.freeze(last,"other"));
+            check(state().getJSONArray("saved").getJSONObject(0).getBoolean("full"),"latest image unavailable to pin");
         }
     }
     private void usage(int test)throws Exception{
@@ -330,6 +480,8 @@ public final class JournalCheck {
     private void run(String group,int n)throws Exception{
         switch(group){
             case "marathon" -> marathon(n);
+            case "rolling" -> rolling(n);
+            case "recovery" -> recovery(n);
             case "usage" -> usage(n);
             case "snapshot" -> snapshot(n);
             case "archive" -> archive(n);
@@ -347,7 +499,7 @@ public final class JournalCheck {
     public static void main(String[] args)throws Exception{
         Path out=Path.of(args[0]);
         int failed=0;
-        for(String group:"marathon usage snapshot archive cold cancel mute audioFirst privacy video notes clear".split(" ")){
+        for(String group:"marathon rolling usage snapshot archive cold cancel mute audioFirst privacy video notes clear recovery".split(" ")){
             for(int n=0;n<3;n++){
                 String id=group+"-"+(n+1);
                 try{

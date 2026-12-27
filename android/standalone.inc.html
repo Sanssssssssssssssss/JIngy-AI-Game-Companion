@@ -27,8 +27,23 @@
  #sheet #viewing #movieTime{flex:1.6}
 }
 #sheet #viewing #filmNotice{font-size:max(16px,3.5cqw);line-height:1.65;color:#302944}
+#duoSettings label{display:flex;align-items:center;gap:1.4cqw;min-height:max(43px,9cqw);font-weight:750}
+#duoSettings input{accent-color:#38557c;width:21px;height:21px;min-height:0;flex:none}
+#duoSettings #linkMaster{justify-content:space-between;border-bottom:1px solid #dccdbd}
+#duoSettings #linkMaster small{display:inline;color:#5c707f;font-weight:500}
+#duoSettings #autoLink{appearance:none;padding:3px;box-sizing:border-box;width:53px;height:30px;border:0;border-radius:18px;background:#b3a9a0}
+#duoSettings #autoLink:before{content:"";display:block;width:24px;height:24px;border-radius:50%;background:white}
+#duoSettings #autoLink:checked{background:#315578}
+#duoSettings #autoLink:checked:before{transform:translateX(23px)}
+#linkScopes{display:flex;justify-content:space-between}
+#linkScopes:has(:disabled){opacity:.58}
+#liveInfo{padding:1.8cqw 2cqw;background:#e7f2fa;border-radius:2cqw;color:#253e5c}
+#liveTitle{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#linkHint{display:block;font-size:max(13px,2.6cqw);line-height:1.45;margin-bottom:2cqw}
+#linkActions button{flex:1}
 #sheet #viewing #filmNotice p{margin:1.5cqw 0 3cqw}
 #sheet #viewing #filmChoice{cursor:pointer}
+#sheet #viewing #duoNote{margin:1.4cqw 0;color:#394566;font-size:max(15px,3.1cqw);line-height:1.5}
 #sheet #viewing #filmActions button{min-height:max(46px,9cqw)}
 #sheet #viewing #filmStart{margin-top:.25cqw}
 #sheet #viewing #filmStart .primary{flex:2}
@@ -43,9 +58,6 @@
 #sheet #viewing .audience input{flex:none;min-height:0;padding:0;width:21px;height:21px;accent-color:#38557c}
 #stage #watch[aria-pressed=true]{background:#ffe1a6;color:#352c47}
 #stage[data-beat=guide] #talk::after{content:"小鲸"}
-#stage[data-service] #talk::after{content:"系统"}
-#stage #action[aria-disabled=true],#tryAgain:disabled{opacity:.7;font-variant-numeric:tabular-nums}
-#stage #talk #action[aria-disabled=true] svg{display:none}
 #ask button:disabled{opacity:.62}
 #mic{-webkit-user-select:none;touch-action:none}
 #ask{display:flex;gap:1cqw;width:100%;height:100%}
@@ -61,46 +73,63 @@
 #sheet #links button{min-width:0;min-height:max(46px,9.2cqw);padding:.6cqw;line-height:1.3;color:#394566;background:#f4e6d2}
 #sheet #links #openLog{background:#38476c;color:#fff8e9}
 #sheet #links #openLog svg{color:#ffdc99}
-#sheet:has(#logbook:not([hidden])){height:min(92dvh,69cqw);overflow:hidden}
+body:has(#sheet[open] #logbook:not([hidden])) :is(#stage > header,#dialogue,#ask,#here,#notice){visibility:hidden}
+#sheet:has(#logbook:not([hidden])){
+ width:100%;max-width:none;height:100%;max-height:none;box-sizing:border-box;margin:0;
+ border:0;border-radius:0;overflow:hidden;padding:max(5px,1.7cqw) 5cqw max(8px,2.2cqw);
+ background:linear-gradient(150deg,#152746ef,#252b4fda 55%,#372b46e9);color:#fff7df}
 #sheet[open]:has(#logbook:not([hidden])){display:flex;flex-direction:column}
-#sheet:has(#logbook:not([hidden])) #sTitle{min-width:0;overflow:hidden;text-overflow:ellipsis}
-#sheet:has(#logbook:not([hidden])) #backVoice{flex:none}
+#sheet:has(#logbook:not([hidden]))::backdrop{background:#151b345e}
+#sheet:has(#logbook:not([hidden])) .bar{display:grid;grid-template-columns:44px 1fr 44px 44px;align-items:center;
+ min-height:44px;gap:0;margin:0;border-bottom:1px solid #9ba1bc70;padding-bottom:1cqw;color:#ffe5b0}
+#sheet:has(#logbook:not([hidden])) #sTitle{grid-column:2;text-align:center;padding-left:44px;letter-spacing:.17em;font-size:max(17px,3.3cqw)}
+#sheet:has(#logbook:not([hidden])) #sTitle::before,#sheet:has(#logbook:not([hidden])) #sTitle::after{
+ content:"✦";color:#f1c481;font-size:.65em;vertical-align:.2em;padding:0 2.2cqw}
+#sheet:has(#logbook:not([hidden])) #fold{grid-column:4;min-height:44px;font-size:max(24px,4cqw)}
+#sheet:has(#logbook:not([hidden])) #backVoice{color:#fff3dc;min-height:44px}
 #sheet #logbook{flex:1;min-height:0;display:flex;flex-direction:column}
 #sheet #logScroll{flex:1;overflow:auto;overscroll-behavior:contain;overflow-anchor:none;scrollbar-width:thin;
- background:#fffdf6;border-block:1px solid #eddcc5;scrollbar-color:#d8b798 transparent;touch-action:pan-y}
+ scrollbar-color:#caa77e transparent;touch-action:pan-y;padding:.9cqw .3cqw 2cqw}
 #sheet #logScroll button{display:flex;align-items:baseline;width:100%;text-align:left;min-height:44px;
- padding:1.25cqw 1.7cqw;gap:2.25cqw;font-size:max(16px,3.16cqw);font-weight:500;line-height:1.45}
-#stage[data-type=large] #logScroll .said{font-size:max(17px,3.55cqw)}
-#stage[data-type=huge] #logScroll .said{font-size:max(19px,4cqw)}
-#sheet #logRows article{padding:.6cqw 0}
-#sheet #logRows article+article{border-top:1px dashed #dfcbb3}
-#sheet #logRows span{white-space:pre-wrap;overflow-wrap:anywhere;text-wrap:pretty;min-width:0}
-#sheet #logRows b{flex:none;width:9cqw;text-align:center;border-radius:1.4cqw;
- font:700 max(13px,2.66cqw)/1.68 system-ui;background:#38476c;color:#fff9eb}
-#sheet #logRows .mine b{background:#f7dfbc;color:#7b4127}
-#sheet #logRows .onscreen b{background:#e7eaf2;color:#485576}
-#sheet #logRows .onscreen{font-size:max(15px,2.87cqw);color:#59566e}
-#sheet #logRows button:active,#sheet #logRows [aria-pressed=true]{background:#ffedc8}
-#sheet #logScroll #earlier{justify-content:center;align-items:center;color:#714530;font-size:max(14px,2.72cqw);font-weight:600}
-#sheet #logScroll #logEmpty{margin:8cqw 2cqw;text-align:center;color:#63546b}
+ padding:1.55cqw 1cqw;gap:3cqw;font-size:max(17px,3.35cqw);font-weight:500;line-height:1.62;color:#fffaf0}
+#stage[data-type=large] #logScroll .said{font-size:max(18px,3.72cqw)}
+#stage[data-type=huge] #logScroll .said{font-size:max(20px,4.1cqw)}
+#sheet #logRows article{padding:.65cqw 0}
+#sheet #logRows button{border-radius:1.55cqw;scroll-margin-block:.55cqw}
+@keyframes turnPage{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+@keyframes shelfIn{from{opacity:.4}to{opacity:1}}
+@media(prefers-reduced-motion:no-preference){
+ #sheet[open]:has(#logbook:not([hidden])){animation:shelfIn 155ms ease-out}
+ #sheet[open] #logbook{animation:turnPage 215ms cubic-bezier(.17,.83,.32,1)}
+ #sheet #logRows button{transition:background-color .12s ease}
+ #sheet #logScroll{scroll-padding-block:2px}
+ #sheet #latestLine:not([hidden]) svg{animation:turnPage 140ms ease-out}
+}
+#sheet #logRows article+article{border-top:1px solid #c1c9e02e}
+#sheet #logRows span{white-space:pre-wrap;overflow-wrap:anywhere;line-break:strict;text-wrap:pretty;min-width:0;letter-spacing:.02em}
+#sheet #logRows b{flex:none;width:10cqw;text-align:right;
+ font:700 max(14px,2.92cqw)/1.68 "Microsoft YaHei UI","PingFang SC",sans-serif;color:#a7deff}
+#sheet #logRows .mine b{color:#ffd8a3}
+#sheet #logRows .mine span{color:#eee6db}
+#sheet #logRows .onscreen b{color:#c9c2ff}
+#sheet #logRows button:active,#sheet #logRows [aria-pressed=true]{background:#ffe8b91f;border-radius:2cqw}
+#sheet #logScroll #earlier{justify-content:center;align-items:center;color:#fdd9a2;font-size:max(14px,2.72cqw);font-weight:600}
+#sheet #logScroll #logEmpty{margin:8cqw 2cqw;text-align:center;color:#efe2d0}
 #sheet #logbook .row{margin:1.4cqw 0 0}
 #sheet #logbook .row:has(#logTip:empty){display:none}
-#sheet #latestLine{flex:none;width:44px;height:44px;padding:0;color:#38476c}
-#sheet #latestLine svg{display:block;width:25px;height:25px;margin:auto}
+#sheet #latestLine{grid-column:3;width:44px;height:44px;min-height:44px;padding:0;color:#ffe2a9}
+#sheet #latestLine svg{display:block;width:23px;height:23px;margin:auto}
 #sheet:has(#logbook[hidden]) #latestLine{display:none}
-#sheet:has(#logbook:not([hidden])) .bar{gap:1cqw}
-#sheet:has(#logbook:not([hidden])) #sTitle{flex:1;padding-left:44px;text-align:center}
-#sheet #logTip{flex:1;color:#6d5260;font-size:max(13px,2.55cqw)}
+#sheet #logTip{flex:1;color:#ffe7b7;font-size:max(14px,2.65cqw)}
 #sheet #logbook .row button{flex:none;min-height:44px;min-width:21cqw;padding:.8cqw 2.4cqw}
 #sheet #links #guide{color:#673b31;background:#ffdfa4}
 #sheet #links button,#sheet #shortcuts :is(button,a){display:flex;align-items:center;justify-content:center;gap:1cqw}
 #sheet #links svg,#sheet #shortcuts svg{width:max(17px,3.7cqw);height:max(17px,3.7cqw);fill:none;stroke:currentColor;
  stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 #sheet #shortcuts{gap:0;margin:0;border-block:1px solid #ebd8bd}
-#sheet #shortcuts :is(button,a){flex:1;min-height:max(42px,7.7cqw);font-size:max(14px,2.75cqw);
+#sheet #shortcuts :is(button,a){flex:1;min-height:max(44px,7.7cqw);font-size:max(14px,2.75cqw);
  color:#56445b;background:none;text-decoration:none;padding:0}
 #sheet #shortcuts svg{width:max(16px,3.1cqw);height:max(16px,3.1cqw)}
-#sheet #shortcuts #markTurn{color:#873f2f}
 #sheet #diagnostics{font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 #sheet #diagnostics .row{gap:1.3cqw;margin:1.2cqw 0}
 #sheet #diagnostics button{min-width:0;min-height:max(44px,7.5cqw);padding:.5cqw}
@@ -120,11 +149,12 @@
 #sheet #turnCard button{flex:none;width:max(44px,8cqw);background:none;color:#394769;font-size:max(25px,5cqw)}
 #sheet #diagnostics #turnNote{min-height:1.45em;color:#773e2f;text-align:center}
 #sheet #turnConfirm p{line-height:1.6;margin:3cqw 0;text-wrap:balance}
-#sheet #footnote{display:flex;align-items:center;min-height:max(44px,7.5cqw);padding-top:.7cqw}
-#sheet #missed{display:flex;align-items:center;gap:2cqw;width:100%;min-width:0}
-#sheet #missed span{flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-#sheet #missed button{min-height:40px;color:#8e3423;padding-inline:1cqw;font-weight:700}
-#sheet #missed:not([hidden])+small{display:none}
+#sheet #missed{display:flex;align-items:center;gap:2cqw;margin-top:1cqw;min-width:0}
+#sheet #oldQuestion{flex:1;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
+#sheet #tryAgain{color:#38476c;font-weight:700;min-height:44px}
+#sheet details>summary{cursor:pointer;line-height:44px;color:#6c5860}
+#sheet details>small{font-size:max(13px,2.6cqw);line-height:1.5}
+#sheet #network:empty{display:none}
 #sheet #network{color:#635675;margin-top:1.5cqw;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 #sheet #prefs .row{margin:1.4cqw 0}
 #sheet #company button{padding:0 .45cqw;white-space:nowrap}
@@ -135,7 +165,7 @@
 #sheet #readerHelp{color:#88432e;font-weight:700}
 #readLines{display:flex;align-items:center}
 #readLines button{display:flex;align-items:center;justify-content:center;gap:.85cqw;
- width:19cqw;height:max(42px,6.8cqw);font:600 max(14px,2.7cqw)/1.2 system-ui}
+ width:19cqw;height:max(44px,6.8cqw);font:600 max(14px,2.7cqw)/1.2 system-ui}
 #readLines svg{width:max(15px,2.8cqw);height:max(15px,2.8cqw);fill:none;stroke:currentColor;stroke-width:1.85;stroke-linecap:round;stroke-linejoin:round}
 #sheet #readLines{gap:1.3cqw;margin:0 2.5cqw 0 auto}
 #sheet #readLines button{border-radius:2cqw;background:#e6e9f2;color:#354666}
@@ -202,7 +232,7 @@
 #sheet :is(#voiceNote,#recordNote):empty{display:none}
 #sheet p{font-weight:500;font-size:max(15px,2.8cqw);line-height:1.5;margin:1.6cqw 0}
 #sheet small{font-size:max(12px,2.35cqw)}
-#sheet #fold{min-width:44px;min-height:40px;font-size:max(22px,4cqw)}
+#sheet #fold{min-width:44px;min-height:44px;font-size:max(22px,4cqw)}
 #ask #recording:not([hidden]){flex:1;min-width:0;display:flex;gap:1.5cqw;align-items:center;
  padding:0 2cqw;color:#fff5e1;background:#2c233aef;border:1px solid #ffe1bd99;border-radius:2cqw;
  font:600 max(13px,2.48cqw)/1.2 system-ui;font-variant-numeric:tabular-nums}
@@ -295,7 +325,7 @@
  </div>
  <section id="more">
   <div id="links" class="row">
-   <button id="openLog" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h7a2 2 0 0 1 2 2v15c0-1.5-1-2-3-2H3zM21 4h-7a2 2 0 0 0-2 2v15c0-1.5 1-2 3-2h6zM6 9h3m6 0h3M6 13h3m6 0h3"/></svg>本局对白</button>
+   <button id="openLog" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h7a2 2 0 0 1 2 2v15c0-1.5-1-2-3-2H3zM21 4h-7a2 2 0 0 0-2 2v15c0-1.5 1-2 3-2h6zM6 9h3m6 0h3M6 13h3m6 0h3"/></svg>对话记录</button>
    <button id="historyBtn"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4v6h6M3.4 10a9 9 0 1 1 1 7M12 7v5l3 2"/></svg>游玩记录</button>
    <button id="notebook"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="5" y="3" width="15" height="18" rx="2"/><path d="M3 8h4m-4 8h4m6-13v9l2-1 2 1V3"/></svg>小本子</button>
    <button id="guide"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6M10 7v6m-3-3h6"/></svg>搜攻略</button>
@@ -310,16 +340,12 @@
    <button id="screenOptions" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="14" rx="3"/><path d="M9 21h6m-3 0v-3"/></svg>看屏方式</button>
    <button id="watchTogether"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="15" rx="4"/><path d="M7 1l5 5 5-5M8 12v3m8-3v3"/></svg>一起看</button>
    <a id="rehearsal" href="index.html"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M7 4v16l13-8z"/></svg>九幕剧场</a>
-   <button id="markTurn" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 21V4c5-5 9 4 15 0v10c-6 4-10-5-15 0"/></svg>标记这句</button>
    <button id="options"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7h4m6 0h8M3 17h8m6 0h4"/><circle cx="10" cy="7" r="3"/><circle cx="14" cy="17" r="3"/></svg>偏好设置</button>
   </div>
-  <div id="footnote">
-   <div id="missed" hidden><span id="oldQuestion"></span><button id="tryAgain">重发上一句</button></div>
-   <small id="turnPrivacy">对话会发给 Command Code。语音转成文字后，可以先改再发。</small>
-  </div>
+  <div id="missed" hidden><span id="oldQuestion"></span><button id="tryAgain">切换草稿</button></div>
  </section>
  <section id="logbook" hidden>
-  <div id="logScroll" aria-label="本局对白，点一句引用">
+  <div id="logScroll" aria-label="对话记录，点一句引用">
    <button id="earlier" hidden>↑ 翻更早的对白</button>
    <div id="logRows"></div>
    <p id="logEmpty" role="status"></p>
@@ -329,18 +355,29 @@
    <button id="attachQuote" class="primary" hidden>放在草稿前</button>
   </div>
  </section>
+ <section id="duoSettings" hidden>
+  <div id="liveInfo" hidden><b id="liveTitle"></b><small id="liveClock"></small></div>
+  <label id="linkMaster"><span>打开视频就一起看</span><input type="checkbox" role="switch" id="autoLink"></label>
+  <div id="linkScopes">
+   <label><input type="checkbox" id="linkImages">看画面</label>
+   <label><input type="checkbox" id="linkChat">挑几条弹幕和热评</label>
+  </div>
+  <small id="linkHint">同步片名和进度。接话时会把相关内容和你选的部分发到云端，不传音轨。</small>
+  <div class="row" id="linkActions"><button id="classicPlayer">其他播放器</button><button id="linkDone" class="primary">好啦</button></div>
+ </section>
  <section id="viewing" hidden>
   <div id="nowPlaying"><svg aria-hidden="true" viewBox="0 0 32 32"><rect x="3" y="8" width="26" height="19" rx="5"/><path d="M9 2l6 6m8-6-6 6M11 15v4m10-4v4"/></svg>
     <div><b id="filmTitle">和小鲸一起看</b><small id="filmClock">打开上屏的哔哩哔哩，选一部开始。</small></div>
     <button id="syncPlayer">连播放器</button><button id="editFilm" hidden>换片</button>
   </div>
   <div id="filmEditor">
+   <p id="duoNote" hidden>轻点上屏全屏视频，展开播放控件。小鲸会同步片名和进度，把画面发到云端。不传音轨，可随时停止共享。</p>
    <div id="shelves" class="row" aria-label="观看记忆">
     <button data-shelf="auto" aria-pressed="true">自动分组</button>
     <button data-shelf="series" aria-pressed="false">一起追番</button>
     <button data-shelf="video" aria-pressed="false">一起看视频</button>
    </div>
-   <div class="row"><input id="movieLink" autocomplete="off" maxlength="2048" enterkeyhint="next" placeholder="BV、ep 或完整链接（可选）" aria-label="视频链接"><input id="movieTime" autocomplete="off" maxlength="9" enterkeyhint="done" placeholder="分:秒" aria-label="手动同步时间"></div>
+   <div class="row" id="movieFields"><input id="movieLink" autocomplete="off" maxlength="2048" enterkeyhint="next" placeholder="BV、ep 或完整链接（可选）" aria-label="视频链接"><input id="movieTime" autocomplete="off" maxlength="9" enterkeyhint="done" placeholder="分:秒" aria-label="手动同步时间"></div>
    <small id="filmHelp" role="status" hidden></small>
   </div>
   <div id="filmLive" hidden>
@@ -352,7 +389,7 @@
    </div>
    <small id="currentHelp"></small>
   </div>
-  <label id="filmChoice" class="audience"><input type="checkbox" id="audience">把此刻的弹幕和热评发给模型</label>
+  <label id="filmChoice" class="audience"><input type="checkbox" id="audience">一起看弹幕和热评</label>
   <div class="row" id="filmStart"><button id="goLive" hidden>返回</button><button id="followFilm" hidden>跟随上屏</button><button id="joinFilm" class="primary">一起看</button></div>
   <div class="row" id="filmActions" hidden><button id="returnGame">回游戏</button><button id="shareFilm" class="primary">共享画面</button></div>
   <div id="filmNotice" hidden>
@@ -364,8 +401,13 @@
   <div class="row" id="company">看屏时<button data-company="talk">一起聊</button><button data-company="react">只做表情</button><button data-company="local">等我问</button></div>
   <div class="row" id="endings">收音方式<button data-end="manual">手动结束</button><button data-end="auto">停顿留稿</button><button data-end="quick">说完即发</button></div>
   <div class="row" id="sizes">对白字号<button data-size="book">标准</button><button data-size="large">大字</button><button data-size="huge">特大</button></div>
-  <div class="row"><button id="settings">设置密钥</button><button id="openTurns" hidden>最近图文与标记</button></div>
   <small id="network"></small>
+  <details id="privacy">
+   <summary>隐私与数据</summary>
+   <small id="turnPrivacy">小鲸会把对话和允许分享的内容发到云端。语音在掌机上转成文字。</small>
+   <div class="row"><button id="settings">对话服务</button><button id="openTurns" hidden>管理记录</button></div>
+   <div class="row" id="debugMarks"><button id="markTurn" hidden>标记这次对话</button></div>
+  </details>
  </section>
  <section id="diagnostics" hidden>
   <div id="turnBrowser">
@@ -404,7 +446,7 @@
  <section id="records" hidden>
   <div id="gameBar" class="row"><div id="gameList" aria-label="最近玩的游戏" role="group"></div><button id="pickGame">换游戏</button></div>
   <small id="recordNote" role="status"></small>
-  <div id="recordActions" class="row"><button class="primary" id="newRun">另开一局</button><button id="recordLog">本局对白</button><button id="longJokes">跨局小本子</button></div>
+  <div id="recordActions" class="row"><button class="primary" id="newRun">另开一局</button><button id="recordLog">对话记录</button><button id="longJokes">跨局小本子</button></div>
   <div id="recordList"></div>
   <button class="danger" id="clearRuns">清空本游戏的记录</button>
   <div id="confirmRun" hidden>
@@ -431,8 +473,8 @@
    <p id="readerStep"></p>
    <small id="readerNote">无障碍服务有权读取整个屏幕。小鲸的游戏伴读只看上屏的 PPSSPP 或 PPSSPP Gold 窗口。玩其他游戏时点「选择游戏窗口」。</small>
   </div>
-  <p>只共享游戏窗口。授权期间会发缩小的画面给 Command Code，追问时可能附上前一幕。</p>
-  <small>停止看屏会清空两页临时画面（最多 45 秒）。最近 8 轮图文默认另存，可在「偏好设置」暂停。标记和游玩记录需单独删除。</small>
+  <p>只共享游戏窗口。授权期间会发缩小的画面到云端，追问时可能附上前一幕。</p>
+  <small>停止看屏会清空两页临时画面（最多 45 秒）。最近 50 轮图文默认另存，可在「偏好设置」暂停。标记和游玩记录需单独删除。</small>
   <div class="row"><button id="later">先不了</button><button id="share" class="primary">选择游戏窗口</button><button id="readGame" class="primary" hidden></button><button id="stopWatch" class="primary" hidden>停止看屏</button></div>
   <button id="disableReader" hidden>关闭系统里的游戏伴读</button>
  </section>
@@ -464,7 +506,7 @@ function showSources(){bridge?.openGuide?.()}
 document.querySelector("footer").append(el("ask"));
 const bridge=window.Pocket;
 let company=preference("watchCompany")||"talk";
-let film=null,shelf="auto";
+let film=null,shelf="auto",duoReady=false,duoGame="";
 let current=preference("gameName")||"秋之回忆",watching=false,waiting=false,capturing=false;
 let pendingQuote=null; // One selected line, never persisted with the editable draft.
 let speaking=false,micOpening=false,last=null,noticeTimer,deadline;
@@ -582,7 +624,7 @@ const sendButton=el("ask").querySelector("button[type=submit]");
 let failedQuestion="",retryAt=0,retryTimer,reviewFirst=false;
 // One private edit on this device. Never save microphone partials, game frames or credentials.
 const editKey="whale.edit",editTTL=15*60*1000;
-let editTimer,editRun;
+let editTimer,editRun,editItem="";
 function activeRun(){
   try{return JSON.parse(bridge?.sessions?.(current)||"[]").find(row=>row.active)?.id||""}
   catch{return null}
@@ -601,7 +643,7 @@ function saveEdit(){
     if(!text&&!missed){localStorage.removeItem(editKey);return}
     if(editRun==null)editRun=activeRun();
     if(editRun==null||!safeEdit(current)){localStorage.removeItem(editKey);return}
-    const raw=JSON.stringify({at:Date.now(),game:current,run:editRun,text,missed,retryAt});
+    const raw=JSON.stringify({at:Date.now(),game:current,run:editRun,item:editItem,text,missed,retryAt});
     localStorage.setItem(editKey,raw);expireEdit(raw,editTTL);
   }catch{} // Storage disabled or full. Keep typing in memory.
 }
@@ -618,9 +660,9 @@ function parked(outgoing="",take="",remove=null){
       const d=JSON.parse(raw);
       if(remove&&d.game===current&&(remove.op==="clear"||remove.op==="delete"&&remove.id===d.run))continue;
       if(typeof d.run==="string"&&d.at<=now&&now-d.at<editTTL&&safeEdit(d.game)&&(safeEdit(d.text)||safeEdit(d.missed)))
-        byRun.set(JSON.stringify([d.game,d.run]),raw);
+        byRun.set(JSON.stringify([d.game,d.run,d.item||""]),raw);
     }
-    const key=take&&JSON.stringify([take,activeRun()]);
+    const key=take&&JSON.stringify([take,activeRun(),editItem]);
     const selected=byRun.get(key);
     byRun.delete(key);
     const keep=[...byRun.values()].slice(-5);
@@ -637,13 +679,13 @@ function restoreEdit(){
     if(!raw)return;
     localStorage.removeItem(editKey);
     const d=JSON.parse(raw),left=d.at+editTTL-Date.now();
-    if(!(left>0&&left<=editTTL)||d.game!==current||d.run!==(editRun=activeRun())||editRun==null)return;
+    if(!(left>0&&left<=editTTL)||d.game!==current||(d.item||"")!==editItem||d.run!==(editRun=activeRun())||editRun==null)return;
     const missed=safeEdit(d.missed);
     words.value=safeEdit(d.text)||missed;fitDraft();
     if(missed)saveRetry(missed,Math.max(0,Math.ceil((d.retryAt-Date.now())/1000)),true);
     if(!words.value)return;
     localStorage.setItem(editKey,raw);expireEdit(raw,left);
-    hint("草稿还在，确认后再发。");
+    hint("草稿还在。");
   }catch{}
 }
 function syncSend(){
@@ -655,23 +697,14 @@ function syncSend(){
 // The deadline belongs to the saved question. Only its own status may update the dialogue.
 function refreshRetry(){
   clearTimeout(retryTimer);
-  const left=retryAt-Date.now(),seconds=Math.ceil(left/1000);
-  const button=el("tryAgain");
-  button.disabled=left>0;
-  button.textContent=left>0?seconds+" 秒后重发":reviewFirst?"取回原话":"重发上一句";
-  if(stage.hasAttribute("data-service")){
-    el("choice").textContent=left>0?seconds+" 秒后重试":"重试";
-    el("action").setAttribute("aria-disabled",String(left>0));
-  }
+  const left=retryAt-Date.now();
   syncSend();
-  if(left>0&&!document.hidden)retryTimer=setTimeout(refreshRetry,left-(seconds-1)*1000);
+  if(left>0&&!document.hidden)retryTimer=setTimeout(refreshRetry,left);
 }
 function saveRetry(text="",seconds=0,review=false){
   failedQuestion=text;
   reviewFirst=review;
   retryAt=seconds?Date.now()+seconds*1000:0;
-  el("missed").hidden=!text;
-  el("oldQuestion").textContent=text?(review?"草稿 · ":"发给 Command Code · ")+text:"";
   refreshRetry();
 }
 function clearWait(){
@@ -679,8 +712,6 @@ function clearWait(){
   awaitingLimit=false;
   retryTicket=null;
   clearTimeout(turnTimer);clearTimeout(progressTimer);
-  delete stage.dataset.service;
-  el("action").removeAttribute("aria-disabled");
   if(el("notice").textContent===slowNotice)hint("");
 }
 function fail(text,save=true,collecting=false){
@@ -691,20 +722,15 @@ function fail(text,save=true,collecting=false){
   if(restore&&!words.value)fill(restore);
   retryText=save&&words.value===restore?restore:"";
   const limit=/^CMD_429:([1-9]\d*)$/.exec(text);
-  if(limit)text=busyNotice;
-  const service=save&&restore&&text===busyNotice;
-  if(service)stage.dataset.service="";
+  if(limit||text===busyNotice||/^(?:网络没连上|回复等太久|没收到回话|没等到回复|这会儿没接上|这会儿有点忙|刚才没接上|这句回话没接全|这句话没接全|这句没发出去|这句没跟上)/.test(text))
+    text="啊，刚刚那句我没听清。";
   if(restore&&reviewFirst&&failedQuestion){
     if(limit)saveRetry(failedQuestion,Math.max(Number(limit[1]),(retryAt-Date.now())/1000),true);
   }else if(save&&restore){
     saveRetry(restore,limit?Number(limit[1]):0);
-    if(!retryText&&!service)hint("上句留在「＋」里，草稿还在。");
   }else if(restore&&words.value!==restore)saveRetry(restore,0,true);
-  if(service)reader.layout(busyNotice);
-  else{
-    if(save&&!document.hidden)direct("miss");
-    write(text,retryText?"重试":"聊两句");
-  }
+  if(save&&!document.hidden)direct("miss");
+  write(text,"聊两句");
   editRun=undefined;saveEdit();syncQuickReads();
 }
 function cancelCurrent(){
@@ -806,10 +832,9 @@ function deferBusy(text){
     const rest=due-Date.now();
     if(current!==ticket.game||ticket.screen!==watching||retryBlocked()||
        (ticket.quick&&endMode()!=="quick")||rest < -1300){
-      fail("这句还没发出，原话留着了。");return;
+      fail("刚才那句我没听清。");return;
     }
     if(rest<=0){ask(original,true);return}
-    write("服务繁忙，"+Math.min(seconds,Math.ceil(rest/1000))+" 秒后重试一次。","取消");
     turnTimer=setTimeout(count,Math.min(rest,1000));
   };
   count();return true;
@@ -858,7 +883,20 @@ function confirmDelivery(audible=false){
 }
 for(const dialog of [sheet,closet])dialog.addEventListener("close",()=>requestAnimationFrame(()=>confirmDelivery()));
 window.whaleReceive=m=>{
+  if(m.type==="duoPlayer"){
+    duoReady=!!m.on;
+    if(!duoReady&&sheet.open&&!el("viewing").hidden&&!el("duoNote").hidden)sheet.close();
+    filmLabel();return;
+  }
+  if(m.type==="duoEnd"){
+    if(!film?.duo||current!==film.group)return;
+    duoReady=false;
+    if(watching)window.whaleReceive({type:"watch",on:false});
+    selectGame(duoGame||preference("gameName")||"秋之回忆");
+    return;
+  }
   if(m.type==="mediaChange"){
+    if(sheet.open&&!el("logbook").hidden){dialogueLog.leave();sheet.close()}
     const why=m.seek?"进度变了":"换片了";
     if(capturing){
       // Retire the recognizer even if native capture already stopped. Keep
@@ -873,6 +911,7 @@ window.whaleReceive=m=>{
     last=null;pendingQuote=null;return;
   }
   if(m.type==="media"){mediaState(m.state);return}
+  if(m.type==="dialoguePage"){dialogueLog.receive(m);return}
   if(m.type==="diagnostics"){turns.receive(m);return}
   if(m.rid!=null&&m.rid!==rid)return;
   if(m.type==="session"){
@@ -993,7 +1032,7 @@ window.whaleReceive=m=>{
       watching=!!m.on;
       watch.setAttribute("aria-pressed",watching);
       stageAct.watch(watching);
-      if(film)filmLabel();else watch.textContent=watching?"停止看屏":"看上屏";
+      filmLabel();
       syncQuickReads();
       if(sheet.open&&!el("consent").hidden)renderReader();
       hint(watching?"已开始共享":"已停止共享");
@@ -1027,6 +1066,7 @@ window.whaleReceive=m=>{
     case "quiet":
       if(capturing)fail(m.text);
       break;
+    case "reviewMic":handsFree=false;break;
     case "candidate":
       if(capturing&&!micOpening&&letters(m.text||""))candidate=m.text;
       break;
@@ -1046,7 +1086,7 @@ window.whaleReceive=m=>{
 
 function syncQuickReads(){
   const inSheet=sheet.contains(readLines);
-  const saved=stage.hasAttribute("data-service")&&retryText||reviewFirst&&words.value===failedQuestion;
+  const saved=(reviewFirst||retryText)&&words.value===failedQuestion;
   const draft=alternate||(!saved&&words.value.trim());
   const visible=watching&&!film&&(inSheet?!el("more").hidden:!draft&&!capturing&&!micOpening);
   readLines.hidden=!visible;
@@ -1066,19 +1106,20 @@ function openSheet(id,title){
   if(id!=="diagnostics")turns.leave();
   if(id!=="logbook")dialogueLog.leave();
   if(id==="more"){
-    turns.pin();
+    el("privacy").open=false;
     el("screenOptions").hidden=!!film||!readerState();
-    el("missed").hidden=!failedQuestion||waiting||capturing;
+    el("missed").hidden=!failedQuestion||failedQuestion===words.value||waiting||capturing;
+    el("oldQuestion").textContent=failedQuestion;
     if(retryAt)refreshRetry();
   }else if(id==="prefs"){
-    const status=bridge?.lastTiming?.();
-    el("network").textContent=status?"上次接话 · "+status:"";
+    turns.pin();
+    el("network").textContent="";
   }
-  for(const key of ["more","sound","records","rename","consent","prefs","diagnostics","logbook","viewing"])el(key).hidden=key!==id;
-  el("filmInfo").hidden=id!=="viewing"||!el("filmNotice").hidden;
+  for(const key of ["more","sound","records","rename","consent","prefs","diagnostics","logbook","duoSettings","viewing"])el(key).hidden=key!==id;
+  el("filmInfo").hidden=id!=="viewing"||!el("filmNotice").hidden||!el("duoNote").hidden||!!film?.duo;
   el("fold").before(readLines);
   syncQuickReads();
-  el("backVoice").hidden=!["sound","records","prefs","diagnostics","logbook","viewing"].includes(id);
+  el("backVoice").hidden=!["sound","records","prefs","diagnostics","logbook","duoSettings","viewing"].includes(id);
   if(id==="sound")el("sound").prepend(el("mix"));
   else el("links").after(el("mix"));
   el("openVoice").disabled=id==="sound";
@@ -1086,7 +1127,7 @@ function openSheet(id,title){
   if(!sheet.open)sheet.showModal();
   sheet.scrollTop=0;
 }
-el("extra").onclick=()=>{if(!capturing)openSheet("more","一起玩")};
+el("extra").onclick=()=>{if(!capturing)openSheet("more",film?"一起看":"一起玩")};
 el("fold").onclick=el("later").onclick=()=>sheet.close();
 sheet.onclick=e=>{
   if(e.target!==sheet||changingRun)return;
@@ -1099,32 +1140,26 @@ el("guide").onclick=()=>{
   if(waiting&&pendingText)saveRetry(pendingText,0,true);
   sheet.close();interrupt();last=null;bridge.guide(current);
 };
-function retrySaved(){
-  if(!failedQuestion||waiting||capturing||retryAt>Date.now())return;
-  if(sheet.open)sheet.close();
-  if(reviewFirst){
-    const old=failedQuestion,other=words.value===old?"":words.value;
-    clearWait();saveRetry(other,0,!!other);fill(old);
-    hint("确认画面后再发。");return;
-  }
-  if(words.value===failedQuestion)fill("");
-  ask(failedQuestion,true);
-}
-el("tryAgain").onclick=retrySaved;
+// Keep a second draft accessible without ever sending it from the menu.
+el("tryAgain").onclick=()=>{
+  if(!failedQuestion||waiting||capturing)return;
+  const old=failedQuestion,other=words.value===old?"":words.value;
+  sheet.close();clearWait();saveRetry(other,0,!!other);fill(old);
+};
 el("options").onclick=()=>openSheet("prefs","偏好设置");
 const dialogueLog=(()=>{
   const view=el("logScroll"),rows=el("logRows"),empty=el("logEmpty");
   const earlier=el("earlier"),latest=el("latestLine"),tip=el("logTip"),attach=el("attachQuote");
   const open=el("openLog");
   let page,selected;
-  open.hidden=!bridge?.backlog;
+  open.hidden=!(bridge?.dialoguePage||bridge?.backlog);
   function clearQuote(){
     selected?.removeAttribute("aria-pressed");
     selected=null;attach.hidden=true;attach.onclick=null;
     tip.textContent="";
   }
   function leave(){
-    page=null;clearQuote();rows.replaceChildren();
+    clearTimeout(page?.timer);page=null;clearQuote();rows.replaceChildren();
   }
   function belongs(p){
     return p&&page===p&&sheet.open&&!el("logbook").hidden&&!document.hidden&&current===p.game;
@@ -1155,74 +1190,128 @@ const dialogueLog=(()=>{
     selected=b;b.setAttribute("aria-pressed","true");
     tip.textContent="保留原草稿，引用这句？";
     attach.hidden=false;attach.onclick=insert;
+    b.scrollIntoView({block:"nearest"});syncLatest();
   }
+  let lastMotion=-Infinity,stopFling=false;
+  view.addEventListener("touchstart",()=>{
+    stopFling=performance.now()-lastMotion<90;
+  },{passive:true});
   function entry(row){
     const group=document.createElement("article");
     function line(who,style,value,prefix){
       if(!value)return;
       const b=document.createElement("button"),name=document.createElement("b"),text=document.createElement("span");
       b.className=style;name.textContent=who;text.textContent=value;
-      b.append(name,text);b.onclick=()=>quote(b,prefix,value,row.id);group.append(b);
+      b.append(name,text);
+      b.onclick=e=>{
+        if(stopFling&&(e.pointerType==="touch"||e.sourceCapabilities?.firesTouchEvents))return;
+        quote(b,prefix,value,row.id);
+      };
+      group.append(b);
     }
     line("我","said mine",row.question,"我说");
-    if(row.seen!==row.answer)line("上屏","onscreen",row.seen,"画面里");
-    line("小鲸","said",row.answer,"你说");
+    if(row.reading)line("朗读","said onscreen",row.answer,"画面里");
+    else line("小鲸","said",row.answer,"你说");
     return group;
+  }
+  let serial=0;
+  function showPage(p,data){
+    if(!belongs(p)||!p.loading)return;
+    clearTimeout(p.timer);
+    try{
+      if(p.run!==activeRun()){start();return}
+      if(!Array.isArray(data?.rows)||data.error)throw Error();
+      const fragment=document.createDocumentFragment();
+      for(const row of data.rows){
+        const group=entry(row);
+        if(group.childElementCount)fragment.append(group);
+      }
+      const anchor=rows.firstElementChild,top=anchor?.getBoundingClientRect().top;
+      rows.prepend(fragment);
+      empty.hidden=!!rows.childElementCount;
+      empty.textContent="还没聊过呢。";
+      if(!selected)tip.textContent="";
+      earlier.hidden=!data.more||!data.before||data.before===p.before;
+      p.before=data.before;
+      earlier.textContent="更早的对话";
+      p.failed=false;
+      if(anchor)view.scrollTop+=anchor.getBoundingClientRect().top-top;
+      else view.scrollTop=view.scrollHeight;
+      syncLatest();
+    }catch{
+      p.failed=true;earlier.hidden=false;earlier.textContent="再翻翻";
+      if(!rows.childElementCount)empty.textContent="刚才没能翻开这页。";
+    }finally{p.loading=earlier.disabled=false}
+  }
+  function receive(m){
+    if(belongs(page)&&page.ticket===m.ticket&&page.game===m.game&&page.run===m.run)showPage(page,m.page);
   }
   function load(p){
     if(!belongs(p)||p.loading)return;
-    p.loading=true;
-    earlier.disabled=true;
-    // Let the sheet paint before crossing the synchronous Android bridge.
-    requestAnimationFrame(()=>requestAnimationFrame(()=>{
+    p.loading=earlier.disabled=true;
+    p.ticket=++serial;
+    requestAnimationFrame(()=>{
       if(!belongs(p))return;
       try{
         if(p.run===undefined)p.run=activeRun();
         else if(p.run!==activeRun()){start();return}
-        const data=JSON.parse(bridge.backlog(p.game,p.before,32));
-        if(data.error||!Array.isArray(data.rows))throw Error();
-        const fragment=document.createDocumentFragment();
-        for(const row of data.rows){
-          const group=entry(row);
-          if(group.childElementCount)fragment.append(group);
-        }
-        const anchor=rows.firstElementChild,top=anchor?.getBoundingClientRect().top;
-        rows.prepend(fragment);
-        empty.hidden=!!rows.childElementCount;
-        latest.hidden=!empty.hidden;
-        empty.textContent="这一局还没说过话。";
-        if(!selected)tip.textContent="";
-        earlier.hidden=!data.more||!data.before||data.before===p.before;
-        p.before=data.before;
-        earlier.textContent="↑ 翻更早的对白";
-        p.failed=false;
-        if(anchor)view.scrollTop+=anchor.getBoundingClientRect().top-top;
-        else view.scrollTop=view.scrollHeight;
-      }catch{
-        p.failed=true;earlier.hidden=false;earlier.textContent="再试一次";
-        if(!rows.childElementCount)empty.textContent="刚才没能翻开对白。";
-        tip.textContent="读取失败，点上方重试。";
-      }finally{p.loading=earlier.disabled=false}
-    }));
+        if(p.run==null)throw Error();
+        if(bridge.dialoguePage){
+          p.timer=setTimeout(()=>showPage(p,null),8000);
+          bridge.dialoguePage(p.game,p.run,p.before,p.ticket);
+        }else showPage(p,JSON.parse(bridge.backlog(p.game,p.before,50)));
+      }catch{showPage(p,null)}
+    });
+  }
+  function syncLatest(){
+    latest.hidden=view.scrollHeight-view.clientHeight-view.scrollTop<Math.max(24,view.clientWidth*.035);
   }
   function start(){
     leave();
+    stopFling=false;lastMotion=-Infinity;
     earlier.hidden=latest.hidden=true;empty.hidden=false;
-    empty.textContent="正在翻开这一局的对白…";
+    empty.textContent="翻一翻…";
     page={game:current,before:0};
     load(page);
   }
-  open.onclick=()=>{openSheet("logbook","本局对白");start()};
+  open.onclick=()=>{openSheet("logbook","对话记录");start()};
   earlier.onclick=()=>load(page);
-  latest.onclick=()=>{clearQuote();view.scrollTop=view.scrollHeight};
+  latest.onclick=()=>{
+    clearQuote();
+    if(reduced.matches){view.scrollTop=view.scrollHeight;syncLatest();return}
+    // Bound the return trip even after several hundred loaded lines.
+    const bottom=view.scrollHeight-view.clientHeight;
+    if(bottom-view.scrollTop>view.clientHeight)view.scrollTop=bottom-view.clientHeight*.7;
+    view.scrollTo({top:bottom,behavior:"smooth"});
+  };
   view.addEventListener("scroll",()=>{
-    if(page&&!page.failed&&!earlier.hidden&&view.scrollTop<24&&view.scrollHeight>view.clientHeight)load(page);
+    if(!belongs(page))return;
+    lastMotion=performance.now();
+    syncLatest();
+    if(!page.failed&&!earlier.hidden&&view.scrollTop<36&&view.scrollHeight>view.clientHeight)load(page);
   },{passive:true});
+  // The caption has its own scroll. Only a gesture over the portrait opens the backlog.
+  const portraitArea=el("touch");
+  let down;
+  const canBrowse=()=>!open.hidden&&!sheet.open&&!closet.open&&!capturing&&!changingRun&&!stage.hasAttribute("data-keyboard");
+  portraitArea.addEventListener("touchstart",e=>{
+    down=e.touches.length===1&&canBrowse()?e.touches[0]:null;
+  },{passive:true});
+  portraitArea.addEventListener("touchend",e=>{
+    const t=e.changedTouches[0],first=down;down=null;
+    if(!first||!canBrowse()||t.identifier!==first.identifier)return;
+    const dy=t.clientY-first.clientY;
+    if(dy>44&&dy>Math.abs(t.clientX-first.clientX)*1.7){
+      if(e.cancelable)e.preventDefault();
+      open.click();
+    }
+  },{passive:false});
+  portraitArea.addEventListener("wheel",e=>{if(e.deltaY<0&&canBrowse())open.click()},{passive:true});
   document.addEventListener("visibilitychange",()=>{
     if(el("logbook").hidden||!sheet.open)return;
     if(document.hidden)leave();else start();
   });
-  return {leave};
+  return {leave,receive};
 })();
 // Pin the turn when + opens. A later ambient reply must not move the mark.
 const turns=(()=>{
@@ -1233,7 +1322,7 @@ const turns=(()=>{
   const tags=el("turnTags").querySelectorAll("button");
   const storageWarning="本机回看读写失败，记录可能不完整。";
   let pinned="",state,tab="recent",row,timeout,pending;
-  el("markTurn").hidden=el("openTurns").hidden=!available;
+  el("debugMarks").hidden=el("markTurn").hidden=el("openTurns").hidden=!available;
   function read(){
     try{
       const data=JSON.parse(bridge.diagnostics());
@@ -1246,8 +1335,9 @@ const turns=(()=>{
     const data=read();
     const latest=data?.recent.find(r=>r.kind!=="旁观"||r.shown>=0||r.audio>=0);
     pinned=latest?.id||"";
-    if(data)el("turnPrivacy").textContent=data.storageError?storageWarning:data.enabled?
-      "对话发给 Command Code。本机保存本局对白和最近 8 轮图文。":"对话发给 Command Code。图文已暂停，本局对白仍会保存。";
+    if(data)el("turnPrivacy").textContent=(data.storageError?storageWarning:"")+
+      "语音只在本机转成文字。对话、相关记忆和允许分享的内容会发到云端。"+
+      (data.enabled?"本机保留对话和最近 50 轮图文，视频画面不保存。":"本机保留对话，图文已暂停。");
   }
   function clearPreview(){
     preview.hidden=true;title.textContent="";body.replaceChildren();
@@ -1286,7 +1376,7 @@ const turns=(()=>{
     const frozen=tab==="saved",list=state[tab];
     row=list[index];
     recent.setAttribute("aria-pressed",!frozen);saved.setAttribute("aria-pressed",frozen);
-    recent.textContent="最近 "+state.recent.length+"/8";saved.textContent="标记 "+state.saved.length+"/5";
+    recent.textContent="最近 "+state.recent.length+"/50";saved.textContent="标记 "+state.saved.length+"/5";
     el("newerTurn").disabled=index<=0;el("olderTurn").disabled=index+1>=list.length;
     el("turnTags").hidden=el("turnActions").hidden=!row;
     el("previewTurn").hidden=!row?.preview;
@@ -1309,17 +1399,29 @@ const turns=(()=>{
       el("freezeTurn").textContent=kept?.full&&!row.full?"查看标记":kept?"更新这轮":"标记这轮";
       for(const tag of tags)tag.setAttribute("aria-pressed",tag.dataset.tag===kept?.label);
     }
-    note.textContent=state.storageError?storageWarning:feedback||(!state.enabled?"图文已暂停，本局对白仍会保存。":
-      frozen?"标记单独保留在本机。点标签可改标记。":"本机保留最近 8 轮图文，重启后也能看。");
+    note.textContent=state.storageError?storageWarning:feedback||(!state.enabled?"图文已暂停，对话记录仍会保存。":
+      frozen?"标记单独保留在本机。点标签可改标记。":"本机保留最近 50 轮图文，重启后也能看。");
   }
-  function refresh(scope,id,feedback,data=read()){
+  let waitingForJournal;
+  function refresh(scope,id,feedback,data=read(),mark=false){
+    clearTimeout(waitingForJournal);
     clearPreview();
     browser.hidden=false;confirm.hidden=true;
     tab=scope;state=data;
+    if(state?.ready===false){
+      row=null;browser.hidden=true;confirm.hidden=false;el("acceptTurn").hidden=true;
+      el("turnWarning").textContent="正在读本机记录…";
+      el("cancelTurn").textContent="返回";
+      el("cancelTurn").onclick=()=>sheet.close();
+      waitingForJournal=setTimeout(()=>{
+        if(sheet.open&&!panel.hidden)refresh(scope,id,feedback,read(),mark);
+      },250);
+      return;
+    }
     if(!state){
       browser.hidden=true;confirm.hidden=false;el("acceptTurn").hidden=true;
       el("turnWarning").textContent="暂时读不到对话。";
-      el("cancelTurn").textContent="重试";
+      el("cancelTurn").textContent="重新打开";
       el("cancelTurn").onclick=()=>refresh(scope,id);
       return;
     }
@@ -1332,6 +1434,10 @@ const turns=(()=>{
     capture.textContent=state.enabled?"暂停记录":"继续记录";
     el("sTitle").textContent=state.enabled?"图文回看 · 自动记录中":"图文回看 · 已暂停";
     display(Math.max(0,state[tab].findIndex(r=>r.id===id)),feedback);
+    if(mark&&row){
+      if(id===row.id)save("",true);
+      else if(!state.storageError)note.textContent=id?"刚才那轮已过期，请重新选择。":"还没有对话，想标记旁观记录可以点标签。";
+    }
   }
   function receive(message){
     if(!sheet.open||panel.hidden||!pending)return;
@@ -1383,11 +1489,7 @@ const turns=(()=>{
   }
   function open(mark){
     openSheet("diagnostics","图文回看");
-    refresh("recent",mark?pinned:"");
-    if(mark&&state&&row){
-      if(pinned===row.id)save("",true);
-      else if(!state.storageError)note.textContent=pinned?"刚才那轮已过期，请重新选择。":"还没有对话，想标记旁观记录可以点标签。";
-    }
+    refresh("recent",mark?pinned:"","",read(),mark);
   }
   el("openTurns").onclick=()=>open(false);
   el("markTurn").onclick=()=>open(true);
@@ -1404,7 +1506,7 @@ const turns=(()=>{
   el("runExport").onclick=()=>askFirst("exportRun","含各次长测的原始画面和对话，请存到可信的本机位置。","选择位置");
   el("runClear").onclick=()=>askFirst("clearRuns","删除本机所有长测副本？游戏记忆和普通回看会保留。","清空长测");
   capture.onclick=()=>state.enabled?askFirst("stop",
-    "暂停图文会结束长测，保留已有长测副本，并清除最近 8 轮里未标记的图文副本，保留耗时和状态。本局对白和标记仍会保存，游戏记忆仍会更新和压缩。","清除并暂停"):run("start");
+    "暂停图文会结束长测，保留已有长测副本，并清除最近 50 轮里未标记的图文副本，保留耗时和状态。对话记录和标记仍会保存，游戏记忆仍会更新和压缩。","清除并暂停"):run("start");
   el("deleteTurn").onclick=()=>askFirst("delete","删除这份标记和对应的回看原文、画面？删除后无法恢复。","删除");
   el("exportTurn").onclick=()=>askFirst("export",row.full||row.preview?
     "这份记录可能含私密对话和游戏画面。请在下一步选择可信的本机位置。":"导出这份耗时和状态记录。请在下一步选择本机位置。","选择保存位置");
@@ -1543,7 +1645,7 @@ for(const b of el("company").querySelectorAll("button"))b.onclick=()=>{
   el("network").textContent={
     talk:"游戏有变化时接一句。静音时只显示字幕。",
     react:"会看游戏、记剧情，用表情回应。",
-    local:"平时只在掌机上留页，等你问了再发给 Command Code。"
+    local:"平时只在掌机上留页，等你问了再发到云端。"
   }[company];
 };
 function selectEnd(mode){
@@ -1552,7 +1654,7 @@ function selectEnd(mode){
 selectEnd(endMode());micLabel();
 for(const b of el("endings").querySelectorAll("button"))b.onclick=()=>{
   selectEnd(b.dataset.end);preference("endMic",b.dataset.end);micLabel();
-  el("network").textContent=b.dataset.end==="quick"?"轻点「即发」，停顿后把两次识别一致的短句发给 Command Code。长按、已有草稿或听不准时留稿。":"说完先看一眼，点发送再交给 Command Code。";
+  el("network").textContent=b.dataset.end==="quick"?"短句听清就发。有草稿、按住说话或没听准时，先等你确认。":"说完先留在输入框，改好再发。";
 };
 for(const b of tones)b.onclick=()=>{
   if(waiting||capturing){el("voiceNote").textContent="等这一句说完再试听。";return}
@@ -1600,31 +1702,36 @@ function filmTime(ms){
   return (s>=3600?Math.floor(s/3600)+":"+pair(Math.floor(s/60)%60):Math.floor(s/60))+":"+pair(s%60);
 }
 function filmLabel(){
-  if(!film)return;
+  if(!film){watch.textContent=watching?"停止看屏":duoReady?"看 B 站":"看上屏";return}
   const t=filmTime(film.ms);
-  watch.textContent=film.ms<0?"对时":(film.playing?"▶ ":"Ⅱ ")+t;
+  watch.textContent=film.ms<0?(film.duo?"展开控件":"对时"):(film.estimated?"≈ ":film.playing?"▶ ":"Ⅱ ")+t;
   el("filmTitle").textContent=film.name||"等上屏开始播放";
-  el("filmClock").textContent=[film.manual?(film.playing?"手动计时":"计时暂停"):film.playing?"播放中":"等待播放",t,film.pulse?"有弹幕或热评":""].filter(Boolean).join(" · ");
+  el("filmClock").textContent=[film.duo?"BiliDuo 全屏":film.manual?(film.playing?"手动计时":"计时暂停"):film.playing?"播放中":"等待播放",film.estimated&&film.ms>=0?"约 "+t:t,film.pulse?"有弹幕或热评":""].filter(Boolean).join(" · ");
   el("filmTransport").hidden=!film.manual;
   el("toggleFilm").textContent=film.playing?"暂停计时":"继续计时";
   el("rateFilm").textContent=(film.rate||100)/100+"×";
   el("shareFilm").textContent=watching?"停止共享":"共享画面";
+  el("shareFilm").disabled=!!film.duo&&!watching&&!duoReady;
   el("editFilm").textContent=film.manual?"对时 / 换片":"换片";
-  el("currentHelp").textContent=film.manual?"只调小鲸的进度，上屏照常播放。":
+  el("currentHelp").textContent=film.duo?(film.ms<0?"轻点上屏，展开全屏播放控件来同步进度。":
+    film.estimated?"根据上次读数估算。展开上屏播放控件可校准。":"进度跟着上屏走，不传音轨。"):film.manual?"只调小鲸的进度，上屏照常播放。":
     film.ms<0?"上屏没给进度。点「换片」可手动对时。":"进度跟着上屏走。";
 }
 function filmPanel(mode,keep=false){
-  const editor=mode==="edit",notice=mode==="share"||mode==="permission"||mode==="info";
+  const duo=mode==="duo",editor=mode==="edit"||duo,notice=mode==="share"||mode==="permission"||mode==="info";
+  el("duoNote").hidden=!duo;
+  el("movieFields").hidden=duo;
+  el("shelves").querySelector('[data-shelf="auto"]').hidden=duo;
   el("filmEditor").hidden=!editor;
   el("filmLive").hidden=editor||notice;
   el("filmNotice").hidden=!notice;
-  el("nowPlaying").hidden=notice;
+  el("nowPlaying").hidden=notice||duo;
   el("syncPlayer").hidden=!editor;
-  el("editFilm").hidden=editor;
-  el("filmChoice").hidden=notice;
+  el("editFilm").hidden=editor||!!film?.duo;
+  el("filmChoice").hidden=notice||duo||!!film?.duo;
   el("filmStart").hidden=!editor;
   el("filmActions").hidden=editor||notice;
-  el("filmInfo").hidden=notice;
+  el("filmInfo").hidden=notice||duo||!!film?.duo;
   el("approveFilm").hidden=mode==="info";
   el("goLive").hidden=!editor||!film;
   el("followFilm").hidden=!editor||!film?.manual;
@@ -1634,15 +1741,18 @@ function filmPanel(mode,keep=false){
     const share=mode==="share";
     el("filmNotice").dataset.notice=mode;
     el("noticeTitle").textContent=share?"只选 B 站窗口":"连接上屏播放器";
-    el("noticeText").textContent=share?"自动接话发一张图，提问最多发两张给 Command Code。两幕保留约 12 秒，三条短记最多 4 分钟。停止共享清空缓存，记录可能保留文字。":
+    el("noticeText").textContent=share?"接话时会发一张画面到云端，你问起刚才的事时最多两张。停下就清掉临时画面，对话会保留。":
       "需要系统通知使用权。小鲸只读 B 站的播放信息，不读通知正文。可以随时在系统里关闭。";
     el("approveFilm").textContent=share?"选窗口":"去设置";
   }
   if(mode==="info"){
     el("noticeTitle").textContent="进度、记忆和隐私";
-    el("noticeText").textContent="ep 号归到追番，其余归到视频。手动对时可填 3:20 或 1:03:20。快进后点「对时 / 换片」，只填新时间。\n聊天会把片名、进度和相关对话发给 Command Code。勾选讨论才会用公开编号访问 B 站，并引用弹幕或评论。共享画面需要另行授权。";
+    el("noticeText").textContent="ep 号归到追番，其余归到视频。手动对时可填 3:20 或 1:03:20。快进后点「对时 / 换片」，只填新时间。\n聊天会把片名、进度和相关对话发到云端。勾选讨论才会用公开编号访问 B 站，并引用弹幕或评论。共享画面需要另行授权。";
   }
-  if(editor&&!keep){
+  if(duo){
+    el("joinFilm").textContent="一起看";
+    chooseShelf(film?.shelf==="series"?"series":"video");
+  }else if(editor&&!keep){
     el("movieLink").value=el("movieTime").value="";
     el("movieTime").placeholder=film?.manual?filmTime(film.ms):"分:秒";
     el("movieLink").placeholder=film?.manual?"换片才需要新链接":"BV、ep 或完整链接（可选）";
@@ -1651,6 +1761,36 @@ function filmPanel(mode,keep=false){
   }
   sheet.scrollTop=0;
 }
+function confirmDuo(){
+  filmPanel("duo");
+  openSheet("viewing","看 B 站");
+}
+function syncLinkControls(){
+  const on=el("autoLink").checked;
+  el("linkImages").disabled=el("linkChat").disabled=!on;
+  const live=!!film?.internal;
+  el("liveInfo").hidden=!live;
+  el("classicPlayer").hidden=live;
+  if(live){
+    el("liveTitle").textContent=film.name||film.group;
+    el("liveClock").textContent=[film.group,filmTime(film.ms),film.playing?"播放中":"暂停",film.pulse?"有讨论":""].filter(Boolean).join(" · ");
+  }
+}
+function linkSettings(){
+  const flags=bridge?.linkOptions?.()??-1;
+  if(flags<0){openFilm();return}
+  el("autoLink").checked=!!(flags&1);
+  el("linkImages").checked=!!(flags&2);
+  el("linkChat").checked=!!(flags&4);
+  syncLinkControls();
+  openSheet("duoSettings","一起看");
+}
+for(const id of ["autoLink","linkImages","linkChat"])el(id).onchange=()=>{
+  syncLinkControls();
+  bridge.setLink(el("autoLink").checked,el("linkImages").checked,el("linkChat").checked);
+};
+el("classicPlayer").onclick=()=>openFilm();
+el("linkDone").onclick=()=>sheet.close();
 function openFilm(){
   if(!film){
     el("filmTitle").textContent="和小鲸一起看";
@@ -1660,8 +1800,10 @@ function openFilm(){
   filmLabel();openSheet("viewing",film?.group||"一起看");
 }
 function mediaState(state){
-  const changed=!film||current!==state.group;
+  const changed=!film||current!==state.group||film.item!==state.item;
+  if(!film&&state.duo)duoGame=current;
   film=state;watch.dataset.video="";
+  if(!el("duoSettings").hidden)syncLinkControls();
   if(!el("filmLive").hidden)el("audience").checked=!!film.publicData;
   if(changed){
     switchContext(state.group,true);
@@ -1674,7 +1816,7 @@ function filmError(message){
   tip.hidden=false;tip.textContent=message;
   tip.scrollIntoView({block:"nearest"});
 }
-el("watchTogether").onclick=openFilm;
+el("watchTogether").onclick=()=>film&&!film.internal?openFilm():linkSettings();
 el("editFilm").onclick=()=>filmPanel("edit");
 el("goLive").onclick=()=>filmPanel("live");
 el("syncPlayer").onclick=()=>filmPanel("permission");
@@ -1683,7 +1825,7 @@ el("filmInfo").onclick=()=>{
   filmPanel("info");
 };
 el("toggleFilm").onclick=()=>bridge.pauseVideoClock();
-el("returnGame").onclick=()=>selectGame(preference("gameName")||"秋之回忆");
+el("returnGame").onclick=()=>selectGame((film?.duo&&duoGame)||preference("gameName")||"秋之回忆");
 el("backFilm").onclick=()=>{
   const notice=el("filmNotice").dataset.notice;
   filmPanel(notice==="info"?el("filmInfo").dataset.back:notice==="share"?"live":"edit",true);
@@ -1695,6 +1837,7 @@ el("approveFilm").onclick=()=>{
 };
 el("shareFilm").onclick=()=>{
   if(watching)bridge.watch(false,current);
+  else if(film?.duo){if(duoReady)confirmDuo()}
   else filmPanel("share");
 };
 el("audience").onchange=()=>{
@@ -1717,6 +1860,11 @@ function followFilm(link,ms){
 }
 el("followFilm").onclick=()=>followFilm("",-1);
 el("joinFilm").onclick=()=>{
+  if(!el("duoNote").hidden){
+    if(!duoReady||!sheet.open||el("viewing").hidden)return;
+    interrupt();sheet.close();
+    bridge.joinDuo(shelf==="series"?"series":"video");return;
+  }
   const link=el("movieLink").value.trim(),time=el("movieTime").value.trim();
   const match=/^(?:(\d{1,2})[:：]([0-5]\d)|(\d{1,4}))[:：]([0-5]\d)$/.exec(time);
   if(time&&!match){filmError("时间可以填 03:20 或 1:03:20。");return}
@@ -1734,7 +1882,7 @@ el("joinFilm").onclick=()=>{
   followFilm(link,ms);
 };
 function selectGame(name){
-  if(name==="一起追番"||name==="一起看视频"){openFilm();chooseShelf(name==="一起追番"?"series":"video");return}
+  if(name==="一起追番"||name==="一起看视频"){if(film?.internal){linkSettings();return}openFilm();chooseShelf(name==="一起追番"?"series":"video");return}
   switchContext(name,false);
 }
 function switchContext(name,media,matched=false){
@@ -1743,10 +1891,10 @@ function switchContext(name,media,matched=false){
   try{parked(localStorage.getItem(editKey))}catch{}
   interrupt();last=null;pendingQuote=null;saveRetry();
   if(!media){
-    film=null;delete watch.dataset.video;if(!matched)bridge.changeGame(name);
-    preference("gameName",name);watch.textContent=watching?"停止看屏":"看上屏";
+    film=null;duoGame="";delete watch.dataset.video;if(!matched)bridge.changeGame(name);
+    preference("gameName",name);filmLabel();
   }
-  current=name;updateTitle();editRun=undefined;fill("");
+  current=name;editItem=media&&film?.item||"";updateTitle();editRun=undefined;fill("");
   if(!media)write("好，换这个玩。");
   restoreEdit();syncQuickReads();syncSend();
 }
@@ -1778,8 +1926,9 @@ el("readGame").onclick=()=>{sheet.close();bridge.readGame(current)};
 el("disableReader").onclick=()=>{sheet.close();bridge.disableReader()};
 el("stopWatch").onclick=()=>bridge.watch(false,current);
 watch.onclick=()=>{
-  if(film){openFilm();return}
+  if(film){if(film.internal)linkSettings();else openFilm();return}
   if(watching)bridge.watch(false,current);
+  else if(duoReady)confirmDuo();
   else if(readerState()===3)bridge.readGame(current);
   else showWatchOptions();
 };
@@ -1800,8 +1949,6 @@ el("talk").onclick=el("touch").onclick=e=>{
   }else if(alternate&&action){
     const swap=alternate;alternate=null;
     showDictation(swap.chosen,swap.other,swap.original,true);
-  }else if(action&&(stage.hasAttribute("data-service")||retryText&&words.value===retryText)){
-    retrySaved();
   }else if(last){interrupt();play(last)}
   else words.focus();
 };
@@ -1858,7 +2005,7 @@ words.addEventListener("input",()=>{
   if(pendingQuote&&!words.value.startsWith(pendingQuote.prefix))pendingQuote=null;
   if(retryText&&words.value!==retryText){
     retryText="";
-    if(!stage.hasAttribute("data-service"))el("choice").textContent="聊两句";
+    el("choice").textContent="聊两句";
   }
   syncSend();
 });

@@ -23,7 +23,7 @@ print(folder, flush=True)
 subprocess.run([str(tools/'javac'), *['-J'+flag for flag in flags], '-encoding', 'UTF-8',
                 '-cp', jar, '-d', folder, src/'TurnLog.java', src/'ReplyTransport.java', src/'Performance.java',
                 Path(__file__).with_name('JournalCheck.java')], check=True, env=env)
-r = subprocess.run([str(tools/'java'), *flags, '-ea', '-cp', os.pathsep.join([str(folder), str(jar)]),
+r = subprocess.run([str(tools/'java'), *flags, '-Xmx64m', '-ea', '-cp', os.pathsep.join([str(folder), str(jar)]),
                     'cn.xiaojing.duo.JournalCheck', folder], stdout=subprocess.PIPE,
                    stderr=subprocess.STDOUT, encoding='utf8', errors='replace', env=env)
 (folder/'check.log').write_text(r.stdout, 'utf8')
@@ -33,5 +33,5 @@ failed = [line[5:] for line in r.stdout.splitlines() if line.startswith('FAIL ')
 stats = dict(passed=passed, failed=failed, simulated_turns=[96, 144, 192])
 (folder/'results.json').write_text(json.dumps(stats, indent=2, ensure_ascii=False), 'utf8')
 r.check_returncode()
-if len(set(passed)) != 36:
+if len(set(passed)) != 42:
     raise ValueError('Incomplete run')

@@ -285,7 +285,7 @@ public final class MainActivity extends Activity {
         if(controls!=null)stage.post(()->{
             if(visible&&padTarget()==1&&!isFinishing())controls.attach();
         });
-        js("window.whaleReceive?.({type:'resumed'});window.whaleReceive?.({type:'watch',on:"+Recorder.sharing(this)+"})");
+        js("window.whaleReceive?.({type:'resumed'});window.whaleReceive?.({type:'watch',on:"+pocket.sharing()+"})");
     }
     @Override protected void onPause(){
         editorGame=-1;

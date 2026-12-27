@@ -13,44 +13,275 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 final class ProviderCheck extends Context {
     final SessionMemory prefs=new SessionMemory();
     String credential="offline-fixture";
+    Provider alternate;
+    Provider provider()throws IOException{return alternate==null?Provider.command(credential):alternate;}
     public SharedPreferences getSharedPreferences(String group,int mode){return prefs.getSharedPreferences(group,mode);}
     static final List<Fake> sent=new ArrayList<>();
     static boolean revoke,limited;
     static final Queue<String> replies=new ArrayDeque<>();
+    static final Queue<Integer> codes=new ArrayDeque<>();
+    static String retryAfter="1";
+    static Runnable discarded=()->{};
 
     static class Fake extends HttpsURLConnection {
         final ByteArrayOutputStream data=new ByteArrayOutputStream();
         Fake(URL url){super(url);}
         public void connect(){}
-        public void disconnect(){}
+        public void disconnect(){if(sent.size()==1)discarded.run();}
         public boolean usingProxy(){return false;}
         public String getCipherSuite(){return "";}
         public Certificate[] getLocalCertificates(){return null;}
         public Certificate[] getServerCertificates(){return null;}
-        public OutputStream getOutputStream(){
-            assert url.toString().equals("https://api.commandcode.ai/provider/v1/chat/completions");
-            assert "1".equals(getRequestProperty("x-cmd-zdr"));
+        public OutputStream getOutputStream()throws IOException{
+            if(url.getHost().equals("api.commandcode.ai")){
+                assert url.toString().equals("https://api.commandcode.ai/provider/v1/chat/completions");
+                assert "1".equals(getRequestProperty("x-cmd-zdr"))&&getRequestProperty("CommandCode-Session-Id")!=null;
+                assert getRequestProperty("x-api-key")==null&&getRequestProperty("anthropic-version")==null;
+                assert getRequestProperty("Authorization").equals("Bearer offline-fixture");
+            }else{
+                assert url.getHost().equals("test.invalid");
+                assert getRequestProperty("x-cmd-zdr")==null&&getRequestProperty("CommandCode-Session-Id")==null;
+                assert !getRequestProperties().toString().contains("offline-fixture");
+            }
             assert !getInstanceFollowRedirects();
             sent.add(this);
+            if(Integer.valueOf(-1).equals(codes.peek())){
+                codes.remove();
+                throw new UnknownHostException();
+            }
             return data;
         }
         public int getResponseCode(){
             if(revoke)DeviceKey.version++;
-            return limited&&sent.size()==2?429:200;
+            return codes.isEmpty()?(limited&&sent.size()==2?429:200):codes.remove();
         }
-        public String getHeaderField(String key){return "Retry-After".equals(key)?"1":null;}
+        public String getHeaderField(String key){return "Retry-After".equals(key)?retryAfter:null;}
         public InputStream getInputStream(){return new ByteArrayInputStream(replies.remove().getBytes(UTF_8));}
         JSONObject packet()throws Exception{return new JSONObject(data.toString(UTF_8));}
     }
     static void offline(){
         URL.setURLStreamHandlerFactory(protocol->new URLStreamHandler(){
             protected URLConnection openConnection(URL u){throw new AssertionError("unexpected route");}
-            protected URLConnection openConnection(URL u,Proxy p){return new Fake(u);}
+            protected URLConnection openConnection(URL u,Proxy p){assert p==Proxy.NO_PROXY;return new Fake(u);}
         });
     }
     static String answer(String content)throws Exception{
         JSONObject choice=new JSONObject().put("finish_reason","stop").put("message",new JSONObject().put("content",content));
         return new JSONObject().put("model",ReplyTransport.MODEL).put("choices",new JSONArray().put(choice)).toString();
+    }
+    private static final class Trace implements ReplyTransport.Probe {
+        String packet="",result="",selected="";
+        public void memory(int n,int pairs,String notes){}
+        public void written(){}
+        public void prepared(byte[] data,int frames,String model,String notes){
+            packet=new String(data,UTF_8);selected=model;
+        }
+        public void answered(String response){result=response;}
+    }
+    private static void endpoints()throws Exception{
+        String base="https://test.invalid";
+        assert Provider.endpoint("openai",base+"/").equals(base+"/v1/chat/completions");
+        assert Provider.endpoint("anthropic","HTTPS://TEST.INVALID:443/vendor/v1/").equals(base+"/vendor/v1/messages");
+        assert Provider.endpoint("openai",base+":9443/chat/completions").equals(base+":9443/chat/completions");
+        for(String bad:List.of("","http://test.invalid","https:///v1","https://user@test.invalid",
+                base+"/v1/messages",base+"/v1?token=a",base+"/v1#x",base+"/%2f/v1",base+"/foo/../v1",
+                base+"/./v1",base+"/../v1",base+"//v1",base+"\\@proxy.invalid/v1",base+":0",base+":90000",
+                base+":",base+"/chat/completions/more","https://test.invalid\r\nmore")){
+            try{Provider.endpoint("openai",bad);throw new AssertionError("accepted invalid destination");}
+            catch(IOException expected){}
+        }
+        for(String type:List.of("command","unknown")){
+            try{new Provider(type,base,"test","demo-fixture");throw new AssertionError("route replaced");}
+            catch(IOException expected){}
+        }
+        for(String bad:List.of("","https://test.invalid","x\r\nmore","sk-example-fake")){
+            try{Provider.model("anthropic",bad);throw new AssertionError("bad model");}
+            catch(IOException expected){}
+        }
+        for(String bad:List.of("","demo\r\nanother","with spaces","rc-outdated")){
+            try{new Provider("openai",base,"test",bad);throw new AssertionError("bad credential");}
+            catch(IOException expected){}
+        }
+    }
+    private static void compatible(String type)throws Exception{
+        boolean claude=type.equals(Provider.ANTHROPIC);
+        var app=new ProviderCheck();
+        String model=claude?"test-claude":"test-chat",key="demo-"+type;
+        app.alternate=new Provider(type,"https://test.invalid/vendor/v1",model,key);
+        String line="{\"mood\":\"讲解\",\"line\":\"桥就在前面。\"}";
+        var usage=new JSONObject().put("headers",key);
+        JSONObject raw;
+        if(claude){
+            usage.put("input_tokens",4).put("output_tokens",5).put("cache_read_input_tokens",6)
+                .put("cache_creation_input_tokens",7);
+            JSONArray blocks=new JSONArray().put(new JSONObject().put("type","thinking").put("thinking",key));
+            for(String s:List.of(line.substring(0,8),line.substring(8)))
+                blocks.put(new JSONObject().put("type","text").put("text",s));
+            raw=new JSONObject().put("model",model+"-20251123").put("role","assistant")
+                .put("stop_reason","end_turn").put("content",blocks);
+        }else{
+            usage.put("prompt_tokens",17).put("completion_tokens",5).put("total_tokens",22);
+            raw=new JSONObject(answer(line)).put("model",model+"-2025-11-23");
+        }
+        raw.put("usage",usage).put("id",key).put("endpoint",app.alternate.endpoint);
+        var agent=new PocketAgent(app);
+        var net=new ReplyTransport(false,false);
+        var trace=new Trace();
+        net.probe=trace;
+        sent.clear();codes.clear();replies.clear();discarded=()->{};retryAfter=null;
+        replies.add(raw.toString());codes.add(503);
+        byte[] latest={-1,-40,2,3},previous={-1,-40,1,2};
+        var clip=new WatchMoment(false,"小桥","sample",5000,true,1,"","");
+        var turn=agent.reply(clip.title,"有什么变化",latest,previous,null,null,false,net,()->true,clip);
+        assert turn.spoken.equals("讲解|桥就在前面。")&&sent.size()==2&&replies.isEmpty();
+        assert Arrays.equals(sent.get(0).data.toByteArray(),sent.get(1).data.toByteArray());
+        String log=trace.packet+trace.result+net.timing();
+        assert trace.selected.equals(model)&&!log.contains(key)&&!log.contains("test.invalid")&&!log.contains("headers");
+        assert new JSONObject(trace.result).getJSONObject("usage").getInt("total_tokens")==22;
+        assert new JSONObject(trace.packet).getJSONArray("messages").getJSONObject(0).getString("role").equals("system");
+        for(Fake post:sent){
+            assert post.getURL().toString().equals(app.alternate.endpoint);
+            assert !post.getInstanceFollowRedirects();
+            JSONObject packet=post.packet();
+            assert packet.getString("model").equals(model)&&!packet.getBoolean("stream");
+            assert !packet.has("reasoning_effort")&&!packet.has("temperature")&&!packet.toString().contains(key);
+            JSONArray m=packet.getJSONArray("messages");
+            if(claude){
+                assert post.getRequestProperty("Authorization")==null&&post.getRequestProperty("x-api-key").equals(key);
+                assert post.getRequestProperty("anthropic-version").equals("2023-06-01");
+                assert !packet.has("response_format")&&packet.getInt("max_tokens")>0;
+                assert packet.getString("system").contains("JSON")&&m.getJSONObject(0).getString("role").equals("user");
+                assert !packet.toString().contains("image_url");
+            }else{
+                assert post.getRequestProperty("Authorization").equals("Bearer "+key);
+                assert post.getRequestProperty("x-api-key")==null&&post.getRequestProperty("anthropic-version")==null;
+                assert !packet.has("max_tokens")&&packet.getInt("max_completion_tokens")>0;
+                assert m.getJSONObject(0).getString("role").equals("system")&&packet.has("response_format");
+            }
+            JSONArray parts=m.getJSONObject(m.length()-1).getJSONArray("content");
+            assert parts.length()==3&&parts.getJSONObject(2).getString("type").equals("text");
+            for(int i=0;i<2;i++){
+                JSONObject part=parts.getJSONObject(i);
+                String image=Base64.getEncoder().encodeToString(i==0?previous:latest);
+                if(claude){
+                    JSONObject source=part.getJSONObject("source");
+                    assert part.getString("type").equals("image")&&source.getString("type").equals("base64");
+                    assert source.getString("media_type").equals("image/jpeg")&&source.getString("data").equals(image);
+                }else assert part.getJSONObject("image_url").getString("url").equals("data:image/jpeg;base64,"+image);
+            }
+        }
+        for(String mode:List.of("wrong-model","redirect","refusal","echo","truncated","credential-change")){
+            sent.clear();replies.clear();codes.clear();
+            net=new ReplyTransport(false,false);
+            trace=new Trace();
+            net.probe=trace;
+            JSONObject bad=new JSONObject(raw.toString());
+            if(mode.equals("wrong-model"))bad.put("model","unexpected");
+            if(mode.equals("redirect"))codes.add(307);
+            if(mode.equals("credential-change"))codes.add(503);
+            discarded=()->{if(mode.equals("credential-change"))DeviceKey.version++;};
+            if(claude){
+                if(mode.equals("refusal"))bad.put("stop_reason","refusal");
+                if(mode.equals("truncated"))bad.put("stop_reason","max_tokens");
+                if(mode.equals("echo"))bad.getJSONArray("content").getJSONObject(1).put("text",key);
+            }else{
+                JSONObject choice=bad.getJSONArray("choices").getJSONObject(0);
+                if(mode.equals("refusal"))choice.getJSONObject("message").put("refusal","declined");
+                if(mode.equals("truncated"))choice.put("finish_reason","length");
+                if(mode.equals("echo"))choice.getJSONObject("message").put("content",key);
+            }
+            if(codes.isEmpty())replies.add(bad.toString());
+            try{
+                agent.reply("小桥","在吗",null,null,null,null,false,net,()->true);
+                throw new AssertionError(mode);
+            }catch(IOException expected){
+                assert !PocketAgent.publicMessage(expected).contains(key)&&sent.size()==1&&trace.result.isEmpty():mode;
+            }
+        }
+        discarded=()->{};
+        System.out.println("PASS "+type+" isolated route, dual images, dated model, usage, diagnostics, rejection and retry");
+    }
+    // Errors are injected after the first request, with no fake timeout or
+    // outside service deciding whether a duplicate upload is safe.
+    private static void repairs(String good)throws Exception{
+        revoke=limited=false;
+        var cases=List.of("chat","game","film","cancel","seek","key-change","old-frame","large",
+            "refusal","unauthorized","denied","rate","server-rate","malformed-rate","resubmit",
+            "ambient","recap","lost","gateway-timeout","server-error","twice","damaged","missing",
+            "truncated","reconnect-then-empty","empty-then-gateway","gateway-then-busy","unsafe","ocr");
+        for(String mode:cases){
+            sent.clear();replies.clear();codes.clear();
+            var host=new ProviderCheck();
+            var agent=new PocketAgent(host);
+            boolean aside=mode.equals("ambient");
+            var net=new ReplyTransport(aside,mode.equals("recap"),mode.equals("resubmit"));
+            boolean[] live={true};
+            retryAfter=null;
+            discarded=()->{};
+            boolean repaired=List.of("chat","game","film","damaged","missing").contains(mode);
+            boolean video=mode.equals("film")||mode.equals("seek");
+            var clip=video?new WatchMoment(false,"风筝","item",5000,true,1,"",""):null;
+            byte[] frame=null;
+            if(video||aside||List.of("game","old-frame","large","ocr").contains(mode)){
+                frame=new byte[mode.equals("large")?400_000:8];
+                frame[0]=-1;frame[1]=-40;
+            }
+            switch(mode){
+                case "cancel" -> discarded=agent::cancel;
+                case "seek" -> discarded=()->live[0]=false;
+                case "key-change" -> discarded=()->DeviceKey.version++;
+                case "old-frame" -> discarded=()->{
+                    try{Thread.sleep(2550);}catch(InterruptedException error){throw new AssertionError(error);}
+                };
+                case "server-rate" -> retryAfter="58";
+                case "malformed-rate" -> retryAfter="later";
+                case "film" -> retryAfter="1";
+                case "refusal" -> replies.add(answer("").replace("\"content\":","\"refusal\":\"no\",\"content\":"));
+                case "damaged" -> replies.add(answer("{\"mood\":\"开心\",\"line\":\"快"));
+                case "missing" -> replies.add(answer("{\"mood\":\"倾听\"}"));
+                case "truncated" -> replies.add("{\"model\":\""+ReplyTransport.MODEL+"\",");
+                case "unsafe" -> replies.add(answer("{\"mood\":\"讲解\",\"line\":\"https://example.invalid\"}"));
+                case "ocr" -> replies.add(answer("{\"language\":\"中文\",\"seen\":\"\"}"));
+                case "empty-then-gateway","reconnect-then-empty" -> replies.add(answer("{}"));
+                case "rate","gateway-then-busy" -> retryAfter="1";
+            }
+            switch(mode){
+                case "game" -> codes.add(502);
+                case "unauthorized" -> codes.add(401);
+                case "denied" -> codes.add(403);
+                case "rate" -> codes.add(429);
+                case "lost" -> codes.add(408);
+                case "gateway-timeout" -> codes.add(504);
+                case "server-error" -> codes.add(500);
+                case "reconnect-then-empty" -> codes.add(-1);
+                case "empty-then-gateway" -> codes.addAll(List.of(200,502));
+                case "gateway-then-busy" -> codes.addAll(List.of(502,429));
+                case "twice" -> codes.addAll(List.of(502,503));
+                default -> {if(replies.isEmpty())codes.add(503);}
+            }
+            if(repaired)replies.add(good);
+            PocketAgent.Turn turn=null;
+            String error="";
+            try{
+                turn=agent.reply(video?clip.title:"渡口",aside?"":mode.equals("ocr")?"念一下这句":"聊聊吧",
+                    frame,null,null,null,aside,net,()->live[0],clip);
+            }catch(IOException failure){
+                error=PocketAgent.publicMessage(failure);
+                assert !error.contains("Command Code")&&!error.contains(host.credential):mode;
+            }
+            assert mode.equals("rate")==error.startsWith("CMD_429:"):mode;
+            assert repaired==(turn!=null&&turn!=PocketAgent.SKIP):mode;
+            if(repaired)assert turn.spoken.equals("关心|陪你坐会儿。"):mode;
+            int attempts=repaired||List.of("twice","empty-then-gateway","reconnect-then-empty","gateway-then-busy").contains(mode)?2:1;
+            assert codes.isEmpty()&&replies.isEmpty()&&sent.size()==attempts:mode+" requests="+sent.size();
+            if(attempts>1){
+                Fake first=sent.get(0),second=sent.get(1);
+                assert first.data.size()==0||Arrays.equals(first.data.toByteArray(),second.data.toByteArray()):mode;
+                assert first.getRequestProperty("CommandCode-Session-Id").equals(second.getRequestProperty("CommandCode-Session-Id"));
+                assert second.getConnectTimeout()+second.getReadTimeout()<=10500:mode;
+            }
+        }
+        System.out.println("PASS repair cases="+cases.size()+" chat/game/film, budget, live source, key swap, cancellation, rate limits");
     }
     public static void main(String[] args)throws Exception{
         offline();
@@ -103,7 +334,7 @@ final class ProviderCheck extends Context {
                 assert !expected.getMessage().contains(host.credential);
                 if(limited)assert !PocketAgent.publicMessage(expected).startsWith("CMD_429:");
             }
-            assert replies.isEmpty():mode;
+            assert replies.size()==(revoke?1:0):mode;
             assert sent.size()==(mode.equals("old-key")?0:mode.equals("empty")||mode.equals("twice")||limited?2:1):mode;
             if(sent.size()==2)assert Arrays.equals(sent.get(0).data.toByteArray(),sent.get(1).data.toByteArray());
             if(quiet)assert turn.spoken.equals("安静")&&turn.seen.equals("暂停");
@@ -117,5 +348,9 @@ final class ProviderCheck extends Context {
             }
         }
         System.out.println("PASS provider: credentials, request, response model, empty retry, refusal and silence");
+        repairs(line);
+        endpoints();
+        compatible(Provider.OPENAI);
+        compatible(Provider.ANTHROPIC);
     }
 }

@@ -10,6 +10,8 @@ public class TransportCheck {
         final String mode;
         int sent;
         boolean closed;
+        String scope;
+        Channel open(String id){scope=id;return this;}
         Runnable afterHeaders=()->{};
         Channel(String mode) throws Exception {super(new URL("https://example.invalid/"));this.mode=mode;}
         public void disconnect(){closed=true;}
@@ -47,7 +49,7 @@ public class TransportCheck {
         };
         IOException caught=null;
         try{
-            net.send(()->++opened[0]==1?one:two,"test",new byte[]{1,2,3},()->active[0],()->{
+            net.send(id->++opened[0]==1?one:two,new byte[]{1,2,3},()->active[0],()->{
                 assert !net.awaitingResponse();
                 if(mode.equals("quota"))throw new IOException();
                 claimed[0]++;
@@ -95,32 +97,50 @@ public class TransportCheck {
         for(String mode:new String[]{"ok","connect","tls","send","read","busy","quota","early","cancel"})run(mode,false);
         run("connect",true);
         run("ok",true);
+        for(ReplyTransport net:new ReplyTransport[]{new ReplyTransport(false,false,true),new ReplyTransport(false,true)}){
+            Channel blocked=new Channel("connect");
+            int[] opens={0};
+            try{
+                net.send(id->{opens[0]++;return blocked;},new byte[]{1},()->true,()->{});
+                throw new AssertionError("unexpected retry");
+            }catch(SocketTimeoutException expected){assert opens[0]==1&&!net.retrying();}
+            finally{net.close();}
+        }
+        ReplyTransport dns=new ReplyTransport(false,false);
+        Channel gateway=new Channel("ok");
+        int[] opens={0};
+        dns.send(id->{if(++opens[0]==1)throw new UnknownHostException();return gateway;},
+            new byte[]{1},()->true,()->{});
+        assert opens[0]==2&&dns.reconnected&&gateway.sent==1;
+        dns.received=dns.elapsed();
+        assert !dns.retryEmpty()&&!dns.canDefer();
+        dns.close();
+        System.out.println("PASS no stacked reconnect, retry or automatic resubmission");
         ReplyTransport user=new ReplyTransport(false,false);
         assert !user.retryEmpty();
         Channel first=new Channel("ok"),second=new Channel("ok");
-        user.send(()->first,"test",new byte[]{1},()->true,()->{});
+        user.send(first::open,new byte[]{1},()->true,()->{});
         assert !user.retryEmpty();
         user.received=user.elapsed();
         assert user.retryEmpty()&&first.closed&&!user.awaitingResponse();
-        user.send(()->second,"test",new byte[]{1},()->true,()->{});
+        user.send(second::open,new byte[]{1},()->true,()->{});
         user.received=user.elapsed();
         assert !user.retryEmpty()&&user.retriedEmpty;
-        String scope=first.getRequestProperty("CommandCode-Session-Id");
-        assert scope!=null&&scope.equals(second.getRequestProperty("CommandCode-Session-Id"));
-        assert "1".equals(second.getRequestProperty("x-cmd-zdr"))&&!second.getInstanceFollowRedirects();
+        String scope=first.scope;
+        assert scope!=null&&scope.equals(second.scope)&&!second.getInstanceFollowRedirects();
         for(var net:new ReplyTransport[]{new ReplyTransport(true,false),new ReplyTransport(false,true)}){
             net.status=200;net.received=1;
             assert !net.retryEmpty();
         }
         ReplyTransport full=new ReplyTransport(false,true);
         Channel longRead=new Channel("ok");
-        full.send(()->longRead,"test",new byte[1024*1024],()->true,()->{});
+        full.send(longRead::open,new byte[1024*1024],()->true,()->{});
         assert longRead.getReadTimeout()>20000;
-        assert !scope.equals(longRead.getRequestProperty("CommandCode-Session-Id"));
+        assert !scope.equals(longRead.scope);
         ReplyTransport chat=new ReplyTransport(false,false);
         Channel largePhoto=new Channel("ok");
-        chat.send(()->largePhoto,"test",new byte[1024*1024],()->true,()->{});
+        chat.send(largePhoto::open,new byte[1024*1024],()->true,()->{});
         assert largePhoto.getReadTimeout()<16000;
-        System.out.println("PASS foreground empty retry, privacy headers, scope isolation, recap vs. photo timeout");
+        System.out.println("PASS foreground empty retry, scope isolation, recap vs. photo timeout");
     }
 }

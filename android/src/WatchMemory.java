@@ -255,6 +255,11 @@ final class WatchMemory {
         return previous?gap==1:gap>0;
     }
 
+    boolean atPlayhead(String stamp){
+        if(!stamp.startsWith(here))return false;
+        Matcher mark=STAMP.matcher(stamp);
+        return mark.matches()&&visible(mark);
+    }
     // A known playhead can never verify an unknown position or vice versa.
     private boolean visible(Matcher mark){
         if(mark.group(1)==null)return clip.position<0;

@@ -30,6 +30,38 @@ final class WatchSnapshot {
     boolean sameSource(WatchSnapshot other){
         return origin==other.origin&&pkg.equals(other.pkg)&&granted==other.granted&&connected==other.connected;
     }
+    private static long clock(String value){
+        if(value==null||!value.matches("(?:[0-9]{1,2}:)?[0-9]{1,2}:[0-5][0-9]"))return -1;
+        long seconds=0;
+        for(String part:value.split(":")){
+            int n=Integer.parseInt(part);
+            if(seconds>0&&n>=60)return -1;
+            seconds=seconds*60+n;
+        }
+        return seconds*1000;
+    }
+    // BiliDuo rc73 exposes controls to accessibility, but no MediaSession.
+    // Keep this path separate so it cannot override an unrelated media controller.
+    static WatchSnapshot controls(String[] p,long now){
+        if(p==null||p.length<4||p[0]==null||p[0].trim().isEmpty()||p[0].length()>240)return null;
+        long at=clock(p[1]),duration=clock(p[2]);
+        if(at<0||duration<=0||at>duration||!"play".equals(p[3])&&!"pause".equals(p[3]))return null;
+        float rate=p.length>4&&p[4]!=null&&p[4].matches("[0-4](?:[.][0-9]{1,2})?[xX×]")
+                ?Float.parseFloat(p[4].substring(0,p[4].length()-1)):1f;
+        boolean playing="play".equals(p[3])&&at<duration;
+        return new WatchSnapshot(false,false,"cn.xfangfang.biliduo",p[0].trim(),"",0,
+                playing,at,duration,playing&&rate>0?rate:0,now,null);
+    }
+    static WatchSnapshot linked(String title,String bvid,long aid,long ep,int part,long at,long duration,
+                                boolean playing,float speed,long sampled){
+        if(at<0||at>359999000L||part<0||part>10000||duration>0&&at>duration+1500||
+                !Float.isFinite(speed)||speed<=0||speed>16)return null;
+        String id=ep>0?"ep"+ep:bvid!=null&&bvid.matches(VIDEO)?bvid:aid>0?"av"+aid:"";
+        if(id.isEmpty()||fromLink(id).mediaId.isEmpty())return null;
+        String name=title==null||title.length()>240?"":title.trim();
+        return new WatchSnapshot(false,true,"cn.xfangfang.biliduo.jingy",name,id,ep>0?1:part,
+                playing,duration>0?Math.min(at,duration):at,duration>0?duration:-1,playing?speed:0,sampled,null);
+    }
     static boolean accepts(String pkg){
         return "tv.danmaku.bili".equals(pkg)||"tv.danmaku.bilibilihd".equals(pkg)
                 ||"com.bilibili.app.in".equals(pkg)||"com.bilibili.app.blue".equals(pkg);
@@ -87,7 +119,7 @@ final class WatchSnapshot {
         if(!playing||positionMs<0||sampled<=0||now<sampled)return this;
         long position=(long)(positionMs+(now-sampled)*(double)speed);
         boolean ended=durationMs>0&&position>=durationMs;
-        return new WatchSnapshot(true,true,pkg,title,mediaId,page,!ended,
+        return new WatchSnapshot(granted,connected,pkg,title,mediaId,page,!ended,
                 ended?durationMs:position,durationMs,ended?0:speed,now,origin);
     }
 }

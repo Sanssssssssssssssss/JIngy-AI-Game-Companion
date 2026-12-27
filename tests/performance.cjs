@@ -507,8 +507,8 @@ function compareTakes(results){
   }
 }
 
-async function pageFor(browser,skin,width,errors){
-  const page=await browser.newPage({viewport:{width,height:width*3/4}})
+async function pageFor(browser,skin,width,errors,{initialize,...options}={}){
+  const page=await browser.newPage({...options,viewport:{width,height:width*3/4}})
   page.on('pageerror',e=>errors.push(e.message))
   page.on('response',r=>{if(!r.ok())errors.push('asset '+r.status()+' '+r.url())})
   await page.route('**/*',route=>{
@@ -528,6 +528,7 @@ async function pageFor(browser,skin,width,errors){
     window.Pocket={readerState:()=>3,currentVoice:()=>104,currentVolume:()=>55,sessions:()=>'[]',
       projected(){},sessionReady(){},speak(line,mood){window.spokenMood=mood},cancel(){},ask(){},mic(){},delivered(){}}
   })
+  if(initialize)await initialize(page)
   await page.goto(origin+'pocket.html?outfit='+skin)
   await page.evaluate(()=>whaleReceive({type:'watch',on:true}))
   return page

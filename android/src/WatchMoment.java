@@ -69,7 +69,7 @@ final class WatchMoment {
     }
     String textContext(String evidence,boolean aside){
         if(aside)return evidence+"\n没人在跟你说话。没有具体内容可接时填安静，什么都别说。";
-        return "这轮没收到画面，也没有原声。不能判断画面是否清楚。进度只做定位。"
+        return "这轮没收到画面，也没有原声。不能判断画面是否清楚、有无字幕。进度只做定位。"
             +"能用之前的记录回答就直接答，不提画面权限。看不到且没人讲过的才说不知道，不解释原因。\n"+evidence;
     }
     String focus(String query,boolean image){

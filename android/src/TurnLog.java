@@ -11,8 +11,9 @@ import java.util.zip.*;
 import org.json.*;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
-/** An eight-turn local journal and five independently pinned snapshots. */
+/** A rolling local journal and five independently pinned snapshots. */
 final class TurnLog {
+    private static final int RECENT_LIMIT=50;
     private static final int MAX_BODY=6*1024*1024;
     private static final Pattern SECRET=Pattern.compile("(?i)(?:rc-|sk-|user_)[a-z0-9_-]{12,}|bearer\\s+\\S+|authorization\\s*:");
     private final File dir,rolling,journeys;
@@ -107,14 +108,15 @@ final class TurnLog {
     private final Executor disk;
     private final ArrayDeque<Row> recent=new ArrayDeque<>();
     private final ArrayList<JSONObject> prior=new ArrayList<>();
+    private long serial;
     private final Map<String,JSONObject> saved=new LinkedHashMap<>();
     private boolean enabled,ready;
-    private volatile boolean storageError;
+    private volatile boolean storageError,restore;
     private final String version;
     TurnLog(File base,LongSupplier clock,String version){this(base,clock,version,Runnable::run,true);}
     TurnLog(File base,LongSupplier clock,String version,Executor disk,boolean enabled){
         dir=new File(base,"diagnostics");rolling=new File(dir,"recent");journeys=new File(dir,ARCHIVE);
-        this.clock=clock;this.version=version;this.disk=disk;this.enabled=enabled;
+        this.clock=clock;this.version=version;this.disk=disk;this.enabled=restore=enabled;
     }
     private void enqueue(Runnable job){
         try{disk.execute(job);}catch(RejectedExecutionException closed){/* Activity was destroyed. */}
@@ -129,7 +131,7 @@ final class TurnLog {
         return s!=null&&s.matches("wrong|silent|slow|memory|other")?s:"";
     }
     synchronized void stop(){
-        enabled=false;journey="";
+        enabled=restore=false;journey="";
         for(Row row:recent)row.erase();
         prior.clear();
         enqueue(this::clearDisk);
@@ -143,8 +145,21 @@ final class TurnLog {
     private void discard(String id){
         enqueue(()->{try{Files.deleteIfExists(rollingFile(id).toPath());}catch(IOException e){storageError=true;}});
     }
+    private synchronized void failedWrite(){
+        storageError=true;
+        // A full disk must not turn all 50 requests into permanent heap residents.
+        // Keep the newest failed requests available to pin and preserve every text preview.
+        int budget=2*MAX_BODY;
+        for(Row row:recent){
+            if(!row.terminal||row.queued||row.body==null)continue;
+            int size=row.body.length+(row.answer==null?0:row.answer.length);
+            if(size<=budget){budget-=size;continue;}
+            row.body=row.answer=null;
+            row.omitted="storage_error";
+        }
+    }
     private void trim(){
-        while(prior.size()+recent.size()>8){
+        while(prior.size()+recent.size()>RECENT_LIMIT){
             if(!prior.isEmpty())discard(prior.remove(prior.size()-1).optString("id"));
             else{
                 Row row=recent.removeLast();row.finish("已移出回看");row.erase();discard(row.id);
@@ -159,6 +174,7 @@ final class TurnLog {
     final class Row implements ReplyTransport.Probe {
         final String run=journey;
         final int order=run.isEmpty()?0:++ordinal;
+        private long sequence=++serial;
         final String id=UUID.randomUUID().toString(),kind;
         final long time=System.currentTimeMillis(),start=clock.getAsLong();
         String route,stage="",omitted="",model="",memory="";
@@ -168,6 +184,7 @@ final class TurnLog {
         private JSONObject usage;
         private Performance performance=Performance.AUTO;
         private boolean queued;
+        private JSONObject committed;
         private boolean preview(){return capture&&!(game.isEmpty()&&question.isEmpty()&&line.isEmpty()&&seen.isEmpty()&&context.isEmpty());}
         private boolean safe(String value){
             if(!capture||terminal)return false;
@@ -216,8 +233,17 @@ final class TurnLog {
                     if(!capture||!enabled||!recent.contains(this))return;
                     snap=snapshot("");
                 }
-                try{write(rollingFile(id),snap);}
-                catch(Exception e){storageError=true;}
+                try{
+                    write(rollingFile(id),snap);
+                    // A finished request can contain several MiB of base64. Keep only
+                    // its list entry after the final write, as on a cold start.
+                    synchronized(TurnLog.this){
+                        if(capture&&!queued&&terminal&&snap.meta.optInt("ended",-1)>=0){
+                            erase();net=null;committed=snap.meta;
+                        }
+                    }
+                }
+                catch(Exception e){failedWrite();}
             });
         }
         void delivery(boolean silent,boolean heard){
@@ -234,7 +260,7 @@ final class TurnLog {
         byte[] body,answer;
         Row(String kind,String route,boolean capture){this.kind=kind;this.route=route;this.capture=capture;if(order>0)pending++;}
         private int ms(){return (int)Math.min(Integer.MAX_VALUE,clock.getAsLong()-start);}
-        void erase(){performance=Performance.AUTO;capture=false;body=null;answer=null;usage=null;game=question=line=seen=context=mood="";}
+        void erase(){performance=Performance.AUTO;capture=false;body=null;answer=null;usage=null;committed=null;game=question=line=seen=context=mood="";}
         void attach(ReplyTransport transport,String path){
             synchronized(TurnLog.this){net=transport;net.probe=this;route=path;}
         }
@@ -321,9 +347,12 @@ final class TurnLog {
                 if(terminal)return;
                 if(state!=null)stage=state;
                 terminal=true;
-                ended=ms();schedule();
+                ended=ms();
+                // A synchronous executor may release the rolling body inside schedule().
+                Snapshot copy=order>0&&enabled?snapshot(""):null;
+                schedule();
                 if(order>0){
-                    if(enabled)archive(snapshot(""));
+                    if(copy!=null)archive(copy);
                     else pending--;
                 }
             }
@@ -350,27 +379,28 @@ final class TurnLog {
             ReplyTransport t=net;
             String now=stage.isEmpty()?(t==null?"准备":t.phase):stage;
             int elapsed=ended>=0?ended:audio>=0?audio:shown>=0?shown:ms();
-            return json("schema",1,"journey",run,"sequence",order,"version",version,"id",id,"time",time,"label",tag,"kind",kind,"stage",now,
+            return json("schema",1,"journey",run,"sequence",order,"rollingOrder",sequence,"version",version,"id",id,"time",time,"label",tag,"kind",kind,"stage",now,
                 "route",route,"screenMemory",memory,"remembered",remembered,"muted",muted,"byAudio",byAudio,"ms",elapsed,"status",t==null?0:t.status,"frames",frames,"shown",shown,"audio",audio,
                 "preview",preview(),"history",history,"folds",folds,"full",body!=null,"omitted",omitted,"hasAnswer",answer!=null,"ended",ended,"offered",offered,
                 "prepared",prepared,"gaps",gaps,"model",model,"usage",usage,
                 "connected",t==null?-1:t.connected,"sent",t==null?-1:t.sent,"headers",t==null?-1:t.headers,
                 "received",t==null?-1:t.received,"retrySeconds",t==null?0:t.retrySeconds,"reconnected",t!=null&&t.reconnected,
-                "retriedEmpty",t!=null&&t.retriedEmpty,"projection",t==null?"":t.projection,
+                "retriedEmpty",t!=null&&t.retriedEmpty,"retriedStatus",t==null?0:t.retriedStatus,"projection",t==null?"":t.projection,
                 "requestedCue",performance.cue,"intensity",performance.intensity,"beats",performance.beats);
         }
     }
 
-    synchronized String list(){
+    String list(){return summary().toString();}
+    private synchronized JSONObject summary(){
         boolean on=armed();
         JSONArray rows=new JSONArray(),pins=new JSONArray();
-        for(Row r:recent)rows.put(r.view(""));
+        for(Row r:recent)rows.put(r.committed==null?r.view(""):r.committed);
         for(JSONObject meta:prior)rows.put(meta);
         ArrayList<JSONObject> sorted=new ArrayList<>(saved.values());
         sorted.sort((a,b)->Long.compare(b.optLong("time"),a.optLong("time")));
         for(JSONObject p:sorted)pins.put(p);
         return json("enabled",on,"recording",!journey.isEmpty(),"archived",archived,"runPending",pending,"storageError",storageError,
-                "recent",rows,"saved",pins,"ready",ready).toString();
+                "recent",rows,"saved",pins,"ready",ready);
     }
 
     static final class Snapshot {
@@ -381,14 +411,16 @@ final class TurnLog {
             this.meta=meta;this.body=body;this.answer=answer;this.turn=turn;this.archived=archived;
         }
     }
+    private static Snapshot fromDisk(JSONObject meta,String tag){
+        try{
+            JSONObject m=new JSONObject(meta.toString()).put("label",label(tag));
+            return new Snapshot(m,null,null,null,true);
+        }catch(JSONException ignored){return null;}
+    }
     synchronized Snapshot freeze(String id,String tag){
-        for(Row row:recent)if(row.id.equals(id))return row.snapshot(label(tag));
-        for(JSONObject old:prior)if(old.optString("id").equals(id)){
-            try{
-                JSONObject m=new JSONObject(old.toString()).put("label",label(tag));
-                return new Snapshot(m,null,null,null,true);
-            }catch(JSONException ignored){return null;}
-        }
+        for(Row row:recent)if(row.id.equals(id))
+            return row.committed==null?row.snapshot(label(tag)):fromDisk(row.committed,tag);
+        for(JSONObject old:prior)if(old.optString("id").equals(id))return fromDisk(old,tag);
         return null;
     }
     synchronized boolean known(String id){return saved.containsKey(id);}
@@ -399,17 +431,33 @@ final class TurnLog {
     }
     private File rollingFile(String id){return new File(rolling,file(id).getName());}
     void load(){
-        archived=runs().length;
-        loadDirectory(dir,true);
-        if(armed())loadDirectory(rolling,false);else clearDisk();
+        int count=runs().length;
+        List<JSONObject> pins=loadDirectory(dir);
+        List<JSONObject> history=restore?loadDirectory(rolling):new ArrayList<>();
+        if(!restore)clearDisk();
+        // Millisecond timestamps can tie. Older archives have only the wall clock.
+        history.sort((a,b)->{
+            int cmp=Long.compare(b.optLong("rollingOrder"),a.optLong("rollingOrder"));
+            return cmp!=0?cmp:Long.compare(b.optLong("time"),a.optLong("time"));
+        });
         synchronized(this){
-            prior.sort((a,b)->Long.compare(b.optLong("time"),a.optLong("time")));
+            archived=count;
+            for(JSONObject pin:pins)saved.put(pin.optString("id"),pin);
+            // Publish only sorted entries. A stop during startup invalidates the
+            // entire old index even if the user has since turned recording on again.
+            if(restore)prior.addAll(history);
+            if(!prior.isEmpty()){
+                serial=prior.get(0).optLong("rollingOrder");
+                // A player may already have asked something during the initial disk scan.
+                for(Iterator<Row> it=recent.descendingIterator();it.hasNext();)it.next().sequence=++serial;
+            }
             trim();ready=true;
         }
     }
-    private void loadDirectory(File folder,boolean pin){
+    private List<JSONObject> loadDirectory(File folder){
+        List<JSONObject> result=new ArrayList<>();
         File[] files=folder.listFiles();
-        if(files==null)return;
+        if(files==null)return result;
         for(File f:files){
             String name=f.getName();
             if(name.matches("pin-[0-9]+\\.tmp")){f.delete();continue;}
@@ -417,12 +465,10 @@ final class TurnLog {
             try(ZipFile z=new ZipFile(f)){
                 JSONObject meta=new JSONObject(new String(read(z,"meta.json",8192),UTF_8));
                 String id=meta.getString("id");
-                if(name.equals(id+".zip"))synchronized(this){
-                    if(pin)saved.put(id,meta);
-                    else if(enabled)prior.add(meta);
-                }
+                if(name.equals(id+".zip"))result.add(meta);
             }catch(Exception ignored){storageError=true;}
         }
+        return result;
     }
     private Snapshot obtain(File source,JSONObject m)throws Exception{
         try(ZipFile z=new ZipFile(source)){

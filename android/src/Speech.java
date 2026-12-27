@@ -281,6 +281,7 @@ final class Speech {
 
         capture.execute(()->{
             if(!owner.current(id))return;
+            boolean restored=false;
             try{
                 Listen.SoftReply soft=new Listen.SoftReply();
                 Correction correction=new Correction(id);
@@ -288,9 +289,14 @@ final class Speech {
                     if(listener.heard())owner.post(id,()->owner.send("partial",part));
                     else soft.update(part);
                 });
+                // Wait only on the capture worker. Even an older player may still leave a draft.
+                boolean quiet=owner.awaitQuiet();
+                if(!owner.current(id))return;
                 float[] audio=listener.record(()->owner.current(id),auto,
                     level->owner.post(id,()->owner.send("level",Integer.toString(level))),live::add,
                     ()->owner.post(id,()->owner.send("listening","")),()->held,soft,correction::start,quick?correction::agrees:null);
+                owner.recorded(id,quiet);
+                restored=true;
                 if(!owner.current(id))return;
                 long start=SystemClock.elapsedRealtime();
                 owner.post(id,()->owner.send("recognizing",""));
@@ -334,6 +340,8 @@ final class Speech {
             }catch(Exception|LinkageError e){
                 live.cancel();
                 owner.post(id,()->owner.send("error","话筒中断了，听到的字留在输入框里。"));
+            }finally{
+                if(!restored)owner.recorded(id,false);
             }
         });
     }

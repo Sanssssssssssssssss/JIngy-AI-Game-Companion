@@ -52,10 +52,182 @@ async function dictation(browser){
    assert.deepEqual(errors,[])
  }finally{await p.close()}
 }
+// A loud or changing route can only downgrade this recording to review.
+// Exercise the actual quick-send decision with both recognizers agreeing.
+async function reviewMic(browser){
+ for(const video of [false,true]){
+  const errors=[],p=await pageFor(browser,'base',480,errors)
+  try{
+   await p.evaluate(video=>{
+    if(video)whaleReceive({type:'media',state:{internal:true,duo:true,item:'pond',
+     group:'一起看视频',name:'水边',playing:true,ms:9000}})
+    document.querySelector('[data-end=quick]').click()
+    window.sentMic=[]
+    Object.assign(Pocket,{quickMic(){},finishMic(){},ask(title,text){sentMic.push(text)}})
+   },video)
+   for(const phase of ['opening','permission','partial','recognizing','candidate','repeat','typed','interrupted']){
+    const result=await p.evaluate(phase=>{
+     interrupt();sentMic.length=0
+     fill(phase==='typed'?'我想问':'')
+     mic.click()
+     const id=rid,text='水里那是什么'
+     const packet=(type,text='')=>whaleReceive({rid:id,type,text})
+     if(phase==='permission'){packet('paused','permission');packet('resumed')}
+     const review=at=>{if(at===phase||phase==='repeat')packet('reviewMic')}
+     review('opening');review('permission')
+     packet('listening');packet('partial',text);review('partial');review('typed')
+     packet('recognizing');review('recognizing')
+     packet('candidate',text);review('candidate');review('interrupted')
+     if(phase==='interrupted')packet('error','收音被打断了')
+     packet('draft',text)
+     const draft=words.value,automatic=sentMic.length
+     const editable=!words.readOnly&&!sendButton.disabled&&!mic.disabled&&el('recording').hidden
+     fill('水边那是什么');sendButton.click()
+     // A delayed correction must not turn the edited draft into a second post.
+     packet('candidate','过期内容');packet('draft','过期内容')
+     return {draft,automatic,editable,sent:sentMic.slice()}
+    },phase)
+    assert.deepEqual(result,{draft:(phase==='typed'?'我想问 ':'')+'水里那是什么',
+     automatic:0,editable:true,sent:['水边那是什么']},phase)
+   }
+   const next=await p.evaluate(()=>{
+    interrupt();fill('');sentMic.length=0
+    mic.click()
+    const old=rid
+    const packet=(type,text='',id=rid)=>whaleReceive({rid:id,type,text})
+    packet('listening');mic.click();packet('reviewMic');packet('recognizing');packet('quiet','没听到。')
+    const released=!mic.disabled&&!words.readOnly&&!words.value&&!sentMic.length
+    mic.click();packet('listening')
+    for(const type of ['reviewMic','end','candidate','draft'])packet(type,'上一句',old)
+    packet('partial','有只小鸭');packet('recognizing');packet('candidate','有只小鸭');packet('draft','有只小鸭')
+    return {released,sent:sentMic.slice()}
+   })
+   assert.deepEqual(next,{released:true,sent:['有只小鸭']})
+   assert.deepEqual(errors,[])
+   console.log('PASS reviewMic',video?'linked':'game','draft, manual send, quick stop and stale events')
+  }finally{await p.close()}
+ }
+}
+async function duo(browser,width){
+ const errors=[],p=await pageFor(browser,'base',width,errors)
+ p.setDefaultTimeout(2500)
+ try{
+  const receive=m=>p.evaluate(m=>whaleReceive(m),m)
+  const player=on=>receive({type:'duoPlayer',on})
+  const calls=()=>p.evaluate(()=>duoCalls)
+  const shot=async name=>{
+   await p.waitForTimeout(300)
+   await p.screenshot({path:path.join(out,name+width+'.png')})
+  }
+  const original=await p.evaluate(()=>{
+   window.duoCalls=[]
+   Object.assign(Pocket,{
+    readGame(title){duoCalls.push(['reader',title])},
+    joinDuo(group){duoCalls.push(['join',group])},
+    watch(on,title){duoCalls.push(['watch',on,title]);whaleReceive({type:'watch',on})},
+    changeGame(title){duoCalls.push(['game',title])}
+   })
+   fill('旧游戏里的草稿')
+   return current
+  })
+  await player(true)
+  assert.equal(await p.textContent('#watch'),'停止看屏')
+  await p.click('#watch')
+  await player(false)
+  assert.equal(await p.textContent('#watch'),'看上屏')
+  await p.click('#watch')
+  assert.deepEqual(await calls(),[['watch',false,original],['reader',original]])
+  await player(true)
+  assert.equal(await p.textContent('#watch'),'看 B 站')
+  await p.click('#watch')
+  await shot('duoConfirm')
+  assert.equal(await p.getAttribute('[data-shelf=video]','aria-pressed'),'true')
+  for(const selector of ['#movieLink','#movieTime','#audience','#syncPlayer','#filmInfo','[data-shelf=auto]'])
+   assert.equal(await p.isVisible(selector),false,selector)
+  assert.match(await p.textContent('#duoNote'),/云端.*不传音轨/)
+  assert.ok(await p.evaluate(()=>el('joinFilm').getBoundingClientRect().bottom<=sheet.getBoundingClientRect().bottom))
+  await p.click('[data-shelf=series]')
+  await player(false)
+  assert.equal(await p.isVisible('#sheet'),false)
+  assert.equal((await calls()).length,2)
+  await player(true);await p.click('#watch')
+  await p.click('[data-shelf=series]')
+  await p.click('#joinFilm')
+  assert.deepEqual((await calls()).slice(2),[['join','series']])
+  assert.equal(await p.isVisible('#sheet'),false)
+  const series={duo:true,group:'一起追番',shelf:'series',name:'山路尽头的灯',playing:true,ms:-1}
+  await receive({type:'media',state:series})
+  await receive({type:'watch',on:true})
+  assert.equal(await p.evaluate(()=>words.value),'')
+  await p.click('#watch')
+  assert.match(await p.textContent('#currentHelp'),/展开.*控件/)
+  await receive({type:'media',state:{...series,ms:87500,estimated:true}})
+  assert.match(await p.textContent('#filmClock'),/约 1:27/)
+  assert.match(await p.textContent('#currentHelp'),/估算/)
+  assert.equal(await p.isVisible('#editFilm'),false)
+  await shot('duoLive')
+  await p.click('#shareFilm')
+  assert.deepEqual((await calls()).at(-1),['watch',false,'一起追番'])
+  await receive({type:'duoEnd'});await receive({type:'duoEnd'})
+  assert.deepEqual((await calls()).slice(4),[['game',original]])
+  assert.deepEqual(await p.evaluate(()=>[current,words.value,watching,sheet.open,watch.textContent]),
+   [original,'旧游戏里的草稿',false,false,'看上屏'])
+  await player(true);await p.click('#watch');await p.click('#joinFilm')
+  assert.deepEqual((await calls()).at(-1),['join','video'])
+  await receive({type:'media',state:{...series,group:'一起看视频',shelf:'video',ms:4000}})
+  await receive({type:'watch',on:true})
+  await receive({type:'duoEnd'})
+  assert.deepEqual(await p.evaluate(()=>[current,words.value,watching,watch.getAttribute('aria-pressed')]),
+   [original,'旧游戏里的草稿',false,'false'])
+  await receive({type:'media',state:series})
+  await p.evaluate(()=>{selectGame('切换后的游戏');fill('新游戏草稿')})
+  const before=await calls()
+  await receive({type:'duoEnd'})
+  assert.deepEqual(await calls(),before)
+  assert.deepEqual(await p.evaluate(()=>[current,words.value]),['切换后的游戏','新游戏草稿'])
+  assert.deepEqual(errors,[])
+  await p.evaluate(()=>{
+   window.linkMask=0
+   Object.assign(Pocket,{
+    linkOptions(){return linkMask},
+    setLink(a,b,c){linkMask=Number(a)+2*Number(b)+4*Number(c)}
+   })
+  })
+  await p.click('#extra');await p.click('#watchTogether')
+  assert.equal(await p.isDisabled('#linkImages'),true)
+  await p.check('#autoLink');await p.check('#linkImages');await p.check('#linkChat')
+  assert.equal(await p.evaluate(()=>linkMask),7)
+  await shot('directToggle')
+  await p.click('#linkDone')
+  const one={...series,group:'一起看视频',item:'west',internal:true,ms:3800}
+  await receive({type:'media',state:one})
+  await p.evaluate(()=>fill('树下那辆车'))
+  await receive({type:'mediaChange',seek:false})
+  await receive({type:'media',state:{...one,item:'east'}})
+  assert.equal(await p.evaluate(()=>words.value),'')
+  await p.evaluate(()=>fill('演示文稿第五页'))
+  await receive({type:'media',state:one})
+  assert.equal(await p.evaluate(()=>words.value),'树下那辆车')
+  await p.click('#watch')
+  await p.uncheck('#linkImages')
+  assert.equal(await p.evaluate(()=>linkMask),5)
+  await receive({type:'media',state:{...one,ms:20000,playing:false,pulse:true}})
+  await shot('directPaused')
+  assert.match(await p.textContent('#liveClock'),/0:20.*暂停.*有讨论/)
+  await p.uncheck('#autoLink')
+  assert.equal(await p.isDisabled('#linkChat'),true)
+  await receive({type:'duoEnd'})
+  assert.deepEqual(await p.evaluate(()=>[current,words.value]),['切换后的游戏','新游戏草稿'])
+  assert.deepEqual(errors,[])
+  console.log('PASS BiliDuo',width)
+ }finally{await p.close()}
+}
 ;(async()=>{
  const browser=await chromium.launch()
  try{
  await dictation(browser)
+ await reviewMic(browser)
+ for(const width of [480,640])await duo(browser,width)
  for(const width of [480,640,960]){
   const errors=[],p=await pageFor(browser,'base',width,errors)
   p.setDefaultTimeout(3600)

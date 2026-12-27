@@ -1,0 +1,203 @@
+package cn.xiaojing.duo;
+
+import android.app.BroadcastOptions;
+import android.content.*;
+import android.os.*;
+import java.util.concurrent.*;
+
+/** A foreground subscription. No polling, notification access, or shared login. */
+final class DuoLink extends BroadcastReceiver {
+    static final String PEER="cn.xfangfang.biliduo.jingy";
+    private static final String ACTION="cn.xiaojing.duo.WATCH_PLAYBACK";
+    private static final String CONTROL="cn.xiaojing.duo.WATCH_SUBSCRIBE";
+    private final MainActivity host;
+    private final Companion companion;
+    private final Handler main=new Handler(Looper.getMainLooper());
+    private final SharedPreferences prefs;
+    private boolean registered;
+    private long stamp,skipped,renewed;
+    private volatile long subscription;
+    boolean available(){return connected;}
+    // Main thread only. The video app mutes its own player, never the shared media stream.
+    private long listeningCid,listeningSince,lastQuiet,quietUntil;
+    private CompletableFuture<Boolean> quiet;
+    CompletableFuture<Boolean> startListening(){
+        stopListening();
+        if(!connected||cid<=0||subscription==0)return CompletableFuture.completedFuture(false);
+        CompletableFuture<Boolean> result=quiet=new CompletableFuture<>();
+        listeningCid=cid;listeningSince=SystemClock.elapsedRealtimeNanos();
+        signal();
+        return result;
+    }
+    boolean stopListening(){
+        if(quiet==null)return false;
+        long now=SystemClock.elapsedRealtime();
+        boolean confirmed=lastQuiet!=0&&now-lastQuiet<3500&&now<quietUntil;
+        clearListening();
+        if(registered&&subscription!=0)signal();
+        return confirmed;
+    }
+    private void clearListening(){
+        CompletableFuture<Boolean> old=quiet;
+        quiet=null;quietUntil=lastQuiet=listeningSince=listeningCid=0;
+        if(old!=null)old.complete(false);
+    }
+    void skipCurrent(){
+        skipped=cid;
+        disconnect();
+        // Stay registered for the next source's empty availability notice.
+        // Do not renew the title, clock or frame channel for a dismissed part.
+        revoke();
+    }
+    private volatile long cid;
+    private volatile Messenger reader;
+    private volatile long revision=1L<<57;
+    private volatile boolean images,connected;
+
+    DuoLink(MainActivity host,Companion companion){
+        this.host=host;this.companion=companion;
+        prefs=host.getSharedPreferences("videoLink",Context.MODE_PRIVATE);
+        images=prefs.getBoolean("images",false);
+    }
+    boolean supported(){return Build.VERSION.SDK_INT>=34;}
+    boolean enabled(){return supported()&&prefs.getBoolean("enabled",false);}
+    boolean audience(){return prefs.getBoolean("audience",false);}
+    int flags(){return supported()?(enabled()?1:0)|(images?2:0)|(audience()?4:0):-1;}
+    boolean active(){return connected&&images&&reader!=null;}
+    long version(){return active()?revision:-1;}
+    void configure(boolean enable,boolean frames,boolean discussion){
+        if(!supported())return;
+        prefs.edit().putBoolean("enabled",enable).putBoolean("images",frames)
+            .putBoolean("audience",discussion).apply();
+        skipped=0;
+        if(images!=frames){images=frames;reader=null;revision++;}
+        if(!enable)pause();
+        else if(registered)subscribe();
+        else resume();
+    }
+    void resume(){
+        if(!registered&&enabled()&&host.active()){
+            host.registerReceiver(this,new IntentFilter(ACTION),Context.RECEIVER_EXPORTED);
+            registered=true;
+            subscribe();
+        }
+    }
+    // One grant per registration/settings change. Renew only in response to
+    // actual playback, never from the companion's regular observation loop.
+    private void subscribe(){
+        subscription=SystemClock.elapsedRealtimeNanos();
+        signal();
+    }
+    private void revoke(){
+        if(subscription==0)return;
+        subscription=0;
+        signal();
+    }
+    private void signal(){
+        if(!supported())return;
+        long now=SystemClock.elapsedRealtimeNanos();
+        renewed=now;
+        Intent request=new Intent(CONTROL).setPackage(PEER)
+                .addFlags(Intent.FLAG_RECEIVER_REGISTERED_ONLY|Intent.FLAG_RECEIVER_FOREGROUND)
+                .putExtra("listening",subscription!=0&&quiet!=null)
+                .putExtra("listeningCid",listeningCid).putExtra("listeningSince",listeningSince)
+                .putExtra("issued",now).putExtra("subscription",subscription)
+                .putExtra("images",subscription!=0&&images);
+        try{
+            host.sendBroadcast(request,null,BroadcastOptions.makeBasic()
+                    .setShareIdentityEnabled(true).toBundle());
+        }catch(RuntimeException unavailable){/* a missing lease expires on the player */}
+    }
+    void pause(){
+        if(registered){
+            registered=false;
+            host.unregisterReceiver(this);
+            revoke();
+        }
+        disconnect();
+    }
+    private void disconnect(){
+        main.removeCallbacks(timeout);
+        clearListening();
+        connected=false;reader=null;cid=0;revision++;
+    }
+    private final Runnable timeout=this::finish;
+    private void finish(){
+        if(!connected)return;
+        disconnect();
+        companion.endLinkedPlayer();
+    }
+    @Override public void onReceive(Context context,Intent source){
+        if(!registered||!enabled()||!host.active()||!ACTION.equals(source.getAction())
+                ||Build.VERSION.SDK_INT<34||!PEER.equals(getSentFromPackage()))return;
+        try{
+            if(source.getBooleanExtra("ready",false)){
+                if(subscription==0)subscribe();else signal();
+                return;
+            }
+            if(subscription==0||source.getLongExtra("subscription",0)!=subscription)return;
+            long t=source.getLongExtra("stamp",0),age=SystemClock.elapsedRealtime()-t;
+            if(t<stamp||age<0||age>3000)return;
+            long part=source.getLongExtra("cid",0);
+            if(source.getBooleanExtra("ended",false)){
+                if(part==0||part==skipped)skipped=0;
+                if(part==0||part==cid){stamp=t;finish();}
+                return;
+            }
+            if(part>0&&part==skipped){revoke();return;}
+            long aid=source.getLongExtra("aid",0);
+            WatchSnapshot player=WatchSnapshot.linked(source.getStringExtra("title"),source.getStringExtra("bvid"),
+                    aid,source.getLongExtra("ep",0),source.getIntExtra("part",0),source.getLongExtra("position",-1),
+                    source.getLongExtra("duration",-1),source.getBooleanExtra("playing",false),
+                    source.getFloatExtra("speed",1f),t);
+            if(player==null||part<=0)return;
+            if(quiet!=null){
+                if(part!=listeningCid)clearListening();
+                else if(source.getLongExtra("listeningSince",0)==listeningSince){
+                    long until=source.getLongExtra("quietUntil",0);
+                    if(source.getBooleanExtra("micQuiet",false)&&age<1600&&until>SystemClock.elapsedRealtime()
+                            &&(lastQuiet==0||t<quietUntil&&t-lastQuiet<3500)){
+                        lastQuiet=t;quietUntil=until;
+                        quiet.complete(true);
+                    }else stopListening();
+                }
+            }
+            if(SystemClock.elapsedRealtimeNanos()-renewed>=1_500_000_000L)signal();
+            skipped=0;
+            Messenger next=images?source.getParcelableExtra("reader",Messenger.class):null;
+            if(!connected||part!=cid||!java.util.Objects.equals(reader,next))revision++;
+            stamp=t;cid=part;reader=next;connected=true;
+            main.removeCallbacks(timeout);main.postDelayed(timeout,4200);
+            companion.playback(player,aid,part,source.getBooleanExtra("series",false)||player.mediaId.startsWith("ep"));
+        }catch(BadParcelableException|ClassCastException bad){finish();}
+    }
+    private final java.util.concurrent.atomic.AtomicInteger ticket=new java.util.concurrent.atomic.AtomicInteger();
+    // Called on the same worker pool as MediaProjection. Each reply has a
+    // one-shot address and is checked against the current consent and part.
+    GameProjection.Frame frame(long expected,boolean passive){
+        long token=subscription;
+        Messenger channel=reader;
+        long wanted=cid;
+        if(token==0||expected<0||version()!=expected||channel==null||Looper.myLooper()==Looper.getMainLooper())return null;
+        int id=ticket.incrementAndGet();
+        CompletableFuture<byte[]> response=new CompletableFuture<>();
+        Message ask=Message.obtain(null,1,id,0);
+        ask.getData().putLong("cid",wanted);
+        ask.getData().putLong("subscription",token);
+        ask.replyTo=new Messenger(new Handler(Looper.getMainLooper(),reply->{
+            byte[] image=null;
+            if(reply.what==1&&reply.arg1==id&&token==subscription&&version()==expected&&reply.getData().getLong("cid")==wanted)
+                image=reply.getData().getByteArray("jpeg");
+            response.complete(image);return true;
+        }));
+        try{
+            channel.send(ask);
+            byte[] jpeg=response.get(passive?480:1250,TimeUnit.MILLISECONDS);
+            if(jpeg!=null&&jpeg.length>=4&&jpeg.length<200000&&jpeg[0]==-1&&jpeg[1]==-40
+                    &&token==subscription&&wanted==cid&&version()==expected)return new GameProjection.Frame(jpeg,expected);
+        }catch(InterruptedException stop){Thread.currentThread().interrupt();}
+        catch(ExecutionException|TimeoutException|RemoteException ignored){}
+        finally{response.cancel(false);}
+        return null;
+    }
+}

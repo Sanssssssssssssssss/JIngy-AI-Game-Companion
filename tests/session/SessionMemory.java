@@ -698,8 +698,70 @@ public final class SessionMemory extends Context {
         System.out.println("PASS AIRI_window full, stale, omitted and budget x 3 modes");
     }
 
+    private void dialoguePages()throws Exception{
+        String title="水巷旅人";
+        PocketAgent agent=open(title);
+        PlaySessions runs=new PlaySessions(this);
+        String run=runs.selected(title);
+        for(int i=1;i<=65;i++){
+            runs.append(title,run,"","倾听","","未说出的画面");
+            runs.append(title,run,"第"+i+"问","讲解","回答"+i,"识别证据");
+        }
+        agent.remember(title,null,"吐槽|邮差又走反了。","背后的门牌");
+        String line="撑伞出发，".repeat(30)+"桥头见。";
+        agent.reading(title,"念这句",line,"小满");
+        for(int i=0;i<130;i++)runs.append(title,run,"","倾听","","纯观察");
+        runs.append(title,run,"没等到回答","倾听","","");
+        Backlog.barrier();
+        String raw=agent.dialoguePage(title,run,0,50,null,()->false);
+        JSONObject first=new JSONObject(raw);
+        JSONArray rows=first.getJSONArray("rows");
+        assert rows.length()==50&&first.getBoolean("more");
+        assert !raw.contains("纯观察")&&!raw.contains("未说出")&&!raw.contains("识别证据")&&!raw.contains("背后的门牌");
+        for(int i=0;i<48;i++)assert rows.getJSONObject(i).getString("question").equals("第"+(18+i)+"问");
+        assert rows.getJSONObject(48).getString("answer").equals("邮差又走反了。");
+        JSONObject reading=rows.getJSONObject(49);
+        assert reading.getBoolean("reading")&&reading.getString("question").equals("念这句");
+        assert reading.getString("answer").equals("小满："+line);
+        long quote=reading.getLong("id");
+        assert runs.backlog.fetch(title,run,quote+1,1,null).get(0).seen.equals(reading.getString("answer"));
+        runs.append(title,run,"新一句","开心","刚到的新句","");
+        long before=first.getLong("before");
+        assert before==rows.getJSONObject(0).getLong("id");
+        JSONObject older=new JSONObject(agent.dialoguePage(title,run,before,50,null,()->false));
+        assert !older.getBoolean("more")&&older.getLong("before")==0&&older.getJSONArray("rows").length()==17;
+        for(int i=0;i<17;i++)assert older.getJSONArray("rows").getJSONObject(i).getString("answer").equals("回答"+(i+1));
+        assert agent.dialoguePage(title,run,0,50,null,()->true).equals(Backlog.EMPTY_PAGE);
+        runs.action(title,"new","");
+        assert agent.dialoguePage(title,run,0,50,null,()->false).equals(Backlog.EMPTY_PAGE);
+        for(boolean series:new boolean[]{true,false}){
+            String group=series?WatchMoment.SERIES:WatchMoment.VIDEO;
+            PocketAgent watch=open(group);
+            String id=runs.selected(group);
+            WatchMoment current=new WatchMoment(series,"北站","同片/cid41",5998,true,7,"","");
+            WatchMoment later=new WatchMoment(series,"北站","同片/cid41",5999,true,7,"","");
+            WatchMoment other=new WatchMoment(series,"北站","同片/cid42",5000,true,8,"","");
+            WatchMoment unknown=new WatchMoment(series,"北站","同片/cid41",-1,false,8,"","");
+            watch.heardWhileWatching(current,"几点发车？","讲解|快了。");
+            watch.heardWhileWatching(current,null,"吐槽|钟又慢了。");
+            watch.heardWhileWatching(other,"别的分段","开心|红帽子");
+            watch.heardWhileWatching(later,"下一刻","开心|蓝围巾");
+            watch.heardWhileWatching(unknown,"不知进度","开心|金眼镜");
+            Backlog.barrier();
+            String page=watch.dialoguePage(group,id,0,50,current,()->false);
+            assert new JSONObject(page).getJSONArray("rows").length()==2&&page.contains("快了")&&page.contains("钟又慢了");
+            assert !page.contains("帽子")&&!page.contains("围巾")&&!page.contains("眼镜")&&!page.contains(current.key);
+            assert watch.dialoguePage(group,id,0,50,later,()->false).contains("蓝围巾");
+            assert watch.dialoguePage(group,id,0,50,null,()->false).equals(Backlog.EMPTY_PAGE);
+            String hidden=watch.dialoguePage(group,id,0,50,unknown,()->false);
+            assert hidden.contains("金眼镜")&&!hidden.contains("快了")&&!hidden.contains("蓝围巾");
+        }
+        System.out.println("PASS 50 delivered dialogue rounds, earlier messages, quotations, runs, readings, parts and rewinds");
+    }
+
     public static void main(String[] args)throws Exception{
         SessionMemory app=new SessionMemory();
+        new SessionMemory().dialoguePages();
         Observations.check();
         new SessionMemory().nameOrigins();
         app.testGames();

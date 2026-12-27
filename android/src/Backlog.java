@@ -9,6 +9,7 @@ import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicReferenceArray;
 import java.util.function.BooleanSupplier;
+import java.util.function.Predicate;
 import java.util.regex.Pattern;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
@@ -33,9 +34,12 @@ final class Backlog {
             this.id=id;time=row.getLong(0);question=row.getString(1);
             mood=row.getString(2);answer=row.getString(3);seen=row.getString(4);
         }
-        JSONObject view()throws JSONException{
-            return new JSONObject().put("id",id).put("time",time).put("question",question)
-                .put("mood",mood).put("answer",answer).put("seen",seen);
+        JSONObject view(boolean dialogue)throws JSONException{
+            JSONObject row=new JSONObject().put("id",id).put("time",time).put("question",question)
+                .put("mood",mood).put("answer",answer);
+            if(!dialogue)return row.put("seen",seen);
+            // The filter admits an empty answer only for an explicitly read caption.
+            return answer.isEmpty()?row.put("answer",seen).put("reading",true):row;
         }
     }
     private static File game(File base,String key){
@@ -56,7 +60,7 @@ final class Backlog {
             String q=PlaySessions.safe(question,240),line=PlaySessions.safe(answer,240);
             if(line.isEmpty()&&!answer.isEmpty()||q.isEmpty()&&question!=null&&!question.isEmpty()
                     ||(q+line).matches(".*(?:我叫|我住|账户|联系方式|[<>|]).*"))return;
-            String excerpt=PlaySessions.safe(seen,100);
+            String excerpt=PlaySessions.safe(seen,!q.isEmpty()&&line.isEmpty()?240:100);
             if(line.isEmpty()&&excerpt.isEmpty()&&q.isEmpty())return;
             JSONArray data=new JSONArray().put(time).put(q).put(mood).put(line).put(excerpt);
             try{write(dir,(data.toString()+"\n").getBytes(UTF_8));}
@@ -150,7 +154,8 @@ final class Backlog {
         }
         return rows;
     }
-    private static List<Entry> read(File dir,long before,int count,BooleanSupplier stopped)throws IOException{
+    private static List<Entry> read(File dir,long before,int count,BooleanSupplier stopped,
+                                    Predicate<Entry> include)throws IOException{
         Tail writing=tail;
         long last=writing!=null&&writing.dir.equals(dir)?writing.last:newest(dir);
         Pages pages=cached;
@@ -168,7 +173,7 @@ final class Backlog {
             Entry[] rows=b==last?decode(latest,last):pages.sealed(b);
             for(int i=rows.length-1;i>=0&&result.size()<count;i--){
                 Entry e=rows[i];
-                if(e!=null&&e.id<=top&&e.id>floor)result.add(e);
+                if(e!=null&&e.id<=top&&e.id>floor&&(include==null||include.test(e)))result.add(e);
             }
         }
         if(cancelled(stopped))return Collections.emptyList();
@@ -199,23 +204,31 @@ final class Backlog {
     List<Entry> fetch(String title,String id,long before,int limit,BooleanSupplier stopped){
         File dir=directory(title,id);
         if(dir==null||before<0||limit<=0||cancelled(stopped)||!drained(stopped))return Collections.emptyList();
-        try{return read(dir,before,Math.min(CAPACITY,limit),stopped);}
+        try{return read(dir,before,Math.min(CAPACITY,limit),stopped,null);}
         catch(IOException unreadable){return Collections.emptyList();}
     }
+    static final String EMPTY_PAGE="{\"rows\":[],\"before\":0,\"more\":false}";
+    static final String PAGE_ERROR="{\"rows\":[],\"before\":0,\"more\":false,\"error\":true}";
     String page(String title,String id,long before,int limit){
+        return page(title,id,before,limit,null,null);
+    }
+    // Select before counting rows, so a long stretch of silent observations
+    // never makes a page look empty while earlier dialogue is still available.
+    String page(String title,String id,long before,int limit,Predicate<Entry> include,BooleanSupplier stopped){
         File dir=directory(title,id);
-        String empty="{\"rows\":[],\"before\":0,\"more\":false}";
-        if(dir==null||before<0||limit<=0||!drained(null))return empty;
+        if(dir==null||before<0||limit<=0||cancelled(stopped))return EMPTY_PAGE;
+        if(!drained(stopped))return PAGE_ERROR;
         int n=Math.min(80,limit);
         try{
-            List<Entry> data=read(dir,before,n+1,null);
+            List<Entry> data=read(dir,before,n+1,stopped,include);
+            if(data.isEmpty())return EMPTY_PAGE;
             boolean more=data.size()>n;
             if(more)data.remove(0);
             JSONArray rows=new JSONArray();
-            for(Entry row:data)rows.put(row.view());
+            for(Entry row:data)rows.put(row.view(include!=null));
             return new JSONObject().put("rows",rows).put("more",more)
                     .put("before",more?data.get(0).id:0L).toString();
-        }catch(IOException|JSONException unreadable){return "{\"rows\":[],\"before\":0,\"more\":false,\"error\":true}";}
+        }catch(IOException|JSONException unreadable){return PAGE_ERROR;}
     }
     void delete(String title,String id){
         if(id!=null&&!id.isEmpty())prune(base,PlaySessions.key(title),id);

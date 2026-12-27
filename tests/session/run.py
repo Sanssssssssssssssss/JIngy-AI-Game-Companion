@@ -44,9 +44,9 @@ public final class Base64 {
 final class DeviceKey {
     static long version;
     static long revision(){return version;}
-    static String read(android.content.Context c) throws java.io.IOException {
-        if(c instanceof ProviderCheck)return ((ProviderCheck)c).credential;
-        if(c instanceof TurnOwnership)return ((TurnOwnership)c).key();
+    static Provider provider(android.content.Context c) throws java.io.IOException {
+        if(c instanceof ProviderCheck)return ((ProviderCheck)c).provider();
+        if(c instanceof TurnOwnership)return Provider.command(((TurnOwnership)c).key());
         throw new AssertionError("offline");
     }
 }
@@ -58,7 +58,7 @@ final class MainActivity {
     (work / 'persona.txt').write_bytes((root / '大肥鱼.md').read_bytes())
     android = Path(os.environ['ANDROID_HOME']) / 'platforms/android-35/android.jar'
     cp = os.pathsep.join(map(str, (work, Path(os.environ['JSON_JAR']).resolve(), android.resolve())))
-    names = 'SceneMemory PlaySessions AiriSession Backlog DialogueContext Performance WatchMoment WatchMemory PocketAgent WhaleBook ReplyTransport ScreenSource'.split()
+    names = 'SceneMemory PlaySessions AiriSession Backlog DialogueContext Performance WatchMoment WatchMemory PocketAgent WhaleBook Provider ReplyTransport ScreenSource'.split()
     sources = [src / (name+'.java') for name in names] + list(work.glob('*.java')) + [here/'SessionMemory.java',here/'Observations.java',
         here/'ArchiveCapacity.java',here/'ContextWindow.java',here/'TurnOwnership.java',here/'LateFrames.java',here/'ProviderCheck.java']
     if trace:

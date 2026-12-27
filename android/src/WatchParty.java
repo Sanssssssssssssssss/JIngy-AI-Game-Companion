@@ -9,6 +9,36 @@ final class WatchParty implements AutoCloseable {
     private final BiliFeed feed;
     private final MainActivity host;
     private WatchSnapshot selected,observed;
+    private volatile WatchSnapshot duo;
+    private boolean estimated;
+    private long aid,cid;
+    boolean linked(){return duo!=null&&cid>0;}
+    void link(WatchSnapshot player,long aid,long cid,boolean series,boolean publicData){
+        if(!linked())startDuo(series?"series":"video",player);
+        if(community&&!publicData){clock.disconnect();feed.clear();}
+        mode=series?"series":"video";
+        duo=player;this.aid=aid;this.cid=cid;community=publicData;
+    }
+    boolean duo(){return duo!=null;}
+    void startDuo(String kind,WatchSnapshot player){
+        reset();
+        mode=kind;selected=WatchSnapshot.empty(false,false);
+        community=manual=running=estimated=false;
+        enabled=true;duo=player;percent=100;
+        sample();
+    }
+    void controls(WatchSnapshot player){
+        if(!duo())return;
+        estimated=player==null&&duo.playing;
+        if(player==null)return;
+        // A whole-second readout can lag the running clock by nearly a
+        // second. Avoid manufacturing a backward seek on each poll.
+        WatchSnapshot predicted=duo.at(SystemClock.elapsedRealtime());
+        if(player.title.equals(predicted.title)&&player.durationMs==predicted.durationMs&&
+                predicted.playing&&player.playing&&predicted.speed==player.speed&&
+                predicted.positionMs>=player.positionMs&&predicted.positionMs-player.positionMs<1000)return;
+        duo=player;
+    }
     private boolean enabled,community,manual,running,changedSource;
     private String unknown;
     private String mode="", bound="", last="";
@@ -18,6 +48,7 @@ final class WatchParty implements AutoCloseable {
     WatchParty(MainActivity host){this(host,new BiliFeed());}
     WatchParty(MainActivity host,BiliFeed feed){this.host=host;this.feed=feed;}
     boolean on(){return enabled;}
+    boolean community(){return community;}
     boolean sourceChanged(){return changedSource;}
     boolean start(String kind,String link,long position,boolean publicData){
         if(!"auto".equals(kind)&&!"series".equals(kind)&&!"video".equals(kind))return false;
@@ -31,7 +62,7 @@ final class WatchParty implements AutoCloseable {
         return true;
     }
     void reset(){
-        enabled=changedSource=false;current=null;observed=null;unknown=null;bound=last="";clock.disconnect();
+        duo=null;aid=cid=0;estimated=false;enabled=changedSource=false;current=null;observed=null;unknown=null;bound=last="";clock.disconnect();
         WatchListener.stop();feed.clear();
     }
     @Override public void close(){reset();feed.close();}
@@ -80,18 +111,19 @@ final class WatchParty implements AutoCloseable {
         WatchMoment m=current;
         if(m==null)return "";
         return "{\"group\":"+JSONObject.quote(m.title)+",\"name\":"+JSONObject.quote(m.name)
+            +",\"item\":"+JSONObject.quote(m.key)+",\"internal\":"+linked()+",\"duo\":"+duo()+",\"estimated\":"+estimated
             +",\"shelf\":"+JSONObject.quote(mode)+",\"ms\":"+m.position+",\"playing\":"+m.playing+",\"manual\":"+manual+",\"rate\":"+percent
-            +",\"publicData\":"+community+",\"linked\":"+(!selected.mediaId.isEmpty())
+            +",\"publicData\":"+community+",\"linked\":"+(linked()||!selected.mediaId.isEmpty())
             +",\"pulse\":"+(!m.bullet.isEmpty()||!m.comment.isEmpty())+"}";
     }
     boolean sample(){
         changedSource=false;
         if(!enabled)return false;
         long now=SystemClock.elapsedRealtime();
-        WatchSnapshot media=manual?WatchSnapshot.empty(false,false):WatchListener.read(host);
+        WatchSnapshot media=duo!=null?duo.at(now):manual?WatchSnapshot.empty(false,false):WatchListener.read(host);
         changedSource=!manual&&observed!=null&&!media.sameSource(observed);
         observed=media;
-        String source=media.pkg+"/"+media.title;
+        String source=media.pkg+"/"+media.title+(duo!=null?"/"+media.durationMs:"");
         if(changedSource&&!bound.isEmpty()){
             selected=WatchSnapshot.empty(false,false);bound="";
         }
@@ -110,7 +142,8 @@ final class WatchParty implements AutoCloseable {
         boolean playing=manual?running:media.playing;
         long ms=manual?at(now):media.positionMs;
         if(community&&!id.isEmpty()){
-            if(page==0)feed.warmSingle(id);else feed.warm(id,page);
+            if(linked()&&aid>0)feed.warmPlayer(id,page,aid,cid);
+            else if(page==0)feed.warmSingle(id);else feed.warm(id,page);
         }
         BiliFeed.Snapshot data=feed.at(community?id:"",page,ms);
         if(manual&&data.durationMs>0&&ms>=data.durationMs){base=ms=data.durationMs;running=playing=false;}
@@ -119,6 +152,7 @@ final class WatchParty implements AutoCloseable {
         // Keep the existing bare-ID history key. New explicit P1 entries
         // must not inherit observations from an unspecified part.
         String item=id.isEmpty()?source:id+"/"+(page==0?"1":page==1&&!id.startsWith("ep")?"p1":page);
+        if(linked())item=id+"/cid"+cid;
         if(id.isEmpty()&&media.title.isEmpty()){
             // An unidentified stretch ends when a player is recognized or replaced.
             if(unknown==null||changedSource)unknown=java.util.UUID.randomUUID().toString();

@@ -85,7 +85,7 @@ final class WhaleBook {
         field.setMaxLines(4);
         field.setFilters(new InputFilter[]{new InputFilter.LengthFilter(192)});
         MainActivity.showTouchDialog(new AlertDialog.Builder(host).setTitle(game+" · 小本子").setView(field)
-            .setMessage("只跟着这款游戏。你提问时可能发给 Command Code，主动看屏时不带这页。清空后保存即可擦掉。")
+            .setMessage("只跟着这款游戏。你提问时可能把相关内容发到云端。小鲸自己接话时不会翻这页。清空后保存即可擦掉。")
             .setPositiveButton("记好",(d,w)->{
                 Saved result=save(page,field.getText().toString().trim());
                 String message=result==Saved.OK?"收好啦":result==Saved.STALE?"这页刚改过，请重新打开。":"这句没存。请去掉敏感信息。";

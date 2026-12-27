@@ -5,9 +5,9 @@ import java.net.*;
 import javax.net.ssl.SSLException;
 import java.util.function.BooleanSupplier;
 
-/** Reconnect before upload only. The caller may explicitly retry a confirmed empty completion. */
+/** One foreground repair per turn, shared by connection, gateway and answer failures. */
 final class ReplyTransport {
-    interface Route { HttpURLConnection open() throws IOException; }
+    interface Route { HttpURLConnection open(String requestId) throws IOException; }
     interface Claim { void beforeWrite() throws IOException; }
     interface Probe {
         default void prepared(byte[] request,int frames,String model){
@@ -22,6 +22,7 @@ final class ReplyTransport {
     Runnable afterUpload;
     String pendingName="";
     volatile String projection="";
+    volatile String provider="";
     static final int FRAME_LIMIT_MS=24000;
     private volatile long frameVersion=-1;
     void singleFrame(long version){frameVersion=version;}
@@ -44,13 +45,52 @@ final class ReplyTransport {
     // A fresh request scope keeps memory in the local, game-specific projection.
     private final String requestId=java.util.UUID.randomUUID().toString();
     volatile boolean retriedEmpty;
+    volatile int retriedStatus;
     private final boolean resubmitted;
-    boolean retryEmpty(){
-        if(aside||recap||resubmitted||retriedEmpty||cancelled||status!=200||received<0||elapsed()>4500)return false;
+    private boolean scene;
+    private int size;
+    private static final int ANSWER_MS=10_500;
+    void sceneBound(){scene=true;}
+    boolean retrying(){return reconnected||retriedEmpty||retriedStatus!=0;}
+    boolean canDefer(){return !aside&&!resubmitted&&!retrying();}
+    private int cutoff(){return scene||frameVersion>=0?2500:4500;}
+    private boolean canRepair(long delay){
+        return canDefer()&&!recap&&!cancelled&&!Thread.currentThread().isInterrupted()
+            &&elapsed()+delay<cutoff()&&(sent<0||size<=512*1024);
+    }
+    private void resetAttempt(){
         close();
-        retriedEmpty=true;
         connected=sent=headers=received=-1;
         status=0;
+    }
+    boolean retryEmpty(){
+        if(status!=200||received<0||!canRepair(0))return false;
+        retriedEmpty=true;
+        resetAttempt();
+        return true;
+    }
+    // A timeout or disconnect after writing has an unknown outcome. Only
+    // explicit short gateway failures qualify, never an ambiguous 504.
+    boolean retryUnavailable(String after,BooleanSupplier valid)throws IOException{
+        if(status!=502&&status!=503)return false;
+        long delay=retryDelay(after,System.currentTimeMillis());
+        if(after!=null&&delay==0&&!"0".equals(after.trim()))return false;
+        delay=Math.max(200,delay);
+        if(delay>1000||!canRepair(delay))return false;
+        retriedStatus=status;
+        resetAttempt();
+        phase="重连";
+        long until=elapsed()+delay;
+        while(true){
+            check(valid);
+            long remaining=until-elapsed();
+            if(remaining<=0)break;
+            try{Thread.sleep(Math.min(80,remaining));}
+            catch(InterruptedException stop){
+                Thread.currentThread().interrupt();
+                throw new InterruptedIOException();
+            }
+        }
         return true;
     }
     // The local cadence never blocks a human. Honour an actual HTTP Retry-After.
@@ -86,8 +126,9 @@ final class ReplyTransport {
     }
     int elapsed(){return (int)((System.nanoTime()-start)/1000000L);}
     String timing(){
-        StringBuilder s=new StringBuilder("DeepSeek · ").append(phase);
-        if(retriedEmpty)s.append(" · 空答重试");
+        StringBuilder s=new StringBuilder(provider.isEmpty()?"":provider+" · ").append(phase);
+        if(retriedEmpty)s.append(" · 回复重试");
+        if(retriedStatus!=0)s.append(" · 重试前 HTTP ").append(retriedStatus);
         if(reconnected)s.append(" · 已重连");
         if(status>0)s.append(" · HTTP ").append(status);
         String[] names={"连接","发完","响应","读完","字幕","起声"};
@@ -105,35 +146,41 @@ final class ReplyTransport {
         HttpURLConnection c=connection;
         if(c!=null)new Thread(c::disconnect,"whale-cancel").start();
     }
-    private void check(BooleanSupplier valid)throws InterruptedIOException{
-        if(cancelled || !valid.getAsBoolean())throw new InterruptedIOException();
+    private boolean bounded(){
+        return retrying()||!aside&&!recap&&frameVersion<0;
     }
-    HttpURLConnection send(Route route, String key, byte[] bytes, BooleanSupplier valid, Claim claim) throws IOException {
+    void check(BooleanSupplier valid)throws InterruptedIOException{
+        if(cancelled||Thread.currentThread().isInterrupted()||!valid.getAsBoolean())throw new InterruptedIOException();
+        if(retrying()&&sent<0&&elapsed()>=cutoff()||bounded()&&elapsed()>=ANSWER_MS)
+            throw new SocketTimeoutException();
+    }
+    HttpURLConnection send(Route route, byte[] bytes, BooleanSupplier valid, Claim claim) throws IOException {
+        size=bytes.length;
         Runnable uploaded=afterUpload;
         afterUpload=null;
-        for(int attempt=0;;attempt++){
+        for(;;){
             check(valid);
             phase="连接";
-            HttpURLConnection c=route.open();
-            connection=c;
-            c.setInstanceFollowRedirects(false);
-            c.setUseCaches(false);
-            c.setConnectTimeout(attempt==0?3500:2000);
-            c.setReadTimeout(frameVersion>=0?Math.max(1,FRAME_LIMIT_MS-elapsed()):
-                aside?8800:recap&&bytes.length>=256*1024?32000:14500);
-            c.setRequestMethod("POST");
-            c.setRequestProperty("Content-Type","application/json; charset=utf-8");
-            c.setRequestProperty("Authorization","Bearer "+key);
-            c.setRequestProperty("CommandCode-Session-Id",requestId);
-            c.setRequestProperty("x-cmd-zdr","1");
-            c.setDoOutput(true);
-            c.setFixedLengthStreamingMode(bytes.length);
+            HttpURLConnection c;
             OutputStream stream;
             try {
+                c=route.open(requestId);
+                connection=c;
+                c.setInstanceFollowRedirects(false);
+                c.setUseCaches(false);
+                int connect=retrying()?Math.max(1,Math.min(1800,cutoff()-elapsed())):3500;
+                c.setConnectTimeout(connect);
+                c.setReadTimeout(bounded()?Math.max(1,ANSWER_MS-elapsed()-(retrying()?connect:800)):
+                    frameVersion>=0?Math.max(1,FRAME_LIMIT_MS-elapsed()):
+                    aside?8800:recap&&bytes.length>=256*1024?32000:14500);
+                c.setRequestMethod("POST");
+                c.setRequestProperty("Content-Type","application/json; charset=utf-8");
+                c.setDoOutput(true);
+                c.setFixedLengthStreamingMode(bytes.length);
                 check(valid);
                 stream=c.getOutputStream();
             } catch(IOException ex) {
-                if(aside || attempt!=0 || elapsed()>=4500 || ex instanceof SSLException ||
+                if(!canRepair(0) || ex instanceof SSLException ||
                     !(ex instanceof SocketException || ex instanceof SocketTimeoutException || ex instanceof UnknownHostException))throw ex;
                 check(valid);
                 close();

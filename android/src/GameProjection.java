@@ -117,7 +117,7 @@ public final class GameProjection extends Service {
         int ticket = generation.incrementAndGet();
         MainActivity.showTouchDialog(new AlertDialog.Builder(owner)
                 .setTitle("确认共享范围")
-                .setMessage("只选择游戏或视频应用窗口。缩小的画面会发给 Command Code。若选择了整个屏幕或不确定，请取消。")
+                .setMessage("只选择游戏或视频应用窗口。会把缩小的画面发到云端。若选择了整个屏幕或不确定，请取消。")
                 .setNegativeButton("取消", null)
                 .setPositiveButton("已选单个窗口", (dialog, which) -> {
                     if (generation.get() != ticket || owner.isFinishing() || owner.isDestroyed()) return;
