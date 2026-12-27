@@ -73,6 +73,20 @@ public final class VoiceCurveCheck {
             assert Math.abs(next-start-4800)<=2:mood;
             assert out[next+1200]>out[start-1200]*1.08f:mood;
         }
+        // A three-clause recap crosses multiple decoder blocks. Keep the
+        // middle rest, and let the last phrase start with its own emphasis.
+        String recap="你说只进来躲一下雨。然后帮老板找到钥匙，又陪他女儿绕了半个村。现在连雨都停了，你还没走出这家小旅馆呢。我还在等你。";
+        float[] clauses=new float[132000];
+        for(int i:new int[]{0,48000,96000})Arrays.fill(clauses,i,i+36000,.3f);
+        assert Arrays.equals(clauses,render("开心",recap,clauses,480));
+        float[] heard=render("开心",recap,clauses,480,true);
+        assert Arrays.equals(heard,render("开心",recap,clauses,26400,true));
+        int starts=0;
+        for(int i=1;i<heard.length-1200;i++)if(heard[i-1]<=.2f&&heard[i]>.2f){
+            starts++;
+            assert heard[i+1200]>heard[i+3]*1.08f:"flat recovery on clause "+(starts+1);
+        }
+        assert starts==2:"missing pause";
         VoiceCurve c=new VoiceCurve(16000,1.9f,"吐槽","好啊。");
         assert c.append(new float[0],new float[0],0)==0;
         float[] loud=new float[1024]; Arrays.fill(loud,1f);

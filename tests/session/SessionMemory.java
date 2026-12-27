@@ -7,6 +7,7 @@ import java.lang.reflect.*;
 import java.nio.file.*;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
+import java.util.concurrent.*;
 import org.json.*;
 
 /** Reboot the assistant, advance the clock and inspect real prompt packets with no network. */
@@ -98,6 +99,237 @@ public final class SessionMemory extends Context {
             System.out.println("PASS "+group+" cases="+titles.length);
     }
 
+    private void checkResume()throws Exception{
+        for(String title:List.of("冰谷驿站","游乐场","河口公园")){
+            PocketAgent a=open(title);
+            for(int i=1;i<=18;i++)a.remember(title,"走到第"+i+"间屋了","开心|我看到第"+i+"面旗了。");
+            Backlog.barrier();
+            String text=packet(title,"咱俩接着聊",false);
+            assert text.contains("第7间屋")&&text.contains("第18面旗"):text;
+            PlaySessions store=new PlaySessions(this);
+            String tail=new JSONObject(store.read(title)).getJSONArray("turns").toString();
+            assert tail.contains("第7间屋")&&tail.contains("第18面旗")&&!tail.contains("第6间屋"):tail;
+            PocketAgent resumed=open(title);
+            Method call=PocketAgent.class.getDeclaredMethod("dialogue",String.class,String.class,byte[].class,
+                byte[].class,String.class,String.class,boolean.class,ReplyTransport.Probe.class,StringBuilder.class);
+            call.setAccessible(true);
+            String screen=call.invoke(resumed,title,"这块牌子是什么颜色的？",null,null,null,"金色的牌子",false,null,null).toString();
+            assert !screen.contains("第7间屋"):screen;
+            String recall=packet(title,"还记得我们第7间屋时聊过什么吗？",false);
+            assert recall.contains("第7面旗"):recall;
+            resumed.remember(title,"账号是不能读出来的","关心|先收起来。");
+            resumed.remember(title,"换到下一局了","开心|冲呀。");
+            Backlog.barrier();
+            String fresh=new JSONObject(store.read(title)).getJSONArray("turns").toString();
+            assert fresh.contains("冲呀")&&!fresh.contains("账号")&&!fresh.contains("第18面旗"):fresh;
+        }
+        System.out.println("PASS restart_dialogue_window cases=3");
+        System.out.println("PASS current_screen_without_old_chat cases=3");
+        System.out.println("PASS private_tail_barrier cases=3");
+        int match=0;
+        for(String score:List.of("SCORE 1240","3,750 Pts","642 分")){
+            String title="雨夜球场"+(++match);
+            PocketAgent a=open(title);
+            // More time labels than the retrieval window, before the first real score.
+            for(int i=1;i<=7;i++){
+                a.observe(title,new PocketAgent.Turn("安静","还剩 "+i+" 分钟"),true);
+                a.observe(title,new PocketAgent.Turn("安静","晚上 "+i+" 点钟"),true);
+            }
+            a.remember(title,"我猜有八千分","开心|我猜有九千分。",score);
+            for(int i=1;i<=7;i++)a.observe(title,new PocketAgent.Turn("安静","第"+(i+1)+"局  总分 "+(800+i)),true);
+            for(String q:List.of("咱们第一局打了多少分还记得吗？","第一局打了多少分？")){
+                String recall=packet(title,q,false);
+                assert recall.contains("上屏「"+score+"」")&&!recall.contains("八千分")&&!recall.contains("九千分"):recall;
+                assert !recall.contains("还剩 1 分钟")&&!recall.contains("晚上 1 点钟"):recall;
+            }
+        }
+        System.out.println("PASS first_score_without_clocks_or_guesses cases=3");
+    }
+
+    private void escapedCheckpoint()throws Exception{
+        PlaySessions sessions=new PlaySessions(this);
+        for(String mark:List.of("\"","\\","\\\"")){
+            String title="纸条"+mark;
+            PocketAgent a=open(title);
+            String[] questions=new String[12],answers=new String[12];
+            for(int i=0;i<questions.length;i++){
+                questions[i]=("纸条"+i+mark.repeat(96)).substring(0,96);
+                answers[i]=("回信"+i+mark.repeat(64)).substring(0,64);
+                a.remember(title,questions[i],"开心|"+answers[i]);
+            }
+            // Every pair fits the individual limits. Escaping the whole window
+            // must drop the oldest pairs instead of leaving an earlier save.
+            JSONArray tail=new JSONObject(sessions.read(title)).getJSONArray("turns");
+            assert tail.length()>0&&tail.length()<questions.length:tail.length();
+            for(int i=0;i<tail.length();i++){
+                int original=questions.length-tail.length()+i;
+                JSONArray pair=tail.getJSONArray(i);
+                assert questions[original].equals(pair.getString(1))&&answers[original].equals(pair.getString(3));
+            }
+            JSONArray body=new JSONArray(packet(title,"咱俩接着聊",false));
+            assert body.getJSONObject(body.length()-3).getString("content").equals(questions[11]);
+            assert body.getJSONObject(body.length()-2).getString("content").equals(answers[11]);
+        }
+        System.out.println("PASS escaped_checkpoint_tail cases=3");
+    }
+
+    private void delayedJournal()throws Exception{
+        Field field=Backlog.class.getDeclaredField("IO");
+        field.setAccessible(true);
+        ExecutorService io=(ExecutorService)field.get(null);
+        PlaySessions sessions=new PlaySessions(this);
+        for(String query:List.of("咱俩接着聊","还记得我说过什么吗？","")){
+            String title="夜班车"+query;
+            PocketAgent a=open(title);
+            String id=sessions.selected(title);
+            sessions.append(title,id,null,"开心","末班车来啦。","铃声响起");
+            CountDownLatch entered=new CountDownLatch(1),release=new CountDownLatch(1);
+            Future<Boolean> gate=io.submit(()->{
+                entered.countDown();
+                return release.await(5,TimeUnit.SECONDS);
+            });
+            try{
+                assert entered.await(2,TimeUnit.SECONDS);
+                a.remember(title,"我的账号是红雀","倾听|小秘密收好。");
+                a.remember(title,"我捡了颗紫水晶","开心|亮得像葡萄。");
+                long start=System.nanoTime();
+                String body=before(a,title,new String[]{query,"","站台"}).toString();
+                assert System.nanoTime()-start<TimeUnit.SECONDS.toNanos(2);
+                assert !gate.isDone()&&!body.contains("末班车来啦"):body;
+                assert !body.contains("红雀")&&!body.contains("小秘密收好"):body;
+                assert body.contains("紫水晶")==!query.isEmpty()&&body.contains("亮得像葡萄")==!query.isEmpty():body;
+            }finally{release.countDown();}
+            assert gate.get();
+            List<Backlog.Entry> rows=sessions.backlog.recent(title,id,10);
+            assert rows.size()==2&&rows.get(1).question.contains("紫水晶");
+            assert before(a,title,new String[]{"咱俩接着聊","",""}).toString().contains("末班车来啦");
+        }
+        System.out.println("PASS delayed_journal_and_private_turn cases=3");
+    }
+
+    private void screenAndDialogueAge()throws Exception{
+        PlaySessions sessions=new PlaySessions(this);
+        for(int minutes:new int[]{9,29,30}){
+            String title="气象台"+minutes;
+            PocketAgent a=open(title);
+            a.observe(title,new PocketAgent.Turn("安静","窗外有只白鹭"),true);
+            a.remember(title,"我很喜欢雨天","开心|屋檐在敲鼓。");
+            SystemClock.now+=minutes*60_000L;
+            a.remember(title,"我又回来了","倾听|刚好赶上。");
+            JSONObject saved=new JSONObject(sessions.read(title));
+            assert saved.getJSONArray("screen").toString().contains("白鹭")==(minutes<10):saved;
+            JSONArray turns=saved.getJSONArray("turns");
+            assert turns.length()==(minutes<30?2:1)&&turns.toString().contains("刚好赶上"):saved;
+            assert turns.toString().contains("屋檐在敲鼓")==(minutes<30):saved;
+            assert packet(title,"复盘整局游戏",false).contains("屋檐在敲鼓");
+        }
+        System.out.println("PASS separate_screen_dialogue_expiry cases=3");
+    }
+
+    private void declarationOnly()throws Exception{
+        for(String name:List.of("树洞","山门","走廊")){
+            PocketAgent a=open(name);
+            a.recordDeclaration(name,"我们管这条路叫观光隧道");
+            a.recordDeclaration(name,"这条路改叫秘密通道");
+            a.recordDeclaration(name,"这条路叫什么来着？");
+            a.recordDeclaration(name,"这条路改叫微信账号");
+            a.recordDeclaration("隔壁","这条路改叫早班车");
+            Backlog.barrier();
+            PlaySessions store=new PlaySessions(this);
+            List<Backlog.Entry> saved=store.backlog.recent(name,store.selected(name),10);
+            assert saved.size()==2:saved.size();
+            for(Backlog.Entry e:saved)assert e.answer.isEmpty()&&e.seen.isEmpty();
+            assert a.folds()==0;
+            assert packet(name,"之前我给这条路改成什么名字了？",false).contains("秘密通道");
+            assert !packet(name,"",true).contains("秘密通道");
+            a.remember(name,"这条路改叫秘密通道","开心|嘘，咱俩知道就好。");
+            Backlog.barrier();
+            String full=packet(name,"复盘整局游戏",false);
+            assert full.split("这条路改叫秘密通道",-1).length==2 && full.contains("咱俩知道就好"):full;
+            assert store.backlog.recent(name,store.selected(name),10).size()==3;
+        }
+        System.out.println("PASS submitted_declaration_without_answer cases=3");
+    }
+
+    private void longCallbacks()throws Exception{
+        for(String[] test:List.of(
+                new String[]{"荒漠电台","灯塔","晾衣杆","追风筝","不得唱歌","午时落下黑雨"},
+                new String[]{"稻田旧事","石桥","湿袜子","海底桥","不准跺脚","渔夫到桥头卖伞"},
+                new String[]{"云游车站","列车","胖毛虫","慢半拍","不许迟到","列车绕山逆行"})){
+            String name=test[0],object=test[1];
+            PocketAgent agent=open(name);
+            agent.remember(name,"我们管"+object+"叫"+test[2]+"，"+test[4],"开心|行，咱俩定的。",object+"上挂着灯笼");
+            for(int i=0;i<240;i++){
+                agent.remember(name,"这次转场好快啊，第"+i+"页","倾听|刚看清就没了。","路过第"+i+"站");
+                if(i==21)agent.remember(name,"外号改叫"+test[3]+"，旧的作废","开心|说好了。");
+                if(i==32){
+                    PocketAgent.Turn lost=new PocketAgent.Turn("吐槽|这是一句过期旁白",test[5]);
+                    agent.observe(name,lost,true);
+                    agent.missedRemark(name,lost);
+                    agent.missedRemark("隔壁那局",new PocketAgent.Turn("开心|错局","远处的火山爆发"));
+                }
+            }
+            Backlog.barrier();
+            assert agent.folds()>=3;
+            String recall=packet(name,"拿咱们改过名的那个梗，调侃一下"+object,false);
+            assert recall.contains(test[2])&&recall.contains(test[3])&&recall.contains(test[4]):recall;
+            String story=packet(name,"刚才一路发生什么了？只说你看到的。",false);
+            assert story.contains(test[5])&&!story.contains(test[2])&&!story.contains(test[3]);
+            String full=packet(name,"复盘整局游戏",false);
+            assert full.contains(test[5])&&!full.contains("过期旁白")&&!full.contains("火山爆发");
+            assert !packet(name,"",true).contains(test[3]);
+        }
+        for(String[] test:List.of(
+                new String[]{"河畔来信","信鸽","灰羽毛","信箱里飘出一封邀请信","信鸽送来了钥匙"},
+                new String[]{"小小城主","卫兵","塔楼","卫兵在塔楼敲钟","卫兵选上了国王"},
+                new String[]{"山路旅人","向导","木桥","向导说木桥坏了","向导送了我把伞"})){
+            PocketAgent agent=open(test[0]);
+            agent.remember(test[0],"这个要不要管？","吐槽|"+test[4],test[3]);
+            agent.remember(test[0],"我说不定是外星人呢","思考|咦。","路口有一把伞");
+            Backlog.barrier();
+            String query="最开始"+test[1]+"那段发生了什么？";
+            String reply=packet(test[0],query,false);
+            assert reply.contains(test[3])&&!reply.contains(test[4])&&!reply.contains("外星人"):reply;
+            assert !DialogueContext.pastEvent("最开始你给"+test[1]+"起了什么外号？");
+            assert !DialogueContext.pastEvent("之前"+test[2]+"和现在有什么不同？");
+        }
+        for(String q:new String[]{"刚才发生了什么？","刚刚谁在说话？","你还记得开头发生了什么？"}){
+            List<DialogueContext.Round> live=new ArrayList<>();
+            live.add(new DialogueContext.Round(123,"胡乱猜","邻居登基",""));
+            DialogueContext.select(null,"无档","",q,live,false,false,false,null,0,()->false);
+            assert live.isEmpty():q;
+            String title="山谷来信"+q.length()+q;
+            PocketAgent a=open(title);
+            a.remember(title,"我猜是邻居登基","倾听|也许呢。","国王：立刻停赛");
+            Backlog.barrier();
+            String body=packet(title,q,false);
+            assert body.contains("国王：立刻停赛")&&!body.contains("邻居登基"):body;
+        }
+        for(String q:new String[]{"这个装备怎么换成弓？","这个按键怎么改成跳跃？","这个发型换成哪个？"}){
+            assert !DialogueContext.archiveOnly(q)&&!PocketAgent.chatOnly(q):q;
+        }
+        for(String[] t:List.of(new String[]{"寒星","小火炉","夏日茶"},new String[]{"小河","大海","天池"},new String[]{"独木舟","水上巴士","慢车"})){
+            String name="庆典"+t[0];
+            PocketAgent agent=open(name);
+            for(String line:new String[]{"开局咱们的暗号就叫"+t[0],"这条小船就叫"+t[2],"暗号我想了想改成"+t[1]+"，之前那个不要了","小船改叫飞行器，旧的作废"}){
+                assert !PocketAgent.chatOnly(line)&&!DialogueContext.lookup(line):line;
+                agent.remember(name,line,"开心|行呀。");
+            }
+            for(int i=0;i<50;i++)agent.remember(name,"赶路呢，第"+i+"站","倾听|路好远。");
+            agent.remember(name,"拿咱们新版暗号调侃一下这事儿","开心|哈哈。");
+            Backlog.barrier();
+            String reply=packet(name,"用咱们"+t[0]+"那个梗接一下",false);
+            assert reply.contains(t[0])&&reply.contains(t[1])&&!reply.contains("飞行器"):reply;
+        }
+        System.out.println("PASS independent_renames cases=3");
+        System.out.println("PASS plot_without_lexical_overlap cases=3");
+        System.out.println("PASS live_settings_not_callbacks cases=3");
+        System.out.println("PASS plot_versus_speculation cases=3");
+        System.out.println("PASS plot_versus_current cases=3");
+        System.out.println("PASS revised_joke_after_restart cases=3");
+        System.out.println("PASS missed_page_without_reply cases=3");
+        System.out.println("PASS missed_page_scope cases=3");
+    }
     private void testMoves(){
         SceneMemory memory=new SceneMemory();
         for(String invalid:new String[]{"我用盾反打断冲锋吗？","我准备拿手刹漂移过弯","你说我用盾反打断冲锋","我用密码换跳跃技能","我想用冲刺躲开"}){
@@ -184,7 +416,9 @@ public final class SessionMemory extends Context {
                     }
                 }
             }
-            assert a.folds()>0;
+            // Sparse play should not incur capacity folds. The separate dense
+            // callback campaign verifies retrieval across repeated compactions.
+            assert a.folds()==0;
             Backlog.barrier();
             List<Backlog.Entry> rows=sessions.backlog.recent(g[0],id,512);
             assert rows.size()==195:rows.size();
@@ -270,6 +504,12 @@ public final class SessionMemory extends Context {
             assert !transcript.contains("鹿角")&&!transcript.contains("星星糖")&&!transcript.contains("椰奶冰");
         }
         System.out.println("PASS seen_only_recap cases=3");
+        app.checkResume();
+        app.escapedCheckpoint();
+        app.delayedJournal();
+        app.screenAndDialogueAge();
+        app.declarationOnly();
+        app.longCallbacks();
         app.testMoves();
         app.longCampaigns();
         app.migrationAndRetention();

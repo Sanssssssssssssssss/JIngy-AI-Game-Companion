@@ -70,4 +70,6 @@ python -B android/build.py --voice-pack ../voice-pack
 
 两个 VITS 音库共用拼音词典。AISHELL3 要支持说话人编号 52、98、166 和 22,050 Hz 输出。Hojo 需要与 [HojoVoice.java](../android/src/HojoVoice.java) 一致的张量接口和二进制布局。第二套音色 `hojo_zh_f_01.bin` 依次存放 16 × 512 和 192 个小端 float32。脚本接收已经转换好的文件，不负责从训练权重导出。
 
+设备上可选灵动、贴耳、清音、轻快。贴耳使用灵动的离线音色，分句时调整语调和停顿。旧音色的偏好会保留，直到主动换声。合成与盲听方法见[声音对照](../tests/voice/README.md)。
+
 试听样本使用 `preview-102.bin`、`preview-104.bin`、`preview-105.bin`、`preview-106.bin`、`preview-107.bin`、`preview-108.bin`。每份文件以两个大端 int32 记录采样率和样本数，随后是单声道大端 float32。采样率为 16,000 至 48,000 Hz，时长最多 5 秒。

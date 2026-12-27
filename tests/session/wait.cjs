@@ -25,7 +25,7 @@ async function exercise(p){
     window.Pocket={
       currentVoice:()=>104,currentVolume:()=>55,readerState:()=>3,
       sessions:()=>'[]',games:()=>'["秋之回忆","海风钓场","彩虹赛道","钟楼"]',
-      ...Object.fromEntries(['delivered','acknowledge','stopAck','ask','cancel','guide','speak','mic',
+      ...Object.fromEntries(['delivered','acknowledge','stopAck','ask','retry','cancel','guide','speak','mic',
         'changeGame','editor','projected','sessionReady','ambient','cut','readGame'].map(k=>[k,call(k)]))
     }
     window.setTestHidden=hidden=>{
@@ -196,6 +196,16 @@ async function exercise(p){
       assert.equal(s.tickets[0].args[2],true)
     }
   })
+  for(const [text,n] of [['又卡这儿了，别告诉我答案啊。',1],['卡关了，别说答案。',1],
+      ['卡住了，你陪我就好。',1],['卡住了，先别说话。',0],['别说答案，也别出声。',0],['安静陪我一会。',0]])
+    await test('ack-intent-'+text,async()=>{
+      await submit(text)
+      await tick(5400)
+      const s=await read()
+      assert.equal(s.ack.length,n)
+      assert.equal(s.waiting,true)
+      assert.equal(s.spoken.length+s.tickets.length,0)
+    })
   for(const kind of ['hide-during-ack','hide-before-receipt','hide-in-guide'])await test('visibility-'+kind,async()=>{
     const id=await submit('桥上的人呢？')
     if(kind==='hide-in-guide'){
@@ -261,6 +271,41 @@ async function exercise(p){
     assert.equal(s.words,action==='draft'?'第二句，尚未发出':'刚刚那局算谁赢？')
     assert.equal(s.tickets.length+s.spoken.length,0)
     if(action==='draft')assert.equal(s.retry,'刚刚那局算谁赢？')
+  })
+  for(const seconds of [1,2,3])await test('retry-refused-'+seconds,async()=>{
+    const original='那个门怎么开？'
+    const prior=await submit(original)
+    await send('error',{text:'AMD_429:'+seconds})
+    await tick(seconds*1000+79)
+    assert.equal((await read()).calls.filter(c=>c.method==='retry').length,0)
+    await tick(1)
+    const s=await read()
+    assert.notEqual(s.rid,prior)
+    assert.deepEqual(s.calls.filter(c=>c.method==='retry').map(c=>c.args),[[s.game,original]])
+    await send('error',{text:'AMD_429:1'})
+    await tick(8000)
+    assert.equal((await read()).words,original)
+    assert.equal((await read()).calls.filter(c=>c.method==='retry').length,1)
+  })
+  for(const [mode,request,refusal] of [
+      ['quota','这是谁啊','AMD_429:4'],['timeout','看这一下','回复等太久了，原话留着了。'],
+      ['connection','看这一下','网络没连上，原话留着了。'],['late','我过了吗','AMD_429:3'],
+      ['private','账号是什么','AMD_429:2'],['note','帮我记一下','AMD_429:1'],
+      ['cancel','我猜这局能赢','AMD_429:2'],['draft','等等我','AMD_429:2'],
+      ['sheet','看这个桶','AMD_429:2']])await test('retry-suppressed-'+mode,async()=>{
+    await submit(request)
+    if(mode==='late')await tick(4800)
+    await send('error',{text:refusal})
+    if(mode==='cancel')await click('talk')
+    if(mode==='draft')await p.evaluate(()=>fill('手头这句还在写'))
+    if(mode==='sheet')await click('extra')
+    await tick(7200)
+    const s=await read()
+    assert.equal(s.calls.filter(c=>c.method==='retry').length,0)
+    assert.equal(s.waiting,false)
+    assert.equal(s.words,mode==='draft'?'手头这句还在写':request)
+    if(mode==='draft')assert.equal(s.retry,request)
+    assert.equal(s.tickets.length+s.spoken.length,0)
   })
   for(const close of ['tail','mute','reply'])await test('ack-mouth-'+close,async()=>{
     const id=await submit('这局你看懂没？')

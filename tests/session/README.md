@@ -11,3 +11,22 @@ Run `python tests/session/run.py` from the repository with JDK 17+, Android SDK 
 Each campaign produces 195 JSONL rows in a new output folder. Each row contains a pre-turn checkpoint, the locally built request, the synthetic observation or question, a scripted answer and the resulting checkpoint. Row 99 reopens the game. Observations supply text, with 32 seconds of simulated elapsed time per turn. File creation refuses to overwrite an existing campaign.
 
 The JVM uses Android stubs for preferences, time, and the app process. These tests exercise native prompt construction without a provider. Browser tests use a fake device bridge. Run `node --test tests/airi.test.cjs` separately for the packaged AIRI runtime. Never commit traces from actual players.
+
+## Memory boundaries
+
+Run `python tests/session/run.py --jvm` for these checks. Each group has three cases.
+
+| Scenario | Expected result |
+| --- | --- |
+| Escaped JSON exceeds the checkpoint budget | Reopening restores a contiguous suffix of complete pairs, including the latest question and answer verbatim. |
+| The journal writer stalls | Chat and recall keep the latest safe exchange. Ambient prompts omit it. Requests finish within two seconds while the writer remains blocked. After release, the journal contains the new exchange and excludes the private turn. |
+| The simulated clock advances 9, 29 or 30 minutes | Screen text expires after 10 minutes. Dialogue expires after 30 minutes. An explicit recap can still retrieve the old exchange from the journal. |
+| The first result uses `SCORE`, `Pts` or `分` | Both phrasings retrieve the first recorded score after reopening, despite earlier clock labels, later results and guesses from both speakers. |
+
+The writer check blocks the journal queue. It does not measure physical disk reads or simulate power loss.
+
+## Waiting and interruption
+
+Run `python scripts/check.py` to check slow headers and bodies, failed connections, cancellation and the scope of local companionship. If a player is stuck and explicitly declines hints or only wants company, the normal 5.4 second acknowledgement can still play. A local response becomes eligible after both 7.5 seconds of waiting and two seconds since upload. Repeated lines are suppressed. Mixed questions, factual recall and guide requests still require evidence. The long run records a local reply under `localCompany`. `providerUnanswered` retains the missing provider reply, even when a local line reached the player. `providerRejected` counts HTTP failures separately.
+
+Run `python tests/session/run.py --wait` to test WebView controls with a virtual clock. Short ordinary requests can retry once after an explicit rate limit of up to three seconds. Quick dictation allows up to six seconds. A cancelled turn, new draft, changed window, sensitive message, quotes, stale retry or an ambiguous network failure must not automatically submit the request again.

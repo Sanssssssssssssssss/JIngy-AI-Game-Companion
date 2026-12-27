@@ -69,17 +69,18 @@ final class PlaySessions {
     }
     // Keep a contiguous tail. Dropping half a pair or jumping over a private
     // reply could make an older answer look like the last thing she said.
+    static final int RESUME_PAIRS=12, SNAPSHOT_LIMIT=4096;
     static JSONArray history(JSONArray input){
         JSONArray out=new JSONArray();
         if(input==null)return out;
         long now=System.currentTimeMillis();
-        for(int i=Math.max(0,input.length()-2);i<input.length();i++){
+        for(int i=Math.max(0,input.length()-RESUME_PAIRS);i<input.length();i++){
             JSONArray pair=input.optJSONArray(i);
             long at=pair==null?0:pair.optLong(0,0);
             String question=pair==null?"":safe(pair.opt(1),97);
             String mood=pair==null?"":pair.optString(2,"");
             String reply=pair==null?"":safe(pair.opt(3),65);
-            if(at<=0||at>now||now-at>=SceneMemory.TTL||question.isEmpty()||question.length()>96
+            if(at<=0||at>now||now-at>=SceneMemory.DIALOGUE_TTL||question.isEmpty()||question.length()>96
                     ||reply.isEmpty()||reply.length()>64||!MOODS.matcher(mood).matches()
                     ||(question+reply).matches(".*(?:我叫|我住|账号|账户|微信|联系方式|[<>|]).*")){
                 out=new JSONArray();
@@ -205,7 +206,7 @@ final class PlaySessions {
         }
     }
     void save(String title,String id,String summary){
-        if(id==null || id.isEmpty() || summary==null || summary.length()>4096)return;
+        if(id==null || id.isEmpty() || summary==null || summary.length()>SNAPSHOT_LIMIT)return;
         synchronized(LOCK){
             String k=key(title);
             JSONArray runs=rows(k);

@@ -39,20 +39,24 @@ final class Speech {
     }
     // Keep the picker responsive while a different ONNX model is loading.
     void preview(int id,int tone){
-        if(tone==NEAR){
-            say(id,"别急，我又不催你。","关心");
-            return;
-        }
         player.execute(()->{
             if(!owner.current(id))return;
-            try(java.io.DataInputStream data=new java.io.DataInputStream(assets.open("speech/suxin/preview-"+tone+".bin"))){
+            int sampleId=tone==NEAR?104:tone;
+            try(java.io.DataInputStream data=new java.io.DataInputStream(assets.open("speech/suxin/preview-"+sampleId+".bin"))){
                 int rate=data.readInt(),frames=data.readInt();
                 if(rate<16000||rate>48000||frames<=0||frames>rate*5)throw new java.io.IOException();
-                Utterance sample=new Utterance(null,frames);
                 byte[] bytes=new byte[frames*Float.BYTES];
                 data.readFully(bytes);
-                java.nio.ByteBuffer.wrap(bytes).asFloatBuffer().get(sample.pcm);
-                sample.rate=rate;sample.frames=frames;sample.finish();
+                // All four samples use the same line. Preview the real envelope
+                // over the bundled, gain-matched Hojo take without waiting for TTS.
+                VoiceCurve curve=tone==NEAR?new VoiceCurve(rate,1f,"开心","等一下，这局我也想玩。",true):null;
+                Utterance sample=new Utterance(curve,curve==null?frames:frames+rate/4);
+                float[] pcm=curve==null?sample.pcm:new float[frames];
+                java.nio.ByteBuffer.wrap(bytes).asFloatBuffer().get(pcm);
+                sample.rate=rate;
+                if(curve==null)sample.frames=frames;
+                else sample.append(pcm);
+                sample.finish();
                 play(id,sample,rate,false);
             }catch(java.io.IOException e){owner.post(id,()->owner.send("error","试听没播出来。"));}
         });
@@ -138,7 +142,7 @@ final class Speech {
         final boolean expressive=hojoVoice && text.length()<=90;
         final int speaker=hojoVoice&&!expressive?102:preset;
         final int rate=VoiceCurve.playbackRate(expressive?HojoVoice.RATE:voice.sampleRate(speaker),expressive,mood);
-        VoiceCurve curve=new VoiceCurve(rate,gain(speaker),text.length()<=52&&mood!=null?mood:"",text,tone==NEAR);
+        VoiceCurve curve=new VoiceCurve(rate,gain(speaker),mood,text,tone==NEAR&&expressive);
         Utterance line=new Utterance(curve,24000*22);
         line.rate=rate;
         worker.execute(()->{

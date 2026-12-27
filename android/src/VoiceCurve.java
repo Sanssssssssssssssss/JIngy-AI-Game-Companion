@@ -6,7 +6,7 @@ final class VoiceCurve {
     private final int rate, waitForPause, block;
     private final boolean close;
     private final boolean listen, soft, thinking, tease, nasal;
-    private boolean resumed;
+    private int breaths;
     private float level=1, slope;
     private int elapsed=-1, silence, count;
     private double phase, step=1;
@@ -25,6 +25,7 @@ final class VoiceCurve {
     }
 
     VoiceCurve(int rate,float gain,String mood,String text,boolean near){
+        if(mood==null||(!near&&text.length()>52))mood="";
         this.rate=rate;
         this.gain=gain*("关心".equals(mood) ? .91f : 1f);
         block=Math.max(1,rate/200);
@@ -62,15 +63,17 @@ final class VoiceCurve {
         float t=Math.max(0,Math.min(1,(ms-95)/410));
         float fade=Math.max(0,Math.min(1,(1100-ms)/480));
         float start=lift, end=settle;
-        if(nasal&&!resumed){
+        if(nasal&&breaths==0){
             start=soft?-.021f:0;
             end=0;
         }else if(close){
-            if(resumed){
+            if(breaths>0){
                 if(tease){start=-.012f;end=0;}
                 else if(thinking){start=.042f;end=-.008f;}
                 else if(soft||listen){start=.007f;end=-.046f;}
                 else start*=.68f;
+                // Longer recaps use a gentler reset on subsequent clauses.
+                if(breaths>1){start*=.55f;end*=.55f;}
             }
             float floor=soft?.79f:listen?.84f:.9f;
             float peak=soft||listen?.96f:1.04f;
@@ -83,6 +86,9 @@ final class VoiceCurve {
     // This voice often reads an ellipsis straight through. Give the
     // synthesizer a real sentence break while preserving the caption.
     static String prompt(String text){
+        // This model can voice the doubled nasal as unrelated words.
+        // Separate the syllables in its input only. Preserve questions.
+        if(text.matches("^嗯嗯(?:[，,。！!].*)?$"))text="嗯，"+text.substring(1);
         return text.replaceAll("(?<=[^。？！!?，, …])…{2,}(?=[^。？！!?，, …])","。");
     }
 
@@ -97,10 +103,11 @@ final class VoiceCurve {
         for(float v:samples){
             if(Math.abs(v)>.012f){
                 if(elapsed<0&&(waitForPause==0||count>=waitForPause&&silence>=rate/11))elapsed=0;
-                // Re-enter once after an audible breath. A delayed surprise
-                // already waits for its punchline, so never accent it twice.
-                else if(close&&!resumed&&waitForPause==0&&elapsed>=rate/4&&silence>=rate/9){
-                    resumed=true;
+                // The first breath can be short. Later clauses need a longer
+                // break and at least a second of speech to avoid a sing-song loop.
+                else if(close&&breaths<3&&waitForPause==0&&
+                        (breaths==0?elapsed>=rate/4&&silence>=rate/9:elapsed-silence>=rate&&silence>=rate/6)){
+                    breaths++;
                     elapsed=0;
                 }
                 silence=0;

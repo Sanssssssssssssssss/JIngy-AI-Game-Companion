@@ -37,6 +37,7 @@ run("airi",node,"--test","tests/airi.test.cjs")
 run("memory",py,"tests/session/run.py","--trace-dir",out/"traces")
 run("archive",py,"tests/journal/run.py",Path(env["JSON_JAR"]).resolve(),out)
 run("metrics",py,"tests/journal/metrics.py")
+run("probes",py,"tests/journal/probes.py")
 run("guides",py,"tests/guides/run.py","--output",out/"guides.json")
 if args.live_guides:
     run("online",py,"tests/guides/run.py","--live","--output",out/"online.json")

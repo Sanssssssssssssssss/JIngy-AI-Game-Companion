@@ -6,7 +6,7 @@ import sys
 from zipfile import ZipFile
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[2]/"scripts"))
-from journey import analyze, mobile
+from journey import analyze, mobile, campaigns
 
 
 def export(entries):
@@ -18,6 +18,7 @@ def export(entries):
                 meta=dict(id=str(i),journey="local",sequence=i+1,preview=True,full=bool(frames),
                           hasAnswer=False,kind="提问",stage=state,route=route,frames=len(frames),
                           shown=shown,audio=audio,byAudio=state=="仅音频",received=-1,
+                          sent=-1 if state=="未发送" else 40,status=429 if state=="服务限流" else 0,
                           gaps=-1,remembered=False,omitted="")
                 child.writestr("meta.json",json.dumps(meta))
                 child.writestr("turn.json",json.dumps({"game":game}))
@@ -41,4 +42,19 @@ for ms in [9999,10000,10001]:
 for title,frames,expected in [("A","bc",1),("A","ad",0),("B","ac",None)]:
     report=export([("已播完","看屏","A",1200,1800,"ac"),("已播完","看屏",title,900,1200,frames)])
     assert report["repeatedImages"]==expected
-print("PASS guide and quiet exclusions, delivery timing, current frame comparisons (3 each)")
+for shown in [7600,10020,-1]:
+    report=export([("已显示字幕","本机陪伴","A",shown,-1,"a")])
+    assert report["providerUnanswered"]==report["localCompany"]==["0"]
+    assert report["directMissed10s"]==([] if shown==7600 else ["0"])
+for state,missing in [("服务限流",[]),("未发送",[]),("等回复超时",["0"])]:
+    report=export([(state,"对话","A",-1,-1,"a")])
+    assert report["providerUnanswered"]==missing and report["directMissed10s"]==["0"]
+    assert report["providerRejected"]==({429:1} if state=="服务限流" else {})
+for sequence,events,resets in [([21,21,-1,22],1,0),([2,3,0,1],2,1),([4,4,4,4],0,0)]:
+    history=[dict(id=str(i),game="A",folds=n) for i,n in enumerate(sequence)]
+    history.insert(1,dict(id="other",game="B",folds=70))
+    first,second=campaigns({"one":history})
+    assert len(first["foldEvents"])==events and first["counterResets"]==resets
+    assert not second["foldEvents"]
+print("PASS resumed, reset and unchanged fold counters")
+print("PASS guide and quiet exclusions, delivery timing, current frame comparisons, local company, network errors (3 each)")

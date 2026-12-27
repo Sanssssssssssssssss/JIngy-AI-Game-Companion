@@ -1,8 +1,8 @@
 # 离线声音基准
 
-「灵动」104 和「贴耳」109 使用同一次 Hojo 合成。贴耳模式按实际声音里的停顿调整语速、音高和音量，最多在一句话里重新起势一次。它沿用原来的「灵动」音色和模型。三字以内的短语和讲解保留原声。界面里选择「灵动」就能回到原版。
+「灵动」104 和「贴耳」109 使用同一次 Hojo 合成。贴耳模式按声音里的停顿调整语速、音高和音量。一句话最多重新起势三次，后两次需要更长的停顿，重音也轻一些。三字以内的短语和讲解在两种模式下保持一致。
 
-[测试语料](lines.tsv) 有七类情绪和一组短语。每类前 3 句用来调试，后 3 句独立复测。新增问题时请按类别追加编号，并保持复测句子独立。公开测试只收合成对白。
+[基础语料](lines.tsv) 有七类情绪和一组短语。[连续对话](turns.tsv) 增加应声、吐槽、回顾和接梗。每类前 3 句用来调试，后 3 句用来复测。用过的失败案例保留作回归，检验泛化时另选新题。公开测试只收合成对白。
 
 ## 运行
 
@@ -17,6 +17,10 @@ $cp = "$classes;$env:ANDROID_JAR;$env:ORT_JAR"
 javac -encoding UTF-8 -cp $cp -d $classes android/src/HojoVoice.java android/src/VoiceCurve.java tests/voice/VoicePairs.java
 java -cp $cp cn.xiaojing.duo.VoicePairs "$env:SPEECH/hojo" tests/voice/lines.tsv $env:VOICE_OUT
 python -B tests/voice/score.py $env:VOICE_OUT "$env:SPEECH/sense"
+
+$turns = Join-Path $env:VOICE_OUT "turns"
+java -cp $cp cn.xiaojing.duo.VoicePairs "$env:SPEECH/hojo" tests/voice/turns.tsv $turns
+python -B tests/voice/score.py $turns "$env:SPEECH/sense" --turns
 ```
 
 ## 读结果

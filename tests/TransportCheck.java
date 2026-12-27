@@ -34,19 +34,36 @@ public class TransportCheck {
     static void run(String mode, boolean aside) throws Exception {
         Channel one=new Channel(mode),two=new Channel("ok");
         ReplyTransport net=new ReplyTransport(aside,false);
-        int[] opened={0},claimed={0};
+        int[] opened={0},claimed={0},uploads={0};
+        net.afterUpload=()->{
+            assert net.sent>=0&&net.headers==-1&&one.sent+two.sent==3:mode;
+            uploads[0]++;
+        };
         boolean[] active={!mode.equals("early")};
         if(mode.equals("cancel")) one.afterHeaders=()->{active[0]=false;net.cancel();};
+        if(mode.equals("ok"))one.afterHeaders=()->{
+            assert net.awaitingResponse()!=aside;
+            assert net.sent>=0&&net.received<0;
+        };
         IOException caught=null;
         try{
             net.send(()->++opened[0]==1?one:two,"test",new byte[]{1,2,3},()->active[0],()->{
+                assert !net.awaitingResponse();
                 if(mode.equals("quota"))throw new IOException();
                 claimed[0]++;
             });
+            if(net.status==200){
+                assert net.awaitingResponse()!=aside;
+                net.received=net.elapsed();
+            }
+            assert !net.awaitingResponse();
         }catch(IOException e){caught=e;}finally{net.close();}
+        assert !net.awaitingResponse();
         boolean recover=mode.equals("connect")&&!aside;
         assert opened[0]==(mode.equals("early")?0:recover?2:1):mode;
         assert claimed[0]<=1;
+        assert uploads[0]==(one.sent+two.sent==3?1:0):mode;
+        assert net.afterUpload==null;
         assert net.reconnected==recover;
         assert one.sent+two.sent<=3;
         if(recover)assert one.closed && two.sent==3 && claimed[0]==1;
@@ -76,6 +93,7 @@ public class TransportCheck {
         System.out.println("PASS manual foreground priority, server deadline, HTTP date, background restraint");
         for(String mode:new String[]{"ok","connect","tls","send","read","busy","quota","early","cancel"})run(mode,false);
         run("connect",true);
+        run("ok",true);
         ReplyTransport.TextRoute route=new ReplyTransport.TextRoute();
         assert route.choose(true,0)&&!route.choose(false,0);
         ReplyTransport q=new ReplyTransport(false,false);
@@ -93,6 +111,13 @@ public class TransportCheck {
         mini.status=503;mini.sent=46;
         assert route.finish(mini,true,120009)&&!route.choose(true,120010);
         assert route.choose(true,240009);
-        System.out.println("PASS recall default, pre-body failure, 429, fast, slow, timeout, 503, recovery");
+        for(int delay:new int[]{100,4500,8800}){
+            var route2=new ReplyTransport.TextRoute();
+            var body=new ReplyTransport(false,false);
+            body.status=200;body.sent=20;body.headers=60;body.received=body.sent+delay;
+            route2.finish(body,false,0);
+            assert route2.choose(false,60000)==(delay>=4500);
+        }
+        System.out.println("PASS recall default, pre-body failure, 429, fast, slow headers or body, timeout, 503, recovery");
     }
 }

@@ -7,6 +7,7 @@ import java.util.regex.Pattern;
 /** Session only. The caller serializes access and supplies elapsedRealtime(). */
 final class SceneMemory {
     static final long TTL = 10 * 60_000L;
+    static final long DIALOGUE_TTL = 30 * 60_000L;
     // Only a request addressed to the companion should silence her. A quote,
     // a game objective or a question about a quiet scene is still dialogue.
     private static final Pattern QUIET=Pattern.compile(
@@ -14,7 +15,9 @@ final class SceneMemory {
         +"(?:让我|我想)?(?:先)?(?:自己)?(?:安静|静一静|静静)(?:点|一下|一?会儿?)?|"
         +"(?:先别讲笑话啦?[，, ]*)?我想安静一会儿?|陪我安静(?:地)?(?:坐|待|看)一会儿?)[吧啦啊哈。！! ]*");
     static boolean requestsQuiet(String query){return QUIET.matcher(query.trim()).matches();}
-    private static final int LIMIT=220, KEEP=110, NEARBY=2;
+    // Budget for unabridged in-process player exchanges. This is independent
+    // of the prompt projection, freshness of screenshots and on-disk journal.
+    private static final int LIMIT=4096, KEEP=2560, NEARBY=2;
     private static final Pattern PRIVATE=Pattern.compile(
         "(?i)密码|口令|密钥|秘钥|手机|电话|住址|地址|身份证|邮箱|微信|账号|验证码|银行卡|真名|token|bearer|password|(?:sk|rc)-|api.?key|https?[:：]|@|\\d{6}");
     // Keep word boundaries for ordinary English while still checking spaced secrets above.
@@ -366,12 +369,13 @@ final class SceneMemory {
             if(index++>=times.size()){
                 times.addLast(nowMs);
                 said(pair[0],nowMs);
+                extract(pair[0],nowMs);
             }
             total+=cost(pair);
         }
-        while(!times.isEmpty() && nowMs-times.peekFirst()>=TTL){
+        while(!times.isEmpty() && nowMs-times.peekFirst()>=DIALOGUE_TTL){
             String[] pair=recent.removeFirst();
-            extract(pair[0],times.removeFirst());
+            times.removeFirst();
             total-=cost(pair);
         }
         if(total<=LIMIT || recent.size()<2)return;
@@ -384,7 +388,7 @@ final class SceneMemory {
             if(keep>0 && used>budget)break;
             keep++;
         }
-        while(recent.size()>keep)extract(recent.removeFirst()[0],times.removeFirst());
+        while(recent.size()>keep){recent.removeFirst();times.removeFirst();}
         count++;
     }
 
@@ -407,12 +411,6 @@ final class SceneMemory {
         int i=0;
         for(Entry entry:source)out[i++]=entry.text;
         return out;
-    }
-    String[] checkpointFacts(ArrayDeque<String[]> recent){
-        SceneMemory copy=new SceneMemory();
-        copy.facts.addAll(facts);
-        for(String[] pair:recent)copy.extract(pair[0],0);
-        return copy.excerpts(false);
     }
     String team(){return team;}
     String stake(){return stake;}

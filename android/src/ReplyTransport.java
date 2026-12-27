@@ -16,6 +16,8 @@ final class ReplyTransport {
         void written();
     }
     Probe probe;
+    Runnable afterUpload;
+    String pendingName="";
     final long start=System.nanoTime();
     private final boolean aside;
     private volatile HttpURLConnection connection;
@@ -33,7 +35,7 @@ final class ReplyTransport {
         }
         boolean finish(ReplyTransport t,boolean failed,long now){
             if(t.sent<0 || (t.status!=0 && t.status!=200 && t.status<500))return false;
-            if(failed || t.headers-t.sent>=4500){
+            if(failed || Math.max(t.received,t.headers)-t.sent>=4500){
                 preferMini=!t.mini;
                 until=now+120000;
             }
@@ -74,6 +76,11 @@ final class ReplyTransport {
         for(int i=0;i<times.length;i++)if(times[i]>=0)s.append(" · ").append(names[i]).append(' ').append(times[i]).append("ms");
         return s.toString();
     }
+    // A stalled request is eligible only while waiting for a response. Never cover
+    // a rejected request, a partial upload or an answer that is already parsing.
+    boolean awaitingResponse(){
+        return !aside && !cancelled && connection!=null && sent>=0 && received<0 && (status==0 || status==200);
+    }
     void cancel(){
         cancelled=true;
         HttpURLConnection c=connection;
@@ -83,6 +90,8 @@ final class ReplyTransport {
         if(cancelled || !valid.getAsBoolean())throw new InterruptedIOException();
     }
     HttpURLConnection send(Route route, String key, byte[] bytes, BooleanSupplier valid, Claim claim) throws IOException {
+        Runnable uploaded=afterUpload;
+        afterUpload=null;
         for(int attempt=0;;attempt++){
             check(valid);
             phase="连接";
@@ -120,6 +129,7 @@ final class ReplyTransport {
             sent=elapsed();
             check(valid);
             phase="等回复";
+            if(uploaded!=null)uploaded.run();
             if(probe!=null)probe.written();
             status=c.getResponseCode();
             headers=elapsed();
@@ -129,6 +139,7 @@ final class ReplyTransport {
         }
     }
     void close(){
+        afterUpload=null;
         HttpURLConnection c=connection;
         connection=null;
         if(c!=null)c.disconnect();

@@ -2,7 +2,8 @@
 const fs=require('node:fs'),path=require('node:path'),{execFileSync}=require('node:child_process')
 const {chromium}=require(process.env.PW || 'playwright')
 const {values:args}=require('node:util').parseArgs({options:{
-  output:{type:'string'},assets:{type:'string'},turns:{type:'string'},screens:{type:'string'}
+  output:{type:'string'},assets:{type:'string'},turns:{type:'string'},screens:{type:'string'},
+  'replay-only':{type:'boolean'}
 }})
 const root=path.join(__dirname,'..'),origin='https://appassets.androidplatform.net/assets/'
 const app=args.assets?null:execFileSync(process.env.PYTHON||'python',
@@ -97,7 +98,7 @@ pairs('nickname','开心','charm',[
 ],[
   ['不要叫月亮，记下。','好，不叫月亮。'],['队名叫海星，记下。','那就月亮。'],['它叫小鸟吗？','是小鸟。']
 ])
-pairs('recall','开心','glimmer',[
+pairs('recall','开心','keepsake',[
   ['咱的队名还记得吗？','白浪，哪能忘。'],['上回的代号是啥？','松子，记着呢。'],['还记得那个绰号吗？','海星嘛，忘不掉。']
 ],[
   ['咱的队名还记得吗？','我忘了。'],['上次的代号？','我记得好像是海星。'],['你在想谁？','海星，忘不了。']
@@ -122,12 +123,54 @@ pairs('comparison','吐槽','倾听 吐槽 glimmer',[
 ],[
   ['','这伤害比上次还高。'],['','现在比刚才多了3点。'],['','这装备跟上件一样。']
 ])
-const replays=args.turns?fs.readFileSync(args.turns,'utf8').trim().split(/\r?\n/).map((raw,i)=>{
-  const {line,question,mood,reading,via,track,auto}=JSON.parse(raw)
+pairs('timeline','倾听','paperVoyage',[
+  ['剧情怎么走的？','开头去港口，后来见到渔夫。'],['故事讲到哪了？','起初在山脚，然后进了洞。'],['前面发生什么了？','先是黑夜，接着天亮。']
+],[
+  ['帮我捋一捋。','刚才在打铁。'],['剧情到哪了？','之前有船，现在好像走了。'],['发生了什么？','刚才看海，现在还一样。']
+])
+pairs('change','思考','finder',[
+  ['和之前比呢？','原先灯还亮着，现在灭了。'],['比刚才多了啥？','刚刚只有一只，转眼成对了。'],['上回哪里不同？','前面是雪地，这会儿满地花。']
+],[
+  ['刚才哪里不一样？','之前没看清，现在是两朵花。'],['和之前比呢？','原先在这，现在没变。'],['你在想什么？','刚才还想睡，现在醒了。']
+])
+pairs('clash','倾听','clutch',[
+  ['','已经到了？敌人从背后围住了！'],['','两边正隔墙交火。'],['','那只怪又扑过来了。']
+],[
+  ['','要是敌人扑过来呢？'],['','两边的花长满了。'],['','我和妹妹在门口对峙。']
+])
+pairs('crossroads','思考','fork',[
+  ['','先救猫还是救狗？'],['','走大路还是走小道？'],['','你选冰还是火？']
+],[
+  ['','他说“去东边还是西边？”'],['','已经选了还是没选？'],['','还是算了吧？']
+])
+pairs('dizzy','吐槽','tangle',[
+  ['','这堆符号看得我眼花。'],['','绕得我晕头转向。'],['','数字挤成一团，看晕了。']
+],[
+  ['','我没看晕。'],['','要是能早点发现呢？'],['','如果看晕了呢？']
+])
+// Keep consecutive cues together. The second prop should yield to the face.
+for(const [i,[mood,first,next,id]] of [
+  ['吐槽','鞋底比脸还宽。','衣领跟车轮一样。','glimmer'],
+  ['惊讶','啊？！','居然真有？！','startle'],
+  ['思考','选月还是日？','带帽还是带伞？','fork']
+].entries()){
+  group('cooldown'+i,[{line:first,want:id},{line:next,avoid:id,want:mood},
+    {line:'车票归你。',mood:'开心',want:'tickets'},{line:next,avoid:id,want:mood},{line:first,want:id,reset:true}]
+    .map(c=>({mood,auto:true,sequence:'group'+i,skin:['base','sakura','echo'][i],ms:1570,...c})))
+}
+group('recapWait',[370,750,1340].map(delay=>({question:'从头梳理这局剧情吧。',line:'先是黑夜，后来天亮。',
+  mood:'倾听',delay,ms:1750,want:'paperVoyage',avoidDuringSpeech:'paperVoyage'})))
+const sessions=new Map()
+const replays=args.turns?fs.readFileSync(args.turns,'utf8').trim().split(/\r?\n/).filter(Boolean).map((raw,i)=>{
+  const {line,question,mood,reading,via,track,auto,session}=JSON.parse(raw)
   if(!line||typeof line!=='string'||line==='安静'||(track&&!/^[0-3]+$/.test(track)))
     throw Error('Expected a spoken turn with optional 80 ms track on line '+(i+1))
-  return {id:'replay-'+(i+1),kind:'replay',question,line,mood,reading,via,track,auto}
+  // Keep one playthrough on one page. Never pass game names to the page or log.
+  if(session!=null&&!sessions.has(session))sessions.set(session,sessions.size)
+  return {id:'replay-'+(i+1),kind:'replay',question,line,mood,reading,via,track,auto,
+    sequence:sessions.get(session)}
 }):[]
+if(args['replay-only']&&!replays.length)throw Error('Supply spoken turns for --replay-only')
 
 // This runs inside the real page. Send only inputs the host would send.
 // The short cases stop early, after the expected effect has had time to paint.
@@ -135,6 +178,10 @@ async function drive(c){
   interrupt();fill('');mute.setAttribute('aria-pressed','false')
   const packet=(type,payload={})=>whaleReceive({type,rid,...payload})
   const {kind}=c,wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))
+  if(c.line&&(c.reset||c.sequence==null||window.sequence!==c.sequence)){
+    packet('watch',{on:false});packet('watch',{on:true})
+    window.sequence=c.sequence
+  }
   const inventory=[...document.querySelectorAll('#touch .decal,#charm')]
   const bubbles=['pages','memory','swimmer','bearings','loot','dots','miniHug','miniJoy','miniPeek','miniAsk','miniNap']
     .map(id=>[({miniHug:'hug',miniJoy:'joy',miniPeek:'peek',miniAsk:'think',miniNap:'nap'})[id]||id,document.querySelector('#thought .'+id)])
@@ -145,7 +192,7 @@ async function drive(c){
     const box=node.getBoundingClientRect()
     return box.width>1&&box.height>1&&box.right>0&&box.bottom>0&&box.left<innerWidth&&box.top<el('talk').getBoundingClientRect().top
   }
-  let state='',maxGap=0,last=0,voice,caption,capture
+  let state='',maxGap=0,last=0,voice,caption,capture,charm
   const start=performance.now()
   function sample(){
     const ms=now(),props=inventory.filter(visible).map(n=>n.id)
@@ -153,6 +200,8 @@ async function drive(c){
     const body=visible(el('gesture'))?portrait.dataset.gesture:visible(portrait)?portrait.dataset.pose:''
     const mouth=portrait.dataset.mouth
     const cues=[...props,...cloud,body].filter(Boolean)
+    if(props.includes('charm'))charm=el('charm').dataset.atlas+' '+el('charm').style.backgroundPosition
+    if(voice!=null&&c.avoidDuringSpeech&&props.includes(c.avoidDuringSpeech))errors.push('duplicated wait cue')
     if(props.length>1)errors.push('stacked '+props.join('+'))
     if(kind==='glance'&&el('caption').textContent!==caption)errors.push('changed caption')
     if(voice!=null&&['reading','guide','reduce'].includes(kind)&&(props.length||visible(el('gesture'))))errors.push('unwanted '+[...props,body])
@@ -186,6 +235,7 @@ async function drive(c){
   }else{
     if(c.auto)packet('watch',{on:true})
     if(!c.auto)ask(c.question||'你觉得呢？')
+    if(c.delay)await observe(c.delay)
     if(c.via){packet('guideSearch');await observe(550)}
     if(!c.line)await observe(c.ms||620)
     else{
@@ -217,7 +267,7 @@ async function drive(c){
     }
   }
   if(kind==='context'&&seen.hug!=null)errors.push('false comfort')
-  if(kind==='uncertain'&&seen.glimmer!=null)errors.push('false memory')
+  if(kind==='uncertain'&&(seen.glimmer!=null||seen.keepsake!=null))errors.push('false memory')
   if(kind==='waiting'&&!log.some(([ms,v])=>ms>=7500&&v.includes('think')))errors.push('never re-engaged')
   if(c.avoid&&seen[c.avoid]!=null)errors.push('unexpected '+c.avoid)
   if(kind==='comparison'&&c.want&&seen['吐槽']-voice<235)errors.push('early punchline')
@@ -227,7 +277,7 @@ async function drive(c){
   if(c.reveal&&Math.abs(seen[c.want]-voice-c.reveal)>230)errors.push('off beat')
   if(c.line&&kind!=='reduce'&&seen.voiced===undefined)errors.push('silent mouth')
   if(kind==='idle'&&!(seen[c.watch?'peek':'nap']>=0))errors.push('idle stalled')
-  return {id:c.id,kind,skin:portrait.dataset.skin,width:innerWidth,ms:now(),voice,maxGap,seen,log,errors:[...new Set(errors)]}
+  return {id:c.id,kind,sequence:c.sequence,charm,skin:portrait.dataset.skin,width:innerWidth,ms:now(),voice,maxGap,seen,log,errors:[...new Set(errors)]}
 }
 
 async function pageFor(browser,skin,width,errors){
@@ -266,17 +316,19 @@ async function run(){
   const browser=await chromium.launch(),errors=[],results=[]
   try{
     const outfits=['base','sakura','echo']
-    const lanes=Array.from({length:replays.length?6:3},()=>[])
+    const offset=args['replay-only']?0:3
+    const lanes=Array.from({length:offset+(replays.length?3:0)},()=>[])
     const pages=await Promise.all(lanes.map((_,i)=>pageFor(browser,outfits[i%3],i%3===1?640:480,errors)))
     if(args.screens)fs.mkdirSync(args.screens,{recursive:true})
     const inventory=await pages[0].evaluate(()=>[...document.querySelectorAll('#touch .decal,#charm')].map(n=>n.id))
-    fixtures.forEach((c,i)=>lanes[c.skin?outfits.indexOf(c.skin):i%3].push(c))
+    if(offset)fixtures.forEach((c,i)=>lanes[c.skin?outfits.indexOf(c.skin):i%3].push(c))
     // Avoid a prior fixture's timers and emotion hold influencing the trace.
-    replays.forEach((c,i)=>lanes[3+i%3].push(c))
+    replays.forEach((c,i)=>lanes[offset+(c.sequence??i)%3].push(c))
     await Promise.all(pages.map(async(page,i)=>{
       if(args.screens)await page.exposeFunction('snapshot',async id=>{await page.screenshot({path:path.join(args.screens,id+'.png')})})
       for(const c of lanes[i]){
-        if(args.screens)c.snapshot=({'company-1':385,'wait-1':3200,'wait-3':610,'cheer-1':330,'guide-1':1030,'rest-2':1480,'timing-1':1860,'nickname-1':730,'stuck-1':540,'comparison-1':960})[c.id]
+        if(args.screens)c.snapshot=({'company-1':385,'wait-1':3200,'wait-3':610,'cheer-1':330,'guide-1':1030,'rest-2':1480,'timing-1':1860,'nickname-1':730,'stuck-1':540,'comparison-1':960,
+          'recall-1':780,'timeline-1':1370,'change-3':1470,'clash-2':1050,'crossroads-2':1220,'dizzy-1':1500})[c.id]
         if(c.kind==='reduce')await motion(page,'reduce')
         const result=await page.evaluate(drive,c)
         if(c.kind==='reduce')await motion(page,'no-preference')
@@ -297,8 +349,19 @@ async function run(){
     const breakdown=Object.fromEntries([...new Set(suite.map(r=>r.kind))].map(kind=>{
       const {n,failed}=count(suite.filter(r=>r.kind===kind));return [kind,{n,failed}]
     }))
-    const report={version:1,chromium:browser.version(),errors,inventory,breakdown,suite:count(suite),
-      replay:count(results.filter(c=>c.kind==='replay')),results}
+    const previous=new Map(),replayed=results.filter(c=>c.kind==='replay')
+    let adjacent=0,repeats=0
+    for(const row of replayed){
+      if(row.sequence==null)continue
+      const prop=row.charm||inventory.find(id=>row.seen[id]!=null)
+      if(previous.has(row.sequence)){
+        adjacent++
+        if(prop&&previous.get(row.sequence)===prop)repeats++
+      }
+      previous.set(row.sequence,prop)
+    }
+    const report={version:2,chromium:browser.version(),errors,inventory,breakdown,suite:count(suite),
+      replay:{...count(replayed),sessions:sessions.size,adjacent,repeats:adjacent?repeats:null},results}
     if(args.output)fs.writeFileSync(args.output,JSON.stringify(report,null,2)+'\n')
     console.log(JSON.stringify(args.output?{...report,results:undefined}:report))
     if(errors.length||results.some(c=>c.errors.length)||Object.values(breakdown).some(g=>g.n<3))process.exitCode=1

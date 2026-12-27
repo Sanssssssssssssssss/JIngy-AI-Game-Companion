@@ -100,7 +100,7 @@ function sharedName(query,line){
   }
   if(/(?:刚才|上回|上次|还记得|之前).{0,16}(?:叫什么|叫啥|队名|绰号|外号|代号)|(?:叫[它他她]?(?:什么|啥)|名字|队名|绰号|外号|代号).{0,5}(?:来着|还记得)/.test(query)
      &&/你.{0,5}(?:起|取|叫|说|定)的|我(?:刚|之前|给它)?(?:起|取)的|记得[啊呀，,]|当然记得|记着呢|忘不了|忘不掉|哪能忘|刚.{0,3}问过/.test(answer))
-    return {id:"glimmer",at:0};
+    return {id:answer!==line||/问过/.test(answer)?"glimmer":"keepsake",at:0};
 }
 // Look for the moment she gives in, not a hypothetical or someone else's loss.
 function concession(line){
@@ -110,8 +110,21 @@ function concession(line){
 // A playful comparison carries its own pause. Let the setup breathe before
 // changing expression. Never act out comparisons of scores, stats or items.
 function punchline(line){
-  if(/[0-9%％]|属性|伤害|装备|等级|数值|如果|假如|要是|[「“]/.test(line))return;
+  if(/[0-9%％]|属性|伤害|装备|等级|数值|如果|假如|要是|[「“]|(?:刚才|上回|之前|原来|昨天).{0,4}(?:一样|似的)/.test(line))return;
   return /比[^，。！？]{1,10}(?:还|都|多了)|(?:跟|像)[^，。！？]{2,11}(?:似的|一样)|(?:得|看着|长得)(?:好)?像.{2,8}[，。]/u.exec(line);
+}
+// The question alone is enough for a waiting pose. A narrated change needs
+// two time anchors in the reply. Hold the accent until the second event.
+function sceneChange(query,line){
+  if(!query||/[「“？?]|不知道|说不准|没看清|记不清|好像|应该|没(?:什么|有)?变|没动|一样|如果|可能/.test(line))return;
+  const recap=/剧情|故事|过程|发生(?:过|了)?什|这一路|回顾|复盘|捋一捋/.test(query);
+  const compare=/(?:刚才|之前|前面|上回|刚刚).{0,9}(?:不同|不一样|变化|变了|区别|比)|(?:变化|区别|变了|比).{0,8}(?:上回|之前|前面|刚才|刚刚)/.test(query);
+  if(!recap&&!compare)return;
+  const first=/(?:开头|起初|一开始|开局|最早|刚才|刚刚|刚看|先是|先|之前|原先|前面|上回).{2,35}?[，。,…！!]/u.exec(line);
+  if(!first)return;
+  const from=first.index+first[0].length;
+  const next=/(?:现在|这会儿?|如今|转眼|接着|后来|然后|结果|再后来|随后).{2}/u.exec(line.slice(from));
+  if(next)return {id:recap?"paperVoyage":"finder",at:from+next.index};
 }
 function delivery(line,tag,question=""){
   const hurt=/烦死|我好烦|真烦|崩溃|玩不下去|心态崩|又死了|不想打了|累死|好累|我真?(?:好|挺|有一?点)?(?:难受|想哭)|心里堵/;
@@ -227,6 +240,10 @@ window.stageAct=(()=>{
   touch.append(frame);
   let question="",firstWord=false,beatName="",entered=0,interrupted=-Infinity,glanced=-Infinity;
   let partialTimer,heardMood="",idleIndex=0,glanceKind="",prefix=0;
+  // A short visual cooldown, never a copy of the dialogue. Only a cue that
+  // reached its syllable counts. Interrupting the setup doesn't consume it.
+  const recentAccents=[];
+  let waitAccent;
   // The editor emits a stream of changing hypotheses. Ack the first words,
   // then require a stable emotional cue before changing pose, once per phrase.
   document.addEventListener("input",e=>{
@@ -614,6 +631,10 @@ window.stageAct=(()=>{
       return rest?cue("tea",rest):null;
     }
     if(tool==="web_guide")return null;
+    if(!tool){
+      const change=sceneChange(question,line);
+      if(change)return change;
+    }
     if(mood==="开心"&&!outcome(line)&&!/[?？]|如果|假如|要是|[别不没]|[「“]/.test(line)){
       const launch=/(?:终于|总算|咱们|一起|现在)(?:可以|要|能)?(?:出发|上路|启程|开船|起航)/.exec(tail);
       if(launch)return cue("windStep",launch);
@@ -642,6 +663,15 @@ window.stageAct=(()=>{
     const dodge=/残血|一滴血|躲开|闪避|连招|这操作|捏.{0,3}手柄/.exec(tail);
     if(dodge&&!/摔|坏了|飘移|漂移|没躲/.test(tail))return cue("clutch",dodge);
     if(!tool){
+      // The two sides have just met. Stay neutral about who will win.
+      const sentence=line.match(/[^。！？!?]+[。！？!?]*/gu)?.at(-1)||"";
+      const clash=/对峙|交火|包围了|围住了|扑过来|迎面撞上|冲过来|杀过来|夹击/.exec(sentence);
+      if(clash&&/怪物|只怪|敌|兵|对手|首领|军|魔王|对面|两边|两队|boss/i.test(sentence)&&
+         !/如果|应该|也许|假如|要是|没|不会|不再|[?？「“」”]|结束|打完|已经赢/.test(sentence))
+        return {id:"clutch",at:line.lastIndexOf(sentence)+clash.index};
+      const fork=/(?:选|去|走|救|带|留下|往)[^，。？！]{1,8}还是[^，。？！]{1,8}[？?]/u.exec(line);
+      if(fork&&mood==="思考"&&!/不是|别选|没得选|已经|都行|选择了|还是[没不]|[「“]/.test(line))
+        return {id:"fork",at:fork.index+fork[0].indexOf("还是")};
       const solved=/拼上了|拼起来了|对上了|串起来了|解开了|连起来了|拼齐了|接上了/.exec(tail);
       if(solved&&/机关|谜|拼图|线索|图案|碎片|两句|暗号|密码|时间线|提示/.test(question+line)&&
           !/没|不一定|弄错|未必|也许|如果|要是|好像|[?？]/.test(line))return cue("puzzlePair",solved);
@@ -663,6 +693,8 @@ window.stageAct=(()=>{
     if(mood==="吐槽"&&/露馅|猜错|看错|心虚|穿帮|捂|我才没|逮|装作|橡皮/.test(tail)&&!/没猜错/.test(tail))
       return cue("bead",/露馅|猜错|看错|心虚|穿帮|捂|我才没|逮|装作/.exec(tail));
     if(mood==="吐槽"){
+      const dizzy=/眼(?:都|要|快)?花|看晕|看得.{0,5}晕|眼睛.{0,4}打结|晕头转向|头都大了|密集恐惧/.exec(line);
+      if(dizzy&&!/没|不晕|不花|如果|[「“]/.test(line))return {id:"tangle",at:dizzy.index};
       const comparison=punchline(line);
       if(comparison)return {id:"glimmer",at:comparison.index};
       const exasperated=/离谱|我服了|无语|又来这套|你管这叫|这也行/.exec(tail);
@@ -680,6 +712,16 @@ window.stageAct=(()=>{
     return null;
   }
   function accent(effect,duration){
+    // Keep gallery replays exact. In conversation, let the facial expression
+    // carry a repeated joke, even with another effect in between.
+    if(window.Pocket&&effect.id!=="nest"&&effect.id!=="tea"){
+      const key=effect.item?effect.item.slice(1).join("-"):effect.id;
+      const now=performance.now();
+      if(waitAccent===key)return;
+      if(recentAccents.some(a=>a.key===key&&now-a.at<45000))return;
+      if(recentAccents.length===2)recentAccents.shift();
+      recentAccents.push({key,at:now});
+    }
     if(effect.item)return charm(effect.item,duration);
     pop(effect.id,0,duration,effect.direction);
   }
@@ -741,6 +783,7 @@ window.stageAct=(()=>{
     });
   }
   function watch(on){
+    if(!on)recentAccents.length=0;
     glanced=-Infinity;glanceKind="";
     if(on)glance("start");
     else if(["idle","rest","miss","draft","swap"].includes(beatName)){
@@ -823,7 +866,10 @@ window.stageAct=(()=>{
       touch.dataset.dream=caring?"hug":"joy";
     }else if(quoted||recap){
       touch.dataset.focus="search";
-      pop(recap?"paperVoyage":"keepsake",0,1200);
+      const key=recap?"paperVoyage":"keepsake";
+      pop(key,0,1200);
+      // A fast reply cancels this timer before a pop was really visible.
+      later(180,()=>{waitAccent=key});
       later(1230,()=>{if(active())touch.dataset.focus=recap?"read":"recall"});
     }else if(read)touch.dataset.focus=recall?"rewind":"read";
     else if(recall)touch.dataset.focus="recall";
@@ -921,6 +967,7 @@ window.stageAct=(()=>{
     if(["idle","rest","miss","draft","swap"].includes(name))standby();
   }
   function beat(name,m={}){
+    if(name==="idle"||name==="wait"||name==="react"||m.auto)waitAccent=null;
     firstWord=name==="listen";heardMood="";
     let pose=-1;
     const landing=name==="rest"&&take, still=landing?.still;
@@ -1058,7 +1105,7 @@ window.stageAct=(()=>{
     const effect=reading||m.via||startled?null:name||detail(line,final,used,cut);
     const cue=canAct&&!startled&&portrait.dataset.skin==="base"?interjection(line,final,at):null;
     const events=[],turns=[],waitVoice=live&&audio.native;
-    if(startled&&canAct)events.push([head==="惊讶"?onset:turn,()=>pop("startle")]);
+    if(startled&&canAct)events.push([head==="惊讶"?onset:turn,()=>accent({id:"startle"})]);
     if(waitVoice&&portrait.dataset.pose!==head)events.push([0,()=>acting.start(line,head)]);
     if(cut){
       const t=mid&&at(mid.at);

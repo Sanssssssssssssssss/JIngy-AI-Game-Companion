@@ -60,7 +60,7 @@ def summary(rows):
                 max_change_ms=max(abs(x['new']['ms'] - x['old']['ms']) for x in rows))
 
 
-def main(root, model):
+def main(root, model, turns=False):
     rec = sherpa_onnx.OfflineRecognizer.from_sense_voice(
         model=str(model/'model.int8.onnx'), tokens=str(model/'tokens.txt'),
         num_threads=3, use_itn=True, language='zh')
@@ -77,14 +77,17 @@ def main(root, model):
         old = read(f, rec, text)
         new = read(g, rec, text)
         same = f.read_bytes() == g.read_bytes()
-        if (group in ('short', 'guide')) != same:
+        if (group in ('short', 'guide', 'nod')) != same:
             raise ValueError('Unexpected identity or changed reference in ' + key)
+        if clean(text) == '嗯嗯' and any(v['errors'] for v in (old, new)):
+            raise ValueError('Incorrect acknowledgement in ' + key)
         if not .95 <= new['active_ms'] / old['active_ms'] <= 1.05:
             raise ValueError('Spoken interval deviation >5% in ' + key)
         rows.append(dict(key=key, mood=mood, text=text, group=group, split=split,
                          first_ms=int(ms), old_us=int(old_us), new_us=int(new_us),
                          old=old, new=new, identical=same))
-    for group in 'care listen think tease joy shock guide short'.split():
+    groups = 'nod retort story recall' if turns else 'care listen think tease joy shock guide short'
+    for group in groups.split():
         for split in ('first', 'second'):
             if counts[group, split] < 3:
                 raise ValueError(f'Insufficient examples for {group} {split}')
@@ -100,5 +103,6 @@ if __name__ == '__main__':
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument('samples', type=Path)
     cli.add_argument('sense', type=Path)
+    cli.add_argument('--turns', action='store_true', help='Check the follow-up and recap set')
     args = cli.parse_args()
-    main(args.samples, args.sense)
+    main(args.samples, args.sense, args.turns)

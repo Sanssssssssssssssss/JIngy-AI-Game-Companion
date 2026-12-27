@@ -84,7 +84,16 @@ public final class Companion {
     private void releaseRow(String why){
         if(row!=null){row.interrupted(why);row=null;}
     }
+    private void failedName(ReplyTransport net){
+        // Only a submitted declaration survives a missing reply. Cancellation,
+        // switching sessions, voice drafts and rejected requests take other paths.
+        if(net.sent>=0&&(net.status==0||net.status==200)&&!net.pendingName.isEmpty()){
+            mind.recordDeclaration(game,net.pendingName);
+            net.pendingName="";
+        }
+    }
     private void failure(ReplyTransport net){
+        failedName(net);
         finish(net.status==429?"服务限流":net.retrySeconds>0?"等待限流解除":
             net.status!=0&&net.status!=200?"服务拒绝":net.received>=0?"解析失败":
             net.headers>=0?"读取失败":net.sent>=0?"响应中断":net.phase+"失败");
@@ -152,7 +161,7 @@ public final class Companion {
     private static final long AUTO_GAP=ReplyTransport.AUTO_GAP;
     private long next,attempt,unstableSince,lastComment;
     private int quietFrames,client;
-    private boolean manual,frameTurn;
+    private boolean manual,frameTurn,companyOnly;
     private final Runnable watchTick=this::observe;
     private ReplyTransport trace;
     private volatile String lastTiming="";
@@ -177,6 +186,7 @@ public final class Companion {
         metric(notify?"timeout":"aside_timeout",notify?DEADLINE:OBSERVE_LIMIT,frameTurn,false);
         if(trace!=null)finish(trace.phase+"超时");
         if(notify&&trace!=null){
+            failedName(trace);
             timing(trace,trace.phase+"超时");
             if(!frameTurn)textFailed(trace);
         }
@@ -221,7 +231,8 @@ public final class Companion {
                 ||lastAck!=0&&now-lastAck<60_000)return;
             lastAck=now;
             acknowledgement=~turn;
-            speech.say(acknowledgement,frameTurn?"让我瞅瞅。":"嗯，我想想。","思考");
+            if(companyOnly)speech.say(acknowledgement,"嗯，我在。","关心");
+            else speech.say(acknowledgement,frameTurn?"让我瞅瞅。":"嗯，我想想。","思考");
         });
     }
     @JavascriptInterface public void stopAck(int request){
@@ -309,7 +320,7 @@ public final class Companion {
     @JavascriptInterface public void notebook(String title){
         main.post(()->{if(host.active()){book.edit(host,title);}});
     }
-    private static boolean knownVoice(int id){return id==102 || (id>=104 && id<=109);}
+    private static boolean knownVoice(int id){return id==102 || id==104 || id==105 || id==109;}
     @JavascriptInterface public void voice(int id){
         if(!knownVoice(id))return;
         host.getSharedPreferences("voice",0).edit().putInt("speaker",id).apply();
@@ -451,6 +462,26 @@ public final class Companion {
         });
     }
 
+    // This answer uses only the player's own words. Neither a presumed screen
+    // observation nor a late model reply can enter memory on this path.
+    private void offerCompany(int id,String title,String query,ReplyTransport net,TurnLog.Row event,long version){
+        if(!current(id)||!host.active()||!answering||!manual||!companyOnly||trace!=net||row!=event||
+                !net.awaitingResponse())return;
+        if(frameTurn&&(!watching||Recorder.revision(host)!=version))return;
+        String line=CompanyReply.choose(query,mind::repeated);
+        if(line==null||!net.awaitingResponse())return;
+        main.removeCallbacks(watchdog);
+        turn++;answering=false;
+        mind.cancel();
+        event.source(CompanyReply.ROUTE);
+        timing(net,CompanyReply.ROUTE);
+        metric("ask_local_company",net.elapsed(),frameTurn,false);
+        result(line,()->{
+            net.shown=net.elapsed();timing(net,CompanyReply.ROUTE);
+            mind.remember(title,query,line);event.remembered();
+        });
+    }
+
     private void run(String query,GameProjection.Frame seen,boolean aside,boolean mini,boolean retry){
         int id=turn;
         String title=game;
@@ -464,9 +495,12 @@ public final class Companion {
         int[] originalKey=retryKey;
         long originalAt=retryAt,originalWindow=retryVersion;
         answering=true;manual=!aside;awaitingFrame=needsFrame&&seen==null;
+        final boolean company=!aside&&!reading&&CompanyReply.matches(query);
+        companyOnly=company;
         // Keep interactive replies on the same model as caption reading.
         // Both live vision paths use the short, non-reasoning Qwen request.
         ReplyTransport net=new ReplyTransport(aside,!needsFrame&&mini);
+        if(!aside&&!reading&&DialogueContext.named(query))net.pendingName=query;
         trace=net;
         if(aside){
             releaseRow("切到观察");
@@ -584,6 +618,14 @@ public final class Companion {
                 final boolean paired=context!=null;
                 if(paired||review!=null||caption!=null)event.source(paired?"前后两图":review!=null?"上页引文":"本页引文");
                 event.mark("组织上下文");
+                // Start the grace period at upload. Slow setup can cross the original 7.5 s mark.
+                if(company)net.afterUpload=()->main.postDelayed(()->{
+                    if(!current(id)||!host.active()||!net.awaitingResponse())return;
+                    work.execute(()->{
+                        if(current(id)&&(!needsFrame||GameReader.stillVisible(version)))
+                            post(id,()->offerCompany(id,title,query,net,event,version));
+                    });
+                },Math.max(2000,CompanyReply.AFTER_MS-net.elapsed()));
                 PocketAgent.Turn value=mind.reply(title,rewind?"念一下这句":query,source,context,review,caption,aside,net,
                     ()->current(id)&&(!aside||autoAllowed)&&(!needsFrame||(version>=0&&Recorder.revision(host)==version)));
                 if(!current(id))return;
@@ -651,15 +693,21 @@ public final class Companion {
                     }
                     else {
                         metric("seen_"+turnResult.seen.length(),elapsed,true,false);
-                        if(!sameScene||SystemClock.elapsedRealtime()-start>COMMENT_WINDOW){finish(sameScene?"错过时机":"画面已变");return;}
+                        if(!sameScene||SystemClock.elapsedRealtime()-start>COMMENT_WINDOW){mind.missedRemark(title,turnResult);finish(sameScene?"错过时机":"画面已变");return;}
                         if(line.equals("安静")){
                             if(!reaction.isEmpty()&&!PocketAgent.quietPage(value.seen))send("glance",reaction);
                             spoken=sample;finish("主动安静");return;
                         }
-                        if(mind.repeated(line,turnResult.seen)){spoken=sample;finish("已说过");return;}
+                        if(mind.repeated(line,turnResult.seen)){mind.missedRemark(title,turnResult);spoken=sample;finish("已说过");return;}
                         event.mark("等空闲");
                         host.ifIdle(idle->{
-                if(!idle){if(current(id))session.finish(null);event.finish("避免打扰");return;}
+                            if(!idle){
+                                if(current(id)){
+                                    session.finish(null);
+                                    mind.missedRemark(title,turnResult);
+                                }
+                                event.finish("避免打扰");return;
+                            }
                             if(current(id)&&watching&&Recorder.revision(host)==version){
                                 result(line,()->{
                                     if(!watching||Recorder.revision(host)!=version)return;

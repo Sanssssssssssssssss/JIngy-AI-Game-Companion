@@ -17,35 +17,36 @@ public final class SceneMemoryCheck {
             memory.compact(recent,i*10_000L);
         }
         // A follow-up about the bet needs both the original wager and the result.
-        assert memory.folds()==1 && recent.size()==2 && recent.peekFirst()==turns[2] && recent.peekLast()==turns[3];
-        String saved=String.join("",memory.checkpointFacts(recent));
+        assert memory.folds()==0 && recent.size()==4 && recent.peekFirst()==turns[0] && recent.peekLast()==turns[3];
+        String saved=String.join("",memory.excerpts(false));
         assert saved.contains("钥匙") && !saved.contains("薯片");
         assert memory.nearbyTurns(139_999)==2 && memory.nearbyTurns(140_000)==1;
         assert memory.nearbyTurns(150_000)==0;
         memory.compact(recent,SceneMemory.TTL+19_999);
-        assert recent.size()==2 && memory.context(SceneMemory.TTL+19_999).isEmpty();
-        memory.compact(recent,SceneMemory.TTL+20_000);
+        assert recent.size()==4 && memory.context(SceneMemory.TTL+19_999).isEmpty();
+        memory.compact(recent,SceneMemory.DIALOGUE_TTL+19_999);
+        assert recent.size()==2 && memory.context(SceneMemory.DIALOGUE_TTL+19_999).isEmpty();
+        memory.compact(recent,SceneMemory.DIALOGUE_TTL+20_000);
         assert recent.size()==1 && recent.peekFirst()==turns[3];
-        memory.compact(recent,SceneMemory.TTL+30_000);
+        memory.compact(recent,SceneMemory.DIALOGUE_TTL+30_000);
         assert recent.isEmpty();
     }
 
     private static void checkPairBudget(){
         SceneMemory memory=new SceneMemory();
         ArrayDeque<String[]> recent=new ArrayDeque<>();
-        // Two turns of 110 units each fit exactly, even after a fold.
-        String question=new String(new char[62]).replace('\0','问');
-        String answer=new String(new char[16]).replace('\0','答');
-        recent.addLast(new String[]{"开场","倾听","嗯。"});
-        recent.addLast(new String[]{question,"思考",answer});
-        recent.addLast(new String[]{question,"讲解",answer});
-        memory.compact(recent,0);
-        memory.compact(recent,1);
-        assert recent.size()==2 && memory.folds()==1;
-        String[] latest={question+"呀","倾听",answer};
-        recent.addLast(latest);
-        memory.compact(recent,2);
-        assert recent.size()==1 && recent.peekLast()==latest;
+        // A long conversation should survive several full windows. Every fold
+        // must retain a continuous suffix with the original timestamps.
+        for(int i=0;i<300;i++){
+            recent.addLast(new String[]{"我在码头看见一只头顶行李箱的水鸟，第"+i+"次。","思考","行李都带了，它倒是上船呀。"});
+            memory.compact(recent,i*1500L);
+            if(i==39)assert memory.folds()==0 && recent.size()==40;
+            if(i>=40)assert recent.size()>=24;
+            int j=i+1-recent.size();
+            for(String[] pair:recent)assert pair[0].endsWith("第"+(j++)+"次。");
+            assert memory.turnTimes()[0]==(i+1-recent.size())*1500L;
+        }
+        assert memory.folds()>=3 && recent.size()<100;
     }
 
     private static void checkRematch(){
@@ -149,7 +150,7 @@ public final class SceneMemoryCheck {
             if(i==1)assert m.context(i).contains("那只青蛙叫老陈");
             if(i>=2)assert m.context(i).contains("那只青蛙叫小周")&&!m.context(i).contains("老陈");
         }
-        assert m.folds()>0 && recent.size()<game.length;
+        assert m.folds()==0 && recent.size()==game.length;
         m.said("不对，是两张。",8);
         assert m.playerNote().equals("那只青蛙叫小周") && m.correction().equals("两张");
         assert m.asksMemory("青蛙现在叫啥？") && m.asksMemory("票到底几张？");
@@ -167,10 +168,14 @@ public final class SceneMemoryCheck {
             recent.addLast(new String[]{example,"开心","很长很长的一句助手台词，绝对不能当作玩家经历。"});
             m.compact(recent,120020);
         }
+        for(int i=0;i<240;i++){
+            recent.addLast(new String[]{"我看看第"+i+"页","倾听","咱俩慢慢看。"});
+            m.compact(recent,120021+i);
+        }
         String[] latest={"我看看","思考",new String(new char[270]).replace('\0','鱼')};
         recent.addLast(latest);
         m.compact(recent,300000);
-        assert recent.size()==1 && recent.peekLast()==latest && m.folds()>=3;
+        assert recent.peekLast()==latest && m.folds()>=3;
         String summary=m.context(300001);
         assert summary.contains("小周") && summary.contains("银钥匙") && summary.contains("蓝宝石");
         assert summary.contains("两张") && m.nameUsed();

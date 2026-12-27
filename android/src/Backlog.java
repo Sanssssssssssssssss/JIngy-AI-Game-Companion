@@ -50,7 +50,7 @@ final class Backlog {
             if(line.isEmpty()&&!answer.isEmpty()||q.isEmpty()&&question!=null&&!question.isEmpty()
                     ||(q+line).matches(".*(?:我叫|我住|账户|联系方式|[<>|]).*"))return;
             String excerpt=PlaySessions.safe(seen,100);
-            if(line.isEmpty()&&excerpt.isEmpty())return;
+            if(line.isEmpty()&&excerpt.isEmpty()&&q.isEmpty())return;
             JSONArray data=new JSONArray().put(time).put(q).put(mood).put(line).put(excerpt);
             try{write(dir,(data.toString()+"\n").getBytes(UTF_8));}
             catch(IOException ignored){/* Storage failure must not interrupt live speech. */}
@@ -131,27 +131,32 @@ final class Backlog {
         }
         return new ArrayList<>(result);
     }
-    private static boolean drained(){
-        try{return IO.submit(()->true).get();}
+    private static boolean drained(boolean prompt){
+        try{
+            Future<Boolean> ready=IO.submit(()->true);
+            // Slow storage may delay older writes. A chat request can continue
+            // with its in-memory turns. Explicit journal operations still wait.
+            return prompt?ready.get(250,TimeUnit.MILLISECONDS):ready.get();
+        }
         catch(InterruptedException cancelled){Thread.currentThread().interrupt();}
-        catch(ExecutionException failed){/* Return no entries if the writes cannot be observed. */}
+        catch(ExecutionException|TimeoutException failed){/* Return no entries if the writes cannot be observed. */}
         return false;
     }
-    static void barrier(){drained();}
+    static void barrier(){drained(false);}
 
     // Wait only for preceding writes. Decode on the requesting thread so a deep
     // model recall cannot hold up page turns, new appends or the 16-line fast path.
     List<Entry> recent(String title,String id,int limit){return fetch(title,id,0,limit,null);}
     List<Entry> fetch(String title,String id,long before,int limit,java.util.function.BooleanSupplier stopped){
         File dir=directory(title,id);
-        if(dir==null||limit<=0||!drained())return Collections.emptyList();
+        if(dir==null||limit<=0||!drained(stopped!=null))return Collections.emptyList();
         try{return read(dir,before,Math.min(LIMIT,limit),stopped);}
         catch(IOException unreadable){return Collections.emptyList();}
     }
     String page(String title,String id,long before,int limit){
         File dir=directory(title,id);
         String empty="{\"rows\":[],\"before\":0,\"more\":false}";
-        if(dir==null||before<0||limit<=0||!drained())return empty;
+        if(dir==null||before<0||limit<=0||!drained(false))return empty;
         int n=Math.min(80,limit);
         try{
             List<Entry> data=read(dir,before,n+1,null);

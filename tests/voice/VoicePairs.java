@@ -36,7 +36,7 @@ public final class VoicePairs {
             for(String row:Files.readAllLines(fixtures)){
                 String[] fields=row.split("\t");
                 String key=fields[0], mood=fields[1], line=fields[2];
-                if(!key.matches("[a-z]+[0-9]+")||!keys.add(key)||line.length()>52)throw new IOException(key);
+                if(!key.matches("[a-z]+[0-9]+")||!keys.add(key)||line.length()>90)throw new IOException(key);
                 int rate=VoiceCurve.playbackRate(HojoVoice.RATE,true,mood);
                 int[] count=new int[2];
                 float[][] pcm=new float[2][24000*22];

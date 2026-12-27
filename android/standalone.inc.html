@@ -152,9 +152,8 @@
 #sheet #mix #openVoice{min-width:24cqw;flex:none;background:#38476c;color:#fff7e4}
 #sheet #loudness{appearance:auto;flex:1;min-width:5cqw;padding:0;accent-color:#a55240;box-shadow:none;background:none}
 #volumeRead{min-width:8cqw;text-align:right;font-variant-numeric:tabular-nums}
-#sheet #tones{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1.45cqw}
+#sheet #tones{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1.45cqw}
 #sheet #tones button{min-height:max(54px,10.5cqw);font-size:3.2cqw;padding:.8cqw}
-#sheet #tones [data-id="109"]{grid-column:1/-1}
 #sheet #tones button[data-playing]{box-shadow:inset 0 0 0 .48cqw #eba161}
 #sheet #backVoice{color:#374766;background:transparent;padding:0;width:44px;height:44px}
 #sheet #backVoice svg{width:4cqw;height:4cqw;min-width:22px;min-height:22px}
@@ -342,13 +341,10 @@
  </section>
  <section id="sound" hidden>
   <div id="tones" class="row">
-   <button data-id="109">贴耳</button>
    <button data-id="104">灵动</button>
+   <button data-id="109">贴耳</button>
    <button data-id="105">清音</button>
    <button data-id="102">轻快</button>
-   <button data-id="106">暖阳</button>
-   <button data-id="107">薄荷</button>
-   <button data-id="108">夜话</button>
   </div>
   <small id="voiceNote" role="status"></small>
  </section>
@@ -603,7 +599,7 @@ function saveRetry(text="",seconds=0,review=false){
 }
 function clearWait(){
   if(waiting)portrait.dataset.mouth="0";
-  quickTicket=null;
+  retryTicket=null;
   clearTimeout(turnTimer);clearTimeout(progressTimer);
   delete stage.dataset.service;
   el("action").removeAttribute("aria-disabled");
@@ -698,20 +694,21 @@ function startWait(text){
     if(!waiting)return;
     hint(slowNotice);
     if(text&&!pressed(mute)&&!document.hidden&&!sheet.open&&!closet.open&&!words.value&&
-       !/读|念|安静|别说|别出声|别打扰/.test(text))bridge?.acknowledge?.(rid);
+       !/读|念|安静|别说(?!答案)|别出声|别打扰/.test(text))bridge?.acknowledge?.(rid);
   },5400);
   turnTimer=setTimeout(()=>{if(waiting)fail("没收到回话，原话给你留着呢。")},16700);
   direct("wait");
   if(text)direct("react",{question:text});
 }
-// A server-declined quick utterance may retry once, still bound to its screen.
-let quickTicket=null;
-const retryBlocked=()=>document.hidden||closet.open||touching.size||words.value||
-  (sheet.open&&el("more").hidden&&el("diagnostics").hidden&&el("logbook").hidden);
-function deferQuick(text){
+// Retry a short, explicitly declined turn once. A connection failure after sending
+// has an unknown outcome and must never start a second upload automatically.
+let retryTicket=null;
+const retryBlocked=()=>document.hidden||closet.open||sheet.open||touching.size||words.value||document.activeElement===words;
+function deferBusy(text){
   const seconds=Number(/^AMD_429:([1-6])$/.exec(text)?.[1]);
-  const ticket=quickTicket;
-  if(!seconds||!ticket||!waiting||ticket.id!==rid||!bridge?.retry||retryBlocked())return false;
+  const ticket=retryTicket;
+  if(!seconds||!ticket||!waiting||ticket.id!==rid||!bridge?.retry||retryBlocked()||
+     (!ticket.quick&&seconds>3)||Date.now()-ticket.at+seconds*1000>7000)return false;
   clearWait();
   const due=Date.now()+seconds*1000+80;
   const original=pendingText;
@@ -719,8 +716,7 @@ function deferQuick(text){
     if(!waiting||rid!==ticket.id)return;
     const rest=due-Date.now();
     if(current!==ticket.game||ticket.screen!==watching||retryBlocked()||
-       document.activeElement===words||endMode()!=="quick"||
-       rest < -1300){
+       (ticket.quick&&endMode()!=="quick")||rest < -1300){
       fail("这句还没发出，原话留着了。");return;
     }
     if(rest<=0){ask(original,true);return}
@@ -736,7 +732,8 @@ function ask(text,retry=false,reading=false,quick=false,quote=null){
   if(reading&&failedQuestion)saveRetry(failedQuestion,Math.max(0,(retryAt-Date.now())/1000),true);
   else saveRetry();
   startWait(text);saveEdit();
-  if(quick)quickTicket={id:rid,game:current,screen:watching};
+  if(!retry&&!reading&&!quote&&text.length<=48&&!needsReview(text))
+    retryTicket={id:rid,game:current,screen:watching,quick,at:Date.now()};
   if(quote&&quote.game===current&&text.startsWith(quote.prefix)&&quote.run===activeRun()){
     try{bridge.quoteLine?.(current,quote.run,quote.id,quote.prefix)}catch{} // Older builds can still send the text.
   }
@@ -918,7 +915,7 @@ window.whaleReceive=m=>{
     case "pageChanged":
       fail(m.text,false);break;
     case "error":
-      if(deferQuick(m.text))break;
+      if(deferBusy(m.text))break;
       if(speaking){finish();hint(m.text);break}
       fail(m.text);break;
   }

@@ -19,7 +19,54 @@ final class Observations {
         String response=new JSONObject().put("choices",new JSONArray().put(choice)).toString();
         return (PocketAgent.Turn)parse.invoke(null,response,auto,true,auto?"":"看见什么了？");
     }
+    private static void interruptions()throws Exception{
+        Method open=PocketAgent.class.getDeclaredMethod("openSession",String.class);
+        open.setAccessible(true);
+        for(String path:List.of("missed","cancel","superseded")){
+            SessionMemory app=new SessionMemory();
+            PlaySessions sessions=new PlaySessions(app);
+            PocketAgent agent=new PocketAgent(app);
+            String game="晨雾码头"+path;
+            open.invoke(agent,game);
+            String run=sessions.selected(game);
+            PocketAgent.Turn first=new PocketAgent.Turn("吐槽|没播出的玩笑。","船开了。","船长");
+            PocketAgent.Turn next=new PocketAgent.Turn("倾听|这一班赶上了。","船开了。","水手");
+            agent.observe(game,first,true);
+            if(path.equals("missed"))agent.missedRemark(game,first);
+            if(path.equals("cancel"))agent.cancel();
+            agent.observe(game,next,true);
+            agent.missedRemark(game,first);
+            agent.missedRemark("其他游戏",next);
+            agent.remember(game,null,next.spoken,next.seen);
+            agent.missedRemark(game,next);
+            agent.cancel();
+            // Same speaker and normalized page, rejected placeholder and silent page.
+            for(String seen:List.of("船开了。  ","无","安静","  ","")){
+                PocketAgent.Turn repeat=new PocketAgent.Turn("吐槽|再念一遍。",seen,"水手");
+                agent.observe(game,repeat,true);
+                agent.missedRemark(game,repeat);
+            }
+            PocketAgent.Turn quiet=new PocketAgent.Turn("安静","靠岸了。","船长");
+            agent.observe(game,quiet,true);
+            agent.missedRemark(game,quiet);
+            PocketAgent.Turn last=new PocketAgent.Turn("开心|到了！","前往集市。","水手");
+            agent.observe(game,last,true);
+            agent.session(game,"new","");
+            open.invoke(agent,game);
+            agent.missedRemark(game,last);
+            Backlog.barrier();
+            List<Backlog.Entry> rows=sessions.backlog.recent(game,run,12);
+            assert rows.size()==4:path+" "+rows.size();
+            assert rows.get(0).seen.equals("船长：船开了。")&&rows.get(0).answer.isEmpty();
+            assert rows.get(1).seen.equals("水手：船开了。")&&rows.get(1).answer.equals("这一班赶上了。");
+            assert rows.get(2).seen.equals("船长：靠岸了。")&&rows.get(2).answer.isEmpty();
+            assert rows.get(3).seen.equals("水手：前往集市。")&&rows.get(3).answer.isEmpty();
+            assert sessions.backlog.recent(game,sessions.selected(game),12).isEmpty();
+        }
+        System.out.println("PASS interrupted_ambient_delivery cases=3");
+    }
     static void check()throws Exception{
+        interruptions();
         for(String query:List.of("你看我开了个啥？","现在在玩什么游戏","刚打开了哪款游戏？")){
             PocketAgent.Turn unknown=new PocketAgent.Turn("开心|回桌面了。","数字2");
             assert PocketAgent.identify("云梯车站",query,unknown).spoken.contains("记的是《云梯车站》");
@@ -40,6 +87,14 @@ final class Observations {
         for(String query:List.of("一路向左吗？","这条路线怎么走？","这一句发生什么了？"))
             assert !DialogueContext.recap(query);
         System.out.println("PASS narrative_recap cases=6");
+        for(String leak:List.of("[2026-02-03 01:35] 打开背包","朋友现在说：这是什么","小鲸上次插话：没见过。")){
+            PocketAgent.Turn clean=read(leak,"倾听","看不清",false);
+            assert clean.seen.isEmpty()&&clean.spoken.equals("倾听|看不清");
+        }
+        for(String text:List.of("18:30 开门","时间 2026年2月3日","听众：这是什么？"))
+            assert read(text,"倾听","看到了",false).seen.equals(text);
+        System.out.println("PASS timestamp_or_chat_leak cases=3");
+        System.out.println("PASS legitimate_scene_time cases=3");
         for(String result:List.of("你刚输给了小茂。","已经赢了。","打败了首领。")){
             PocketAgent.Turn response=new PocketAgent.Turn("开心|"+result,"对话框：开始吧！");
             assert PocketAgent.verifyRecap(response,"劲敌的名字？").spoken.contains("只看到「开始吧！」");
