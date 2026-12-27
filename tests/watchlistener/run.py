@@ -3,6 +3,11 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import os
 import subprocess
+import argparse
+
+cli = argparse.ArgumentParser(description=__doc__)
+cli.add_argument("--depth", action="store_true", help="also exercise a 12,299-entry viewing archive")
+args = cli.parse_args()
 
 here = Path(__file__).resolve().parent
 root = here.parents[1]
@@ -47,4 +52,9 @@ final class WatchListener {
                     *here.glob("*Check.java")], check=True, cwd=temp)
     for test in ("WatchSnapshotCheck", "WatchPartyCheck", "WatchFramesCheck"):
         subprocess.run([tool("java"), *flags, "-ea", "-cp", cp, "cn.xiaojing.duo." + test],
+                       check=True, cwd=temp)
+    if args.depth:
+        subprocess.run([tool("javac"), "-encoding", "UTF-8", "-cp", cp, "-d", path,
+                        root / "experiments/watch/Depth.java"], check=True, cwd=temp)
+        subprocess.run([tool("java"), *flags, "-ea", "-cp", cp, "cn.xiaojing.duo.Depth"],
                        check=True, cwd=temp)

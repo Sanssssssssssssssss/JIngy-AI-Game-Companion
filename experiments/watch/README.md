@@ -36,3 +36,7 @@ javac -encoding UTF-8 -cp $env:JSON_JAR -d build/watch-clock android/src/WatchCl
 java -cp "build/watch-clock;$env:JSON_JAR" cn.xiaojing.duo.Sample --live build/watch-samples "sample:${env:BILI_ID}/1"
 java -cp build/watch-clock cn.xiaojing.duo.Compare build/watch-samples
 ```
+
+## 长记录回放
+
+在仓库根目录按[陪看测试](../../tests/watchlistener/README.md)设置 JDK、Android SDK 和 JSON_JAR，运行 `python tests/watchlistener/run.py --depth`。它用正式存档写入 12,299 条合成记录，检查本集早期约定、上集梗、改口、回拉、追加、清档和存档隔离。输出含首次和重复检索耗时。首次深查有约两秒预算，过慢时先用本片信息，之后再追问才继续建索引。这里不调用模型。
