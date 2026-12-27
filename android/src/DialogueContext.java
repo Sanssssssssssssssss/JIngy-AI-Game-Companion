@@ -43,11 +43,25 @@ final class DialogueContext {
     // Require a narrative cue and a question. Live HUD, plans and personal
     // conversations keep their own source, even if phrased in the past tense.
     private static final Pattern NARRATIVE=Pattern.compile(
-        "后来|以前|开场|出场|那会儿|当时|的时候|旁白|剧情|前情|讲过|教过|提过|提起过|谈过|提醒过|说过|解释过|复述过|听来|刚才|刚刚|打完|过后|之后|起初|上一章|还记得|最早|第一(?:关|幕|仗|次)|那(?:位|群|段|句|场|趟|两|几)|哪两|分别|先.{1,12}又|说的|说了");
+        "后来|以前|开场|出场|那会儿|当时|的时候|旁白|剧情|前情|讲过|教过|提过|提起过|谈过|提醒过|说过|解释过|复述过|听来|刚才|刚刚|打完|答的|归功|称呼|提到的|管.{1,12}叫|过后|之后|以后|说法|起初|上一章|还记得|最早|第一(?:关|幕|仗|次)|那(?:位|群|段|句|场|趟|两|几)|哪两|分别|先.{1,12}又|说的|说了");
+    // A player can ask about a page without using a time word. Keep screen
+    // capture enabled, but prefer observations over our own previous guesses.
+    private static final Pattern RECENT_EVENT=Pattern.compile(
+        "刚(?:刚|才|一|被|说|拿|到|看|翻|遇|上|从|听|带|跟|打)|刚.{1,6}(?:完|了|的|时)|"
+        +"(?:那|这)(?:人|位|队|群|几个|家伙|艘|一仗|两边)|当回合|紧接着|上一段|接下来他说|管.{1,12}叫什么|归功于|打完");
+    // A milestone can be happening right now ("第一次升级！"). Only
+    // use the old exchange if the player actually asks to revisit it.
+    private static boolean milestone(String q){
+        return q.contains("第一次")&&!QUESTION.matcher(q).find()&&!RECALL.matcher(q.replace("第一次","")).find();
+    }
+    private static final Pattern SOCIAL=Pattern.compile(
+        "鼓掌|鼓个掌|好紧张|陪我|陪你|想聊|聊会|聊一|喜欢吗|喜不喜欢|你喜欢|你爱不爱|你怎么看|你想不想|你觉得|夸夸|安慰我|鼓励我|好笑吗");
+    private static final Pattern DISTANT=Pattern.compile(
+        "开头|开场|第一(?!次)|开局|当初|最早|最初|从前|以前|之前|当时|后来|之后|以后|那时|上次|前面|上回|一开始|上一章|还记得|先前|早先|那会儿");
     private static final Pattern QUESTION=Pattern.compile(
         "什么|哪|谁|怎么|为何|为什么|为啥|多少|干吗|几[位种项个天]|啥|叫|是不是|对吗|对吧|记得|吗|[？?]");
     private static final Pattern PERSONAL=Pattern.compile(
-        "我们|咱之前|咱刚|咱当时|咱们之前|聊过|聊天|聊到|我用|我靠|我拿|我打|我选|我说|我猜|我刚|我的|我俩|我和|我给|我开|你给|你说|你猜|你刚|你我|咱俩|队名|赌|外号|绰号|暗号|梗|约定|说好|承诺|彩头|打法|操作|要不要|应该|建议|攻略|下一步|提示|按键|装备|设置|存档|帮我|打算|计划|目标是要|预测|假如|如果|能不能|想不想|觉得");
+        "我刚|我把|我们|咱之前|咱刚|咱当时|咱们之前|聊过|聊天|聊到|我用|我靠|我拿|我打|我选|我说|我猜|我的|我俩|我和|我给|我开|你给|你说|你猜|你刚|你我|咱俩|队名|赌|外号|绰号|暗号|梗|约定|说好|承诺|彩头|打法|操作|要不要|应该|建议|攻略|下一步|提示|按键|装备|设置|存档|帮我|打算|计划|目标是要|预测|假如|如果|能不能|想不想|觉得");
     private static final Pattern PAST_SCORE=Pattern.compile(
         "(?:几分|多少分|总分|得了?分|分数|成绩|第几名|多少点|多少米|跑了多远|纪录|记录是)");
     private static final Pattern SCORE_ROW=Pattern.compile(
@@ -58,9 +72,11 @@ final class DialogueContext {
     }
     // A question about an earlier plot point should not turn our speculation into canon.
     static boolean pastEvent(String query){
-        if(query==null||quoted(query)||recap(query)||callback(query)||LIVE.matcher(query).find())return false;
+        if(query==null||quoted(query)||recap(query)||named(query)||callback(query)||LIVE.matcher(query).find()
+                ||SOCIAL.matcher(query).find())return false;
         return explicitEvent(query)||QUESTION.matcher(query).find()&&
-                (sharedScene(query)||NARRATIVE.matcher(query).find()&&!PERSONAL.matcher(query).find());
+                (sharedScene(query)||!PERSONAL.matcher(query).find()&&
+                (NARRATIVE.matcher(query).find()||RECENT_EVENT.matcher(query).find()));
     }
     private static boolean sharedScene(String q){
         return q.matches(".*(?:咱们那|我说.{0,10}那|我开玩笑|我们说的|我们叫的).*(?:哪|谁|怎么|能|什么|分别).*")
@@ -75,13 +91,20 @@ final class DialogueContext {
     }
 
     static boolean lookup(String query){
-        return query!=null&&(quoted(query)||recap(query)||!named(query)&&(callback(query)||RECALL.matcher(query).find()||pastEvent(query)));
+        return query!=null&&(quoted(query)||recap(query)||!named(query)&&!milestone(query)&&(callback(query)||RECALL.matcher(query).find()||pastEvent(query)));
+    }
+    // A friend asking about their own words is the source of truth. Don't
+    // let one of our jokes, or a line from the game, stand in for their words.
+    static boolean playerRecall(String q){
+        return q!=null&&!quoted(q)&&!named(q)&&!callback(q)&&!recap(q)&&!LIVE.matcher(q).find()
+                &&!SOCIAL.matcher(q).find()&&RECALL.matcher(q).find()&&QUESTION.matcher(q).find()
+                &&q.matches(".*(?:我说我|我说过我|我提过我|我小时候|我押|我.{0,8}打赌|我当时猜|我之前猜|我那时猜).*");
     }
     static boolean archiveOnly(String query){
         if(query==null)return false;
         Matcher quote=QUOTE.matcher(query);
         if(quote.find())return !LIVE.matcher(query.substring(quote.end())).find();
-        return !named(query)&&!LIVE.matcher(query).find()&&(recap(query)||callback(query)||explicitEvent(query)||
+        return !named(query)&&!milestone(query)&&!LIVE.matcher(query).find()&&!SOCIAL.matcher(query).find()&&(recap(query)||callback(query)||explicitEvent(query)||
                 RECALL.matcher(query).find()&&query.matches("(?s).*(?:我们|咱|我说|你说|你当|开局|一开始|最早|第一|起初|之前|当时|以前|对白|剧情|说过|聊过|提过|哪句|外号|暗号|口号|约定|答应|回忆|记得).*"));
     }
 
@@ -180,8 +203,9 @@ final class DialogueContext {
                                   List<Round> live,boolean screen,boolean focused,boolean ambient,StringBuilder claims,long anchor,
                                   java.util.function.BooleanSupplier stopped){
         boolean plot=!ambient&&pastEvent(query);
+        boolean player=!ambient&&!screen&&playerRecall(query);
         // A missing journal must not turn the last few guesses into plot evidence.
-        if(ambient||plot||seenOnly(query)||anchor>0&&quoted(query))live.clear();
+        if(ambient||plot||player||seenOnly(query)||anchor>0&&quoted(query))live.clear();
         if(store==null||id.isEmpty())return EMPTY;
         if(ambient||!lookup(query)){
             List<Backlog.Entry> rows=store.fetch(title,id,0,ambient?12:96,stopped);
@@ -191,7 +215,30 @@ final class DialogueContext {
         }
         boolean all=recap(query);
         boolean pinned=anchor>0&&!all&&quoted(query);
-        List<Backlog.Entry> rows=store.fetch(title,id,pinned?anchor+2:0,pinned?3:Backlog.CAPACITY,stopped);
+        boolean recentPlot=plot&&RECENT_EVENT.matcher(query).find()&&!resultRecall(query)
+                &&!DISTANT.matcher(query).find();
+        List<Backlog.Entry> rows=store.fetch(title,id,pinned?anchor+2:0,pinned?3:recentPlot?96:Backlog.CAPACITY,stopped);
+        if(player){
+            TreeSet<Integer> picked=new TreeSet<>();
+            find(rows,query,picked,stopped);
+            for(int i=rows.size()-1,n=0;i>=0&&n<10;i--){
+                if((i&63)==0&&stopped.getAsBoolean())return EMPTY;
+                if(!rows.get(i).question.isEmpty()){picked.add(i);n++;}
+            }
+            int remaining=LOOKUP-cost(HEADER);
+            Deque<String> words=new ArrayDeque<>();
+            for(int i:picked.descendingSet()){
+                String q=rows.get(i).question;
+                if(q.isEmpty()||quoted(q))continue;
+                String row="朋友「"+q+"」\n";
+                int cost=cost(row);
+                if(cost>remaining)continue;
+                testimony(claims,q);
+                words.addFirst(row);
+                remaining-=cost;
+            }
+            return words.isEmpty()?EMPTY:new DialogueContext(HEADER+String.join("",words),words.size());
+        }
         if(pinned){
             boolean found=false;
             for(Backlog.Entry r:rows)if(r.id==anchor)found=true;
@@ -218,12 +265,17 @@ final class DialogueContext {
             }
             boolean score=!selected.isEmpty();
             if(!score)find(observations,query,selected,stopped);
+            if(recentPlot){
+                // A page can be recent in the conversation but separated by
+                // many observed pages. Keep direct hits as well as the tail.
+                for(int i=Math.max(0,observations.size()-10);i<observations.size();i++)selected.add(i);
+            }
             if(stopped.getAsBoolean())return EMPTY;
             // In multilingual games a Chinese paraphrase may share no character
             // with the relevant dialogue. A keyword-only hit can even be a menu.
             // Include a short continuous transcript when it fits. Otherwise use
             // local matches and additional pages spread across the timeline.
-            if(!score&&!query.matches(".*(?:刚才|刚刚).*")){
+            if(!score&&!recentPlot){
                 int size=0,n=observations.size();
                 for(Backlog.Entry e:observations){
                     size+=cost(e.seen)+7;
@@ -231,18 +283,6 @@ final class DialogueContext {
                 }
                 if(size<=3600){for(int i=0;i<n;i++)selected.add(i);}
                 else if(selected.size()<12)for(int i=0;i<24;i++)selected.add(i*(n-1)/23);
-            }
-            if(query.matches(".*(?:刚才|刚刚).*")){
-                // No words in common (often a paraphrase). Keep a little more of the
-                // exchange so the speaker's introduction doesn't get cut off.
-                int recent=selected.isEmpty()?6:3;
-                for(int i=Math.max(0,observations.size()-recent);i<observations.size();i++)selected.add(i);
-            }
-            // Older paraphrases may share no pair of characters with the original
-            // (e.g. a translated question about a line in a different language).
-            if(selected.isEmpty()){
-                int n=observations.size();
-                for(int i=0;i<Math.min(n,24);i++)selected.add(n<=24?i:i*(n-1)/23);
             }
             StringBuilder snippets=new StringBuilder(HEADER);
             int budget=LOOKUP-cost(HEADER),kept=0;
@@ -257,7 +297,10 @@ final class DialogueContext {
                 }
                 for(String alias:aliases){snippets.append(alias);budget-=cost(alias);kept++;}
             }
+            int boundary=observations.size()-8;
+            boolean split=selected.size()>16&&selected.last()>=boundary;
             for(int i:selected){
+                if(split&&i>=boundary){snippets.append("最近几页：\n");budget-=8;split=false;}
                 String row="上屏「"+observations.get(i).seen+"」\n";
                 if(cost(row)>budget)continue;
                 snippets.append(row);budget-=cost(row);kept++;
@@ -411,7 +454,7 @@ final class DialogueContext {
             out.add(best.latest);
             // The scene may be in a different language from the player's joke.
             // Include the short exchange around its origin for an opening callback.
-            if(first||query.matches(".*(?:顺便|复习|一起|还有|当时).*"))for(int i=best.first+1,pages=0;i<rows.size()&&pages<6;i++){
+            if(first||query.matches(".*(?:顺便|复习|一起|还有|当时).*"))for(int i=best.first+1,pages=0;i<rows.size()&&pages<12;i++){
                 Backlog.Entry row=rows.get(i);
                 if(!row.seen.isEmpty()&&!named(row.question)){out.add(i);pages++;}
             }
@@ -433,7 +476,7 @@ final class DialogueContext {
         boolean quote=m.find();
         String speaker=quote?m.group(1):"";
         String needle=words(quote?m.group(2):RECALL.matcher(query).replaceAll(""));
-        boolean first=query.matches("(?s).*(?:开局|一开始|最早|第一|起初|最初|最开始|开头).*");
+        boolean first=query.matches("(?s).*(?:开场|开局|一开始|最早|第一|起初|最初|最开始|开头).*");
         int size=rows.size();
         boolean joke=!quote&&callback(query),plot=!quote&&pastEvent(query);
         if(!quote&&!joke&&first)for(int i=0;i<Math.min(size,plot?8:2);i++)out.add(i);

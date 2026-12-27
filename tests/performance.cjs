@@ -13,6 +13,20 @@ const fixtures=[]
 function group(kind,rows){
   rows.forEach((row,i)=>fixtures.push({id:kind+'-'+(i+1),kind,...row}))
 }
+group('reaction',[
+  {mood:'开心',line:'第一次升级，咱这就给你鼓个掌！',want:'fan',avoid:'shower'},
+  {mood:'开心',line:'我为你喝彩！',want:'fan',avoid:'shower'},
+  {mood:'开心',line:'我给你打气！',want:'fan',avoid:'shower'},
+  {mood:'开心',line:'这下没法给你鼓掌了。',avoid:'fan'},
+  {mood:'开心',line:'要是赢了我给你鼓掌！',avoid:'fan'},
+  {mood:'开心',line:'他说「我为你喝彩」。',avoid:'fan'},
+  {mood:'关心',line:'小猫也没等到主人，太惨了。',want:'shade',avoid:'nest'},
+  {mood:'关心',line:'晚了一步，心疼。',want:'shade',avoid:'nest'},
+  {mood:'关心',line:'那孩子好可怜。',want:'shade',avoid:'nest'},
+  {mood:'关心',line:'别心疼，我扛得住。',avoid:'shade'},
+  {mood:'关心',line:'我不心疼。',avoid:'shade'},
+  {mood:'关心',line:'你心疼啦？',avoid:'shade'}
+])
 group('wait',[
   {question:'猜猜下一个是什么？',want:'think swimmer',ms:4800},
   {question:'今天手好酸，我好累。',want:'hug 关心',ms:3050},
@@ -247,7 +261,7 @@ async function drive(c){
       packet('pcm',{track})
       const frameStart=performance.now()
       voice=now()
-      const duration=kind==='replay'||kind==='rest'||kind==='timing'?track.length*80:c.ms||1250
+      const duration=['replay','rest','timing','reaction'].includes(kind)?track.length*80:c.ms||1250
       let prev=-1
       while(performance.now()-frameStart<duration){
         const i=Math.floor((performance.now()-frameStart)/80)

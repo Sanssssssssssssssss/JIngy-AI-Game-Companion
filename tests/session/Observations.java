@@ -65,7 +65,22 @@ final class Observations {
         }
         System.out.println("PASS interrupted_ambient_delivery cases=3");
     }
+    private static void glossary()throws Exception{
+        for(String line:List.of("上一关只有骑兵（Heavy Riders）能过河。","（握拳）就能过河。","骑兵（Heavy Riders)能过河。")){
+            JSONObject reply=new JSONObject().put("mood","讲解").put("line",line);
+            JSONObject choice=new JSONObject().put("message",new JSONObject().put("content",reply.toString())).put("finish_reason","stop");
+            String response=new JSONObject().put("choices",new JSONArray().put(choice)).toString();
+            boolean valid=line.startsWith("上一关");
+            try{
+                PocketAgent.Turn t=(PocketAgent.Turn)parse.invoke(null,response,false,false,"最早说过谁能过河？");
+                assert valid&&t.spoken.contains("骑兵 Heavy Riders 能过河"):t.spoken;
+            }catch(InvocationTargetException ex){
+                assert !valid&&ex.getCause().getClass().getSimpleName().equals("Notice"):ex;
+            }
+        }
+    }
     static void check()throws Exception{
+        glossary();
         interruptions();
         for(String query:List.of("你看我开了个啥？","现在在玩什么游戏","刚打开了哪款游戏？")){
             PocketAgent.Turn unknown=new PocketAgent.Turn("开心|回桌面了。","数字2");

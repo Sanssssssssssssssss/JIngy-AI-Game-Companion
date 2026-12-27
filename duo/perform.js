@@ -628,7 +628,11 @@ window.stageAct=(()=>{
       const comfort=personal&&/我陪你|我在这儿|抱一抱|陪你缓|我也得泄气|委屈你了|辛苦你了|(?:^|[，,。])陪着[呢啊。！]*$/.exec(tail);
       if(comfort)return cue("nest",comfort);
       const rest=/歇|今天到这|收工|热的|困|下次|休息|喝口/.exec(tail);
-      return rest?cue("tea",rest):null;
+      if(rest)return cue("tea",rest);
+      // A sad turn in the story calls for sympathy, even if the player
+      // herself is fine. Keep the comfort gesture for a personal exchange.
+      const sad=/心疼|太惨了|太难受了|好可怜|真替.{1,6}难过/.exec(tail);
+      return sad&&personal&&!/不|别|哪有|才没|「|“/.test(tail)?cue("shade",sad):null;
     }
     if(tool==="web_guide")return null;
     if(!tool){
@@ -705,6 +709,8 @@ window.stageAct=(()=>{
     if(win)return {id:"shower",at:win.index};
     // Cheer her partner on before the result. Never throw victory confetti.
     const cheer=mood==="开心"&&/(?:^|[，。！,!])(?:加油|冲呀|冲啊|稳住|漂亮啊)/.exec(tail);
+    const applause=mood==="开心"&&personal&&/(?:给你|为你)(?:鼓(?:个|一下)?掌|喝彩|打气)/.exec(tail);
+    if(applause&&!outcome(line)&&!/[不没未别「“]|取消/.test(line))return cue("fan",applause);
     if(cheer&&!outcome(line)&&!/[?？]|如果|假如|别喊|别冲|不想/.test(line))return cue("fan",cheer);
     if(mood==="思考"&&/[?？]/.test(tail))return cue("question");
     if(mood==="讲解"&&/想通|原来|发现|明白|懂了/.test(tail))return cue("eureka",/想通|原来|发现|明白|懂了/.exec(tail));

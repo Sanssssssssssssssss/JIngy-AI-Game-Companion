@@ -18,6 +18,15 @@ final class ReplyTransport {
     Probe probe;
     Runnable afterUpload;
     String pendingName="";
+    static final int FRAME_LIMIT_MS=24000;
+    private volatile long frameVersion=-1;
+    void singleFrame(long version){frameVersion=version;}
+    static boolean inFrameGrace(long elapsed,long deadline){
+        return elapsed>=deadline&&elapsed<=FRAME_LIMIT_MS;
+    }
+    boolean acceptsFrame(long revision){
+        return frameVersion>=0&&revision==frameVersion&&!cancelled&&sent>=0&&(status==0||status==200);
+    }
     final long start=System.nanoTime();
     private final boolean aside;
     private volatile HttpURLConnection connection;
@@ -105,7 +114,8 @@ final class ReplyTransport {
             c.setInstanceFollowRedirects(false);
             c.setUseCaches(false);
             c.setConnectTimeout(attempt==0?3500:2000);
-            c.setReadTimeout(aside?8800:recap&&bytes.length>=256*1024?32000:14500);
+            c.setReadTimeout(frameVersion>=0?Math.max(1,FRAME_LIMIT_MS-elapsed()):
+                aside?8800:recap&&bytes.length>=256*1024?32000:14500);
             c.setRequestMethod("POST");
             c.setRequestProperty("Content-Type","application/json; charset=utf-8");
             c.setRequestProperty("Authorization","Bearer "+key);

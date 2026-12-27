@@ -10,7 +10,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[2]/"scripts"))
 from journey import analyze, mobile, desktop, campaigns
 
 
-def export(entries,usage=None):
+def export(entries,usage=None,answers=None):
     stream=BytesIO()
     with ZipFile(stream,"w") as outer:
         for i,(state,route,game,shown,audio,frames) in enumerate(entries):
@@ -23,8 +23,13 @@ def export(entries,usage=None):
                           gaps=-1,remembered=False,omitted="")
                 if usage is not None:
                     meta["usage"]=usage[i]
+                turn={"game":game}
+                if answers:
+                    meta["hasAnswer"]=True
+                    turn["answer"]="原话"
+                    child.writestr("answer.json",json.dumps({"content":answers[i],"finish_reason":"stop"}))
                 child.writestr("meta.json",json.dumps(meta))
-                child.writestr("turn.json",json.dumps({"game":game}))
+                child.writestr("turn.json",json.dumps(turn))
                 if frames:
                     content=[{"type":"image_url","image_url":{"url":t}} for t in frames]
                     child.writestr("request.json",json.dumps({"messages":[{"content":content}]}))
@@ -66,6 +71,46 @@ with TemporaryDirectory() as folder:
     assert [r["tokens"] for r in rows]==[9,13,None]
     assert "EXTRA_MARKER" not in json.dumps(rows)
 print("PASS optional usage, invalid counts, real zeros and legacy desktop totals")
+
+with TemporaryDirectory() as folder:
+    root=Path(folder)
+    plan=[]
+    for i,day in enumerate(["2023-11-15","2026-12-26","2026-12-27","2026-02-31",None]):
+        entry=dict(id=str(i),index=i,question="私密问题",game="私密游戏",png="私密路径.png")
+        plan.append(json.dumps(entry))
+        path=root/"events"/str(i)
+        path.mkdir(parents=True)
+        text='旧笔记「[2010-03-01 21:00] 私密约定」\n朋友现在说："[2026-12-27 00:01] 私密问题"'
+        content=[dict(type="text",text=text)]
+        if i!=1:
+            content.append(dict(type="image_url",image_url={"url":"私密图片"}))
+        request=dict(messages=[dict(role="user",content="[2019-01-17 09:03] 私密经历"),
+                               dict(role="user",content=f"[{day} 23:59] 私密历史"),dict(role="user",content=content)])
+        message=dict(content=json.dumps(dict(line="私密回答")))
+        response=dict(ms=10,choices=[dict(message=message,finish_reason="length" if i==3 else "stop")])
+        event=dict(entry,ms=10,auto=i>=2,state="timeout" if i in (2,4) else "delivered",line="改写" if i==1 else "私密回答")
+        for name,data in [("event",event),("response",response),("request",request),("before",{}),("after",{})]:
+            if name=="request" and day is None:
+                continue
+            (path/(name+".json")).write_text(json.dumps(data),"utf8")
+    (root/"plan.jsonl").write_text("\n".join(plan),"utf8")
+    report=analyze(list(desktop(root)))
+    assert "私密" not in json.dumps(report,ensure_ascii=False)
+    manual,auto=(report["traceAudit"][k] for k in ("manual","auto"))
+    assert manual==dict(n=2,frameReferences=2,frameWithoutImage=1,
+                        requestImage=dict(attached=1,textOnly=1,unknown=0),
+                        rawLine=dict(same=1,changed=1,incomparable=0),chatDateGap=dict(checked=2,overOneDay=1))
+    assert auto["requestImage"]==dict(attached=2,textOnly=0,unknown=1) and auto["rawLine"]["incomparable"]==3
+    assert not auto["frameWithoutImage"] and report["requests"]==4
+    assert auto["chatDateGap"]==dict(checked=1,overOneDay=0)
+
+image=("已播完","看屏","A",800,900,"ab")
+audit=export([image,image,turn,("未发送","看屏","A",-1,-1,"c")],
+             answers=[json.dumps({"line":"原话"}),json.dumps({"line":"EXTRA_MARKER"}),"bad","{}"])["traceAudit"]["manual"]
+assert audit["requestImage"]==dict(attached=2,textOnly=0,unknown=2)
+assert audit["frameReferences"]==3 and not audit["frameWithoutImage"]
+assert audit["rawLine"]==dict(same=1,changed=1,incomparable=2)
+print("PASS manual and ambient image attachment, raw reply, clock span and summary privacy")
 
 
 for state in ["已找到","未找到","已取消"]:

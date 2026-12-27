@@ -111,7 +111,7 @@ public final class Companion {
     @JavascriptInterface public void ambient(boolean enabled){
         autoAllowed=enabled;
         if(!enabled)main.post(()->{
-            if(answering&&!manual)abort();
+            if((answering||late!=null)&&!manual)abort();
         });
     }
     private boolean watching,sampling,answering,awaitingFrame,autoEnd;
@@ -156,6 +156,7 @@ public final class Companion {
     private int[] retryKey;
     private long retryVersion,retryAt;
     private void clearFrames(){
+        if(late!=null)abort();
         pages=PageHistory.EMPTY;cadence=new PageCadence();spoken=null;retryKey=null;replay=null;
     }
     private static final long AUTO_GAP=ReplyTransport.AUTO_GAP;
@@ -183,19 +184,57 @@ public final class Companion {
     // Only an explicit full recap can take the longer path. The player can
     // still interrupt it with another turn, including during an archive read.
     private int deadline;
-    private final Runnable watchdog=()->{
+    // One already submitted frame may finish in the background. It keeps its
+    // original turn ID until cancelled. No late reply can reach result().
+    private TurnLog.Row late;
+    private void endLate(String reason){
+        if(late==null)return;
+        main.removeCallbacks(expireLate);
+        late.screenMemory(reason);
+        late.finish("超时");
+        late=null;
+    }
+    private final Runnable expireLate=()->{
+        if(late!=null){endLate("late_expired");abort();}
+    };
+    private boolean sameFrameSource(){
+        return trace!=null&&host.active()&&watching&&(manual||autoAllowed)
+            &&trace.acceptsFrame(Recorder.revision(host));
+    }
+    private boolean finishLate(TurnLog.Row event,String title,PocketAgent.Turn value){
+        if(late==null)return false;
+        if(late!=event)return true;
+        boolean kept=value!=null&&game.equals(title)&&sameFrameSource()&&trace.status==200
+            &&ReplyTransport.inFrameGrace(trace.elapsed(),deadline)&&mind.archiveLate(title,value);
+        if(kept)event.seen(value.excerpt());
+        endLate(kept?"late_observation":"late_discarded");
+        trace=null;
+        return true;
+    }
+    private final Runnable watchdog=this::onTimeout;
+    private void onTimeout(){
         if(!answering)return;
         boolean notify=manual;
         metric(notify?"timeout":"aside_timeout",deadline,frameTurn,false);
-        if(trace!=null)finish(trace.phase+"超时");
+        String timeout=trace==null?"超时":trace.phase+"超时";
         if(notify&&trace!=null){
             failedName(trace);
-            timing(trace,trace.phase+"超时");
+            timing(trace,timeout);
             if(!frameTurn)textFailed(trace);
         }
-        abort();
+        if(frameTurn&&row!=null&&sameFrameSource()&&trace.elapsed()<ReplyTransport.FRAME_LIMIT_MS){
+            late=row;row=null;
+            late.mark("超时");
+            answering=false;awaitingFrame=false;
+            next=SystemClock.elapsedRealtime()+14000;
+            endAck();session.finish(null);
+            main.postDelayed(expireLate,ReplyTransport.FRAME_LIMIT_MS-trace.elapsed());
+        }else{
+            if(trace!=null)finish(timeout);
+            abort();
+        }
         if(notify)send("error","没等到回复，原话留着了。");
-    };
+    }
 
     Companion(MainActivity activity){
         host=activity;
@@ -218,7 +257,8 @@ public final class Companion {
             case "recognizing":row.mark("识别中");break;
             case "pageChanged":finish("已翻页");break;
         }
-        host.js("window.whaleReceive?.({rid:"+client+",type:"+JSONObject.quote(type)+",text:"+JSONObject.quote(text)+"})");
+        String collecting=late!=null&&"error".equals(type)?",collecting:true":"";
+        host.js("window.whaleReceive?.({rid:"+client+",type:"+JSONObject.quote(type)+collecting+",text:"+JSONObject.quote(text)+"})");
     }
     void post(int id,Runnable action){
         main.post(()->{if(current(id)&&host.active())action.run();});
@@ -284,6 +324,7 @@ public final class Companion {
         trace=null;
     }
     private void abort(){
+        endLate("late_cancelled");
         acknowledgement=0;
         releaseRow("已打断");
         main.removeCallbacks(watchdog);
@@ -486,6 +527,7 @@ public final class Companion {
     }
 
     private void run(String query,GameProjection.Frame seen,boolean aside,boolean mini,boolean retry){
+        if(late!=null)abort();
         int id=turn;
         String title=game;
         boolean needsFrame=watching && (aside || retry&&retryVersion!=0 || !PocketAgent.chatOnly(query));
@@ -516,6 +558,8 @@ public final class Companion {
         // A slow observation can still belong in memory. Speech has a shorter window.
         deadline=aside?OBSERVE_LIMIT:net.recap?36000:16000;
         main.postDelayed(watchdog,deadline);
+        // The WebView only backs up this watchdog if the bridge goes silent.
+        if(!aside)send("waitLimit",Integer.toString(deadline));
         long start=SystemClock.elapsedRealtime();
         work.execute(()->{
             try{
@@ -620,6 +664,7 @@ public final class Companion {
                     }
                 }
                 final boolean paired=context!=null;
+                if(source!=null&&!paired&&!rewind&&review==null&&!net.recap)net.singleFrame(version);
                 if(paired||review!=null||caption!=null)event.source(paired?"前后两图":review!=null?"上页引文":"本页引文");
                 event.mark("组织上下文");
                 // Start the grace period at upload. Slow setup can cross the original 7.5 s mark.
@@ -635,6 +680,7 @@ public final class Companion {
                 if(!current(id))return;
                 if(needsFrame && !GameReader.stillVisible(version)){
                     post(id,()->{
+                        if(finishLate(event,title,null))return;
                         answering=false;finish("上屏切走");clearFrames();
                         if(!aside)send("error","上屏切走了，回到游戏再问吧。");
                     });
@@ -652,6 +698,7 @@ public final class Companion {
                 final PocketAgent.Turn turnResult=value;
                 final String line=turnResult.spoken;
                 post(id,()->{
+                    if(finishLate(event,title,turnResult))return;
                     answering=false;
                     String mode=aside?"auto":paired?"ask_pair":net.mini?"ask_alt":"ask";
                     if(aside&&value==PocketAgent.SKIP){
@@ -724,6 +771,7 @@ public final class Companion {
                 });
             }catch(Exception e){
                 post(id,()->{
+                    if(finishLate(event,title,null))return;
                     answering=false;
                     failure(net);
                     metric(aside?"aside_error":"ask_error",SystemClock.elapsedRealtime()-start,needsFrame,false);
@@ -810,6 +858,7 @@ public final class Companion {
     }
     private void sampleWindow(){
         long revision=watching?Recorder.revision(host):-1;
+        if(late!=null&&!sameFrameSource())abort();
         if(revision<0){if(watching)clearFrames();return;}
         pages=pages.expire(revision,SystemClock.elapsedRealtime());
         boolean duo=GameReader.active();

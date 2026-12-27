@@ -40,11 +40,14 @@ public final class SessionMemory extends Context {
         return agent;
     }
     private String packet(String game,String query,boolean ambient)throws Exception{
+        return packet(game,query,ambient,null);
+    }
+    private String packet(String game,String query,boolean ambient,byte[] frame)throws Exception{
         PocketAgent agent=open(game);
         Method method=PocketAgent.class.getDeclaredMethod("dialogue",String.class,String.class,byte[].class,
                 byte[].class,String.class,String.class,boolean.class,ReplyTransport.Probe.class,StringBuilder.class);
         method.setAccessible(true);
-        JSONArray body=(JSONArray)method.invoke(agent,game,query,null,null,null,null,ambient,null,new StringBuilder());
+        JSONArray body=(JSONArray)method.invoke(agent,game,query,frame,null,null,null,ambient,null,new StringBuilder());
         return body.toString();
     }
     private void testGames()throws Exception{
@@ -350,6 +353,33 @@ public final class SessionMemory extends Context {
         System.out.println("PASS bilingual_gameplay cases=3");
     }
 
+    private void evidenceBoundaries()throws Exception{
+        String title="北岸";
+        PocketAgent a=open(title);
+        a.remember(title,"我小时候在山里追过松鼠","惊讶|你追的怕是野猪。","将军名叫夜莺");
+        for(int i=1;i<111;i++)a.remember(title,"继续走 "+i,"倾听|看看。","HP "+i+"/270");
+        a.remember(title,"真会跑","惊讶|我猜桥能飞。","刚离开码头的船又折返了");
+        Backlog.barrier();
+        for(String when:List.of("一开始","开场","上一章")){
+            String s=packet(title,when+"那位将军叫什么？",false);
+            assert s.contains("夜莺")&&!s.contains("野猪"):s;
+        }
+        String story=packet(title,"刚才那艘船是第一次来吗？",false);
+        assert story.contains("又折返")&&!story.contains("桥能飞")&&!story.contains("夜莺"):story;
+        String own=packet(title,"我说我小时候在山里追过什么来着？",false);
+        assert own.contains("追过松鼠")&&!own.contains("野猪")&&!own.contains("夜莺"):own;
+        String hud=packet(title,"左上角还有多少血？",false,new byte[]{1,2});
+        assert hud.contains("image_url")&&!hud.contains("/270"):hud;
+        for(String q:List.of("第一次升级，给我鼓个掌不过分吧","第一次开火，有点紧张","第一次通关！"))
+            assert !DialogueContext.archiveOnly(q)&&!PocketAgent.chatOnly(q):q;
+        String persona=new JSONArray(packet(title,"今天开心吗？",false)).getJSONObject(0).getString("content");
+        for(String q:List.of("打完这关陪我聊会儿吗？","这家伙你喜欢吗？","这车我管它叫夜班车，谁迟到谁唱歌")){
+            String prompt=new JSONArray(packet(title,q,false)).getJSONObject(0).getString("content");
+            assert persona.equals(prompt):q;
+        }
+        System.out.println("PASS conversation evidence boundaries");
+    }
+
     private void testMoves(){
         SceneMemory memory=new SceneMemory();
         for(String invalid:new String[]{"我用盾反打断冲锋吗？","我准备拿手刹漂移过弯","你说我用盾反打断冲锋","我用密码换跳跃技能","我想用冲刺躲开"}){
@@ -530,6 +560,7 @@ public final class SessionMemory extends Context {
         app.declarationOnly();
         app.longCallbacks();
         app.bilingualScenes();
+        app.evidenceBoundaries();
         app.testMoves();
         app.longCampaigns();
         app.migrationAndRetention();

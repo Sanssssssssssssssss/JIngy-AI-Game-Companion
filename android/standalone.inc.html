@@ -429,6 +429,7 @@ function updateTitle(){
   document.title="小鲸 · "+current;
 }
 let recordingAt=0,rid=Date.now()%1000000000,pendingText="",retryText="",beforeMic="",turnTimer,progressTimer;
+let awaitingLimit=false;
 function fill(value){
   words.value=value;words.dispatchEvent(new Event("input"));
   words.scrollTop=words.scrollHeight;
@@ -599,17 +600,18 @@ function saveRetry(text="",seconds=0,review=false){
 }
 function clearWait(){
   if(waiting)portrait.dataset.mouth="0";
+  awaitingLimit=false;
   retryTicket=null;
   clearTimeout(turnTimer);clearTimeout(progressTimer);
   delete stage.dataset.service;
   el("action").removeAttribute("aria-disabled");
   if(el("notice").textContent===slowNotice)hint("");
 }
-function fail(text,save=true){
+function fail(text,save=true,collecting=false){
   if(capturing&&(preview||candidate)){bridge?.cancel(++rid);completeMic("",false);return}
   if(capturing&&!words.value&&reviewFirst)fill(failedQuestion);
   const restore=waiting?pendingText:"";
-  interrupt();
+  interrupt(collecting);
   if(restore&&!words.value)fill(restore);
   retryText=save&&words.value===restore?restore:"";
   const limit=/^AMD_429:([1-9]\d*)$/.exec(text);
@@ -644,9 +646,12 @@ function resetMic(){
   capturing=micOpening=handsFree=false;mic.classList.remove("active");micLabel();
   syncSend();
 }
-function interrupt(){
+function interrupt(collecting=false){
   pendingDelivery=null;
-  bridge?.cancel(++rid);
+  if(!collecting){
+    rid++;
+    try{bridge?.cancel?.(rid)}catch{} // Retire the request even if Android has gone away.
+  }
   clearWait();pendingText=retryText="";alternate=null;beforeMic="";
   audio.pause();endThought();
   waiting=speaking=false;
@@ -685,6 +690,11 @@ function play(m){
     bridge?.speak(m.line,head==="惊讶"?head:final,rid);
   }
 }
+function guardReply(ms){
+  const request=rid;
+  clearTimeout(turnTimer);
+  turnTimer=setTimeout(()=>{if(waiting&&rid===request)fail("没收到回话，原话给你留着呢。")},ms);
+}
 function startWait(text){
   clearWait();
   waiting=true;
@@ -694,9 +704,12 @@ function startWait(text){
     if(!waiting)return;
     hint(slowNotice);
     if(text&&!pressed(mute)&&!document.hidden&&!sheet.open&&!closet.open&&!words.value&&
-       !/读|念|安静|别说(?!答案)|别出声|别打扰/.test(text))bridge?.acknowledge?.(rid);
+       !/读|念|安静|别说(?!答案)|别出声|别打扰/.test(text)){
+      try{bridge?.acknowledge?.(rid)}catch{} // Optional audio must not break the wait.
+    }
   },5400);
-  turnTimer=setTimeout(()=>{if(waiting)fail("没收到回话，原话给你留着呢。")},16700);
+  awaitingLimit=!!text;
+  guardReply(16700);
   direct("wait");
   if(text)direct("react",{question:text});
 }
@@ -794,6 +807,14 @@ window.whaleReceive=m=>{
   // An earlier refusal or sensitive fragment still counts if an ASR pass drops it.
   if(handsFree&&(m.type==="partial"||m.type==="candidate")&&m.text&&needsReview(m.text))handsFree=false;
   switch(m.type){
+    case "waitLimit":
+      // Accept one native deadline per submitted question. Leave room for the
+      // terminal event, including permission to finish an uploaded frame.
+      if(awaitingLimit&&waiting&&m.rid===rid&&(m.text==="16000"||m.text==="36000")){
+        awaitingLimit=false;
+        guardReply(Number(m.text)+1500);
+      }
+      break;
     case "suggestGame":
       if(waiting)fail("上屏换游戏了，刚才那句先留着。");
       suggestedGame=m.text;
@@ -917,7 +938,7 @@ window.whaleReceive=m=>{
     case "error":
       if(deferBusy(m.text))break;
       if(speaking){finish();hint(m.text);break}
-      fail(m.text);break;
+      fail(m.text,true,m.collecting===true&&m.rid===rid&&waiting&&!capturing);break;
   }
 };
 

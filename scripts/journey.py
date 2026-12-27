@@ -1,11 +1,13 @@
 """Measure local Android long runs or a desktop frozen campaign. No HTTP or extraction."""
 import argparse
 from collections import Counter, defaultdict
+from datetime import date
 import hashlib
 from io import BytesIO
 import json
 from math import ceil
 from pathlib import Path
+import re
 from zipfile import ZipFile
 
 
@@ -45,6 +47,45 @@ def current_frame(request):
     return ""
 
 
+STAMP = re.compile(r'^\[(\d{4}-\d\d-\d\d) \d\d:\d\d\]')
+
+
+def chat_date_gap(request):
+    # Compare the latest chat turn with the current one. Dates quoted inside
+    # memories, game dialogue or older turns aren't evidence of clock skew.
+    users = [m.get("content") for m in request["messages"] if m.get("role") == "user"]
+    if len(users) < 2:
+        return None
+    previous, current = users[-2:]
+    if isinstance(current, list):
+        current = next((p.get("text") for p in current if isinstance(p, dict) and p.get("type") == "text"), None)
+    if isinstance(previous, str) and isinstance(current, str):
+        old = STAMP.match(previous)
+        new = STAMP.match(current.rsplit('\n朋友现在说："', 1)[-1].removeprefix('朋友现在说："'))
+        if old and new:
+            try:
+                return abs((date.fromisoformat(new[1]) - date.fromisoformat(old[1])).days)
+            except ValueError:
+                pass
+    return None
+
+
+def matches_line(response, line):
+    # Mobile pins store the first choice's content directly. Never copy it
+    # into a row or a summary, even on malformed or incomplete replies.
+    if not isinstance(response, dict) or not isinstance(line, str) or not line:
+        return None
+    try:
+        choice = response["choices"][0] if "choices" in response else response
+        if choice.get("finish_reason", "stop") != "stop":
+            return None
+        content = choice.get("message", choice)["content"]
+        raw = json.loads(content)["line"]
+        return raw == line if isinstance(raw, str) and raw else None
+    except (AttributeError, IndexError, KeyError, TypeError, ValueError, RecursionError):
+        return None
+
+
 def mobile(source):
     # The exported file contains the same individual ZIPs as the pin viewer.
     with ZipFile(source) as outer:
@@ -59,10 +100,11 @@ def mobile(source):
                 request = json.loads(packed(z, "request.json", 6*1024*1024)) if meta["full"] else None
                 if request is not None and not request.get("messages"):
                     raise ValueError("missing model input")
-                if meta["hasAnswer"]:
-                    json.loads(packed(z, "answer.json", 524288))
+                answer = json.loads(packed(z, "answer.json", 524288)) if meta["hasAnswer"] else None
                 usage = token_counts(meta.get("usage"))
                 yield dict(id=meta["id"], run=meta["journey"], index=meta["sequence"]-1,
+                           frameReference=meta["frames"]>0, chatDateGap=chat_date_gap(request) if request else None,
+                           rawLineMatches=matches_line(answer,turn.get("answer")),
                            usage=usage, tokens=usage.get("total_tokens"),
                            game=turn.get("game",""), question=turn.get("question",""),
                            auto=meta["kind"]=="旁观", line=turn.get("answer",""),mood=turn.get("mood",""),
@@ -89,8 +131,9 @@ def desktop(source):
         v = read("event")
         if any(v.get(f)!=plan[f] for f in ("id","index","question","game")):
             raise ValueError(key+" scope mismatch")
-        request, response = read("request"),read("response")
-        if not request.get("messages") or v["ms"]!=response["ms"]:
+        request = read("request") if (directory/"request.json").is_file() else None
+        response = read("response")
+        if (request is not None and not request.get("messages")) or v["ms"]!=response["ms"]:
             raise ValueError(key+" incomplete trace")
         run = v["game"]
         before,after = read("before"),read("after")
@@ -98,8 +141,27 @@ def desktop(source):
             raise ValueError(key+" discontinuous checkpoint")
         prior[run]=after
         usage = token_counts(response.get("usage"), v.get("tokens"))
-        yield dict(v, usage=usage, tokens=usage.get("total_tokens"), run=run, status=v["state"], full=True, delivered=v["state"]=="delivered",
+        yield dict(v, usage=usage, tokens=usage.get("total_tokens"), run=run, status=v["state"], full=request is not None, delivered=v["state"]=="delivered",
+                   frameReference=bool(v.get("png") or plan.get("png")), chatDateGap=chat_date_gap(request) if request else None,
+                   rawLineMatches=matches_line(response,v.get("line")),
                    http=response.get("status",0),frameHash=current_frame(request))
+
+
+def trace_audit(rows):
+    images = Counter(attached=0, textOnly=0, unknown=0)
+    lines = Counter(same=0, changed=0, incomparable=0)
+    absent = 0
+    for row in rows:
+        known = row["full"] and row.get("submitted", True)
+        images["unknown" if not known else "attached" if row.get("frameHash") else "textOnly"] += 1
+        if known and row.get("frameReference") and not row.get("frameHash"):
+            absent += 1
+        same = row.get("rawLineMatches") if row["delivered"] else None
+        lines["incomparable" if same is None else "same" if same else "changed"] += 1
+    gaps = [r["chatDateGap"] for r in rows if r.get("chatDateGap") is not None]
+    return dict(n=len(rows), frameReferences=sum(bool(r.get("frameReference")) for r in rows),
+                frameWithoutImage=absent, requestImage=images, rawLine=lines,
+                chatDateGap=dict(checked=len(gaps), overOneDay=sum(d>1 for d in gaps)))
 
 
 def distribution(values):
@@ -166,6 +228,7 @@ def analyze(rows):
             counters[key].append(n)
     usage={key:dict(n=len(v),sum=sum(v),max=max(v)) for key,v in counters.items()}
     return dict(campaigns=campaigns(runs),turns=len(rows),runs=len(runs),games=len({r["game"] for r in rows if r["game"]}),
+                traceAudit=dict(manual=trace_audit(asks),auto=trace_audit(auto)),
                 requests=sum(r["full"] for r in rows),tokens=usage.get("total_tokens",{}).get("sum"),usage=usage,
                 direct=len(asks),delivered=sum(r["delivered"] for r in asks),
                 localCompany=[r["id"] for r in asks if r.get("route")=="本机陪伴"],

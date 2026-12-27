@@ -35,6 +35,11 @@ public final class AssetManager {
         return new java.io.FileInputStream(key);
     }
 }''',
+        'Base64': '''package android.util;
+public final class Base64 {
+    public static final int NO_WRAP=2;
+    public static String encodeToString(byte[] bytes,int flag){return java.util.Base64.getEncoder().encodeToString(bytes);}
+}''',
         'Bindings': '''package cn.xiaojing.duo;
 final class DeviceKey {
     static String read(android.content.Context c) throws java.io.IOException {
@@ -52,7 +57,7 @@ final class MainActivity {
     cp = os.pathsep.join(map(str, (work, Path(os.environ['JSON_JAR']).resolve(), android.resolve())))
     names = 'SceneMemory PlaySessions AiriSession Backlog DialogueContext PocketAgent WhaleBook ReplyTransport ScreenSource'.split()
     sources = [src / (name+'.java') for name in names] + list(work.glob('*.java')) + [here/'SessionMemory.java',here/'Observations.java',
-        here/'ArchiveCapacity.java',here/'ContextWindow.java',here/'TurnOwnership.java']
+        here/'ArchiveCapacity.java',here/'ContextWindow.java',here/'TurnOwnership.java',here/'LateFrames.java']
     flags = ['-XX:-UsePerfData', '-Dfile.encoding=UTF-8', '-Djava.io.tmpdir='+str(work)]
     subprocess.run(['javac', *['-J'+f for f in flags], '-encoding', 'UTF-8', '-cp', cp, '-d', work, *sources],
                    check=True, cwd=work)
@@ -60,7 +65,7 @@ final class MainActivity {
         trace = trace.resolve()
         trace.mkdir(parents=True, exist_ok=True)
         flags.append('-Dsession.trace='+str(trace))
-    for check in ('TurnOwnership','SessionMemory'):
+    for check in ('TurnOwnership','LateFrames','SessionMemory'):
         subprocess.run(['java', *flags, '-ea', '-cp', cp, 'cn.xiaojing.duo.'+check], check=True, cwd=work)
 
 
