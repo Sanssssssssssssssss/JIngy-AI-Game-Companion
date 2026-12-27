@@ -1,0 +1,972 @@
+diff --git a/app/build.gradle.kts b/app/build.gradle.kts
+index 01bb25a48ddfa5d3ca674d8cbc3bbd9e47daa3b2..cb7996d1a6d5b50a16388274d0d46b92924e2991 100644
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -18,19 +18,25 @@ plugins {
+     id("org.jetbrains.kotlin.android")
+ }
+ 
++val jingyTargetPackage = providers.gradleProperty("jingyTargetPackage").getOrElse("cn.xiaojing.duo")
++require(jingyTargetPackage in setOf("cn.xiaojing.duo", "cn.xiaojing.open")) {
++    "jingyTargetPackage must be cn.xiaojing.duo or cn.xiaojing.open"
++}
++
+ android {
+     namespace = "cn.xfangfang.biliduo"
+-    compileSdk = 34
++    compileSdk = 35
++    buildToolsVersion = "35.0.0"
+ 
+     defaultConfig {
+-        applicationId = "cn.xfangfang.biliduo"
++        applicationId = "cn.xfangfang.biliduo.jingy"
++        manifestPlaceholders["jingyTargetPackage"] = jingyTargetPackage
++        buildConfigField("String", "JINGY_TARGET_PACKAGE", "\"$jingyTargetPackage\"")
++        buildConfigField("boolean", "UPSTREAM_UPDATES", "false")
+         minSdk = 24
+         targetSdk = 34
+-        // CI canary builds override the display name with the commit SHA.
+-        // versionCode stays at the current release value so the artifact can
+-        // overlay-install the released app (and be replaced by the next RC).
+         versionCode = providers.gradleProperty("canaryVersionCode").orNull?.toIntOrNull() ?: 93
+-        versionName = providers.gradleProperty("canaryVersionName").orNull ?: "0.2.0-rc73"
++        versionName = providers.gradleProperty("canaryVersionName").orNull ?: "0.2.0-rc73-jingy"
+     }
+ 
+     signingConfigs {
+@@ -137,6 +143,7 @@ dependencies {
+  * classpath into the manifest, which Java always parses as UTF-8.
+  */
+ afterEvaluate {
++    if (providers.gradleProperty("jingyApkOnly").orNull == "true") return@afterEvaluate
+     val testTask = tasks.named<Test>("testDebugUnitTest").get()
+     val originalClasspath = testTask.classpath.files.toList().distinctBy { it.absolutePath }
+     // Keep the jar outside the non-ASCII project path: the @argfile that Gradle
+diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
+index c6237de78eef3e1becc98b9db851c2aaf7680230..968814117c6beba839da7e8168f07b3231f52df6 100644
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -7,16 +7,19 @@
+     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+-    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+         android:maxSdkVersion="28" />
+ 
++    <queries>
++        <package android:name="${jingyTargetPackage}" />
++    </queries>
++
+     <application
+         android:name=".BilibiliApp"
+         android:allowBackup="false"
+         android:icon="@mipmap/ic_launcher"
+         android:roundIcon="@mipmap/ic_launcher"
+-        android:label="Bili-Duo"
++        android:label="@string/app_name"
+         android:supportsRtl="true"
+         android:theme="@style/Theme.BilibiliPure">
+ 
+diff --git a/app/src/main/java/cn/xfangfang/biliduo/MainActivity.kt b/app/src/main/java/cn/xfangfang/biliduo/MainActivity.kt
+index 122c6c208f29ce5630db38129e765822ecb57354..a2b83d3c97a8ff7acb7237f3d2601a2cd00f6138 100644
+--- a/app/src/main/java/cn/xfangfang/biliduo/MainActivity.kt
++++ b/app/src/main/java/cn/xfangfang/biliduo/MainActivity.kt
+@@ -74,6 +74,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
+ import kotlinx.coroutines.flow.StateFlow
+ import kotlinx.coroutines.launch
+ import cn.xfangfang.biliduo.data.download.DownloadLocation
++import cn.xfangfang.biliduo.data.download.DownloadManager
+ import cn.xfangfang.biliduo.duo.DuoImeState
+ import cn.xfangfang.biliduo.data.local.PendingReportManager
+ import cn.xfangfang.biliduo.data.repository.BilibiliRepository
+@@ -147,6 +148,7 @@ class MainActivity : ComponentActivity() {
+ 
+     private val notificationPermissionLauncher =
+         registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
++    private var notificationPromptLaunched = false
+ 
+     private val downloadDirLauncher =
+         registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+@@ -315,7 +317,11 @@ class MainActivity : ComponentActivity() {
+         secondScreen.setSingleUiMode(bottomSingle)
+         secondScreen.setVideoOnly(!AppSettings.singleScreen && AppSettings.displaySwapped)
+         bottomUiBridge.setUseLocal(!AppSettings.singleScreen && AppSettings.displaySwapped)
+-        requestNotificationPermissionIfNeeded()
++        lifecycleScope.launch {
++            repeatOnLifecycle(Lifecycle.State.RESUMED) {
++                DownloadManager.notificationRequests.collect { requestNotificationPermissionIfNeeded() }
++            }
++        }
+         updateViewModel.autoCheckIfEnabled()
+         handleOpenDownloadsIntent(intent)
+         lifecycleScope.launch {
+@@ -626,6 +632,8 @@ class MainActivity : ComponentActivity() {
+             intent.removeExtra(EXTRA_SINGLE_SCREEN_CONTROL)
+         }
+         val mode = intent?.getStringExtra(EXTRA_DISPLAY_CONTROL) ?: return
++        if (mode != DISPLAY_CONTROL_TOP && mode != DISPLAY_CONTROL_BOTTOM) return
++        if (single == null) AppSettings.singleScreen = false
+         val swapped = mode == DISPLAY_CONTROL_TOP
+         if (AppSettings.displaySwapped == swapped) return
+         AppSettings.displaySwapped = swapped
+@@ -682,10 +690,11 @@ class MainActivity : ComponentActivity() {
+         }
+ 
+     private fun requestNotificationPermissionIfNeeded() {
+-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
++        if (!notificationPromptLaunched && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+             != PackageManager.PERMISSION_GRANTED
+         ) {
++            notificationPromptLaunched = true
+             notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+         }
+     }
+@@ -785,7 +794,8 @@ fun MainScreen(
+     val railFocusState = rememberDuoRailFocusState()
+     val isDarkTheme = DuoTheme.colors.isDark
+     var showGamepadSetup by remember {
+-        mutableStateOf(!singleScreen && !GamepadStyleStore.hasChosen())
++        // Load any saved style even when single-screen mode skips the setup overlay.
++        mutableStateOf(!GamepadStyleStore.hasChosen() && !singleScreen)
+     }
+     val gamepadStyle by GamepadStyleStore.style.collectAsState()
+     val updateInfo = updateViewModel?.available?.collectAsState()?.value
+diff --git a/app/src/main/java/cn/xfangfang/biliduo/data/download/DownloadManager.kt b/app/src/main/java/cn/xfangfang/biliduo/data/download/DownloadManager.kt
+index 55137d270c9c48952f32e2bc27162b7829084466..cdccd44129de4344f591549963fc690ed2da2067 100644
+--- a/app/src/main/java/cn/xfangfang/biliduo/data/download/DownloadManager.kt
++++ b/app/src/main/java/cn/xfangfang/biliduo/data/download/DownloadManager.kt
+@@ -13,6 +13,8 @@ import cn.xfangfang.biliduo.data.local.AppSettings
+ import com.google.gson.Gson
+ import com.google.gson.reflect.TypeToken
+ import kotlinx.coroutines.*
++import kotlinx.coroutines.flow.MutableSharedFlow
++import kotlinx.coroutines.flow.asSharedFlow
+ import okhttp3.Request
+ import java.io.File
+ import java.util.concurrent.ConcurrentHashMap
+@@ -25,6 +27,10 @@ class DownloadManager(private val context: Context) {
+         private const val KEY_DOWNLOADS = "downloads_list"
+         private const val MAX_CONCURRENT_DOWNLOADS = 3
+ 
++        // No replay: an earlier download must never trigger a dialog on a later launch.
++        private val _notificationRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
++        val notificationRequests = _notificationRequests.asSharedFlow()
++
+         @Volatile
+         private var instance: DownloadManager? = null
+ 
+@@ -85,6 +91,7 @@ class DownloadManager(private val context: Context) {
+     private fun enqueuePendingDownloads(requests: List<DownloadInfo>): List<DownloadInfo> {
+         val queued = store.enqueuePending(requests).filter { resolvingIds.add(it.id) }
+         if (queued.isNotEmpty()) {
++            _notificationRequests.tryEmit(Unit)
+             onDownloadsChanged?.invoke()
+         }
+         return queued
+@@ -531,6 +538,7 @@ class DownloadManager(private val context: Context) {
+         if (download.status != DownloadInfo.STATUS_PAUSED && download.status != DownloadInfo.STATUS_FAILED) return
+         if (activeJobs[id]?.isActive == true) return
+ 
++        _notificationRequests.tryEmit(Unit)
+         startForegroundService()
+         activeJobs[id] = scope.launch {
+             val prepared = prepareTarget(download)
+diff --git a/app/src/main/java/cn/xfangfang/biliduo/data/local/AppSettings.kt b/app/src/main/java/cn/xfangfang/biliduo/data/local/AppSettings.kt
+index dd8b54f3f71443a923c18f1f2e015d47e3f3ccbf..13de165c2b2b8249eca6ca0c8d17a04ddaa6f821 100644
+--- a/app/src/main/java/cn/xfangfang/biliduo/data/local/AppSettings.kt
++++ b/app/src/main/java/cn/xfangfang/biliduo/data/local/AppSettings.kt
+@@ -40,7 +40,9 @@ object AppSettings {
+         themeModeState = prefs.getInt(KEY_THEME_MODE, 0)
+         manualDarkState = prefs.getBoolean(KEY_MANUAL_DARK, true)
+         displaySwappedState = prefs.getBoolean(KEY_DISPLAY_SWAPPED, false)
+-        singleScreenState = prefs.getBoolean(KEY_SINGLE_SCREEN, false)
++        // Keep the lower panel free for JIngy unless a layout was explicitly selected.
++        // Older dual-screen shortcuts saved only the panel swap.
++        singleScreenState = prefs.getBoolean(KEY_SINGLE_SCREEN, !prefs.contains(KEY_DISPLAY_SWAPPED))
+         singleScreenHostState = if (
+             prefs.getString(KEY_SINGLE_SCREEN_HOST, "top") == "bottom"
+         ) {
+@@ -58,7 +60,7 @@ object AppSettings {
+     private var themeModeState by mutableIntStateOf(0)
+     private var manualDarkState by androidx.compose.runtime.mutableStateOf(true)
+     private var displaySwappedState by androidx.compose.runtime.mutableStateOf(false)
+-    private var singleScreenState by androidx.compose.runtime.mutableStateOf(false)
++    private var singleScreenState by androidx.compose.runtime.mutableStateOf(true)
+     private var singleScreenHostState by androidx.compose.runtime.mutableStateOf(
+         SingleScreenHost.TOP
+     )
+diff --git a/app/src/main/java/cn/xfangfang/biliduo/ui/player/PlayerController.kt b/app/src/main/java/cn/xfangfang/biliduo/ui/player/PlayerController.kt
+index 2b62643ae5afb5d50102bee2f59bbd100967da47..db4a377743cdaca2a1903a2eaeea71a986f96405 100644
+--- a/app/src/main/java/cn/xfangfang/biliduo/ui/player/PlayerController.kt
++++ b/app/src/main/java/cn/xfangfang/biliduo/ui/player/PlayerController.kt
+@@ -2,6 +2,7 @@ package cn.xfangfang.biliduo.ui.player
+ 
+ import android.content.Context
+ import android.graphics.Bitmap
++import android.os.Build
+ import android.os.Handler
+ import android.os.Looper
+ import android.os.SystemClock
+@@ -291,6 +292,16 @@ class PlayerController(
+     private var lastAutoDowngradeAt = 0L
+     private var ignoreRebufferUntil = 0L
+ 
++    private val watchPlayback = if (Build.VERSION.SDK_INT >= 34) {
++        WatchPlayback(
++            context, player, scope,
++            current = { viewModel.uiState.value },
++            video = { videoViewRef?.get() as? PlayerView },
++            ready = { !released && enabled && pendingSeekMs == null && !awaitingSeekFrame },
++            copy = { captureVideoFrame(864) },
++        )
++    } else null
++
+     init {
+         scope.launch {
+             viewModel.uiState.collect { uiState ->
+@@ -511,28 +522,33 @@ class PlayerController(
+      * Captures the current video surface without danmaku/subtitles. Must be
+      * called on the main thread: PixelCopy requires it.
+      */
+-    suspend fun captureVideoFrame(): Bitmap? {
++    suspend fun captureVideoFrame(maxEdge: Int = 0): Bitmap? {
+         if (released) return null
+         val playerView = videoViewRef?.get() as? PlayerView ?: return null
+         if (!playerView.isAttachedToWindow) return null
+         val surface = playerView.videoSurfaceView ?: return null
+         if (surface.width <= 0 || surface.height <= 0) return null
+         if (surface is TextureView) {
++            if (maxEdge > 0) return null
+             return surface.bitmap
+         }
+         if (surface !is SurfaceView) return null
+         if (!surface.holder.surface.isValid) return null
+         return suspendCancellableCoroutine { continuation ->
++            val edge = maxOf(surface.width, surface.height)
++            val scale = if (maxEdge in 1 until edge) maxEdge.toDouble() / edge else 1.0
+             val bitmap = Bitmap.createBitmap(
+-                surface.width,
+-                surface.height,
++                (surface.width * scale).toInt().coerceAtLeast(1),
++                (surface.height * scale).toInt().coerceAtLeast(1),
+                 Bitmap.Config.ARGB_8888,
+             )
+             PixelCopy.request(
+                 surface,
+                 bitmap,
+                 { result ->
+-                    if (result == PixelCopy.SUCCESS) {
++                    if (!continuation.isActive) {
++                        bitmap.recycle()
++                    } else if (result == PixelCopy.SUCCESS) {
+                         continuation.resume(bitmap)
+                     } else {
+                         bitmap.recycle()
+@@ -547,7 +563,7 @@ class PlayerController(
+     fun setVolume(volume: Float) {
+         if (released) return
+         val v = volume.coerceIn(0f, 1f)
+-        player.volume = v
++        if (watchPlayback?.adjustWhileListening(v) != true) player.volume = v
+         _state.update { it.copy(volume = v) }
+     }
+ 
+@@ -607,6 +623,7 @@ class PlayerController(
+     /** Leave the player: report progress and clear the top surface. */
+     fun stop() {
+         if (released) return
++        watchPlayback?.exit()
+         reportNow()
+         // Leaving while a trigger is held must not leave the next video paused
+         // with sync-point seeks (the composable scope may cancel the hold job
+@@ -636,6 +653,7 @@ class PlayerController(
+     fun release() {
+         if (released) return
+         stop()
++        watchPlayback?.release()
+         released = true
+         player.release()
+     }
+@@ -741,7 +759,9 @@ class PlayerController(
+             )
+         }
+ 
++        watchPlayback?.detachSource()
+         player.setMediaSource(buildMediaSource(uiState))
++        watchPlayback?.bind(uiState)
+         player.prepare()
+         player.playWhenReady = shouldPlay
+         _state.update {
+@@ -884,6 +904,7 @@ class PlayerController(
+     }
+ 
+     private fun stopInternal() {
++        watchPlayback?.detachSource()
+         reportNow()
+         player.stop()
+         player.clearMediaItems()
+@@ -967,13 +988,14 @@ class PlayerController(
+                 durationMs = duration,
+                 bufferedMs = buffered,
+                 speed = player.playbackParameters.speed,
+-                volume = player.volume,
++                volume = watchPlayback?.savedVolume ?: player.volume,
+                 liveOffsetMs = liveOffset,
+             )
+         }
+         // Warm the next part well before auto-play reaches the end. Only while
+         // actually playing, so a paused tail does not keep refetching.
+         if (player.isPlaying) viewModel.maybePrefetchNext(position, duration)
++        watchPlayback?.tick()
+     }
+ 
+     /**
+diff --git a/app/src/main/java/cn/xfangfang/biliduo/ui/player/WatchPlayback.kt b/app/src/main/java/cn/xfangfang/biliduo/ui/player/WatchPlayback.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..983a03db3fe9509f4ebab8119daa5ac25d4e90a6
+--- /dev/null
++++ b/app/src/main/java/cn/xfangfang/biliduo/ui/player/WatchPlayback.kt
+@@ -0,0 +1,438 @@
++package cn.xfangfang.biliduo.ui.player
++
++import android.app.BroadcastOptions
++import android.content.BroadcastReceiver
++import android.content.Context
++import android.content.Intent
++import android.content.IntentFilter
++import android.graphics.Bitmap
++import android.graphics.Rect
++import android.os.Build
++import android.os.Bundle
++import android.os.Handler
++import android.os.Looper
++import android.os.Message
++import android.os.Messenger
++import android.os.SystemClock
++import android.view.SurfaceView
++import android.view.View
++import android.view.WindowManager
++import androidx.annotation.OptIn
++import androidx.lifecycle.Lifecycle
++import androidx.lifecycle.LifecycleEventObserver
++import androidx.lifecycle.LifecycleOwner
++import androidx.media3.common.Player
++import androidx.media3.common.util.UnstableApi
++import androidx.media3.ui.PlayerView
++import cn.xfangfang.biliduo.BuildConfig
++import java.io.ByteArrayOutputStream
++import kotlinx.coroutines.CoroutineScope
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.launch
++import kotlinx.coroutines.withContext
++
++/** The source snapshot is installed only after ExoPlayer has dropped the previous item. */
++@OptIn(UnstableApi::class)
++internal class WatchPlayback(
++    context: Context,
++    private val player: Player,
++    private val scope: CoroutineScope,
++    private val current: () -> PlayerUiState,
++    private val video: () -> PlayerView?,
++    private val ready: () -> Boolean,
++    private val copy: suspend () -> Bitmap?,
++) : Player.Listener {
++    private val app = context.applicationContext
++    private val lifecycle = (context as? LifecycleOwner)?.lifecycle
++    private var visible = false
++    private var registered = false
++    private var announced = false
++    private var lastControl = 0L
++    private var subscription = 0L
++    private var expiresAt = 0L
++    private var images = false
++    private var boundCid = 0L
++    private var boundAid = 0L
++    private var source: Bundle? = null
++    private var last: Bundle? = null
++    private var rendered = false
++    private var seeking = false
++    private var epoch = 0L
++    private var copying = false
++    private var lastCopy = -1000L
++    private val main = Handler(Looper.getMainLooper())
++    private val unmute = Runnable { endListening() }
++    private var listeningSince = 0L
++    var savedVolume: Float? = null
++        private set
++    private val reader = Messenger(Handler(Looper.getMainLooper()) { msg ->
++        request(msg)
++        true
++    })
++    private val control = object : BroadcastReceiver() {
++        override fun onReceive(context: Context, intent: Intent) {
++            if (Build.VERSION.SDK_INT < 34 || !visible || !registered ||
++                intent.action != CONTROL || sentFromPackage != TARGET
++            ) return
++            val now = SystemClock.elapsedRealtimeNanos()
++            val issued: Long
++            val token: Long
++            val frames: Boolean
++            val micCid: Long
++            val since: Long
++            try {
++                issued = intent.getLongExtra("issued", 0L)
++                token = intent.getLongExtra("subscription", 0L)
++                frames = intent.getBooleanExtra("images", false)
++                micCid = if (intent.getBooleanExtra("listening", false)) {
++                    intent.getLongExtra("listeningCid", 0L)
++                } else 0L
++                since = intent.getLongExtra("listeningSince", 0L)
++            } catch (_: RuntimeException) {
++                return
++            }
++            if (issued <= lastControl || issued > now || token !in 0L..issued) return
++            lastControl = issued
++            if (token == 0L || now - issued >= LEASE_NS) {
++                revoke()
++                announced = token == 0L
++                return
++            }
++            val changed = token != subscription || images != frames || now >= expiresAt
++            if (changed) revoke()
++            subscription = token
++            images = frames
++            expiresAt = issued + LEASE_NS
++            val wasQuiet = savedVolume != null
++            val previous = listeningSince
++            if (micCid > 0L && micCid == boundCid && since in 0L..issued && rendered && sameSource(current())) {
++                quietPlayer()
++                // Echo the current request even on failure so the caller can fail closed.
++                listeningSince = since
++            } else {
++                if (micCid > 0L && wasQuiet) finish()
++                endListening()
++            }
++            if (changed || wasQuiet != (savedVolume != null) ||
++                (listeningSince > 0L && previous != listeningSince)
++            ) tick(true)
++        }
++    }
++    private val observer = LifecycleEventObserver { _, event ->
++        when (event) {
++            Lifecycle.Event.ON_START -> {
++                visible = true
++                if (Build.VERSION.SDK_INT >= 34 && !registered) {
++                    registered = runCatching {
++                        app.registerReceiver(control, IntentFilter(CONTROL), Context.RECEIVER_EXPORTED)
++                    }.isSuccess
++                }
++                announced = false
++                tick(true)
++            }
++            Lifecycle.Event.ON_STOP -> stop()
++            else -> Unit
++        }
++    }
++
++    init {
++        lifecycle?.addObserver(observer)
++        player.addListener(this)
++    }
++
++    private fun subscribed() = visible && registered && subscription != 0L &&
++        SystemClock.elapsedRealtimeNanos() < expiresAt
++
++    // Only this player's gain is borrowed. Gestures still edit the value to restore,
++    // including an explicit zero while the player itself is already silent.
++    fun adjustWhileListening(volume: Float): Boolean {
++        if (savedVolume == null) return false
++        savedVolume = volume
++        return true
++    }
++
++    private fun quietPlayer() {
++        main.removeCallbacks(unmute)
++        val remaining = expiresAt / 1_000_000L - SystemClock.elapsedRealtime()
++        if (remaining <= 0L || !main.postDelayed(unmute, remaining)) return endListening()
++        try {
++            if (savedVolume == null) {
++                savedVolume = player.volume
++                if (savedVolume != 0f) player.volume = 0f
++            }
++            if (player.volume != 0f) return endListening()
++        } catch (_: RuntimeException) {
++            endListening()
++        }
++    }
++
++    private fun endListening() {
++        main.removeCallbacks(unmute)
++        listeningSince = 0L
++        val volume = savedVolume ?: return
++        savedVolume = null
++        // Never raise an originally muted player or overwrite an external adjustment.
++        if (volume == 0f) return
++        repeat(2) {
++            try {
++                if (player.volume == 0f) player.volume = volume
++                return
++            } catch (_: RuntimeException) {
++                // A transient failure can be retried here, before switching players.
++            }
++        }
++    }
++
++    private fun revoke() {
++        endListening()
++        epoch++
++        subscription = 0L
++        images = false
++        last = null
++        source = null
++    }
++
++    private fun stop() {
++        finish()
++        visible = false
++        revoke()
++        if (registered) {
++            registered = false
++            app.unregisterReceiver(control)
++        }
++    }
++
++    fun detachSource() {
++        // Invalidate the last quiet acknowledgement before another source can sound.
++        if (savedVolume != null) finish()
++        endListening()
++        epoch++
++        boundCid = 0L
++        announced = false
++        source = null
++        rendered = false
++        seeking = false
++    }
++
++    fun bind(ui: PlayerUiState) {
++        val page = ui.currentPage
++        if (page == null || page.cid <= 0 || ui.isLive) {
++            detachSource()
++            finish()
++            return
++        }
++        boundCid = page.cid
++        boundAid = ui.videoInfo?.aid ?: ui.localAid
++    }
++
++    private fun metadata(ui: PlayerUiState): Bundle {
++        val info = ui.videoInfo
++        val ep = if (ui.isPgc) ui.shareUrl.substringAfterLast("/ep", "").toLongOrNull() else null
++        val bv = info?.bvid ?: ui.shareUrl.substringAfterLast("/video/", "")
++        return Bundle().apply {
++            putString("title", ui.title.ifBlank { info?.title.orEmpty() }.take(240))
++            putString("bvid", bv.takeIf { it.matches(Regex("BV[0-9A-Za-z]+")) }.orEmpty())
++            putLong("aid", boundAid)
++            putLong("cid", boundCid)
++            putLong("ep", ep ?: 0L)
++            putBoolean("series", ui.isPgc)
++            putInt("part", ui.currentPage?.page?.coerceAtLeast(0) ?: 0)
++        }
++    }
++
++    override fun onRenderedFirstFrame() {
++        rendered = true
++        seeking = false
++        tick(true)
++    }
++
++    override fun onPositionDiscontinuity(
++        oldPosition: Player.PositionInfo,
++        newPosition: Player.PositionInfo,
++        reason: Int,
++    ) {
++        epoch++
++        if (reason == Player.DISCONTINUITY_REASON_SEEK) seeking = true
++        tick(true)
++    }
++
++    override fun onEvents(player: Player, events: Player.Events) {
++        if (events.containsAny(
++                Player.EVENT_IS_PLAYING_CHANGED,
++                Player.EVENT_PLAYBACK_STATE_CHANGED,
++                Player.EVENT_PLAYBACK_PARAMETERS_CHANGED,
++            )
++        ) tick(true)
++    }
++
++    private fun sameSource(ui: PlayerUiState) = !ui.isLive && ui.error == null &&
++        ui.currentPage?.cid == boundCid && (ui.videoInfo?.aid ?: ui.localAid) == boundAid
++
++    private fun matches(ui: PlayerUiState) = sameSource(ui) && ui.videoUrl != null && ready()
++
++    fun tick(force: Boolean = false) {
++        if (!visible || !registered || !rendered || boundCid <= 0L) return
++        if (!subscribed()) {
++            if (subscription != 0L) {
++                revoke()
++                announced = false
++            }
++            // The companion may have opened first. Announce availability just once,
++            // without a title, identifier, clock or frame reader.
++            if (!announced) {
++                announced = true
++                send(Bundle().apply { putBoolean("ready", true) })
++            }
++            return
++        }
++        if (savedVolume != null && !sameSource(current())) {
++            finish()
++            endListening()
++            return
++        }
++        val lostQuiet = savedVolume != null && !runCatching { player.volume == 0f }.getOrDefault(false)
++        if (lostQuiet) {
++            val since = listeningSince
++            endListening()
++            listeningSince = since
++        }
++        val now = SystemClock.elapsedRealtime()
++        if (!force && !lostQuiet && now - (last?.getLong("stamp") ?: -1000L) < 1000L) return
++        val ui = current()
++        if (!matches(ui) || player.playbackState == Player.STATE_IDLE) return
++        val item = source ?: metadata(ui).also { source = it }
++        val data = Bundle(item).apply {
++            putLong("subscription", subscription)
++            putLong("position", player.currentPosition.coerceAtLeast(0L))
++            putLong("duration", player.duration.coerceAtLeast(0L))
++            putBoolean("playing", player.isPlaying)
++            putFloat("speed", player.playbackParameters.speed)
++            putLong("stamp", now)
++            putBoolean("ended", false)
++            if (listeningSince > 0L) {
++                putLong("listeningSince", listeningSince)
++                putBoolean("micQuiet", savedVolume != null)
++                if (savedVolume != null) putLong("quietUntil", expiresAt / 1_000_000L)
++            }
++            if (images) putParcelable("reader", reader)
++        }
++        last = data
++        send(data)
++    }
++
++    private fun send(data: Bundle) {
++        if (Build.VERSION.SDK_INT < 34) return
++        // Both JIngy builds register the same action. Only the selected package may receive it.
++        val intent = Intent("cn.xiaojing.duo.WATCH_PLAYBACK")
++            .setPackage(TARGET)
++            .addFlags(Intent.FLAG_RECEIVER_REGISTERED_ONLY or Intent.FLAG_RECEIVER_FOREGROUND)
++            .putExtras(data)
++        runCatching {
++            val options = BroadcastOptions.makeBasic().setShareIdentityEnabled(true).toBundle()
++            app.sendBroadcast(intent, null, options)
++        }
++    }
++
++    private fun finish() {
++        epoch++
++        val previous = last ?: return
++        last = null
++        if (!subscribed()) return
++        send(Bundle().apply {
++            putLong("subscription", subscription)
++            putLong("cid", previous.getLong("cid"))
++            putLong("stamp", SystemClock.elapsedRealtime())
++            putBoolean("ended", true)
++        })
++    }
++
++    fun exit() {
++        detachSource()
++        finish()
++    }
++
++    fun release() {
++        stop()
++        lifecycle?.removeObserver(observer)
++        player.removeListener(this)
++    }
++
++    private fun readable(item: Bundle, surface: SurfaceView): Boolean {
++        if (!images || !subscribed() || source !== item || !matches(current()) || !rendered ||
++            seeking || player.playbackState != Player.STATE_READY
++        ) return false
++        val host = video() ?: return false
++        if (host.player !== player || host.videoSurfaceView !== surface || !surface.isAttachedToWindow ||
++            !surface.isShown || surface.windowVisibility != View.VISIBLE || !surface.getGlobalVisibleRect(Rect()) ||
++            !surface.holder.surface.isValid
++        ) return false
++        val params = surface.rootView.layoutParams as? WindowManager.LayoutParams ?: return false
++        if (params.flags and WindowManager.LayoutParams.FLAG_SECURE != 0) return false
++        if (player.currentMediaItem?.localConfiguration?.drmConfiguration != null) return false
++        return player.currentTracks.groups.none { group ->
++            (0 until group.length).any { group.getTrackFormat(it).drmInitData != null }
++        }
++    }
++
++    private fun request(msg: Message) {
++        if (msg.what != 1 || msg.sendingUid < 0) return
++        val valid = runCatching { app.packageManager.getPackagesForUid(msg.sendingUid)?.singleOrNull() == TARGET }
++        if (!valid.getOrDefault(false)) return
++        val target = msg.replyTo ?: return
++        val seq = msg.arg1
++        val cid = runCatching { msg.data.getLong("cid") }.getOrDefault(0L)
++        val token = runCatching { msg.data.getLong("subscription") }.getOrDefault(0L)
++        fun reply(bytes: ByteArray? = null) {
++            val result = Message.obtain(null, 1, seq, 0)
++            result.data = Bundle().apply {
++                putLong("cid", cid)
++                putByteArray("jpeg", bytes ?: ByteArray(0))
++            }
++            runCatching { target.send(result) }
++        }
++        val item = source
++        val frame = video()?.videoSurfaceView as? SurfaceView
++        val now = SystemClock.elapsedRealtime()
++        if (token != subscription || item == null || cid <= 0 || cid != item.getLong("cid") || frame == null ||
++            copying || now - lastCopy < 500L || !readable(item, frame)
++        ) {
++            reply()
++            return
++        }
++        copying = true
++        lastCopy = now
++        val ticket = epoch
++        scope.launch {
++            var image: Bitmap? = null
++            try {
++                val captured = copy() ?: return@launch reply()
++                image = captured
++                if (epoch != ticket || !readable(item, frame)) return@launch reply()
++                val jpeg = withContext(Dispatchers.Default) { encode(captured) }
++                reply(if (epoch == ticket && readable(item, frame)) jpeg else null)
++            } catch (_: Exception) {
++                reply()
++            } finally {
++                image?.recycle()
++                copying = false
++            }
++        }
++    }
++
++    private fun encode(bitmap: Bitmap): ByteArray? {
++        val buffer = ByteArrayOutputStream(64 * 1024)
++        for (quality in intArrayOf(78, 58, 38)) {
++            buffer.reset()
++            if (bitmap.compress(Bitmap.CompressFormat.JPEG, quality, buffer) && buffer.size() <= 180000) {
++                return buffer.toByteArray()
++            }
++        }
++        return null
++    }
++
++    private companion object {
++        const val TARGET = BuildConfig.JINGY_TARGET_PACKAGE
++        const val CONTROL = "cn.xiaojing.duo.WATCH_SUBSCRIBE"
++        const val LEASE_NS = 3_500_000_000L
++    }
++}
+diff --git a/app/src/main/java/cn/xfangfang/biliduo/ui/settings/SettingsScreen.kt b/app/src/main/java/cn/xfangfang/biliduo/ui/settings/SettingsScreen.kt
+index 47c15ffd78bde61dfed67ee1f219f442b2a1c807..bfaa7fa2262df8028cee0158be8e6c87a97b4c76 100644
+--- a/app/src/main/java/cn/xfangfang/biliduo/ui/settings/SettingsScreen.kt
++++ b/app/src/main/java/cn/xfangfang/biliduo/ui/settings/SettingsScreen.kt
+@@ -1623,51 +1623,55 @@ private fun AboutSettings(
+     }
+     val autoCheck = AppSettings.autoCheckUpdate
+ 
+-    SettingsSection("关于 Bili-Duo")
++    SettingsSection("关于 BiliDuo 联动")
+     SettingsInfoRow(
+         title = "版本",
+         value = "v${BuildConfig.VERSION_NAME}",
+         focusRequester = firstFocus,
+         modifier = settingsTopEdge(backFocus),
+     )
+-    SettingsInfoRow("状态", "测试版 RC")
+-    SettingsSection("更新")
+-    SettingsActionRow(
+-        title = "检查更新",
+-        subtitle = when {
+-            updateInfo != null -> "发现 v${updateInfo.versionName} · 点击查看更新"
+-            updateHint != null -> updateHint
+-            vm == null -> "更新组件未初始化"
+-            else -> "检查国内源与 GitHub 上的最新版本"
+-        },
+-        icon = Icons.Outlined.Refresh,
+-        enabled = vm != null,
+-        onClick = {
+-            if (!checking && vm != null) {
+-                if (updateInfo != null) onOpenUpdate() else vm.check(manual = true)
+-            }
+-        },
+-        trailing = {
+-            when {
+-                checking -> CircularProgressIndicator(
+-                    modifier = Modifier.size(16.dp),
+-                    color = DuoPalette.Pink,
+-                    strokeWidth = 2.dp,
+-                )
+-                updateInfo != null -> UpdatePill()
+-            }
+-        },
+-    )
+-    SettingsSwitchRow(
+-        title = "打开应用时自动检查更新",
+-        subtitle = "启动后静默检查；发现新版本在左侧栏提示",
+-        checked = autoCheck,
+-        onToggle = {
+-            val next = !AppSettings.autoCheckUpdate
+-            AppSettings.autoCheckUpdate = next
+-            if (next) vm?.autoCheckIfEnabled()
+-        },
+-    )
++    SettingsInfoRow("状态", "联动测试版")
++    if (!BuildConfig.UPSTREAM_UPDATES) {
++        SettingsInfoRow("更新", "联动版独立安装，已停用原版更新")
++    } else {
++        SettingsSection("更新")
++        SettingsActionRow(
++            title = "检查更新",
++            subtitle = when {
++                updateInfo != null -> "发现 v${updateInfo.versionName} · 点击查看更新"
++                updateHint != null -> updateHint
++                vm == null -> "更新组件未初始化"
++                else -> "检查国内源与 GitHub 上的最新版本"
++            },
++            icon = Icons.Outlined.Refresh,
++            enabled = vm != null,
++            onClick = {
++                if (!checking && vm != null) {
++                    if (updateInfo != null) onOpenUpdate() else vm.check(manual = true)
++                }
++            },
++            trailing = {
++                when {
++                    checking -> CircularProgressIndicator(
++                        modifier = Modifier.size(16.dp),
++                        color = DuoPalette.Pink,
++                        strokeWidth = 2.dp,
++                    )
++                    updateInfo != null -> UpdatePill()
++                }
++            },
++        )
++        SettingsSwitchRow(
++            title = "打开应用时自动检查更新",
++            subtitle = "启动后静默检查；发现新版本在左侧栏提示",
++            checked = autoCheck,
++            onToggle = {
++                val next = !AppSettings.autoCheckUpdate
++                AppSettings.autoCheckUpdate = next
++                if (next) vm?.autoCheckIfEnabled()
++            },
++        )
++    }
+     SettingsActionRow(
+         title = "开源仓库",
+         subtitle = "github.com/0sour/bili-duo",
+diff --git a/app/src/main/java/cn/xfangfang/biliduo/ui/update/UpdateViewModel.kt b/app/src/main/java/cn/xfangfang/biliduo/ui/update/UpdateViewModel.kt
+index d06458b176e0199f0a2001252cc917c1ceac0561..427f65605d168bfe20b837a4f7065afffd3d83a0 100644
+--- a/app/src/main/java/cn/xfangfang/biliduo/ui/update/UpdateViewModel.kt
++++ b/app/src/main/java/cn/xfangfang/biliduo/ui/update/UpdateViewModel.kt
+@@ -87,6 +87,7 @@ class UpdateViewModel(application: Application) : AndroidViewModel(application)
+     }
+ 
+     fun check(manual: Boolean) {
++        if (!BuildConfig.UPSTREAM_UPDATES) return
+         if (checkJob?.isActive == true || downloadJob?.isActive == true) return
+         checkJob = viewModelScope.launch {
+             if (manual) _state.value = UpdateUiState.Checking
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+index c6def2dca8d3ecdb77474bb4879ec54c2c9fc58c..59b84cdfecc7a2f45aa6cd4290456b8317481581 100644
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -1,5 +1,6 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources>
++    <string name="app_name">BiliDuo 联动</string>
+     <string name="shortcut_bottom_control">双屏启动（下屏控制）</string>
+     <string name="shortcut_bottom_control_long">双屏启动（下屏控制）</string>
+     <string name="shortcut_top_control">双屏启动（上屏控制）</string>
+diff --git a/app/src/main/res/xml/shortcuts.xml b/app/src/main/res/xml/shortcuts.xml
+index c350af844e6598d054581dec184b7bbd28ad70fb..f2c58a271215af5c8598a0961c446c338b208fbd 100644
+--- a/app/src/main/res/xml/shortcuts.xml
++++ b/app/src/main/res/xml/shortcuts.xml
+@@ -8,7 +8,7 @@
+         android:shortcutLongLabel="@string/shortcut_single_top_long">
+         <intent
+             android:action="android.intent.action.VIEW"
+-            android:targetPackage="cn.xfangfang.biliduo"
++            android:targetPackage="cn.xfangfang.biliduo.jingy"
+             android:targetClass="cn.xfangfang.biliduo.MainActivity">
+             <extra
+                 android:name="single_screen_control"
+@@ -24,7 +24,7 @@
+         android:shortcutLongLabel="@string/shortcut_single_bottom_long">
+         <intent
+             android:action="android.intent.action.VIEW"
+-            android:targetPackage="cn.xfangfang.biliduo"
++            android:targetPackage="cn.xfangfang.biliduo.jingy"
+             android:targetClass="cn.xfangfang.biliduo.MainActivity">
+             <extra
+                 android:name="single_screen_control"
+@@ -40,7 +40,7 @@
+         android:shortcutLongLabel="@string/shortcut_bottom_control_long">
+         <intent
+             android:action="android.intent.action.VIEW"
+-            android:targetPackage="cn.xfangfang.biliduo"
++            android:targetPackage="cn.xfangfang.biliduo.jingy"
+             android:targetClass="cn.xfangfang.biliduo.MainActivity">
+             <extra
+                 android:name="display_control"
+@@ -56,7 +56,7 @@
+         android:shortcutLongLabel="@string/shortcut_top_control_long">
+         <intent
+             android:action="android.intent.action.VIEW"
+-            android:targetPackage="cn.xfangfang.biliduo"
++            android:targetPackage="cn.xfangfang.biliduo.jingy"
+             android:targetClass="cn.xfangfang.biliduo.MainActivity">
+             <extra
+                 android:name="display_control"
+diff --git a/build.gradle.kts b/build.gradle.kts
+index e67150e756b620a9613929207d22cc8db37928a8..992168017851d8c0a541fe12b056817ab414bab0 100644
+--- a/build.gradle.kts
++++ b/build.gradle.kts
+@@ -1,5 +1,5 @@
+ plugins {
+-    id("com.android.application") version "8.4.0" apply false
+-    id("com.android.library") version "8.4.0" apply false
++    id("com.android.application") version "8.7.3" apply false
++    id("com.android.library") version "8.7.3" apply false
+     id("org.jetbrains.kotlin.android") version "1.9.23" apply false
+ }
+diff --git a/danmaku/build.gradle.kts b/danmaku/build.gradle.kts
+index 6baeab585ff40ff3db63d87ef3ca428cb5d4ac62..ba91470464f257de1c9f3be2e37e7f096200f10d 100644
+--- a/danmaku/build.gradle.kts
++++ b/danmaku/build.gradle.kts
+@@ -4,7 +4,8 @@ plugins {
+ 
+ android {
+     namespace = "master.flame.danmaku"
+-    compileSdk = 34
++    compileSdk = 35
++    buildToolsVersion = "35.0.0"
+ 
+     defaultConfig {
+         minSdk = 24
+diff --git a/gradle/wrapper/gradle-wrapper.properties b/gradle/wrapper/gradle-wrapper.properties
+index b82aa23a4f05d39d81870f8355ca43324f027298..09c5fdda7708a965ee8d49f97e9be2465ebbd687 100644
+--- a/gradle/wrapper/gradle-wrapper.properties
++++ b/gradle/wrapper/gradle-wrapper.properties
+@@ -1,7 +1,8 @@
+ distributionBase=GRADLE_USER_HOME
+ distributionPath=wrapper/dists
+-distributionUrl=https\://services.gradle.org/distributions/gradle-8.7-bin.zip
+-networkTimeout=10000
++distributionUrl=https\://services.gradle.org/distributions/gradle-8.9-bin.zip
++distributionSha256Sum=d725d707bfabd4dfdc958c624003b3c80accc03f7037b5122c4b1d0ef15cecab
++networkTimeout=60000
+ validateDistributionUrl=true
+ zipStoreBase=GRADLE_USER_HOME
+ zipStorePath=wrapper/dists
