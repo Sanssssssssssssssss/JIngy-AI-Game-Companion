@@ -119,21 +119,6 @@ final class Speech {
             requiredLead=Math.max(requiredLead,SystemClock.elapsedRealtime()-requested-frames*1000L/rate);
             frames=curve.append(samples,pcm,frames);
         }
-        // The director aligns clause turns to 80 ms voiced windows. Never wait
-        // for the tail of a streaming line. Mouth shapes stay on the live head.
-        String cadence(int pos){
-            if(!done||failed)return "";
-            StringBuilder beats=new StringBuilder();
-            int limit=available();
-            for(int from=pos,i=1;from<limit;i++){
-                int end=Math.min(limit,pos+(int)(i*80L*rate/1000));
-                double energy=0;
-                for(int j=from;j<end;j++)energy+=pcm[j]*pcm[j];
-                beats.append(energy>=.007*.007*(end-from)?'1':'0');
-                from=end;
-            }
-            return beats.toString();
-        }
     }
     void say(int id,String text,String mood){
         final int tone=owner.currentVoice();
@@ -195,7 +180,7 @@ final class Speech {
             if(android.os.Build.VERSION.SDK_INT>=31)track.setStartThresholdInFrames(Math.min(rate/10,line.available()-first));
             output=track;
             setVolume(owner.currentVolume());
-            int written=first,last=-1,dropouts=0;
+            int written=first,last=-1,dropouts=0,pendingFrom=-1;
             boolean playing=false;
             while(owner.current(id)){
                 if(line.failed||SystemClock.elapsedRealtime()-line.requested>32500)throw new IllegalStateException();
@@ -218,9 +203,16 @@ final class Speech {
                     Thread.sleep(8);continue;
                 }
                 if(!line.done||written<line.available())dropouts=track.getUnderrunCount();
-                if(last<0){
-                    String cadence=line.cadence(pos);
-                    if(id>=0)owner.post(id,()->{owner.speechMetric("tts",line.requested);owner.started(cadence);});
+                if(last<0&&id>=0){
+                    String cadence=line.done?VoiceCurve.cadence(line.pcm,pos,line.available(),rate):"";
+                    if(cadence.isEmpty())pendingFrom=pos;
+                    owner.post(id,()->{owner.speechMetric("tts",line.requested);owner.started(cadence);});
+                }else if(pendingFrom>=0&&line.done){
+                    // Streaming starts before the last clause is synthesized. Send
+                    // its timing once, relative to the original playback head.
+                    String sync=(pos-pendingFrom)*1000L/rate+"|"+VoiceCurve.cadence(line.pcm,pendingFrom,line.available(),rate);
+                    owner.post(id,()->owner.send("cadence",sync));
+                    pendingFrom=-1;
                 }
                 double energy=0;
                 int end=Math.min(available,pos+rate/18);
@@ -240,7 +232,8 @@ final class Speech {
         }catch(Exception|LinkageError e){
             if(!line.failed)failMetric(id,"audio",e,line.requested);
             line.failed=true;
-            if(id>=0)owner.post(id,()->owner.send("error","声音中断了，点台词可以重听。"));
+            if(id<0)owner.post(id,()->owner.send("ackMouth","0"));
+            else owner.post(id,()->owner.send("error","声音中断了，点台词可以重听。"));
         }finally{
             output=null;
             if(track!=null){try{track.pause();track.flush();}catch(IllegalStateException ignored){}track.release();}

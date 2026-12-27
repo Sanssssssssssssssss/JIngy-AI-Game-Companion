@@ -10,16 +10,17 @@ import org.json.*;
 final class ContextWindow {
     private static JSONObject ask(PocketAgent agent,String title,String words)throws Exception{
         Method method=PocketAgent.class.getDeclaredMethod("request",String.class,String.class,byte[].class,
-                byte[].class,String.class,String.class,boolean.class,boolean.class);
+                byte[].class,String.class,String.class,boolean.class);
         method.setAccessible(true);
-        // Simulate an adaptive route which would normally prefer the smaller model.
-        byte[] body=(byte[])method.invoke(agent,title,words,null,null,null,null,words.isEmpty(),true);
+        byte[] body=(byte[])method.invoke(agent,title,words,null,null,null,null,words.isEmpty());
         return new JSONObject(new String(body,StandardCharsets.UTF_8));
     }
     private static String recap(PocketAgent a,String title,String query,int game,String kind)throws Exception{
         JSONObject packet=ask(a,title,query);
-        assert packet.getString("model").startsWith("Qwen4")&&packet.getInt("max_tokens")>=144;
+        assert packet.getString("model").equals(ReplyTransport.MODEL)&&packet.getInt("max_tokens")>=144;
         JSONArray messages=packet.getJSONArray("messages");
+        // A long recap cannot evict the action contract or mix it into the user's words.
+        assert messages.getJSONObject(0).getString("content").contains("cue");
         String s=messages.getJSONObject(messages.length()-1).getString("content");
         int estimate=DialogueContext.cost(s);
         assert estimate>=262144 && estimate<=DialogueContext.RECAP+2048:estimate;

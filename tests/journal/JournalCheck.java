@@ -32,9 +32,11 @@ public final class JournalCheck {
     }
     private TurnLog.Row sample(String game,int n){
         boolean aside=n%2==0;
-        var row=log.begin(aside?"旁观":"对话",aside?"看屏":"提问");
+        var row=log.begin(aside?"旁观":"提问",aside?"看屏":"对话");
         var transport=new ReplyTransport(aside,false);
-        row.attach(transport,aside?"看屏":"提问");
+        row.attach(transport,aside?"看屏":"对话");
+        transport.projection="AIRI";
+        transport.cue=1;
         row.question(game,aside?"":"轮到谁了？");
         row.memory(n/5,n,"前情 "+n);
         byte[] body=new JSONObject().put("game",game).put("turn",n)
@@ -48,7 +50,7 @@ public final class JournalCheck {
         row.seen("画面 "+n);
         return row;
     }
-    private void offer(TurnLog.Row row){row.reply("轮到我啦。");row.mark("待显示");now+=50;}
+    private void offer(TurnLog.Row row){row.reply("轮到我啦。","倾听");row.mark("待显示");now+=50;}
     private void confirm(TurnLog.Row row,boolean muted,boolean audio,boolean remember){
         row.delivery(muted,audio);
         row.mark("已显示");
@@ -116,6 +118,7 @@ public final class JournalCheck {
             check(t.json("request").getInt("turn")==i&&t.json("turn").getString("game").equals(game),"request");
             check(t.json("turn").getString("context").equals("前情 "+i),"wrong context");
             check(t.json("answer").getString("content").equals("回答 "+i),"wrong response");
+            check(t.meta.getString("projection").equals("AIRI")&&t.meta.getInt("requestedCue")==1,"missing direction "+i);
             check(t.meta.getBoolean("remembered")== (i%7!=0&&i%5!=0),"memory receipt "+i);
         }
     }
@@ -131,13 +134,19 @@ public final class JournalCheck {
         if(test==2)counts.put("completion_tokens",true).put("total_tokens",2147483648L);
         var response=new JSONObject().put("usage",counts).append("choices",
             new JSONObject().put("message",new JSONObject().put("content","到啦。")));
+        if(test==0){
+            var transport=new ReplyTransport(false,false);
+            row.attach(transport,"空答后重试");
+            row.answered("{\"usage\":{\"prompt_tokens\":50,\"total_tokens\":50},\"choices\":[{\"message\":{\"content\":\"{}\"}}]}");
+            transport.retriedEmpty=true;
+        }
         row.answered(response.toString());
         row.finish("结束");
         var turn=only();
         check(!turn.meta.toString().contains("EXTRA_MARKER"),"provider data leaked");
         if(test==0){
             check(turn.meta.getJSONObject("usage").toMap().equals(Map.of(
-                "prompt_tokens",262144,"completion_tokens",0,"total_tokens",262144)),"wrong counters");
+                "prompt_tokens",262194,"completion_tokens",0,"total_tokens",262194)),"wrong counters");
             check(!turn.json("answer").toString().contains("EXTRA_MARKER"),"raw usage copied");
             restart(true);
             check(state().getJSONArray("recent").getJSONObject(0).getJSONObject("usage")

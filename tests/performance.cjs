@@ -63,6 +63,30 @@ group('timing',[
   {line:'你听这声……又是它？！',mood:'惊讶',want:'startle',reveal:1520},
   {line:'这海风只认左脚是吧，刷鞋就刷鞋。',mood:'吐槽',want:'whiteFlag',reveal:1520}
 ])
+group('streamTiming',[
+  ['钥匙找着了……门呢？！','惊讶','startle',8],
+  ['你听这声……又是它？！','惊讶','startle',15],
+  ['等一下，钥匙找到了。怎么又锁了？','惊讶','startle',12],
+  ['先别动，前面有桥。居然能走？','惊讶','startle',11],
+  ['我看一眼，窗户开了。又是它？！','惊讶','startle',8],
+  ['这海风只认左脚是吧，刷鞋就刷鞋。','吐槽','whiteFlag',11]
+].map(([line,mood,want,tail])=>({line,mood,want,reveal:2240,stream:true,
+  cue:mood==='惊讶'?7:4,action:mood==='惊讶'?7:0,
+  track:'1'.repeat(20)+'0'.repeat(8)+'1'.repeat(tail)})))
+group('silentHead',['啊？！又来？','诶？！站起来了！','欸？！真的？'].map(line=>({
+  line,mood:'惊讶',auto:true,want:'惊讶 startle',stream:true,quiet:550,cue:7,action:7
+})))
+group('glanceReply',[
+  ['win','开心','这局赢了！','shower'],['surprise','惊讶','啊？！又来？！','startle'],
+  ['choice','思考','带帽还是带伞？','fork']
+].map(([glance,mood,line,prop])=>({glance,line,mood,auto:true,want:prop+' '+mood,avoidDuringSpeech:prop})))
+group('setback',[
+  ['我又输了。','唉。'],['我看见对面赢了！','嗯。'],['这把没打过。','呜呜……']
+].map(([question,follow])=>({question,follow,line:'差一点，下一把再来。',mood:'吐槽',
+  want:'关心 hug',voiceMood:'关心',avoid:'开心'})))
+group('rival',['甩开对手，我赢了！','我把对面打赢了！','打过了！'].map(question=>({
+  question,want:'开心 joy',avoid:'hug'
+})))
 group('glance',Object.entries({ask:'question',choice:'fork',tense:'clutch',win:'shower',
   lost:'shade',find:'eureka',surprise:'startle'}).map(([glance,want])=>({glance,want,ms:1890})))
 group('mic',['我好累','过关了','怎么办'].map((partial,i)=>({partial,want:'listenMark heard memo checked '+['关心','开心','思考'][i]})))
@@ -92,6 +116,14 @@ group('prop',[
   ['finMedal','开心','奖颁给你。'],['tangle','吐槽','离谱。'],['glimmer','吐槽','你猜。'],
   ['bead','吐槽','我才没心虚。'],['tea','关心','喝口水。'],['cheeks','倾听','好看。'],['charm','开心','汽水归我。']
 ].map(([want,mood,line])=>({want,mood,line})))
+group('pact',[
+  {line:'那就一言为定！'}, {line:'好，成交！'}, {line:'拉钩，明天还来。'},
+  {line:'等等，赌约里鞠躬的是你，不是我。',mood:'思考'},
+  {line:'打个赌，猜下一个是谁。'}, {line:'别拉钩。'},
+  {line:'没说好啦。'}, {line:'成交？我可没答应。'}, {line:'说好了也作废。'},
+  {line:'上次说好了，今天轮到我。'}, {line:'他说“一言为定”。'},
+  {question:'还记得我们当初怎么说的吗？',line:'一言为定。'}
+].map((c,i)=>({mood:'开心',...c,...(i<3?{want:'teamBells'}:{avoid:'teamBells'})})))
 group('idle',[{skin:'base'},{skin:'sakura',watch:true},{skin:'echo',watch:true}])
 group('waiting',[
   {question:'你觉得他会来吗？',ms:9250,want:'think swimmer'},
@@ -174,14 +206,38 @@ for(const [i,[mood,first,next,id]] of [
 }
 group('recapWait',[370,750,1340].map(delay=>({question:'从头梳理这局剧情吧。',line:'先是黑夜，后来天亮。',
   mood:'倾听',delay,ms:1750,want:'paperVoyage',avoidDuringSpeech:'paperVoyage'})))
+const directions=[
+  ['倾听','嗯，你接着说。','我听着呢。','在呢。'],
+  ['思考','让我捋捋。','咦，哪儿去了？','像不像一只猫？'],
+  ['讲解','我懂了。','两边是连着的。','原来是道暗门。'],
+  ['吐槽','还装呢。','我可什么都没看见。','你再猜。'],
+  ['关心','我陪你。','先歇一歇吧。','别急，我在。'],
+  ['开心','好耶！','成啦！','打过了！'],
+  ['惊讶','啊？！','诶？！你还真接住了！','它居然会飞！']
+]
+group('directed',directions.flatMap(([mood,...lines],i)=>lines.map((line,j)=>({
+  mood,line,cue:i+1,action:i+1,ms:690,auto:j===1
+}))))
+group('blockedCue',[
+  {line:'我听着呢。',mood:'倾听',cue:4},
+  {line:'我陪你。',question:'我又输了。',mood:'开心',cue:6,voiceMood:'关心'},
+  {line:'行，听你的。',question:'别笑，我认真呢。',mood:'吐槽',cue:4,voiceMood:'关心'},
+  {line:'赢了吗？',mood:'开心',cue:6,voiceMood:'思考'},
+  {line:'我赢了！',mood:'讲解',reading:true,cue:3,voiceMood:'讲解'},
+  ...[0,8,-1,1.5,'1',true,{},[1]].map(cue=>({line:'嗯，你接着说。',mood:'倾听',cue}))
+].map(c=>({...c,action:0,ms:630})))
+group('actionRun',[
+  {cue:1,action:1},{cue:1,action:0},{cue:2,action:0},
+  {cue:1,action:0,delay:2000},{cue:2,action:2},{cue:1,action:1,reset:true}
+].map(c=>({sequence:'same-run',skin:'base',line:directions[c.cue-1][1],mood:directions[c.cue-1][0],ms:540,...c})))
 const sessions=new Map()
 const replays=args.turns?fs.readFileSync(args.turns,'utf8').trim().split(/\r?\n/).filter(Boolean).map((raw,i)=>{
-  const {line,question,mood,reading,via,track,auto,session}=JSON.parse(raw)
+  const {line,question,mood,reading,via,track,auto,session,cue}=JSON.parse(raw)
   if(!line||typeof line!=='string'||line==='安静'||(track&&!/^[0-3]+$/.test(track)))
     throw Error('Expected a spoken turn with optional 80 ms track on line '+(i+1))
   // Keep one playthrough on one page. Never pass game names to the page or log.
   if(session!=null&&!sessions.has(session))sessions.set(session,sessions.size)
-  return {id:'replay-'+(i+1),kind:'replay',question,line,mood,reading,via,track,auto,
+  return {id:'replay-'+(i+1),kind:'replay',question,line,mood,reading,via,track,auto,cue,
     sequence:sessions.get(session)}
 }):[]
 if(args['replay-only']&&!replays.length)throw Error('Supply spoken turns for --replay-only')
@@ -214,6 +270,11 @@ async function drive(c){
     const body=visible(el('gesture'))?portrait.dataset.gesture:visible(portrait)?portrait.dataset.pose:''
     const mouth=portrait.dataset.mouth
     const cues=[...props,...cloud,body].filter(Boolean)
+    const action=el('touch').getAnimations().find(a=>a.id.startsWith('cue-'))
+    if(action){
+      if(voice==null||stage.dataset.beat!=='speak')errors.push('action outside speech')
+      if(visible(portrait)&&getComputedStyle(el('touch')).transform!=='none')cues.push(action.id)
+    }
     if(props.includes('charm'))charm=el('charm').dataset.atlas+' '+el('charm').style.backgroundPosition
     if(voice!=null&&c.avoidDuringSpeech&&props.includes(c.avoidDuringSpeech))errors.push('duplicated wait cue')
     if(props.length>1)errors.push('stacked '+props.join('+'))
@@ -248,23 +309,35 @@ async function drive(c){
     caption=el('caption').textContent;packet('glance',{text:c.glance});await observe(c.ms)
   }else{
     if(c.auto)packet('watch',{on:true})
+    if(kind==='glanceReply'){
+      await wait(1820);packet('glance',{text:c.glance});await observe(650)
+    }
     if(!c.auto)ask(c.question||'你觉得呢？')
     if(c.delay)await observe(c.delay)
     if(c.via){packet('guideSearch');await observe(550)}
     if(!c.line)await observe(c.ms||620)
     else{
       if(c.via)packet('guideReply',{line:c.line,found:true,via:'example.org'})
-      else packet('reply',{line:c.line,mood:c.mood,reading:c.reading})
+      else packet('reply',{line:c.line,mood:c.mood,reading:c.reading,cue:c.cue})
       if(!speaking)throw Error('reply not accepted '+c.id)
+      if(c.voiceMood&&window.spokenMood!==c.voiceMood)errors.push('voice '+window.spokenMood)
       const track=c.track||(c.reveal?'01332223222332100002333222200000':
         Array.from(c.line,v=>/[，。？！…]/.test(v)?'00':'12').join(''))
-      packet('pcm',{track})
+      packet('pcm',{track:c.stream?'':track})
+      if(c.quiet){
+        packet('mouth',{shape:'0'});await observe(c.quiet)
+        if(seen.startle!=null||seen['惊讶']!=null||seen.voiced!=null)errors.push('acted before onset')
+      }
       const frameStart=performance.now()
       voice=now()
-      const duration=['replay','rest','timing','reaction'].includes(kind)?track.length*80:c.ms||1250
-      let prev=-1
+      const duration=['replay','rest','timing','streamTiming','reaction'].includes(kind)?track.length*80:c.ms||1250
+      let prev=-1,aligned=false
       while(performance.now()-frameStart<duration){
         const i=Math.floor((performance.now()-frameStart)/80)
+        if(kind==='streamTiming'&&!aligned&&i>=5){
+          packet('cadence',{text:Math.round(performance.now()-frameStart)+'|'+track})
+          aligned=true
+        }
         const shape=track[i]||'0'
         if(shape!==prev)packet('mouth',{shape})
         prev=shape
@@ -277,6 +350,12 @@ async function drive(c){
       }else{
         packet('end');await observe(kind==='rest'||kind==='replay'?400:100)
         if(stageAct.speaking||portrait.dataset.mouth!=='0')errors.push('failed to close')
+        if(c.follow){
+          ask(c.follow);await observe(860)
+          if(portrait.dataset.pose!=='关心')errors.push('dropped comfort')
+          ask('我赢了！');await wait(140)
+          if(portrait.dataset.pose!=='开心')errors.push('stuck in comfort')
+        }
       }
     }
   }
@@ -289,6 +368,9 @@ async function drive(c){
   if(capture)await capture
   if(c.want)for(const key of c.want.split(' '))if(seen[key]===undefined)errors.push('missing '+key)
   if(c.reveal&&Math.abs(seen[c.want]-voice-c.reveal)>230)errors.push('off beat')
+  const acted=Object.keys(seen).filter(key=>key.startsWith('cue-'))
+  if(c.action!=null&&acted.join(' ')!==(c.action?'cue-'+c.action:''))errors.push('wrong action '+acted)
+  if(c.reveal&&c.action&&Math.abs(seen['cue-'+c.action]-voice-c.reveal)>230)errors.push('action off beat')
   if(c.line&&kind!=='reduce'&&seen.voiced===undefined)errors.push('silent mouth')
   if(kind==='idle'&&!(seen[c.watch?'peek':'nap']>=0))errors.push('idle stalled')
   return {id:c.id,kind,sequence:c.sequence,charm,skin:portrait.dataset.skin,width:innerWidth,ms:now(),voice,maxGap,seen,log,errors:[...new Set(errors)]}
@@ -313,7 +395,7 @@ async function pageFor(browser,skin,width,errors){
   })
   await page.addInitScript(()=>{
     window.Pocket={readerState:()=>3,currentVoice:()=>104,currentVolume:()=>55,sessions:()=>'[]',
-      projected(){},sessionReady(){},speak(){},cancel(){},ask(){},mic(){},delivered(){}}
+      projected(){},sessionReady(){},speak(line,mood){window.spokenMood=mood},cancel(){},ask(){},mic(){},delivered(){}}
   })
   await page.goto(origin+'pocket.html?outfit='+skin)
   await page.evaluate(()=>whaleReceive({type:'watch',on:true}))

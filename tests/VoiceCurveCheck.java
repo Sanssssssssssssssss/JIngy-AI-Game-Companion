@@ -18,6 +18,15 @@ public final class VoiceCurveCheck {
 
     public static void main(String[] args) {
         for(int rate:new int[]{16000,23424,24000,24600,48000}){
+            // A stream can start part-way into the first block. Preserve a
+            // late re-entry and a partial final window without its padding.
+            float[] streamed=new float[rate];
+            int anchor=rate/13,stop=anchor+rate*63/100;
+            Arrays.fill(streamed,0,anchor,.4f);
+            Arrays.fill(streamed,anchor+rate*8/100,anchor+rate*24/100,.09f);
+            Arrays.fill(streamed,anchor+rate*48/100,anchor+rate*56/100,.09f);
+            Arrays.fill(streamed,stop,streamed.length,.4f);
+            assert VoiceCurve.cadence(streamed,anchor,stop,rate).equals("01100010");
             float[] phrase=new float[rate*3];
             phrase[rate/5]=-.004f;
             phrase[rate*2]=.004f;

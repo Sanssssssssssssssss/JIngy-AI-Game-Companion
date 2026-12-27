@@ -273,7 +273,7 @@
   </div>
   <div id="footnote">
    <div id="missed" hidden><span id="oldQuestion"></span><button id="tryAgain">重发上一句</button></div>
-   <small id="turnPrivacy">对话会发给 AMD。语音转成文字后，可以先改再发。</small>
+   <small id="turnPrivacy">对话会发给 Command Code。语音转成文字后，可以先改再发。</small>
   </div>
  </section>
  <section id="logbook" hidden>
@@ -358,7 +358,7 @@
    <p id="readerStep"></p>
    <small id="readerNote">无障碍服务有权读取整个屏幕。小鲸的游戏伴读只看上屏的 PPSSPP 或 PPSSPP Gold 窗口。玩其他游戏时点「选择游戏窗口」。</small>
   </div>
-  <p>只共享游戏窗口。授权期间会发缩小的画面给 AMD，追问时可能附上前一幕。</p>
+  <p>只共享游戏窗口。授权期间会发缩小的画面给 Command Code，追问时可能附上前一幕。</p>
   <small>停止看屏会清空两页临时画面（最多 45 秒）。最近 8 轮图文默认另存，可在「偏好设置」暂停。标记和游玩记录需单独删除。</small>
   <div class="row"><button id="later">先不了</button><button id="share" class="primary">选择游戏窗口</button><button id="readGame" class="primary" hidden></button><button id="stopWatch" class="primary" hidden>停止看屏</button></div>
   <button id="disableReader" hidden>关闭系统里的游戏伴读</button>
@@ -393,23 +393,25 @@ const bridge=window.Pocket;
 let company=preference("watchCompany")||"talk";
 let current=preference("gameName")||"秋之回忆",watching=false,waiting=false,capturing=false;
 let pendingQuote=null; // One selected line, never persisted with the editable draft.
-let speaking=false,micOpening=false,last=null,noticeTimer,voiceStart,deadline;
+let speaking=false,micOpening=false,last=null,noticeTimer,deadline;
 
 // Native speech supplies actual mouth frames and an end event. Use a phrase clock
 // only for gesture cues and auto-scroll, starting on the first speech callback.
 Object.assign(audio,{native:true,paused:true,playbackRate:1,currentTime:0,duration:0});
 audio.pause=()=>{
-  clearTimeout(voiceStart);
   clearTimeout(deadline);
   audio.paused=true;
   audio.dispatchEvent(new Event("pause"));
 };
+function voiceClock(track,position=0){
+  const start=performance.now()-position;
+  audio.duration=track.length*.08;
+  Object.defineProperty(audio,"currentTime",{configurable:true,get:()=>Math.min(audio.duration,(performance.now()-start)/1000)});
+}
 function animateLine(voiceTrack){
   if(!speaking||!audio.paused)return;
   const track=voiceTrack||Array.from(last.line,c=>/[。？！…]/.test(c)?"000":/[，、]/.test(c)?"00":"11").join("");
-  const start=performance.now();
-  audio.duration=track.length*.08;
-  Object.defineProperty(audio,"currentTime",{configurable:true,get:()=>Math.min(audio.duration,(performance.now()-start)/1000)});
+  voiceClock(track);
   audio.paused=false;
   stageAct.play({...last,track,live:!pressed(mute)});
   audio.dispatchEvent(new Event("playing"));
@@ -595,7 +597,7 @@ function saveRetry(text="",seconds=0,review=false){
   reviewFirst=review;
   retryAt=seconds?Date.now()+seconds*1000:0;
   el("missed").hidden=!text;
-  el("oldQuestion").textContent=text?(review?"草稿 · ":"发给 AMD · ")+text:"";
+  el("oldQuestion").textContent=text?(review?"草稿 · ":"发给 Command Code · ")+text:"";
   refreshRetry();
 }
 function clearWait(){
@@ -614,7 +616,7 @@ function fail(text,save=true,collecting=false){
   interrupt(collecting);
   if(restore&&!words.value)fill(restore);
   retryText=save&&words.value===restore?restore:"";
-  const limit=/^AMD_429:([1-9]\d*)$/.exec(text);
+  const limit=/^CMD_429:([1-9]\d*)$/.exec(text);
   if(limit)text=busyNotice;
   const service=save&&restore&&text===busyNotice;
   if(service)stage.dataset.service="";
@@ -718,7 +720,7 @@ function startWait(text){
 let retryTicket=null;
 const retryBlocked=()=>document.hidden||closet.open||sheet.open||touching.size||words.value||document.activeElement===words;
 function deferBusy(text){
-  const seconds=Number(/^AMD_429:([1-6])$/.exec(text)?.[1]);
+  const seconds=Number(/^CMD_429:([1-6])$/.exec(text)?.[1]);
   const ticket=retryTicket;
   if(!seconds||!ticket||!waiting||ticket.id!==rid||!bridge?.retry||retryBlocked()||
      (!ticket.quick&&seconds>3)||Date.now()-ticket.at+seconds*1000>7000)return false;
@@ -766,8 +768,9 @@ window.whaleSampleMode=()=>{
     document.activeElement===words||
     (words.value.trim()&&(failedQuestion||pendingQuote||performance.now()-editAt<30000||!safeEdit(words.value)))?1:company==="local"?3:2;
 };
-// Sound and initiative are separate. Always recheck after the model answers.
-window.whaleBusy=()=>company!=="talk"||window.whaleSampleMode()!==2;
+// Recheck after inference. A quiet reaction is still welcome in expression mode.
+window.whaleDelivery=()=>window.whaleSampleMode()===2?company:"busy";
+window.whaleBusy=()=>window.whaleDelivery()!=="talk";
 // Hearing the first sound behind a dialog does not confirm the whole answer.
 let pendingDelivery=null;
 function confirmDelivery(audible=false){
@@ -826,7 +829,7 @@ window.whaleReceive=m=>{
       break;
     case "reply":
       if(!m.line||document.hidden||capturing||(!waiting&&window.whaleBusy()))return;
-      play({line:m.line,mood:m.mood,reading:!!m.reading,auto:!waiting});
+      play({line:m.line,mood:m.mood,action:m.cue,reading:!!m.reading,auto:!waiting});
       if(m.ticket){
         const receipt=pendingDelivery={id:rid,line:last,ticket:m.ticket,muted:pressed(mute),covered:sheet.open||closet.open};
         requestAnimationFrame(()=>{if(pendingDelivery===receipt)confirmDelivery()});
@@ -841,6 +844,15 @@ window.whaleReceive=m=>{
         animateLine(m.track);
       }
       break;
+    case "cadence":{
+      if(!speaking||pressed(mute)||audio.paused)break;
+      const match=/^(\d{1,5})\|([01]{1,500})$/.exec(m.text);
+      if(match&&stageAct.align(last.line,match[2],+match[1])){
+        voiceClock(match[2],+match[1]);
+        audio.dispatchEvent(new Event("timeupdate"));
+      }
+      break;
+    }
     case "mouth":
       if(!speaking||pressed(mute)||!/^[0-3]$/.test(m.shape))return;
       animateLine();
@@ -1144,7 +1156,7 @@ const turns=(()=>{
     const latest=data?.recent.find(r=>r.kind!=="旁观"||r.shown>=0||r.audio>=0);
     pinned=latest?.id||"";
     if(data)el("turnPrivacy").textContent=data.storageError?storageWarning:data.enabled?
-      "对话发给 AMD。本机保存本局对白和最近 8 轮图文。":"对话发给 AMD。图文已暂停，本局对白仍会保存。";
+      "对话发给 Command Code。本机保存本局对白和最近 8 轮图文。":"对话发给 Command Code。图文已暂停，本局对白仍会保存。";
   }
   function clearPreview(){
     preview.hidden=true;title.textContent="";body.replaceChildren();
@@ -1310,7 +1322,10 @@ const turns=(()=>{
     refresh(tab,row.id);return true;
   }};
 })();
-el("settings").onclick=()=>{sheet.close();bridge.settings()};
+el("settings").onclick=()=>{
+  if(waiting)fail("原话留着了，配好密钥再发。");
+  sheet.close();bridge.settings()
+};
 let changingRun=null;
 const runNote=el("recordNote"),runList=el("recordList");
 sheet.addEventListener("cancel",event=>{if(changingRun)event.preventDefault()});
@@ -1437,7 +1452,7 @@ for(const b of el("company").querySelectorAll("button"))b.onclick=()=>{
   el("network").textContent={
     talk:"游戏有变化时接一句。静音时只显示字幕。",
     react:"会看游戏、记剧情，用表情回应。",
-    local:"平时只在掌机上留页，等你问了再发给 AMD。"
+    local:"平时只在掌机上留页，等你问了再发给 Command Code。"
   }[company];
 };
 function selectEnd(mode){
@@ -1446,7 +1461,7 @@ function selectEnd(mode){
 selectEnd(endMode());micLabel();
 for(const b of el("endings").querySelectorAll("button"))b.onclick=()=>{
   selectEnd(b.dataset.end);preference("endMic",b.dataset.end);micLabel();
-  el("network").textContent=b.dataset.end==="quick"?"轻点「即发」，停顿后把两次识别一致的短句发给 AMD。长按、已有草稿或听不准时留稿。":"说完先看一眼，点发送再交给 AMD。";
+  el("network").textContent=b.dataset.end==="quick"?"轻点「即发」，停顿后把两次识别一致的短句发给 Command Code。长按、已有草稿或听不准时留稿。":"说完先看一眼，点发送再交给 Command Code。";
 };
 for(const b of tones)b.onclick=()=>{
   if(waiting||capturing){el("voiceNote").textContent="等这一句说完再试听。";return}

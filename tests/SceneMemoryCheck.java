@@ -73,6 +73,9 @@ public final class SceneMemoryCheck {
         assert SceneMemory.stakes("我押黑桃，输了我洗锅。").equals("洗锅");
         assert SceneMemory.stakes("我赌一杯奶茶，下次肯定是鱼。").equals("一杯奶茶");
         assert SceneMemory.stakes("我赌他不会回来。").isEmpty();
+        assert SceneMemory.prediction("这家伙要是能唱，我就当伴奏。");
+        assert !SceneMemory.prediction("你说过如果赢了我就当伴奏。");
+        assert !SceneMemory.prediction("要是你没心情我就不讲了。");
         assert !SceneMemory.prediction("你输了我就不笑你了。");
         assert SceneMemory.stakes("你猜错了我就笑你。").isEmpty();
         assert SceneMemory.prediction("我押黑桃，猜错了我洗锅。");

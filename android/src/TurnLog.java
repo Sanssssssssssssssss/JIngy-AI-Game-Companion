@@ -231,7 +231,13 @@ final class TurnLog {
                 }
                 synchronized(TurnLog.this){
                     if(!capture||!armed()||terminal)return;
-                    if(counts.length()>0)usage=counts;
+                    if(counts.length()>0){
+                        if(usage!=null&&net!=null&&net.retriedEmpty){
+                            for(String key:new String[]{"prompt_tokens","completion_tokens","total_tokens"})
+                                if(usage.has(key))counts.put(key,counts.optLong(key,0)+usage.getLong(key));
+                        }
+                        usage=counts;
+                    }
                     if(body==null)return;
                 }
                 JSONObject c=response.getJSONArray("choices").getJSONObject(0);
@@ -293,7 +299,9 @@ final class TurnLog {
                 "preview",preview(),"history",history,"folds",folds,"full",body!=null,"omitted",omitted,"hasAnswer",answer!=null,"ended",ended,"offered",offered,
                 "prepared",prepared,"gaps",gaps,"model",model,"usage",usage,
                 "connected",t==null?-1:t.connected,"sent",t==null?-1:t.sent,"headers",t==null?-1:t.headers,
-                "received",t==null?-1:t.received,"retrySeconds",t==null?0:t.retrySeconds,"reconnected",t!=null&&t.reconnected);
+                "received",t==null?-1:t.received,"retrySeconds",t==null?0:t.retrySeconds,"reconnected",t!=null&&t.reconnected,
+                "retriedEmpty",t!=null&&t.retriedEmpty,"projection",t==null?"":t.projection,
+                "requestedCue",t==null?0:t.cue);
         }
     }
 

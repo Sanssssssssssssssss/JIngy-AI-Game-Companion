@@ -170,8 +170,8 @@ public final class SessionMemory extends Context {
                 assert questions[original].equals(pair.getString(1))&&answers[original].equals(pair.getString(3));
             }
             JSONArray body=new JSONArray(packet(title,"咱俩接着聊",false));
-            assert body.getJSONObject(body.length()-3).getString("content").equals(questions[11]);
-            assert body.getJSONObject(body.length()-2).getString("content").equals(answers[11]);
+            assert body.getJSONObject(body.length()-3).getString("content").equals("玩家说："+JSONObject.quote(questions[11]));
+            assert body.getJSONObject(body.length()-2).getString("content").equals("小鲸说："+JSONObject.quote(answers[11]));
         }
         System.out.println("PASS escaped_checkpoint_tail cases=3");
     }
@@ -254,6 +254,81 @@ public final class SessionMemory extends Context {
         System.out.println("PASS submitted_declaration_without_answer cases=3");
     }
 
+    private String lastPrompt(String game,String question)throws Exception{
+        JSONArray messages=new JSONArray(packet(game,question,false));
+        return messages.getJSONObject(messages.length()-1).getString("content");
+    }
+    private void promises()throws Exception{
+        for(boolean player:List.of(true,false)){
+            String title="钟楼约定"+player;
+            String bet="我押紫队，输了我就弹琴。",other="我押橙队。";
+            open(title).remember(title,player?bet:other,"开心|"+(player?other:bet));
+            Backlog.barrier();
+            String latest=lastPrompt(title,"我们各押哪一队，谁输了要弹琴？");
+            assert latest.contains(player?"玩家自己承诺":"小鲸自己承诺"):latest;
+            assert !latest.contains(player?"小鲸自己承诺":"玩家自己承诺");
+        }
+        assert DialogueContext.undertaking("店长说‘输了我就弹琴。’",true).isEmpty();
+        assert DialogueContext.undertaking("如果输了我就弹琴吗？",false).isEmpty();
+        for(String[] row:List.of(
+                new String[]{"黄昏镇","要是河马过河呢？","要是它过河，我就给它吹口哨。","还记得我们的约定吗？"},
+                new String[]{"林海","如果狐狸进门呢","如果它进门，我就给它开茶会。","记不记得咱俩的约定"},
+                new String[]{"飞行塔","假如小鸟倒飞怎么办？","要是它会倒飞，我就唱首歌。","还记得我们说好什么吗"})){
+            PocketAgent a=open(row[0]);
+            a.remember(row[0],row[1],"开心|"+row[2]);
+            assert PocketAgent.chatOnly(row[3]):row[3];
+            String now=lastPrompt(row[0],row[3]);
+            assert now.contains(row[1])&&now.contains("小鲸「"+row[2]+"」"):now;
+            for(int i=0;i<40;i++)a.remember(row[0],"走了"+i+"步","倾听|到路口了。");
+            Backlog.barrier();
+            String later=lastPrompt(row[0],row[3]);
+            assert later.contains(row[1])&&later.contains("小鲸「"+row[2]+"」"):later;
+            assert !lastPrompt(row[0],"角色刚才说过的约定是什么？").contains(row[2]);
+        }
+        System.out.println("PASS recalled_condition_and_speaker cases=3");
+        for(String[] row:List.of(
+                new String[]{"码头","要是船靠岸，我就给船长敬礼。","有位嘉宾该上场了吧？","敬礼"},
+                new String[]{"雪山","我答应你，全员平安就学海豹叫。","该听见什么动静啦？","海豹"},
+                new String[]{"餐厅","如果拿到金牌，我就烤两块饼干。","轮到你了吧？","饼干"})){
+            String title=row[0];
+            PocketAgent a=open(title);
+            a.remember(title,"来点彩头吧","开心|"+row[1]);
+            for(int n=0;n<14;n++)a.remember(title,"接着走"+n,"倾听|嗯。");
+            a.remember(title,"读读上一句","倾听|店主：我答应你明天回来。");
+            a.remember(title,"你猜呢？","思考|我猜我们说好了我就学狐狸叫。","我答应给玩家十个金币");
+            Backlog.barrier();
+            String near=lastPrompt(title,row[2]);
+            assert near.contains("小鲸「"+row[1]+"」")&&!near.contains("狐狸叫")&&!near.contains("十个金币"):near;
+            assert !lastPrompt(title,"上次开场发生了什么？").contains(row[3]);
+            assert !lastPrompt(title,"我应该买什么装备了？").contains(row[3]);
+            assert !packet(title,"",true).contains(row[3]);
+            a.remember(title,"赌约的条件改成拿到银牌。","开心|行。");
+            for(int n=0;n<100;n++)a.remember(title,"看下一页"+n,"倾听|好。");
+            Backlog.barrier();
+            String far=lastPrompt(title,"还欠我"+row[3]+"吧？");
+            assert far.contains(row[1])&&far.indexOf("银牌")>far.indexOf(row[1]):far;
+            a.remember(title,"刚才那个赌约作废。","开心|行。");
+            a.remember(title,"走吧。","思考|赌约改成我给你跳舞。");
+            Backlog.barrier();
+            String voided=lastPrompt(title,"有人要兑现诺言啦。");
+            assert voided.contains("朋友后来更正「刚才那个赌约作废。」")&&!voided.contains("跳舞"):voided;
+            new PlaySessions(this).action(title,"new","");
+            assert !lastPrompt(title,"有人要兑现诺言啦。").contains(row[1]);
+        }
+        String game="热气球";
+        PocketAgent a=open(game);
+        a.remember(game,"如果飞过塔尖，我就鼓掌三下。","开心|我等着。");
+        a.remember(game,"你呢？","开心|如果气球落水，我就讲个笑话。");
+        Backlog.barrier();
+        String own=lastPrompt(game,"该你兑现鼓掌的承诺了吧？");
+        assert own.contains("朋友「如果飞过塔尖，我就鼓掌三下。」")&&!own.contains("讲个笑话"):own;
+        String unknown=lastPrompt(game,"小鲸，该你了吧？");
+        assert !unknown.contains("鼓掌三下")&&!unknown.contains("讲个笑话"):unknown;
+        System.out.println("PASS implicit_promises_and_scope cases=3");
+        System.out.println("PASS corrected_and_cancelled_promises cases=3");
+        System.out.println("PASS speaker_and_ambiguous_promises cases=2");
+    }
+
     private void longCallbacks()throws Exception{
         for(String[] test:List.of(
                 new String[]{"荒漠电台","灯塔","晾衣杆","追风筝","不得唱歌","午时落下黑雨"},
@@ -276,6 +351,10 @@ public final class SessionMemory extends Context {
             assert agent.folds()==0;
             String recall=packet(name,"拿咱们改过名的那个梗，调侃一下"+object,false);
             assert recall.contains(test[2])&&recall.contains(test[3])&&recall.contains(test[4]):recall;
+            JSONArray turns=new JSONArray(recall);
+            String prompt=turns.getJSONObject(turns.length()-1).getString("content");
+            assert prompt.contains(test[2])&&prompt.lastIndexOf(test[2])<prompt.lastIndexOf(test[3])&&!prompt.contains("咱俩定的"):prompt;
+            assert prompt.lastIndexOf("上挂着灯笼")<prompt.lastIndexOf(test[2]):prompt;
             String story=packet(name,"刚才一路发生什么了？只说你看到的。",false);
             assert story.contains(test[5])&&!story.contains(test[2])&&!story.contains(test[3]);
             String full=packet(name,"复盘整局游戏",false);
@@ -421,10 +500,10 @@ public final class SessionMemory extends Context {
     }
     private static JSONObject before(PocketAgent a,String game,String[] line)throws Exception{
         Method method=PocketAgent.class.getDeclaredMethod("request",String.class,String.class,byte[].class,
-                byte[].class,String.class,String.class,boolean.class,boolean.class,ReplyTransport.Probe.class,StringBuilder.class);
+                byte[].class,String.class,String.class,boolean.class,ReplyTransport.Probe.class,StringBuilder.class);
         method.setAccessible(true);
         boolean silent=line[0].isEmpty();
-        byte[] body=(byte[])method.invoke(a,game,line[0],null,null,null,silent?line[2]:null,silent,false,null,new StringBuilder());
+        byte[] body=(byte[])method.invoke(a,game,line[0],null,null,null,silent?line[2]:null,silent,null,new StringBuilder());
         return new JSONObject(new String(body,StandardCharsets.UTF_8));
     }
     private void longCampaigns()throws Exception{
@@ -558,6 +637,7 @@ public final class SessionMemory extends Context {
         app.delayedJournal();
         app.screenAndDialogueAge();
         app.declarationOnly();
+        app.promises();
         app.longCallbacks();
         app.bilingualScenes();
         app.evidenceBoundaries();

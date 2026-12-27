@@ -170,11 +170,6 @@ public final class Companion {
     private int receipt;
     private GuideLinks guideJob;
     private GuideLinks.Result guideSource;
-    private final ReplyTransport.TextRoute textRoute=new ReplyTransport.TextRoute();
-    private Boolean retryMini;
-    private void textFailed(ReplyTransport t){
-        if(textRoute.finish(t,true,SystemClock.elapsedRealtime()))retryMini=!t.mini;
-    }
     private void timing(ReplyTransport t,String state){
         t.phase=state;
         lastTiming=t.timing();
@@ -220,7 +215,6 @@ public final class Companion {
         if(notify&&trace!=null){
             failedName(trace);
             timing(trace,timeout);
-            if(!frameTurn)textFailed(trace);
         }
         if(frameTurn&&row!=null&&sameFrameSource()&&trace.elapsed()<ReplyTransport.FRAME_LIMIT_MS){
             late=row;row=null;
@@ -294,7 +288,9 @@ public final class Companion {
     // Only delivered subtitles count as something the companion actually said.
     private void result(String value){result(value,null);}
     private void result(String value,Runnable shown){result(value,shown,false);}
-    private void result(String value,Runnable shown,boolean reading){
+    private void result(String value,Runnable shown,boolean reading){result(value,shown,reading,0);}
+    private void result(String value,Runnable shown,boolean reading,int cue){
+        if(trace!=null)trace.cue=cue;
         endAck();
         int split=value.indexOf('|');
         if(split<0){send("error","这次没收到回话。");return;}
@@ -305,7 +301,7 @@ public final class Companion {
             if(shown!=null)shown.run();
             if(offered!=null)offered.folded(mind.folds());
         };
-        host.js("window.whaleReceive?.({rid:"+client+",ticket:"+(++receipt)+",type:'reply',reading:"+reading+",mood:"+JSONObject.quote(value.substring(0,split))
+        host.js("window.whaleReceive?.({rid:"+client+",ticket:"+(++receipt)+",type:'reply',cue:"+cue+",reading:"+reading+",mood:"+JSONObject.quote(value.substring(0,split))
             +",line:"+JSONObject.quote(value.substring(split+1))+"})");
     }
     // A visible subtitle, or completed audio behind a dialog, confirms a line.
@@ -349,7 +345,7 @@ public final class Companion {
             if(!host.active()||title==null||title.trim().isEmpty()||title.length()>96)return;
             if(!("new".equals(op)||"resume".equals(op)||"delete".equals(op)||"clear".equals(op)))return;
             if(game.equals(title)){
-                abort();clearFrames();guideSource=null;retryMini=null;
+                abort();clearFrames();guideSource=null;
                 next=attempt=unstableSince=lastComment=0;
             }else stop();
             game=title;
@@ -441,9 +437,7 @@ public final class Companion {
         main.post(()->{
             if(!host.active()||query==null||title==null)return;
             abort();
-            boolean mini=retry&&retryMini!=null&&game.equals(title)?retryMini:
-                textRoute.choose(PocketAgent.recall(query)&&!PocketAgent.chatOnly(query),SystemClock.elapsedRealtime());
-            retryMini=null;guideSource=null;
+            guideSource=null;
             // An already active reader can outlive this activity. Bind its first title
             // without tearing down the window or the quote selected after reopening.
             if(game.isEmpty())game=title;
@@ -466,7 +460,7 @@ public final class Companion {
             if(heard!=null){row.source("复述上句");lastTiming="上一句 · 本机";result(heard);return;}
             String note=book.react(title,query);
             if(note!=null){row.source("笔记");result(note);return;}
-            run(query,null,false,mini,retry);
+            run(query,null,false,retry);
         });
     }
     @JavascriptInterface public int readerState(){return GameReader.state(host);}
@@ -526,7 +520,7 @@ public final class Companion {
         });
     }
 
-    private void run(String query,GameProjection.Frame seen,boolean aside,boolean mini,boolean retry){
+    private void run(String query,GameProjection.Frame seen,boolean aside,boolean retry){
         if(late!=null)abort();
         int id=turn;
         String title=game;
@@ -542,9 +536,7 @@ public final class Companion {
         answering=true;manual=!aside;awaitingFrame=needsFrame&&seen==null;
         final boolean company=!aside&&!reading&&CompanyReply.matches(query);
         companyOnly=company;
-        // Keep interactive replies on the same model as caption reading.
-        // Both live vision paths use the short, non-reasoning Qwen request.
-        ReplyTransport net=new ReplyTransport(aside,!needsFrame&&mini,DialogueContext.recap(query));
+        ReplyTransport net=new ReplyTransport(aside,DialogueContext.recap(query),retry);
         if(!aside&&!reading&&DialogueContext.named(query))net.pendingName=query;
         trace=net;
         if(aside){
@@ -700,7 +692,7 @@ public final class Companion {
                 post(id,()->{
                     if(finishLate(event,title,turnResult))return;
                     answering=false;
-                    String mode=aside?"auto":paired?"ask_pair":net.mini?"ask_alt":"ask";
+                    String mode=aside?"auto":paired?"ask_pair":"ask";
                     if(aside&&value==PocketAgent.SKIP){
                         if(net.sent<0){
                             attempt=0;
@@ -728,7 +720,6 @@ public final class Companion {
                     if(target[0]!=null)pages=pages.caption(target[0],turnResult.seen,turnResult.speaker);
                     if(!aside){
                         if(needsFrame&&!rewind)spoken=sample;
-                        if(!needsFrame)textRoute.finish(net,false,SystemClock.elapsedRealtime());
                         timing(net,"已收到");
                         result(line,()->{
                             net.shown=net.elapsed();timing(net,net.audio>=0?"已起声":"已显示");
@@ -740,32 +731,37 @@ public final class Companion {
                                 mind.remember(title,query,line,paired?"":turnResult.seen);event.remembered();
                             }
                             metric("context_"+mind.folds()+"_"+turnResult.seen.length(),elapsed,jpg!=null,false);
-                        },reading);
+                        },reading,turnResult.cue);
                     }
                     else {
                         metric("seen_"+turnResult.seen.length(),elapsed,true,false);
                         if(!sameScene||SystemClock.elapsedRealtime()-start>COMMENT_WINDOW){mind.missedRemark(title,turnResult);finish(sameScene?"错过时机":"画面已变");return;}
-                        if(line.equals("安静")){
-                            if(!reaction.isEmpty()&&!PocketAgent.quietPage(value.seen))send("glance",reaction);
-                            spoken=sample;finish("主动安静");return;
-                        }
-                        if(mind.repeated(line,turnResult.seen)){mind.missedRemark(title,turnResult);spoken=sample;finish("已说过");return;}
+                        boolean silent=line.equals("安静");
+                        boolean glance=!reaction.isEmpty()&&!PocketAgent.quietPage(turnResult.seen);
+                        if(silent&&!glance){spoken=sample;finish("主动安静");return;}
                         event.mark("等空闲");
-                        host.ifIdle(idle->{
-                            if(!idle){
-                                if(current(id)){
-                                    session.finish(null);
-                                    mind.missedRemark(title,turnResult);
-                                }
-                                event.finish("避免打扰");return;
+                        host.ambientDelivery(modeNow->{
+                            if(!current(id)||row!=event){event.finish("已打断");return;}
+                            if(!watching||Recorder.revision(host)!=version||SystemClock.elapsedRealtime()-start>COMMENT_WINDOW){
+                                mind.missedRemark(title,turnResult);finish("错过时机");return;
                             }
-                            if(current(id)&&watching&&Recorder.revision(host)==version){
+                            if(!autoAllowed||waitingForPlayer||modeNow==MainActivity.Delivery.BUSY){
+                                mind.missedRemark(title,turnResult);finish("避免打扰");return;
+                            }
+                            if(silent||modeNow==MainActivity.Delivery.REACT){
+                                // Only the visible excerpt may trigger a gesture. The unused line stays out of history.
+                                mind.missedRemark(title,turnResult);spoken=sample;
+                                if(glance)send("glance",reaction);
+                                finish(silent?"主动安静":"只做表情");return;
+                            }
+                            if(mind.repeated(line,turnResult.seen)){mind.missedRemark(title,turnResult);spoken=sample;finish("已说过");return;}
+                            if(modeNow==MainActivity.Delivery.TALK){
                                 result(line,()->{
                                     if(!watching||Recorder.revision(host)!=version)return;
                                     spoken=sample;lastComment=SystemClock.elapsedRealtime();
                                     mind.remember(title,null,line,turnResult.seen);event.remembered();
-                                });
-                            }else event.finish("窗口变更");
+                                },false,turnResult.cue);
+                            }
                         });
                     }
                 });
@@ -776,7 +772,6 @@ public final class Companion {
                     failure(net);
                     metric(aside?"aside_error":"ask_error",SystemClock.elapsedRealtime()-start,needsFrame,false);
                     if(!aside){
-                        if(!needsFrame)textFailed(net);
                         timing(net,net.phase+"未完成");
                         send("error",PocketAgent.publicMessage(e));
                     }
@@ -916,7 +911,7 @@ public final class Companion {
                         if(!current(id)||answering||!watching||guideJob!=null||revision!=Recorder.revision(host)
                                 ||!autoAllowed||waitingForPlayer||at<next||(attempt!=0&&at-attempt<AUTO_GAP)||at-frame.captured>1800)return;
                         attempt=at;unstableSince=0;
-                        run("",frame,true,false,false);
+                        run("",frame,true,false);
                     });
                 });
             });
@@ -927,7 +922,7 @@ public final class Companion {
         watching=false;clearFrames();
         host.js("window.whaleReceive?.({type:'watch',on:false})");
     }
-    private void stop(){endShare();abort();waitingForPlayer=false;guideSource=null;retryMini=null;}
+    private void stop(){endShare();abort();waitingForPlayer=false;guideSource=null;}
     void pause(boolean requestingMic){
         if(!requestingMic)releaseRow("退到后台");
         clearFrames();

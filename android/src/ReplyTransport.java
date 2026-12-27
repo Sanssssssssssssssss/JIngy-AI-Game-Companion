@@ -5,7 +5,7 @@ import java.net.*;
 import javax.net.ssl.SSLException;
 import java.util.function.BooleanSupplier;
 
-/** One logical request. A second connection is safe only before writing the body. */
+/** Reconnect before upload only. The caller may explicitly retry a confirmed empty completion. */
 final class ReplyTransport {
     interface Route { HttpURLConnection open() throws IOException; }
     interface Claim { void beforeWrite() throws IOException; }
@@ -18,6 +18,8 @@ final class ReplyTransport {
     Probe probe;
     Runnable afterUpload;
     String pendingName="";
+    volatile String projection="";
+    volatile int cue;
     static final int FRAME_LIMIT_MS=24000;
     private volatile long frameVersion=-1;
     void singleFrame(long version){frameVersion=version;}
@@ -35,24 +37,24 @@ final class ReplyTransport {
     volatile boolean reconnected;
     volatile int retrySeconds;
     volatile int connected=-1, sent=-1, headers=-1, received=-1, shown=-1, audio=-1, status;
-    // One slow text model yields to the other for two minutes. No hedged request.
-    static final class TextRoute {
-        private long until;
-        private boolean preferMini;
-        boolean choose(boolean recall,long now){
-            return now<until?preferMini:recall;
-        }
-        boolean finish(ReplyTransport t,boolean failed,long now){
-            if(t.recap || t.sent<0 || (t.status!=0 && t.status!=200 && t.status<500))return false;
-            if(failed || Math.max(t.received,t.headers)-t.sent>=4500){
-                preferMini=!t.mini;
-                until=now+120000;
-            }
-            return failed;
-        }
+    static final String MODEL="deepseek/deepseek-v4.1-flash";
+    static final String ENDPOINT="https://api.commandcode.ai/provider/v1/chat/completions";
+    // A fresh request scope keeps memory in the local, game-specific projection.
+    private final String requestId=java.util.UUID.randomUUID().toString();
+    volatile boolean retriedEmpty;
+    private final boolean resubmitted;
+    boolean retryEmpty(){
+        if(aside||recap||resubmitted||retriedEmpty||cancelled||status!=200||received<0||elapsed()>4500)return false;
+        close();
+        retriedEmpty=true;
+        connected=sent=headers=received=-1;
+        status=0;
+        return true;
     }
     // The local cadence never blocks a human. Honour an actual HTTP Retry-After.
-    static final long AUTO_GAP=31_000;
+    // Two stable scene changes can be close together. Retain the rolling
+    // limit for background uploads without spending it on player questions.
+    static final long AUTO_GAP=14_000;
     static long waitFor(boolean aside,long now,long last,long previous,long serverUntil){
         long until=serverUntil;
         if(aside){
@@ -73,16 +75,17 @@ final class ReplyTransport {
             return Math.min(86_400_000L,Math.max(0,ms));
         }catch(java.time.DateTimeException|ArithmeticException invalid){return 0;}
     }
-    final boolean mini,recap;
-    ReplyTransport(boolean aside,boolean mini){this(aside,mini,false);}
-    ReplyTransport(boolean aside,boolean mini,boolean recap){
+    final boolean recap;
+    ReplyTransport(boolean aside,boolean recap){this(aside,recap,false);}
+    ReplyTransport(boolean aside,boolean recap,boolean resubmitted){
+        this.resubmitted=resubmitted;
         this.aside=aside;
         this.recap=recap&&!aside;
-        this.mini=mini&&!this.recap;
     }
     int elapsed(){return (int)((System.nanoTime()-start)/1000000L);}
     String timing(){
-        StringBuilder s=new StringBuilder(mini?"MiniCPM · ":"Qwen4 · ").append(phase);
+        StringBuilder s=new StringBuilder("DeepSeek · ").append(phase);
+        if(retriedEmpty)s.append(" · 空答重试");
         if(reconnected)s.append(" · 已重连");
         if(status>0)s.append(" · HTTP ").append(status);
         String[] names={"连接","发完","响应","读完","字幕","起声"};
@@ -119,6 +122,8 @@ final class ReplyTransport {
             c.setRequestMethod("POST");
             c.setRequestProperty("Content-Type","application/json; charset=utf-8");
             c.setRequestProperty("Authorization","Bearer "+key);
+            c.setRequestProperty("CommandCode-Session-Id",requestId);
+            c.setRequestProperty("x-cmd-zdr","1");
             c.setDoOutput(true);
             c.setFixedLengthStreamingMode(bytes.length);
             OutputStream stream;

@@ -2,15 +2,17 @@
 from io import BytesIO
 import json
 from pathlib import Path
+import subprocess
 import sys
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
-sys.path.insert(0,str(Path(__file__).resolve().parents[2]/"scripts"))
+scripts=Path(__file__).resolve().parents[2]/"scripts"
+sys.path.insert(0,str(scripts))
 from journey import analyze, mobile, desktop, campaigns
 
 
-def export(entries,usage=None,answers=None):
+def export(entries,usage=None,answers=None,extra=None,archive=None):
     stream=BytesIO()
     with ZipFile(stream,"w") as outer:
         for i,(state,route,game,shown,audio,frames) in enumerate(entries):
@@ -21,12 +23,14 @@ def export(entries,usage=None,answers=None):
                           shown=shown,audio=audio,byAudio=state=="仅音频",received=-1,
                           sent=-1 if state=="未发送" else 40,status=429 if state=="服务限流" else 0,
                           gaps=-1,remembered=False,omitted="")
+                if extra:
+                    meta.update(extra[i])
                 if usage is not None:
                     meta["usage"]=usage[i]
                 turn={"game":game}
                 if answers:
                     meta["hasAnswer"]=True
-                    turn["answer"]="原话"
+                    turn.update(answer="原话",mood="惊讶")
                     child.writestr("answer.json",json.dumps({"content":answers[i],"finish_reason":"stop"}))
                 child.writestr("meta.json",json.dumps(meta))
                 child.writestr("turn.json",json.dumps(turn))
@@ -34,6 +38,8 @@ def export(entries,usage=None,answers=None):
                     content=[{"type":"image_url","image_url":{"url":t}} for t in frames]
                     child.writestr("request.json",json.dumps({"messages":[{"content":content}]}))
             outer.writestr(str(i)+".zip",raw.getvalue())
+    if archive:
+        archive.write_bytes(stream.getvalue())
     rows=list(mobile(stream))
     assert "EXTRA_MARKER" not in json.dumps(rows)
     return analyze(rows)
@@ -41,6 +47,22 @@ def export(entries,usage=None,answers=None):
 
 turn=("已读","对话","A",800,900,"")
 assert export([turn])["tokens"] is None
+with TemporaryDirectory() as folder:
+    archive=Path(folder)/"turns.zip"
+    heard=Path(folder)/"heard.jsonl"
+    report=export([turn,turn,("已取消","对话","A",-1,-1,""),turn,turn,turn],answers=["{}"]*6,
+                  extra=[dict(projection="AIRI",requestedCue=7,retriedEmpty=True),
+                         dict(projection="字幕直读",requestedCue=0),dict(projection="超时",requestedCue=4),
+                         dict(projection="EXTRA_MARKER",requestedCue=True),dict(requestedCue=8),{}],archive=archive)
+    audit=report["traceAudit"]["manual"]
+    assert audit["requestedCue"]=={7:1,0:1} and audit["retriedEmpty"]==1
+    assert audit["projection"]=={"AIRI":1,"字幕直读":1}
+    subprocess.run([sys.executable,"-B",str(scripts/"journey.py"),str(archive),"--replay",str(heard)],
+                   check=True,stdout=subprocess.DEVNULL)
+    events=[json.loads(line) for line in heard.read_text("utf8").splitlines()]
+    assert [r.get("cue") for r in events]==[7,None,None,None,None]
+    assert [r.get("reading",False) for r in events]==[False,True,False,False,False]
+print("PASS delivered cue and direct reading survive export, cancelled and invalid gestures do not")
 for invalid in [False,-1,"500",1.25,2**31,None]:
     report=export([turn]*3,[
         {"prompt_tokens":262144,"completion_tokens":0,"total_tokens":262144,"extra":"EXTRA_MARKER"},

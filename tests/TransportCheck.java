@@ -80,7 +80,8 @@ public class TransportCheck {
             assert ReplyTransport.waitFor(false,now+i*1000,now,now-1,0)==0;
             assert ReplyTransport.waitFor(true,now+i*1000,now,0,0)>0;
         }
-        assert ReplyTransport.waitFor(true,now+31000,now,0,0)==0;
+        assert ReplyTransport.waitFor(true,now+13999,now,0,0)==1;
+        assert ReplyTransport.waitFor(true,now+14000,now,0,0)==0;
         assert ReplyTransport.waitFor(true,now+31000,now,now-5000,0)==25000;
         assert ReplyTransport.waitFor(true,now+56000,now,now-5000,0)==0;
         assert ReplyTransport.waitFor(true,now+62000,now,now-5000,now+72000)==10000;
@@ -94,43 +95,32 @@ public class TransportCheck {
         for(String mode:new String[]{"ok","connect","tls","send","read","busy","quota","early","cancel"})run(mode,false);
         run("connect",true);
         run("ok",true);
-        ReplyTransport.TextRoute route=new ReplyTransport.TextRoute();
-        assert route.choose(true,0)&&!route.choose(false,0);
-        ReplyTransport q=new ReplyTransport(false,false);
-        assert !route.finish(q,true,1);
-        q.sent=23;q.status=429;
-        assert !route.finish(q,true,2)&&!route.choose(false,3);
-        q.status=200;q.headers=800;
-        assert !route.finish(q,false,4)&&!route.choose(false,5);
-        q.headers=7646;
-        assert !route.finish(q,false,6)&&route.choose(false,7);
-        assert !route.choose(false,120006);
-        q.status=0;q.headers=-1;
-        assert route.finish(q,true,120007)&&route.choose(false,120008);
-        ReplyTransport mini=new ReplyTransport(false,true);
-        mini.status=503;mini.sent=46;
-        assert route.finish(mini,true,120009)&&!route.choose(true,120010);
-        assert route.choose(true,240009);
-        for(int delay:new int[]{100,4500,8800}){
-            var route2=new ReplyTransport.TextRoute();
-            var body=new ReplyTransport(false,false);
-            body.status=200;body.sent=20;body.headers=60;body.received=body.sent+delay;
-            route2.finish(body,false,0);
-            assert route2.choose(false,60000)==(delay>=4500);
+        ReplyTransport user=new ReplyTransport(false,false);
+        assert !user.retryEmpty();
+        Channel first=new Channel("ok"),second=new Channel("ok");
+        user.send(()->first,"test",new byte[]{1},()->true,()->{});
+        assert !user.retryEmpty();
+        user.received=user.elapsed();
+        assert user.retryEmpty()&&first.closed&&!user.awaitingResponse();
+        user.send(()->second,"test",new byte[]{1},()->true,()->{});
+        user.received=user.elapsed();
+        assert !user.retryEmpty()&&user.retriedEmpty;
+        String scope=first.getRequestProperty("CommandCode-Session-Id");
+        assert scope!=null&&scope.equals(second.getRequestProperty("CommandCode-Session-Id"));
+        assert "1".equals(second.getRequestProperty("x-cmd-zdr"))&&!second.getInstanceFollowRedirects();
+        for(var net:new ReplyTransport[]{new ReplyTransport(true,false),new ReplyTransport(false,true)}){
+            net.status=200;net.received=1;
+            assert !net.retryEmpty();
         }
-        // A long recap must not send ordinary chat to the backup model.
-        ReplyTransport full=new ReplyTransport(false,true,true);
+        ReplyTransport full=new ReplyTransport(false,true);
         Channel longRead=new Channel("ok");
         full.send(()->longRead,"test",new byte[1024*1024],()->true,()->{});
-        assert !full.mini && longRead.getReadTimeout()>20000;
-        full.received=full.sent+18000;
-        var next=new ReplyTransport.TextRoute();
-        next.finish(full,false,0);
-        assert !next.choose(false,1);
+        assert longRead.getReadTimeout()>20000;
+        assert !scope.equals(longRead.getRequestProperty("CommandCode-Session-Id"));
         ReplyTransport chat=new ReplyTransport(false,false);
         Channel largePhoto=new Channel("ok");
         chat.send(()->largePhoto,"test",new byte[1024*1024],()->true,()->{});
         assert largePhoto.getReadTimeout()<16000;
-        System.out.println("PASS recall default, pre-body failure, 429, fast, slow headers or body, timeout, 503, recovery");
+        System.out.println("PASS foreground empty retry, privacy headers, scope isolation, recap vs. photo timeout");
     }
 }

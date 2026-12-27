@@ -13,17 +13,27 @@ import org.json.JSONObject;
 /** One native request owns one AIRI round. Never wait on the UI or bridge threads. */
 final class AiriSession implements PocketAgent.Projection {
     private static final String NOTICE="[Notice from 掌机上屏, not a message from the owner.]\n";
+    // AIRI appends this instruction to the current notice only, never to history.
+    private static final String QUIET="\n[Speak about this notice only if it fits now, or stay quiet.]";
     private static final java.util.regex.Pattern CLOCK=java.util.regex.Pattern.compile(
         "\\[\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}\\] ");
     private static final class Pending {
         final int id;
+        final boolean ambient;
         final CountDownLatch ready=new CountDownLatch(1);
         String result;
-        Pending(int id){this.id=id;}
+        Pending(int id,boolean ambient){this.id=id;this.ambient=ambient;}
     }
     private final Consumer<String> post;
     private int generation;
     private Pending pending;
+    // A newer turn may have started on another worker when the caller logs this one.
+    private final ThreadLocal<String> fallback=new ThreadLocal<>();
+    @Override public String fallbackReason(){
+        String reason=fallback.get();
+        fallback.remove();
+        return reason==null?"本机":reason;
+    }
     volatile boolean loaded;
 
     AiriSession(Consumer<String> post){this.post=post;}
@@ -44,7 +54,12 @@ final class AiriSession implements PocketAgent.Projection {
 
     @Override public JSONArray compose(List<DialogueContext.Round> rounds,String input,boolean ambient,
                                        int limit,BooleanSupplier stopped)throws InterruptedIOException{
-        if(!loaded||input.isEmpty())return null;
+        return compose("local",rounds,input,ambient,limit,stopped);
+    }
+    @Override public JSONArray compose(String scope,List<DialogueContext.Round> rounds,String input,boolean ambient,
+                             int limit,BooleanSupplier stopped)throws InterruptedIOException{
+        fallback.remove();
+        if(!loaded||input.isEmpty()){fallback.set("未就绪");return null;}
         JSONArray pairs=new JSONArray();
         for(DialogueContext.Round r:rounds){
             if(ambient&&!r.player.isEmpty())throw new InterruptedIOException();
@@ -53,9 +68,10 @@ final class AiriSession implements PocketAgent.Projection {
         Pending turn;
         synchronized(this){
             if(stopped.getAsBoolean())throw new InterruptedIOException();
+            if(ambient&&pending!=null&&!pending.ambient)throw new InterruptedIOException();
             close(pending,null);
-            turn=pending=new Pending(++generation);
-            post.accept("window.JIngySession?.begin("+turn.id+","+pairs+","+JSONObject.quote(input)+","+ambient+","+limit+")");
+            turn=pending=new Pending(++generation,ambient);
+            post.accept("window.JIngySession?.begin("+turn.id+","+pairs+","+JSONObject.quote(input)+","+ambient+","+limit+","+JSONObject.quote(scope)+")");
         }
         boolean accepted=false;
         try{
@@ -65,7 +81,10 @@ final class AiriSession implements PocketAgent.Projection {
             synchronized(this){
                 if(pending!=turn||stopped.getAsBoolean())throw new InterruptedIOException();
             }
-            if(!arrived||turn.result==null||turn.result.isEmpty())return null;
+            if(!arrived){fallback.set("超时");return null;}
+            if(turn.result!=null&&turn.result.isEmpty()){fallback.set("空返回");return null;}
+            fallback.set("格式拒收");
+            if(turn.result==null)return null;
             JSONArray messages=new JSONArray(turn.result);
             int kept=messages.length()/2,first=rounds.size()-kept;
             if(messages.length()%2!=1||first<0||kept>=limit
@@ -84,11 +103,12 @@ final class AiriSession implements PocketAgent.Projection {
                 String original=r==null?input:notice?r.observation:r.player;
                 // Only the AIRI envelope may surround a scoped user turn.
                 // A matching substring could hide a stale game or another player's text.
-                String expected=notice?NOTICE+original:original;
+                String expected=notice?NOTICE+original+(r==null?QUIET:""):original;
                 if(!value.endsWith(expected)
                         ||!CLOCK.matcher(value.substring(0,value.length()-expected.length())).matches())return null;
             }
             accepted=true;
+            fallback.remove();
             return messages;
         }catch(JSONException malformed){
             return null;

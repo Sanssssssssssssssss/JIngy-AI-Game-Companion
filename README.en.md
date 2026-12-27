@@ -55,7 +55,7 @@ Open **装扮** at the top right for three outfits, six backdrops and three disp
 
 These screens show the Android text edition with sample dialogue. Tap **＋ → 本局对白** to quote an earlier line and ask a follow-up. Did that cat like you, or the grilled fish in your hand?
 
-The Android app runs the conversation loop locally and calls a configured AMD Radeon Cloud endpoint for inference. Direct window capture targets PPSSPP on the Retroid Pocket Duo running Android 14 or newer. Pick the game title manually when changing games. Compatibility with other devices varies.
+The Android app runs the conversation loop locally and calls DeepSeek via Command Code for inference. Direct window capture targets PPSSPP on the Retroid Pocket Duo running Android 14 or newer. Pick the game title manually when changing games. Compatibility with other devices varies.
 
 Choose spoken comments, expressive reactions or a mode that waits for a question. Use the conversation log to quote an earlier line. A player request interrupts ambient inference. Guide search is optional. The default build uses text. A voice build requires separately supplied speech dependencies.
 

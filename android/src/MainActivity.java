@@ -130,10 +130,15 @@ public final class MainActivity extends Activity {
             if(active() && dialogs.isEmpty() && ("2".equals(v)||"3".equals(v)||gameWindow&&"1".equals(v)))action.accept("2".equals(v));
         });
     }
-    void ifIdle(java.util.function.Consumer<Boolean> result){
-        if(!active()){result.accept(false);return;}
-        stage.evaluateJavascript("typeof whaleBusy==='function'&&!whaleBusy()",v->
-            result.accept(active()&&dialogs.isEmpty()&&"true".equals(v)));
+    enum Delivery { BUSY, REACT, TALK }
+    void ambientDelivery(java.util.function.Consumer<Delivery> result){
+        if(!active()){result.accept(Delivery.BUSY);return;}
+        stage.evaluateJavascript("window.whaleDelivery?.()",v->{
+            if(!active()||!dialogs.isEmpty())result.accept(Delivery.BUSY);
+            else if("\"react\"".equals(v))result.accept(Delivery.REACT);
+            else if("\"talk\"".equals(v))result.accept(Delivery.TALK);
+            else result.accept(Delivery.BUSY);
+        });
     }
     String version(){
         try{return getPackageManager().getPackageInfo(getPackageName(),0).versionName;}

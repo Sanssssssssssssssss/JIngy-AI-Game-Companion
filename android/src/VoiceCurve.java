@@ -128,6 +128,19 @@ final class VoiceCurve {
         }
         return offset;
     }
+    // 80 ms voiced windows, using the same threshold as the live mouth.
+    static String cadence(float[] pcm,int start,int limit,int rate){
+        StringBuilder beats=new StringBuilder();
+        for(int from=start,i=1;from<limit;i++){
+            int end=Math.min(limit,start+(int)(i*80L*rate/1000));
+            double energy=0;
+            for(int j=from;j<end;j++)energy+=pcm[j]*pcm[j];
+            beats.append(energy>=.007*.007*(end-from)?'1':'0');
+            from=end;
+        }
+        return beats.toString();
+    }
+
     // Locate only the outside edges. Keep the first consonant, release and
     // every internal pause, including a long silence across a chunk boundary.
     static int start(float[] pcm,int frames,int rate){

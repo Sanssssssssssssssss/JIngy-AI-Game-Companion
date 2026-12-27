@@ -16,9 +16,9 @@ const history = [
   [now, '这是我的秘密。', '只告诉我一个。', ''],
 ]
 
-async function begin(id, rows, ambient = false, limit = 6) {
+async function begin(id, rows, ambient = false, limit = 6, scope = 'local') {
   const request = once(events, String(id))
-  const done = session.begin(id, rows, ambient ? '上屏' : '刚才说走哪儿？', ambient, limit)
+  const done = session.begin(id, rows, ambient ? '上屏' : '刚才说走哪儿？', ambient, limit, scope)
   const [messages] = await request
   return { done, messages }
 }
@@ -38,6 +38,8 @@ test('ambient scope drops private dialogue and an interrupted line never commits
   const first = await begin(2, history, true)
   assert.equal(first.messages.length, 3)
   assert.equal(first.messages[1].content, history[0][2])
+  assert.ok(first.messages[0].content.endsWith(history[0][3]))
+  assert.ok(first.messages[2].content.endsWith('上屏\n[Speak about this notice only if it fits now, or stay quiet.]'))
   assert.doesNotMatch(JSON.stringify(first.messages), /秘密|只告诉我/)
   const second = await begin(3, history)
   session.finish(2, '这句来迟了。')
@@ -56,4 +58,66 @@ test('the active window keeps recent complete pairs and an interrupted turn stay
   }
   session.finish(4, null)
   assert.equal(await done, false)
+})
+
+test('a background notice cannot replace a player, a new save cancels the old generation', async () => {
+  const foreground = await begin(5, history, false, 6, 'game/a')
+  assert.equal(await session.begin(6, history, '上屏', true, 3, 'game/a'), false)
+  session.finish(6, '迟来的旁观')
+  session.finish(5, '好。')
+  const next = await begin(7, [], false, 6, 'game/a')
+  assert.equal(await foreground.done, true)
+  const other = await begin(8, [], false, 6, 'game/b')
+  session.finish(7, '上一局的话')
+  assert.equal(await session.begin(7, history, '旧问题', false, 6, 'game/a'), false)
+  assert.equal(await next.done, false)
+  assert.equal(other.messages.length, 1)
+  session.finish(8, '行。')
+  assert.equal(await other.done, true)
+})
+
+test('only the latest of 128 overlapping requests can project or commit', { timeout: 8000 }, async () => {
+  const ids = []
+  const projected = global.Pocket.projected
+  global.Pocket.projected = (id, json) => { ids.push(id); projected(id, json) }
+  try {
+    const event = once(events, '137')
+    const attempts = Array.from({ length: 128 }, (_, n) =>
+      session.begin(n + 10, history, '第' + n + '轮', false, 6, 'game/' + (n % 3)))
+    const [messages] = await event
+    assert.ok(messages.at(-1).content.endsWith('第127轮'))
+    session.finish(136, '过期回执')
+    session.finish(137, '到了。')
+    assert.deepEqual((await Promise.all(attempts)).filter(Boolean), [true])
+    assert.deepEqual(ids, [137])
+  } finally { global.Pocket.projected = projected }
+})
+
+test('rotating games and saves never reuses another scope’s history', { timeout: 15000 }, async () => {
+  for (let i = 0; i < 360; i++) {
+    const id = 200 + i
+    const scope = ['game/a', 'game/b', 'other/a'][i % 3]
+    const rows = [[now, '玩家原话' + i, '小鲸原话' + i, '']]
+    const { messages, done } = await begin(id, rows, false, 6, scope)
+    assert.equal(messages.length, 3)
+    assert.ok(messages[0].content.endsWith(rows[0][1]))
+    assert.equal(messages[1].content, rows[0][2])
+    const delivered = i % 4 !== 0
+    session.finish(id, delivered ? '嗯。' : null)
+    assert.equal(await done, delivered)
+  }
+})
+
+test('late observers from another save cannot preempt a player or overfill the notice window', async () => {
+  const player = await begin(600, [], false, 6, 'game/b')
+  assert.equal(await session.begin(601, history, '上屏', true, 3, 'game/a'), false)
+  session.finish(600, '在听呢。')
+  assert.equal(await player.done, true)
+  const rows = [1, 2, 3, 4].flatMap(i => [[now, '', '回应' + i, '画面' + i], history[1]])
+  const ambient = await begin(602, rows, true, 3, 'game/b')
+  assert.equal(ambient.messages.length, 5)
+  assert.deepEqual([ambient.messages[1].content, ambient.messages[3].content], ['回应3', '回应4'])
+  assert.doesNotMatch(JSON.stringify(ambient.messages), /秘密|画面1|画面2/)
+  session.finish(602, '雾散了。')
+  assert.equal(await ambient.done, true)
 })

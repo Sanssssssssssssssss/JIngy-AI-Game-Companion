@@ -102,10 +102,15 @@ def mobile(source):
                     raise ValueError("missing model input")
                 answer = json.loads(packed(z, "answer.json", 524288)) if meta["hasAnswer"] else None
                 usage = token_counts(meta.get("usage"))
+                cue = meta.get("requestedCue")
+                projection = meta.get("projection")
                 yield dict(id=meta["id"], run=meta["journey"], index=meta["sequence"]-1,
                            frameReference=meta["frames"]>0, chatDateGap=chat_date_gap(request) if request else None,
                            rawLineMatches=matches_line(answer,turn.get("answer")),
                            usage=usage, tokens=usage.get("total_tokens"),
+                           cue=cue if type(cue) is int and 0<=cue<=7 else None,
+                           projection=projection if projection in ("AIRI","本机","字幕直读","未就绪","超时","空返回","格式拒收") else None,
+                           retriedEmpty=meta.get("retriedEmpty") is True,
                            game=turn.get("game",""), question=turn.get("question",""),
                            auto=meta["kind"]=="旁观", line=turn.get("answer",""),mood=turn.get("mood",""),
                            frameHash=current_frame(request),byAudio=meta.get("byAudio",False),
@@ -159,7 +164,12 @@ def trace_audit(rows):
         same = row.get("rawLineMatches") if row["delivered"] else None
         lines["incomparable" if same is None else "same" if same else "changed"] += 1
     gaps = [r["chatDateGap"] for r in rows if r.get("chatDateGap") is not None]
-    return dict(n=len(rows), frameReferences=sum(bool(r.get("frameReference")) for r in rows),
+    delivery = {}
+    if any(r.get("projection") or r.get("cue") is not None or r.get("retriedEmpty") for r in rows):
+        delivery = dict(projection=Counter(r["projection"] for r in rows if r.get("projection")),
+                        retriedEmpty=sum(bool(r.get("retriedEmpty")) for r in rows),
+                        requestedCue=Counter(r["cue"] for r in rows if r["delivered"] and r.get("cue") is not None))
+    return dict(**delivery, n=len(rows), frameReferences=sum(bool(r.get("frameReference")) for r in rows),
                 frameWithoutImage=absent, requestImage=images, rawLine=lines,
                 chatDateGap=dict(checked=len(gaps), overOneDay=sum(d>1 for d in gaps)))
 
@@ -275,6 +285,10 @@ def main():
                     event={k:r.get(k) for k in ("line","question","auto")}
                     event["session"]=sequence
                     event["mood"]=r.get("mood") or "倾听"
+                    if r.get("cue"):
+                        event["cue"]=r["cue"]
+                    if r.get("projection")=="字幕直读":
+                        event["reading"]=True
                     print(json.dumps(event,ensure_ascii=False),file=output)
     if args.min_folds and (not stats["campaigns"] or any(
             len(c["foldEvents"])<args.min_folds or c["counterResets"] for c in stats["campaigns"])):

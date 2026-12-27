@@ -1,3 +1,3 @@
 <resources>
-    <string name="reader_description">在小鲸里点「看上屏」后，读取上屏 PPSSPP 或 PPSSPP Gold 游戏窗口。缩小的画面会发给 AMD 识别，供小鲸读对白、回忆和聊天。离开小鲸时暂停，点「停止看屏」立即结束。开启服务本身不会开始读屏。</string>
+    <string name="reader_description">在小鲸里点「看上屏」后，读取上屏 PPSSPP 或 PPSSPP Gold 游戏窗口。缩小的画面会发给 Command Code 识别，供小鲸读对白、回忆和聊天。离开小鲸时暂停，点「停止看屏」立即结束。开启服务本身不会开始读屏。</string>
 </resources>

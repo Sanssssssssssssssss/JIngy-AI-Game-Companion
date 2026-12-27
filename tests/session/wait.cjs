@@ -365,24 +365,24 @@ async function exercise(p){
   for(const seconds of [1,2,3])await test('retry-refused-'+seconds,async()=>{
     const original='那个门怎么开？'
     const prior=await submit(original)
-    await send('error',{text:'AMD_429:'+seconds})
+    await send('error',{text:'CMD_429:'+seconds})
     await tick(seconds*1000+79)
     assert.equal((await read()).calls.filter(c=>c.method==='retry').length,0)
     await tick(1)
     const s=await read()
     assert.notEqual(s.rid,prior)
     assert.deepEqual(s.calls.filter(c=>c.method==='retry').map(c=>c.args),[[s.game,original]])
-    await send('error',{text:'AMD_429:1'})
+    await send('error',{text:'CMD_429:1'})
     await tick(8000)
     assert.equal((await read()).words,original)
     assert.equal((await read()).calls.filter(c=>c.method==='retry').length,1)
   })
   for(const [mode,request,refusal] of [
-      ['quota','这是谁啊','AMD_429:4'],['timeout','看这一下','回复等太久了，原话留着了。'],
-      ['connection','看这一下','网络没连上，原话留着了。'],['late','我过了吗','AMD_429:3'],
-      ['private','账号是什么','AMD_429:2'],['note','帮我记一下','AMD_429:1'],
-      ['cancel','我猜这局能赢','AMD_429:2'],['draft','等等我','AMD_429:2'],
-      ['sheet','看这个桶','AMD_429:2']])await test('retry-suppressed-'+mode,async()=>{
+      ['quota','这是谁啊','CMD_429:4'],['timeout','看这一下','回复等太久了，原话留着了。'],
+      ['connection','看这一下','网络没连上，原话留着了。'],['late','我过了吗','CMD_429:3'],
+      ['private','账号是什么','CMD_429:2'],['note','帮我记一下','CMD_429:1'],
+      ['cancel','我猜这局能赢','CMD_429:2'],['draft','等等我','CMD_429:2'],
+      ['sheet','看这个桶','CMD_429:2']])await test('retry-suppressed-'+mode,async()=>{
     await submit(request)
     if(mode==='late')await tick(4800)
     await send('error',{text:refusal})
@@ -414,6 +414,49 @@ async function exercise(p){
       assert.equal(s.waiting,true)
     }
     if(close!=='reply')assert.equal(s.tickets.length,0)
+  })
+  for(const size of [viewport,{width:640,height:480}]){
+    await p.setViewportSize(size)
+    for(const [cue,prop] of [['win','shower'],['lost','shade'],['surprise','startle']]){
+      await test('react-'+cue+'-'+size.width,async()=>{
+        await send('watch',{on:true})
+        await p.evaluate(()=>selectCompany('react'))
+        await tick(2100)
+        assert.equal(await p.evaluate(()=>whaleDelivery()),'react')
+        const before=await read()
+        await send('glance',{text:cue})
+        await tick(200)
+        assert(await p.evaluate(id=>document.getElementById(id).getAnimations().length>0,prop))
+        // A reply queued before the player chose expressions must stay silent.
+        await send('reply',{line:'赢啦！',mood:'开心',ticket:89})
+        await tick(64)
+        const after=await read()
+        assert.equal(after.caption,before.caption)
+        assert.equal(after.line,before.line)
+        assert.equal(after.spoken.length+after.tickets.length,0)
+      })
+    }
+  }
+  await p.setViewportSize(viewport)
+  await test('react-player-priority',async()=>{
+    const mode=()=>p.evaluate(()=>whaleDelivery())
+    assert.equal(await mode(),'busy')
+    await send('watch',{on:true})
+    assert.equal(await mode(),'talk')
+    await p.evaluate(()=>selectCompany('local'))
+    assert.equal(await mode(),'busy')
+    await p.evaluate(()=>selectCompany('react'))
+    await tick(2100)
+    await p.evaluate(()=>{words.value='等等';words.dispatchEvent(new Event('input'))})
+    assert.equal(await mode(),'busy')
+    await send('glance',{text:'lost'})
+    await tick(200)
+    assert.equal(await p.evaluate(()=>document.getElementById('shade').getAnimations().length),0)
+    const id=await submit('现在我该怎么走？')
+    assert.equal(await mode(),'busy')
+    await reply(id)
+    await send('watch',{on:false})
+    assert.equal(await mode(),'busy')
   })
   console.log('manual wait check',JSON.stringify({passed,failed,clock:'virtual',network:'mock'}))
   if(failed)process.exitCode=1

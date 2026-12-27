@@ -286,7 +286,7 @@ final class SceneMemory {
         return line.matches(".*你(?:输了|猜错|押错).*");
     }
     static boolean prediction(String line){
-        return !otherPlayerBet(line)&&line.matches(".*(?:我[赌猜押]|猜错了?[，,]?我|我敢说|我保证|(?:肯定|一定)[能会不是]|了叫我|输了我|再.{1,6}我(?:就|来|负责|洗|请)).*")
+        return !otherPlayerBet(line)&&line.matches(".*(?:我[赌猜押]|猜错了?[，,]?我|我敢说|我保证|(?:要是|如果|一旦).{1,16}[，,]?我就|(?:肯定|一定)[能会不是]|了叫我|输了我|再.{1,6}我(?:就|来|负责|洗|请)).*")
             &&!line.matches(".*(?:押错|猜错(?!了?[，,]?我)|猜对|赌输|我认输|不赌|不押|要是你|你说过).*");
     }
     // A second copy of the same reward only counts when another attempt

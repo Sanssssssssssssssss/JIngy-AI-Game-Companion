@@ -16,7 +16,13 @@ import javax.crypto.*;
 import javax.crypto.spec.GCMParameterSpec;
 
 final class DeviceKey {
-    private static final String NAME="xiaojing.cloud";
+    private static final String NAME="jingy.commandcode.v1";
+    private static volatile long revision;
+    static long revision(){return revision;}
+    private static synchronized void remove(Context c){
+        c.getSharedPreferences(NAME,0).edit().clear().apply();
+        revision++;
+    }
     private static SecretKey master() throws Exception {
         KeyStore store=KeyStore.getInstance("AndroidKeyStore");
         store.load(null);
@@ -28,19 +34,15 @@ final class DeviceKey {
     }
     private static String encode(byte[] b){return Base64.encodeToString(b,Base64.NO_WRAP);}
     private static synchronized void save(Context c,String key) throws Exception {
-        if(!key.matches("[A-Za-z0-9._~-]{12,256}"))throw new IOException();
+        if(key.startsWith("rc-")||!key.matches("[A-Za-z0-9._~-]{12,256}"))throw new IOException();
         Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");
         cipher.init(Cipher.ENCRYPT_MODE,master());
         String sealed=encode(cipher.getIV())+"."+encode(cipher.doFinal(key.getBytes(StandardCharsets.UTF_8)));
         if(!c.getSharedPreferences(NAME,0).edit().putString("sealed",sealed).commit())throw new IOException();
+        revision++;
     }
     static synchronized String read(Context c) throws IOException {
         try{
-            File seed=new File(c.getFilesDir(),"radeon.key");
-            if(seed.isFile()){
-                try(BufferedReader in=new BufferedReader(new FileReader(seed))){save(c,in.readLine().trim());}
-                finally {seed.delete();}
-            }
             String[] parts=c.getSharedPreferences(NAME,0).getString("sealed","").split("\\.");
             if(parts.length!=2)throw new IOException();
             Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");
@@ -51,16 +53,16 @@ final class DeviceKey {
     static void settings(Activity host){
         boolean exists=host.getSharedPreferences(NAME,0).contains("sealed");
         EditText field=new EditText(host);
-        field.setHint(exists?"输入新密钥替换":"AMD Radeon Cloud 密钥");
+        field.setHint(exists?"输入新密钥替换":"Command Code 密钥");
         field.setSingleLine(true);
         field.setImportantForAutofill(EditText.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
         field.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        MainActivity.showTouchDialog(new AlertDialog.Builder(host).setTitle("AMD Radeon Cloud · "+(exists?"已配置":"未连接")).setView(field)
-            .setMessage("密钥保存在这台掌机。问答、相关记忆和你允许共享的游戏画面会送往 AMD。")
+        MainActivity.showTouchDialog(new AlertDialog.Builder(host).setTitle("Command Code · "+(exists?"已配置":"未连接")).setView(field)
+            .setMessage("密钥仅保存在这台掌机。对话、相关记忆和授权共享的游戏画面会发给 Command Code，使用 DeepSeek。")
             .setPositiveButton("保存",(d,w)->{
                 try{save(host,field.getText().toString().trim());Toast.makeText(host,"收好了",Toast.LENGTH_SHORT).show();}
                 catch(Exception e){Toast.makeText(host,"没保存，请检查密钥",Toast.LENGTH_LONG).show();}
             }).setNegativeButton("取消",null)
-            .setNeutralButton(exists?"移除密钥":null,(d,w)->host.getSharedPreferences(NAME,0).edit().clear().apply()));
+            .setNeutralButton(exists?"移除密钥":null,(d,w)->remove(host)));
     }
 }
