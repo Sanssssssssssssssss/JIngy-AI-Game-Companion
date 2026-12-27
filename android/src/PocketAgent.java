@@ -746,6 +746,7 @@ public final class PocketAgent {
     private JSONArray watching(WatchMoment clip,String query,boolean aside,byte[] frame,byte[] previous,ReplyTransport net) throws Exception {
         String run;
         synchronized(this){if(active!=net)throw new InterruptedIOException();run=sessionId;}
+        if(!aside&&WatchMoment.conversation(query))frame=previous=null;
         String persona=read(app.getAssets().open("persona.txt"),32768).split("##",2)[0];
         persona=persona.replaceFirst("你和朋友挤在一起打游戏[^。]*。","你和朋友坐一起看视频。");
         JSONArray messages=new JSONArray().put(message("system",persona+clip.instruction(aside)+Performance.PROMPT));
@@ -765,20 +766,20 @@ public final class PocketAgent {
             messages.put(message("user",(notice?"上次旁观时刻":"朋友说")+JSONObject.quote(source)))
                 .put(message("assistant","小鲸说"+JSONObject.quote(pair.answer)));
         }
-        String text=clip.evidence(query,aside)+(aside?"\n现在适合插一句吗？":"\n朋友现在说"+JSONObject.quote(query));
-        String focus=aside?"":clip.focus(query,frame!=null);
+        String text=clip.evidence(query,aside)+(aside?"\n现在适合插一句吗？":"");
+        String focus=aside?"":clip.focus(query,frame!=null)+"\n朋友现在说"+JSONObject.quote(query);
         if(net.probe!=null)net.probe.memory(0,live.size(),clip.stamp());
         if(frame==null){
-            text=clip.textContext(text,aside);
+            if(aside||!WatchMoment.conversation(query))text=clip.textContext(text,aside);
             messages.put(message("user",focus.isEmpty()?text:text+"\n"+focus));
         }
         else{
             JSONArray parts=new JSONArray();
             if(previous!=null&&!aside){
                 parts.put(image(previous));
-                text+="\n第一张稍早，第二张是现在。直接说相关的细节，不推断中间过程。";
+                text+="\n第一张稍早，第二张是现在。不要推断中间过程。";
             }else text+="\n这是当前画面。";
-            text+="可以引用看清的字幕，不要谈拍摄和识别过程。"+focus;
+            text+=(aside?"可以引用看清的字幕，不要谈拍摄和识别过程。":"只在问题相关时参考。")+focus;
             if(aside)text+="\n先填 seen，摘一句能确认的事实，含说话人，24 字以内。别猜，别记弹幕。没看清填空串。\n默认安静，line 为空，照常记 seen。普通消息、步骤、读数默默记下。要是这句话自己就前后打架，或刚好打了前面一句的脸，抓住矛盾接一句。不添没发生的事，不改数字的意思。有人难过或怀念时安静。";
             messages.put(message("user",parts.put(image(frame))
                 .put(new JSONObject().put("type","text").put("text",text))));

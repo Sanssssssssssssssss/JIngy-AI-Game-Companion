@@ -80,6 +80,27 @@ final class WatchVision {
             assert !prompt.contains(row.getString(3))&&!prompt.contains(row.getString(5));
             Files.writeString(folder.resolve("v"+(i+1)+".body.json"),packet.toString());
         }
+        // The same unrelated card must not steer a conversation about the work.
+        String[] questions={"你以前看过这部动画吗？","大家都是怎么看这部番的？","字打错了，我说的是站长。",
+            "这位是谁？","刚才谁说要回去？","弹幕觉得这部剧好看吗？","你最喜欢哪个角色？"};
+        for(int i=0;i<questions.length;i++){
+            String q=questions[i];
+            WatchMoment m=new WatchMoment(true,"末班线","mixed"+i,46100,true,1,"这剧太有意思了","");
+            airi.finish(null);
+            PocketAgent agent=new PocketAgent(new ProviderCheck(),airi);
+            ReplyTransport net=new ReplyTransport(false,false);
+            ProviderCheck.replies.clear();ProviderCheck.sent.clear();
+            ProviderCheck.replies.add(ProviderCheck.answer("{\"line\":\"嗯。\",\"mood\":\"倾听\"}"));
+            agent.reply(m.title,q,card("制作","白水"),null,null,null,false,net,()->true,m);
+            JSONObject packet=ProviderCheck.sent.get(0).packet();
+            Object request=packet.getJSONArray("messages").getJSONObject(1).get("content");
+            assert (request instanceof String)==(i<3||i==6):q;
+            String last=request instanceof String?(String)request:((JSONArray)request).getJSONObject(1).getString("text");
+            assert last.endsWith(JSONObject.quote(q))&&last.contains(m.name):last;
+            assert last.contains(m.bullet)==(i==5):last;
+            Files.writeString(folder.resolveSibling("mixed"+i+".body.json"),packet.toString());
+        }
+        System.out.println("PASS conversation and visible evidence requests: " + questions.length);
         System.out.println("PASS visual requests: "+paired+" pairs, "+(cases.length()-paired)+" current only");
     }
 }

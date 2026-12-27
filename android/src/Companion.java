@@ -1151,7 +1151,7 @@ public final class Companion {
         final WatchMoment clip=party.current;
         final long start=SystemClock.elapsedRealtime();
         final long version=filmVersion();
-        boolean picture=version>=0;
+        boolean picture=version>=0&&(aside||!WatchMoment.conversation(query));
         WatchFrames cache=filmFrames;
         cache.ready(start,version);
         PageHistory history=cache.snapshot();
