@@ -2,6 +2,8 @@
 
 实验回答两个问题。小鲸说话时，玩家能多快插进来？上屏视频或小鲸自己的声音会不会让她反复停顿？
 
+[双路径、短命令和切换实测](RESULTS.md)记录了新版原型。稳定双路径的误暂停由 11/24 降至 0/24。缺少上屏对白参考时，24/24 仍会误打断，外放建议回到按键说话。
+
 [OpenSkydive 的实时语音说明](https://github.com/ThinkFlowLab/openSkydive/blob/main/docs/live-voice.md)介绍了连续传入 20 毫秒音频、本地检测语音、播放时允许插话，以及打断时丢弃旧音频的做法。这里用小鲸已有的 Silero 模型与合成音频验证本地链路。[Silero 的参考实现](https://github.com/snakers4/silero-vad/blob/master/src/silero_vad/utils_vad.py)说明了 16 kHz 输入的窗口与上下文。
 
 ## 复现

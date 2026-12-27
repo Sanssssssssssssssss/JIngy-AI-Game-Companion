@@ -66,13 +66,21 @@ class Speaker:
 
 
 class Gate:
-    def __init__(self, session, speaker, sink):
+    def __init__(self, session, speaker, sink, short_command=None, interrupt_ms=INTERRUPT, roll_ms=ROLL):
         self.vad, self.speaker, self.sink = Silero(session), speaker, sink
-        self.ring = deque(maxlen=ROLL // MS)
+        self.short_command = short_command
+        self.interrupt_ms = interrupt_ms
+        self.short_audio = []
+        self.ring = deque(maxlen=roll_ms // MS)
         self.first_hold = self.tail = self.cut = self.release = None
         self.positive = 0
         self.active = False
         self.last = self.start = 0
+
+    def forward(self, end, frame):
+        self.sink(end, frame)
+        if self.short_command is not None and self.cut is None:
+            self.short_audio.append(frame)
 
     def feed(self, end, frame):
         p = self.vad.feed(frame)
@@ -88,23 +96,28 @@ class Gate:
             if self.cut is None:
                 self.speaker.held = True
             for stamp, pcm in self.ring:
-                self.sink(stamp, pcm)
+                self.forward(stamp, pcm)
             self.ring.clear()
         if not self.active:
             self.ring.append((end, frame))
             return
-        self.sink(end, frame)
-        if self.cut is None and self.last - self.start >= INTERRUPT:
+        self.forward(end, frame)
+        if self.cut is None and self.last - self.start >= self.interrupt_ms:
             self.cut = end
             self.speaker.cancel()
+            self.short_audio.clear()
         if end - self.last >= END or end - self.start >= 12000:
             self.active = False
             self.positive = 0
             self.tail = end
             if self.speaker.held:
-                # This probe treats a short undecided utterance as an acknowledgement.
-                self.release = end
-                self.speaker.held = False
+                if self.short_command is not None and self.short_command(np.concatenate(self.short_audio)):
+                    self.cut = end
+                    self.speaker.cancel()
+                else:
+                    self.release = end
+                    self.speaker.held = False
+            self.short_audio.clear()
 
 
 def align(history, mic):
@@ -118,7 +131,8 @@ def align(history, mic):
     return past[best:best+FRAME] if dot[best] > .45 * norm[best] else np.zeros_like(mic)
 
 
-def simulate(session, voice, playback, scenario, index):
+def simulate(session, voice, playback, scenario, index, *, echo_filter=None, short_command=None, room=None,
+             interrupt_ms=INTERRUPT, roll_ms=ROLL):
     speaker = Speaker()
     stamps = []
 
@@ -128,7 +142,7 @@ def simulate(session, voice, playback, scenario, index):
         assert len(packet) == 640 and (not stamps or stamps[-1] < end)
         stamps.append(end)
 
-    gate = Gate(session, speaker, consume)
+    gate = Gate(session, speaker, consume, short_command, interrupt_ms, roll_ms)
     rng = np.random.default_rng(index)
     active = np.flatnonzero(np.mean(voice ** 2, axis=1) > .0001)
     onset = (40 + int(active[0])) * MS
@@ -152,7 +166,10 @@ def simulate(session, voice, playback, scenario, index):
         # estimated scenarios use a different sub-frame delay in every trial.
         dual = scenario.startswith("dual_")
         adaptive = scenario.startswith("align_") or scenario == "two_paths" or dual
-        if adaptive:
+        noise = .0008
+        if room is not None:
+            echo, noise = room(history, i, index)
+        elif adaptive:
             offset = 160 + ((index*37+5) % 900)
             echo = np.concatenate(history)[offset:offset+FRAME]
             if scenario == "two_paths" or dual:
@@ -163,13 +180,15 @@ def simulate(session, voice, playback, scenario, index):
         sound = speaker.read()
         if gate.cut is not None or speaker.held:
             assert not sound.any()
-        mic = rng.normal(0, .0008, FRAME).astype(np.float32)
+        mic = rng.normal(0, noise, FRAME).astype(np.float32)
         if scenario not in ("headphones", "silence"):
             mic += .32 * echo
         if (not silent or scenario == "background") and 0 <= i - 40 < len(voice):
             # Background speech is deliberately absent from the playback reference.
             mic += voice[i-40] * (.14 if scenario.endswith("quiet") or scenario == "background" else .65)
-        if scenario not in ("no_reference", "headphones", "silence"):
+        if echo_filter is not None:
+            mic = echo_filter.feed(mic, sound)
+        elif scenario not in ("no_reference", "headphones", "silence"):
             # Subtract the strongest aligned path first, then estimate a second
             # reflection from the residual. This is not a substitute for device AEC.
             for _ in range(2 if dual else 1):
