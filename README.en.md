@@ -1,14 +1,24 @@
-[简体中文](README.md)　·　**English**
+<h1 align="center">
+  <img src="docs/jingy.svg" width="424" alt="JIngy"><br>
+  <sub>AI Game Companion</sub>
+</h1>
 
-<a href="https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/"><img src="docs/one-heart.webp" width="100%" alt="A crowned pixel whale makes the jump with one heart left. JIngy cheers beside the handheld and on its lower screen."></a>
+<p align="center"><a href="README.md">简体中文</a>　·　<strong>English</strong></p>
 
-# JIngy · AI Game Companion
+<p align="center">
+  <a href="https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/"><img src="docs/one-heart.webp" width="100%" alt="A crowned pixel whale makes the jump with one heart left. JIngy cheers beside the handheld and on its lower screen."></a>
+</p>
 
-You play on the top screen. JIngy keeps you company below. With one HP left, she's more nervous than you are. Once you win, she swears she knew all along.
+<p align="center">
+  <strong>You play on the top screen. JIngy keeps you company below.</strong><br>
+  With one HP left, she's more nervous than you are. Once you win, she swears she knew all along.
+</p>
 
-JIngy (小鲸, “little whale”) is a Chinese AI game companion for dual screen Android handhelds. She can watch PPSSPP, remember a bet you made and look up a guide when you ask.
+<p align="center"><strong><a href="https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/">▶ Play</a></strong>&ensp;<a href="https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/?panel=looks">Wardrobe</a>&ensp;<a href="docs/art.md">Art</a>&ensp;<a href="docs/android.md">Android</a>&ensp;<a href="AGENTS.md">Agents</a></p>
 
-**[▶ Play](https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/)**　[Wardrobe](https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/?panel=looks)　[Art](docs/art.md)　[Android](docs/android.md)　[Agents](AGENTS.md)
+<p align="center">
+  JIngy (小鲸, “little whale”) is a Chinese AI game companion for dual screen Android handhelds. She can watch PPSSPP, remember a bet you made and look up a guide when you ask.
+</p>
 
 ## 🎮 One HP left, or a long day
 
