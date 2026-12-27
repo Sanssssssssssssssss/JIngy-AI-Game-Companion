@@ -1394,7 +1394,7 @@ function renderReader(message=""){
   el("readerHelp").textContent=message;
   el("readerIntro").hidden=!state;
   el("readerStep").textContent=watching?"先停止看屏，再换一种方式。":
-    state===1?"在无障碍设置里开启「小鲸 · 社区版游戏伴读」。回来点「看上屏」，以后就不用每次选窗口了。":
+    state===1?"在无障碍设置里开启「JIngy 小鲸 · 社区版游戏伴读」。回来点「看上屏」，以后就不用每次选窗口了。":
     state===2?"游戏伴读已开启。选一次「看 PPSSPP」，下次点「看上屏」就行。":
     "点「看上屏」会直接看 PPSSPP。";
   el("later").hidden=!!state||watching;

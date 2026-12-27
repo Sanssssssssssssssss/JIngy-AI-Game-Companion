@@ -63,7 +63,7 @@ public final class GameReader extends AccessibilityService {
             try {
                 host.startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
             } catch(RuntimeException e){
-                Toast.makeText(host,"请在系统的无障碍设置里开启「小鲸 · 社区版游戏伴读」。",Toast.LENGTH_LONG).show();
+                Toast.makeText(host,"请在系统的无障碍设置里开启「JIngy 小鲸 · 社区版游戏伴读」。",Toast.LENGTH_LONG).show();
             }
             return false;
         }

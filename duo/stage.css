@@ -39,17 +39,19 @@ main[data-room="bay"] .pill{background:#11284d9e}
 .cel{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 #portrait{container-type:inline-size;background-size:300% 200%;background-repeat:no-repeat}
 #portrait{position:absolute;inset:0;pointer-events:none}
-.lip{position:absolute;pointer-events:none;background-size:300cqw 200cqw;mask-image:radial-gradient(ellipse closest-side,#000 80%,transparent)}
-.lip.smile{background-image:var(--lip-rest)}
-.lip::after{content:"";position:absolute;inset:0;background-size:inherit;background-position:inherit;background-image:var(--lip-rest);transform-origin:50% 47%;transform:scale(.86,.42);opacity:0}
-.lip.smile::after{background-image:var(--half)}
-[data-mouth="1"] .lip::after{transform:scale(1);opacity:1}
-[data-mouth="2"] .lip::after,[data-mouth="3"] .lip::after{background-image:var(--half);opacity:1}
-[data-mouth="2"] .lip::after{transform:scale(.96,.89)}
-[data-mouth="3"] .lip::after{transform:scale(1.02,1.16)}
-[data-mouth="2"] .lip.smile::after,[data-mouth="3"] .lip.smile::after{background-image:var(--open-mouth)}
+.lip{
+  position:absolute;pointer-events:none;
+  background:radial-gradient(ellipse var(--rx) var(--ry),#fcdfd7 88%,transparent)
+}
+.lip svg{display:block;width:100%;height:100%}
+[data-mouth="0"] .lip:not(.smile),.lip .seam{display:none}
+.lip .vowel{transform:scale(.84,.3)}
+[data-mouth="0"] .lip .vowel{visibility:hidden}
+[data-mouth="0"] .lip .seam{display:block}
+[data-mouth="2"] .lip .vowel{transform:scale(.97,.61)}
+[data-mouth="3"] .lip .vowel{transform:scale(1)}
 @media(prefers-reduced-motion:no-preference){
- .lip::after{transition:transform 56ms ease-out,opacity 36ms linear}
+ .lip .vowel{transition:transform 53ms ease-out}
 }
 
 #talk{position:absolute;z-index:1;bottom:10.2cqw;left:4%;width:92%;min-height:12.5cqw;max-height:19.5cqw;border-radius:3.4cqw;border:.26cqw solid #694a59;box-shadow:0 .51cqw #bc8d7d,0 .8cqw 1.8cqw #30163744,inset 0 .28cqw #fffdf8;background:linear-gradient(#fffbef,#fff2df);padding:1.85cqw 2.4cqw 1.85cqw 3.6cqw;color:#3c3242;text-align:left;gap:1.6cqw;justify-content:space-between}

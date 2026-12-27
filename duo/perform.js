@@ -728,7 +728,7 @@ window.stageAct=(()=>{
     const active=()=>touch.getAttribute("aria-busy")==="true"&&!document.hidden&&!reduced.matches;
     function blinkTogether(){
       tryBlink(portrait);
-      // Use the middle of the portrait's 246 ms blink. Switch ink cels
+      // Use the middle of the portrait's blink. Switch ink cels
       // together so the open eyes and the lash strokes never overlap.
       if(!touch.dataset.dream||touch.dataset.dream==="joy")return;
       move(thought.querySelector(".miniEyes"),{opacity:[0,0]},94,55);

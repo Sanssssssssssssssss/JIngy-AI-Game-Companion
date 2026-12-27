@@ -1,17 +1,17 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="cn.xiaojing.duo"
-    android:versionCode="29" android:versionName="0.3.17">
+    android:versionCode="30" android:versionName="0.3.18">
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="35"/>
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION"/>
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
     <uses-feature android:name="android.hardware.microphone" android:required="false"/>
-    <application android:allowBackup="false" android:extractNativeLibs="true" android:label="小鲸" android:icon="@drawable/whale"
+    <application android:allowBackup="false" android:extractNativeLibs="true" android:label="JIngy 小鲸" android:icon="@drawable/whale"
         android:theme="@android:style/Theme.Material.NoActionBar"
         android:usesCleartextTraffic="false" android:debuggable="false" android:hardwareAccelerated="true">
         <service android:name=".GameReader" android:exported="true"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
-            android:label="小鲸 · 社区版游戏伴读">
+            android:label="JIngy 小鲸 · 社区版游戏伴读">
             <intent-filter>
                 <action android:name="android.accessibilityservice.AccessibilityService"/>
             </intent-filter>

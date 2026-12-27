@@ -1,36 +1,38 @@
 [简体中文](README.md)　·　**English**
 
-<a href="https://sanssssssssssssssss.github.io/ai-game-companion/"><img src="docs/one-heart.webp" width="100%" alt="A crowned pixel whale makes the jump with one heart left. Little Whale cheers beside the handheld and on its lower screen."></a>
+<a href="https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/"><img src="docs/one-heart.webp" width="100%" alt="A crowned pixel whale makes the jump with one heart left. JIngy cheers beside the handheld and on its lower screen."></a>
 
-# AI Game Companion
+# JIngy · AI Game Companion
 
-You play on the top screen. Little Whale keeps you company below. With one HP left, she's more nervous than you are. Once you win, she swears she knew all along.
+You play on the top screen. JIngy keeps you company below. With one HP left, she's more nervous than you are. Once you win, she swears she knew all along.
 
-Little Whale (小鲸) is a Chinese AI game companion for dual screen Android handhelds. She can watch PPSSPP, remember a bet you made and look up a guide when you ask.
+JIngy (小鲸, “little whale”) is a Chinese AI game companion for dual screen Android handhelds. She can watch PPSSPP, remember a bet you made and look up a guide when you ask.
 
-**[▶ Play](https://sanssssssssssssssss.github.io/ai-game-companion/)**　[Wardrobe](https://sanssssssssssssssss.github.io/ai-game-companion/?panel=looks)　[Art](docs/art.md)　[Android](docs/android.md)　[Agents](AGENTS.md)
+**[▶ Play](https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/)**　[Wardrobe](https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/?panel=looks)　[Art](docs/art.md)　[Android](docs/android.md)　[Agents](AGENTS.md)
 
 ## 🎮 One HP left, or a long day
 
 <p align="center">
-<a href="https://sanssssssssssssssss.github.io/ai-game-companion/?outfit=echo&amp;room=retro&amp;filter=clean#1"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/last-heart.webp"><img src="docs/last-heart.gif" width="392" alt="Little Whale celebrates a one HP win with a bouncing pixel heart in the retro game room"></picture></a>
-<a href="https://sanssssssssssssssss.github.io/ai-game-companion/?outfit=sakura&amp;room=bay&amp;filter=clean#6"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/quiet.webp"><img src="docs/quiet.gif" width="392" alt="Little Whale in a yukata hugs her plush whale by the lighthouse"></picture></a>
+<a href="https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/?outfit=echo&amp;room=retro&amp;filter=clean#1"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/last-heart.webp"><img src="docs/last-heart.gif" width="392" alt="JIngy celebrates a one HP win with a bouncing pixel heart in the retro game room"></picture></a>
+<a href="https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/?outfit=sakura&amp;room=bay&amp;filter=clean#6"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/quiet.webp"><img src="docs/quiet.gif" width="392" alt="JIngy in a yukata hugs her plush whale by the lighthouse"></picture></a>
 </p>
 
-“I won! Look at my health bar!” The miniature Little Whale in the bubble cheers first. Two beats of a pixel heart land on her reply. “You won with one HP left! I was already looking for the load button.”
+“I won! Look at my health bar!” A tiny JIngy in the bubble cheers first. Two beats of a pixel heart land on her reply. “You won with one HP left! I was already looking for the load button.”
 
 Tell her you're tired and she offers to hold your controller. She finishes the line, then hugs her plush whale.
 
 Click either GIF to replay that scene. The browser demo uses ten scripted Chinese exchanges with silent mouth animation. Choose a scene at the top left or use the arrow keys. You can also open [duo/index.html](duo/index.html) locally.
 
+[Slow down a blink](https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/blink.html?outfit=sakura&zoom=1&slow=1#5) and drag the slider. Watch how she keeps that sideways glance.
+
 ## 🪞 Outfits and rooms
 
 <p align="center">
-<a href="https://sanssssssssssssssss.github.io/ai-game-companion/?panel=looks"><img src="docs/wardrobe.webp" width="392" alt="The three outfits in the wardrobe"></a>
-<a href="https://sanssssssssssssssss.github.io/ai-game-companion/?panel=rooms"><img src="docs/rooms.webp" width="392" alt="The six backdrops, from a handheld collection to Lighthouse Bay"></a>
+<a href="https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/?panel=looks"><img src="docs/wardrobe.webp" width="392" alt="The three outfits in the wardrobe"></a>
+<a href="https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/?panel=rooms"><img src="docs/rooms.webp" width="392" alt="The six backdrops, from a handheld collection to Lighthouse Bay"></a>
 </p>
 
-Open **装扮** at the top right for three outfits, six backdrops and three display modes. [Take a nap in a yukata](https://sanssssssssssssssss.github.io/ai-game-companion/?outfit=sakura&room=figures#10) or [try the headphones in the handheld collection](https://sanssssssssssssssss.github.io/ai-game-companion/?outfit=echo&room=consoles#5). Outfits change the props and poses while keeping the same personality.
+Open **装扮** at the top right for three outfits, six backdrops and three display modes. [Take a nap in a yukata](https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/?outfit=sakura&room=figures#10) or [try the headphones in the handheld collection](https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/?outfit=echo&room=consoles#5). Outfits change the props and poses while keeping the same personality.
 
 [See the art book](docs/art.md) for the six poses, blink frames and tiny expressions in the thought bubble.
 
@@ -49,7 +51,7 @@ Choose spoken comments, expressive reactions or a mode that waits for a question
 
 ## 🧠 Explore the code
 
-Start with [the character](大肥鱼.md), [request construction](android/src/PocketAgent.java), [scene memory](android/src/SceneMemory.java) and [the director](duo/perform.js). The [scene skill](.agents/skills/game-companion-scene/SKILL.md) explains how to add a reaction. A [machine readable index](https://sanssssssssssssssss.github.io/ai-game-companion/llms.txt) points to the demo and source.
+Start with [the character](大肥鱼.md), [request construction](android/src/PocketAgent.java), [scene memory](android/src/SceneMemory.java) and [the director](duo/perform.js). The [scene skill](.agents/skills/game-companion-scene/SKILL.md) explains how to add a reaction. A [machine readable index](https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/llms.txt) points to the demo and source.
 
 Open a clone in Codex and try “Use `$game-companion-scene` to add a beat where she freezes, then grins as I grab the last coin.” The [project index](duo/project.json) links to the stage, source and skill.
 

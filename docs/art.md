@@ -1,10 +1,10 @@
-# 小鲸的衣橱与舞台
+# JIngy 小鲸的衣橱与舞台
 
-[回到首页](../README.md)　[试衣服](https://sanssssssssssssssss.github.io/ai-game-companion/?panel=looks)　[换场景](https://sanssssssssssssssss.github.io/ai-game-companion/?panel=rooms)　[切换滤镜](https://sanssssssssssssssss.github.io/ai-game-companion/?panel=filters)
+[回到首页](../README.md)　[试衣服](https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/?panel=looks)　[换场景](https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/?panel=rooms)　[切换滤镜](https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/?panel=filters)
 
 ## 🪞 三套衣装，同一个小鲸
 
-<a href="https://sanssssssssssssssss.github.io/ai-game-companion/?panel=looks"><img src="wardrobe.webp" width="100%" alt="潮汐手记、花见夜和街机少女的衣橱"></a>
+<a href="https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/?panel=looks"><img src="wardrobe.webp" width="100%" alt="潮汐手记、花见夜和街机少女的衣橱"></a>
 
 小鲸随身带着那本画满鲸鱼的速写簿。换装时，人物设定、游戏和对话都跟着她走。点下面的立绘可以看原图，点名字直接换上。
 
@@ -14,23 +14,23 @@
 
 | 衣装 | 可以留意的小动作 | 额外动作原图 |
 | --- | --- | --- |
-| [潮汐手记](https://sanssssssssssssssss.github.io/ai-game-companion/?outfit=base&room=den#2) | 解释线索时，翻过本子给你画一只鲸鱼 | [速记、保密、捂脸偷笑](../duo/collection/extra.webp) |
-| [花见夜](https://sanssssssssssssssss.github.io/ai-game-companion/?outfit=sakura&room=bay#6) | 樱花发簪跟着歪头，安慰人时抱起玩偶 | [揉眼、递茶、看戏](../duo/collection/sakura-cozy.webp) |
-| [街机少女](https://sanssssssssssssssss.github.io/ai-game-companion/?outfit=echo&room=retro#1) | 薄荷色耳机也会出现在头顶的小云朵里 | [举手柄、找线索、竖拇指](../duo/collection/echo-play.webp) |
+| [潮汐手记](https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/?outfit=base&room=den#2) | 解释线索时，翻过本子给你画一只鲸鱼 | [速记、保密、捂脸偷笑](../duo/collection/extra.webp) |
+| [花见夜](https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/?outfit=sakura&room=bay#6) | 樱花发簪跟着歪头，安慰人时抱起玩偶 | [揉眼、递茶、看戏](../duo/collection/sakura-cozy.webp) |
+| [街机少女](https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/?outfit=echo&room=retro#1) | 薄荷色耳机也会出现在头顶的小云朵里 | [举手柄、找线索、竖拇指](../duo/collection/echo-play.webp) |
 
 ## 🌃 六个地方，挑一个坐下
 
-<a href="https://sanssssssssssssssss.github.io/ai-game-companion/?outfit=base&amp;room=den#4"><img src="../duo/portraits/den.webp" width="32%" alt="小鲸的游戏角"></a>
-<a href="https://sanssssssssssssssss.github.io/ai-game-companion/?outfit=echo&amp;room=consoles#5"><img src="../duo/portraits/consoles.webp" width="32%" alt="掌机收藏室"></a>
-<a href="https://sanssssssssssssssss.github.io/ai-game-companion/?outfit=sakura&amp;room=figures#10"><img src="../duo/portraits/figures.webp" width="32%" alt="手办展示间"></a>
-<a href="https://sanssssssssssssssss.github.io/ai-game-companion/?outfit=echo&amp;room=retro#1"><img src="../duo/portraits/retro.webp" width="32%" alt="午夜游戏屋"></a>
-<a href="https://sanssssssssssssssss.github.io/ai-game-companion/?outfit=sakura&amp;room=bay#6"><img src="../duo/portraits/bay.webp" width="32%" alt="灯塔海湾"></a>
-<a href="https://sanssssssssssssssss.github.io/ai-game-companion/?outfit=base&amp;room=room#8"><img src="../duo/portraits/room.webp" width="32%" alt="暖灯书房"></a>
+<a href="https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/?outfit=base&amp;room=den#4"><img src="../duo/portraits/den.webp" width="32%" alt="小鲸的游戏角"></a>
+<a href="https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/?outfit=echo&amp;room=consoles#5"><img src="../duo/portraits/consoles.webp" width="32%" alt="掌机收藏室"></a>
+<a href="https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/?outfit=sakura&amp;room=figures#10"><img src="../duo/portraits/figures.webp" width="32%" alt="手办展示间"></a>
+<a href="https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/?outfit=echo&amp;room=retro#1"><img src="../duo/portraits/retro.webp" width="32%" alt="午夜游戏屋"></a>
+<a href="https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/?outfit=sakura&amp;room=bay#6"><img src="../duo/portraits/bay.webp" width="32%" alt="灯塔海湾"></a>
+<a href="https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/?outfit=base&amp;room=room#8"><img src="../duo/portraits/room.webp" width="32%" alt="暖灯书房"></a>
 
 从左到右，第一排是小鲸的游戏角、掌机收藏室、手办展示间。第二排是午夜游戏屋、灯塔海湾、暖灯书房。点房间进去，每个入口都配好了一套衣装和一幕对白。
 
-<a href="https://sanssssssssssssssss.github.io/ai-game-companion/?room=retro&amp;outfit=echo&amp;panel=filters"><img src="filters.webp" width="49%" alt="原画、扫描线和球面 CRT 预览"></a>
-<a href="https://sanssssssssssssssss.github.io/ai-game-companion/?room=retro&amp;outfit=echo&amp;filter=tube#1"><img src="crt.webp" width="49%" alt="午夜游戏屋的球面 CRT 演出"></a>
+<a href="https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/?room=retro&amp;outfit=echo&amp;panel=filters"><img src="filters.webp" width="49%" alt="原画、扫描线和球面 CRT 预览"></a>
+<a href="https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/?room=retro&amp;outfit=echo&amp;filter=tube#1"><img src="crt.webp" width="49%" alt="午夜游戏屋的球面 CRT 演出"></a>
 
 「原画」保留线条，「扫描线」铺一层细纹，「球面 CRT」让舞台四角轻轻弯起来。对白和按钮在镜片外，字仍然是直的。
 
@@ -38,13 +38,19 @@
 
 <img src="thought-bubble.png" width="100%" alt="小鲸弯眼握拳，思考云里的迷你小鲸也在笑">
 
-拿[「残血反杀」](https://sanssssssssssssssss.github.io/ai-game-companion/?outfit=echo&room=retro#1)来试。听到「我赢了」，小鲸先攥拳，云里那位已经笑开了。说到「一滴血」，像素心才跳出来。说完台词，笑容会多留一会儿，再回到倾听。试着中途切幕，上一幕的爱心会跟着退场。
+拿[「残血反杀」](https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/?outfit=echo&room=retro#1)来试。听到「我赢了」，小鲸先攥拳，云里那位已经笑开了。说到「一滴血」，像素心才跳出来。说完台词，笑容会多留一会儿，再回到倾听。试着中途切幕，上一幕的爱心会跟着退场。
 
 说「累了」、看向上屏、想事情和打盹时，云里的小鲸会换表情。五个小表情和衣装配件都画在 [stickers 模板](../duo/index.html)里。画法参考 [CLIP STUDIO 的 Q 版绘制指南](https://www.clipstudio.net/how-to-draw/archives/155423)。
 
-每套衣装的六个动作依次是倾听、思考、讲解、吐槽、关心、开心。每格 512 × 512。用同一个动作的三张整帧完成一次眨眼，开心时眼睛已经弯起来，不再叠一次闭眼。
+## 👀 眨眼时，她在看哪儿
 
-[睁眼原图](../duo/portraits/sakura.webp)　[半闭](../duo/portraits/motion/sakura-0-1.webp)　[闭眼](../duo/portraits/motion/sakura-0-2.webp)　[眼口动作](../duo/actor.js)　[表情和道具时机](../duo/perform.js)
+[把「关心」放慢四倍](https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/blink.html?outfit=sakura&zoom=1&slow=1#5)，再切到[「吐槽」](https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/blink.html?zoom=1&slow=1#4)。拖动时间条，她从睁眼、微垂、半闭、将闭到闭眼，再慢一点睁开。斜眼时少走一档，笑弯了眼睛时就让她笑完。
+
+[眼睛图集](../duo/portraits/eyelids.webp) 上面两排是眼周底色，下面四排是左右睫毛。瞳孔一直取自同一张立绘。[演出代码](../duo/actor.js) 根据每个姿势的眼角和倾斜角度，确定眼皮挡住多少瞳孔。一次眨眼约 236 毫秒。
+
+这个做法参考了 [Ren’Py 的角色分层](https://www.renpy.org/doc/html/layeredimage.html)和 [Live2D 的眨眼参数](https://docs.live2d.com/en/cubism-editor-manual/eye-blink-settings/)。网页和 Android 共用同一套 Canvas 演出。
+
+点开[「歇会儿」](https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/?outfit=sakura&room=bay&filter=clean#6)，留意「我陪你缓缓」后面的停顿。关心人时她嘴张得小，庆祝时能看到一点牙齿。每个姿势都单独对齐嘴角，声音只控制嘴张多大。停顿时嘴合上，下巴轮廓始终来自同一张原画。
 
 ## 🎬 自己排一幕
 

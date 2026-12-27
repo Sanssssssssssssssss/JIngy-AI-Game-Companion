@@ -202,7 +202,7 @@ public final class GameProjection extends Service {
                     PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
             Notification notification = new Notification.Builder(this, CHANNEL)
                     .setSmallIcon(android.R.drawable.ic_menu_view)
-                    .setContentTitle("小鲸 · 游戏窗口共享")
+                    .setContentTitle("JIngy 小鲸 · 游戏窗口共享")
                     .setContentText("按需读取游戏画面，点此停止共享")
                     .setOngoing(true).setContentIntent(stop)
                     .addAction(new Notification.Action.Builder(null, "停止共享", stop).build()).build();

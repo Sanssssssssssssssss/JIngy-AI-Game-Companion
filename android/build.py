@@ -26,14 +26,14 @@ def manifest(path, voice):
     source = root.get("package")
     root.set("package", PACKAGE)
     app = root.find("application")
-    app.set(android + "label", "小鲸 · 社区版")
+    app.set(android + "label", "JIngy 小鲸 · 社区版")
     # Keep the Java namespace when installing alongside a private build.
     for node in app:
         name = node.get(android + "name", "")
         if name.startswith("."):
             node.set(android + "name", source + name)
         if name == ".GameReader":
-            node.set(android + "label", "小鲸 · 社区版游戏伴读")
+            node.set(android + "label", "JIngy 小鲸 · 社区版游戏伴读")
         if android + "taskAffinity" in node.attrib:
             node.set(android + "taskAffinity", PACKAGE + ".stage")
     if not voice:
@@ -61,7 +61,7 @@ def build(pack):
     if OUTPUT.resolve() != OUTPUT:
         raise ValueError("Build output must stay in this checkout")
     OUTPUT.mkdir(parents=True, exist_ok=True)
-    target = OUTPUT / ("xiaojing-voice-unsigned.apk" if pack else "xiaojing-text-unsigned.apk")
+    target = OUTPUT / ("JIngy-voice-unsigned.apk" if pack else "JIngy-text-unsigned.apk")
     with TemporaryDirectory(prefix="compile-", dir=OUTPUT) as tmp:
         work = Path(tmp)
         env = os.environ.copy()

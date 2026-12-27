@@ -1,20 +1,20 @@
 **简体中文**　·　[English](README.en.md)
 
-<a href="https://sanssssssssssssssss.github.io/ai-game-companion/"><img src="docs/one-heart.webp" width="100%" alt="上屏的小鲸鱼只剩一颗心，戴着王冠跃出海面。下屏的迷你小鲸和趴在掌机旁的她一起欢呼。"></a>
+<a href="https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/"><img src="docs/one-heart.webp" width="100%" alt="上屏的小鲸鱼只剩一颗心，戴着王冠跃出海面。下屏的迷你小鲸和趴在掌机旁的她一起欢呼。"></a>
 
-# 小鲸 · AI 游戏搭子
+# JIngy 小鲸 · AI 游戏搭子
 
 你在上屏打游戏，小鲸在下屏陪你。只剩一滴血的时候，她比你还慌。真打赢了，她说自己早就知道。
 
 在双屏 Android 掌机上，小鲸能看 PPSSPP 的游戏画面，记住你们刚才打的赌。想自己推剧情就一起看，需要攻略时再叫她查。
 
-**[▶ 试玩十幕](https://sanssssssssssssssss.github.io/ai-game-companion/)**　[衣橱](https://sanssssssssssssssss.github.io/ai-game-companion/?panel=looks)　[画册](docs/art.md)　[Android](docs/android.md)　[Agent](AGENTS.md)
+**[▶ 试玩十幕](https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/)**　[衣橱](https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/?panel=looks)　[画册](docs/art.md)　[Android](docs/android.md)　[Agent](AGENTS.md)
 
 ## 🎮 陪你庆祝，陪你歇会儿
 
 <p align="center">
-<a href="https://sanssssssssssssssss.github.io/ai-game-companion/?outfit=echo&amp;room=retro&amp;filter=clean#1"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/last-heart.webp"><img src="docs/last-heart.gif" width="392" alt="小鲸戴上薄荷耳机，在午夜游戏屋握拳庆祝，像素心连跳两下"></picture></a>
-<a href="https://sanssssssssssssssss.github.io/ai-game-companion/?outfit=sakura&amp;room=bay&amp;filter=clean#6"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/quiet.webp"><img src="docs/quiet.gif" width="392" alt="在灯塔海湾，穿浴衣的小鲸收起笔记本，抱住鲸鱼玩偶"></picture></a>
+<a href="https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/?outfit=echo&amp;room=retro&amp;filter=clean#1"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/last-heart.webp"><img src="docs/last-heart.gif" width="392" alt="小鲸戴上薄荷耳机，在午夜游戏屋握拳庆祝，像素心连跳两下"></picture></a>
+<a href="https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/?outfit=sakura&amp;room=bay&amp;filter=clean#6"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/quiet.webp"><img src="docs/quiet.gif" width="392" alt="在灯塔海湾，穿浴衣的小鲸收起笔记本，抱住鲸鱼玩偶"></picture></a>
 </p>
 
 「我赢了！看血条！」她攥着拳头，头顶的小鲸先笑了。等她喊出「一滴血反杀」，像素心跟着跳两下。
@@ -23,14 +23,16 @@
 
 点动图就能玩这一幕。网页用十段预写对白演示表情、口型和动作，静音播放，无需账号。点左上角选幕，或用左右方向键。也可以下载后打开 [duo/index.html](duo/index.html)。
 
+[把眨眼放慢四倍](https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/blink.html?outfit=sakura&zoom=1&slow=1#5)，拖动进度条，看她眯着眼睛吐槽时还在瞟谁。
+
 ## 🪞 小鲸的衣橱和房间
 
 <p align="center">
-<a href="https://sanssssssssssssssss.github.io/ai-game-companion/?panel=looks"><img src="docs/wardrobe.webp" width="392" alt="衣橱里的潮汐手记、花见夜和街机少女"></a>
-<a href="https://sanssssssssssssssss.github.io/ai-game-companion/?panel=rooms"><img src="docs/rooms.webp" width="392" alt="游戏角、掌机收藏室、手办展示间、午夜游戏屋、灯塔海湾和暖灯书房"></a>
+<a href="https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/?panel=looks"><img src="docs/wardrobe.webp" width="392" alt="衣橱里的潮汐手记、花见夜和街机少女"></a>
+<a href="https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/?panel=rooms"><img src="docs/rooms.webp" width="392" alt="游戏角、掌机收藏室、手办展示间、午夜游戏屋、灯塔海湾和暖灯书房"></a>
 </p>
 
-右上角「装扮」里有 **3 套衣装、6 处场景和 3 种画面效果**。试试[穿浴衣去手办展示间打盹](https://sanssssssssssssssss.github.io/ai-game-companion/?outfit=sakura&room=figures#10)，或[戴上耳机去掌机收藏室](https://sanssssssssssssssss.github.io/ai-game-companion/?outfit=echo&room=consoles#5)。换衣服会换掉小道具，刚才答应你的事她还记得。
+右上角「装扮」里有 **3 套衣装、6 处场景和 3 种画面效果**。试试[穿浴衣去手办展示间打盹](https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/?outfit=sakura&room=figures#10)，或[戴上耳机去掌机收藏室](https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/?outfit=echo&room=consoles#5)。换衣服会换掉小道具，刚才答应你的事她还记得。
 
 [翻开小鲸的画册](docs/art.md)，看看六格立绘、眨眼帧和思考云怎么接成一段演出。
 
@@ -62,9 +64,9 @@ Android 端在掌机运行，实时推理使用你配置的 AMD Radeon Cloud 接
 | [演出](duo/perform.js) · [场景](duo/preview.js) | 表情、口型、道具、等待与打断 |
 | [记忆](android/src/SceneMemory.java) · [上下文](android/src/DialogueContext.java) | 最近对话、剧情回顾、改口与临时约定 |
 | [调度](android/src/Companion.java) · [网络](android/src/ReplyTransport.java) | 看屏节奏、用户优先、过期丢弃与限流 |
-| [场景 Skill](.agents/skills/game-companion-scene/SKILL.md) · [机器可读索引](https://sanssssssssssssssss.github.io/ai-game-companion/llms.txt) | 用自己的台词制作一次反应 |
+| [场景 Skill](.agents/skills/game-companion-scene/SKILL.md) · [机器可读索引](https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/llms.txt) | 用自己的台词制作一次反应 |
 
-用 Codex 打开 AI Game Companion 仓库，可以试着说「用 `$game-companion-scene` 给小鲸加一幕，玩家捡到最后一颗金币，她先愣一下再偷笑」。[项目索引](duo/project.json) 也列出了试玩、源码和 Skill 地址。
+用 Codex 打开 JIngy 仓库，可以试着说「用 `$game-companion-scene` 给小鲸加一幕，玩家捡到最后一颗金币，她先愣一下再偷笑」。[项目索引](duo/project.json) 也列出了试玩、源码和 Skill 地址。
 
 在仓库根目录运行 `python scripts/preview.py --port 0`，用终端给出的网址预览。
 

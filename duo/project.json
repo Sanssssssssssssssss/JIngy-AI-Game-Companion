@@ -1,22 +1,23 @@
 {
-  "name": "AI Game Companion",
+  "name": "JIngy",
   "alternateName": "小鲸",
-  "repository": "https://github.com/Sanssssssssssssssss/ai-game-companion",
+  "repository": "https://github.com/Sanssssssssssssssss/JIngy-AI-Game-Companion",
   "demo": {
-    "url": "https://sanssssssssssssssss.github.io/ai-game-companion/",
+    "url": "https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/",
     "liveInference": false,
     "audio": false,
     "language": "zh-CN",
-    "wardrobe": "https://sanssssssssssssssss.github.io/ai-game-companion/?panel=looks",
-    "rooms": "https://sanssssssssssssssss.github.io/ai-game-companion/?panel=rooms",
+    "wardrobe": "https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/?panel=looks",
+    "rooms": "https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/?panel=rooms",
+    "blink": "https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/blink.html?outfit=sakura&zoom=1&slow=1#5",
     "examples": [
-      "https://sanssssssssssssssss.github.io/ai-game-companion/?outfit=echo&room=retro&filter=clean#1",
-      "https://sanssssssssssssssss.github.io/ai-game-companion/?outfit=sakura&room=bay&filter=clean#6"
+      "https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/?outfit=echo&room=retro&filter=clean#1",
+      "https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/?outfit=sakura&room=bay&filter=clean#6"
     ]
   },
-  "index": "https://sanssssssssssssssss.github.io/ai-game-companion/llms.txt",
-  "agentGuide": "https://github.com/Sanssssssssssssssss/ai-game-companion/blob/main/AGENTS.md",
-  "skill": "https://github.com/Sanssssssssssssssss/ai-game-companion/blob/main/.agents/skills/game-companion-scene/SKILL.md",
+  "index": "https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/llms.txt",
+  "agentGuide": "https://github.com/Sanssssssssssssssss/JIngy-AI-Game-Companion/blob/main/AGENTS.md",
+  "skill": "https://github.com/Sanssssssssssssssss/JIngy-AI-Game-Companion/blob/main/.agents/skills/game-companion-scene/SKILL.md",
   "platforms": [
     "Android",
     "Web"
@@ -43,5 +44,5 @@
     "webview",
     "agent-skills"
   ],
-  "artGuide": "https://github.com/Sanssssssssssssssss/ai-game-companion/blob/main/docs/art.md"
+  "artGuide": "https://github.com/Sanssssssssssssssss/JIngy-AI-Game-Companion/blob/main/docs/art.md"
 }

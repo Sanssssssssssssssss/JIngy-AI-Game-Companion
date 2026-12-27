@@ -1,18 +1,20 @@
-# AI Game Companion · 小鲸
+# JIngy 小鲸 · AI Game Companion
 
 > A Chinese AI companion for dual-screen Android gaming handhelds. The web stage plays scripted, silent character reactions. Android runs the companion and uses a configured model API for live responses.
 
 ## Try it
 
-- [Playable stage](https://sanssssssssssssssss.github.io/ai-game-companion/): Choose a scene or use the left and right arrow keys.
-- [Wardrobe](https://sanssssssssssssssss.github.io/ai-game-companion/?panel=looks) and [rooms](https://sanssssssssssssssss.github.io/ai-game-companion/?panel=rooms) let you dress the companion and restage a scene.
-- [Source](https://github.com/Sanssssssssssssssss/ai-game-companion): Chinese README and quick start.
-- [English overview](https://github.com/Sanssssssssssssssss/ai-game-companion/blob/main/README.en.md): Features and limitations.
-- [Project JSON](https://sanssssssssssssssss.github.io/ai-game-companion/project.json): Capabilities, topics and entry points.
+- [Playable stage](https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/): Choose a scene or use the left and right arrow keys.
+- [Wardrobe](https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/?panel=looks) and [rooms](https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/?panel=rooms) let you dress the companion and restage a scene.
+- [Source](https://github.com/Sanssssssssssssssss/JIngy-AI-Game-Companion): Chinese README and quick start.
+- [English overview](https://github.com/Sanssssssssssssssss/JIngy-AI-Game-Companion/blob/main/README.en.md): Features and limitations.
+- [Project JSON](https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/project.json): Capabilities, topics and entry points.
+
+[Blink viewer](https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/blink.html?outfit=sakura&zoom=1&slow=1#5) lets you scrub through the eyelid animation and compare expressions.
 
 ## Build or adapt
 
-- [Agent guide](https://github.com/Sanssssssssssssssss/ai-game-companion/blob/main/AGENTS.md): Source map and checks.
-- [Scene skill](https://github.com/Sanssssssssssssssss/ai-game-companion/blob/main/.agents/skills/game-companion-scene/SKILL.md): Add a reaction to the stage.
-- [Android build](https://github.com/Sanssssssssssssssss/ai-game-companion/blob/main/docs/android.md): Text and voice configurations.
-- [Character art](https://github.com/Sanssssssssssssssss/ai-game-companion/blob/main/docs/art.md): Credits and usage conditions.
+- [Agent guide](https://github.com/Sanssssssssssssssss/JIngy-AI-Game-Companion/blob/main/AGENTS.md): Source map and checks.
+- [Scene skill](https://github.com/Sanssssssssssssssss/JIngy-AI-Game-Companion/blob/main/.agents/skills/game-companion-scene/SKILL.md): Add a reaction to the stage.
+- [Android build](https://github.com/Sanssssssssssssssss/JIngy-AI-Game-Companion/blob/main/docs/android.md): Text and voice configurations.
+- [Character art](https://github.com/Sanssssssssssssssss/JIngy-AI-Game-Companion/blob/main/docs/art.md): Credits and usage conditions.

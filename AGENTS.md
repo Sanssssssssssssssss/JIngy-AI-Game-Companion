@@ -1,4 +1,4 @@
-# Working with AI Game Companion
+# Working with JIngy
 
 Open [the stage](duo/index.html) locally or run `python scripts/preview.py --port 0`. The browser runs scripted Chinese scenes on the real portrait director. The Android app owns live capture, audio, game sessions, model calls and optional search.
 
@@ -6,6 +6,7 @@ Open [the stage](duo/index.html) locally or run `python scripts/preview.py --por
 |---|---|---|
 | Chibi moods and timing | `duo/perform.js`, `duo/perform.css`, `duo/preview.js` | Follow [the scene skill](.agents/skills/game-companion-scene/SKILL.md) at 480×360 and 640×480 |
 | Change character voice or initiative | `大肥鱼.md`, `android/src/PocketAgent.java`, `Companion.java` | Compare a win, a loss, an idle menu and an interrupted answer |
+| Eyelids and mouth | `duo/actor.js`, `duo/stage.css` | Open [blink.html](duo/blink.html), scrub the side glance and wink, then interrupt a spoken line mid vowel |
 | Memory and capture | `SceneMemory.java`, `DialogueContext.java`, `PlaySessions.java`, `GameReader.java` under `android/src` | Run `python scripts/check.py` with JDK 17 or newer |
 | Packaging | [Android build](docs/android.md) | Inspect the merged manifest and the WebView entry point |
 

@@ -135,9 +135,4 @@ function tab(id) {
 for (const t of el("tabs").children) t.onclick=()=>tab(t.getAttribute("aria-controls"));
 el("close").onclick=()=>closet.close();
 closet.onclick=e=>{if(e.target===closet) closet.close()};
-for (const name of ["blink","half"]) {
-  const src=art(name);
-  document.documentElement.style.setProperty(name==="blink"?"--lip-rest":"--half",'url("'+src+'")');
-  new Image().src=src;
-}
 document.onvisibilitychange=()=>el("stage").classList.toggle("paused",document.hidden);

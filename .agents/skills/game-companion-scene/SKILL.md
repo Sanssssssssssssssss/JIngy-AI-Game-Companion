@@ -1,9 +1,9 @@
 ---
 name: game-companion-scene
-description: Add, preview and test a short Chinese game companion reaction in AI Game Companion. Use for Q版小鲸, thought bubbles, idle expressions, spoken cues and visual novel dialogue timing in this repository.
+description: Add, preview and test a short Chinese game companion reaction in JIngy, the AI game companion. Use for Q版小鲸, thought bubbles, idle expressions, spoken cues and visual novel dialogue timing in this repository.
 ---
 
-# AI Game Companion scene
+# JIngy scene
 
 Locate the repository root containing `duo/preview.js` and `android/src/PocketAgent.java`. Work from there.
 

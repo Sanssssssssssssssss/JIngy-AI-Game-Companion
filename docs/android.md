@@ -1,6 +1,6 @@
-# 在 Android 上运行小鲸
+# 在 Android 上运行 JIngy 小鲸
 
-从仓库根目录执行 `python -B android/build.py`，默认生成 `build/android/xiaojing-text-unsigned.apk`。文字版支持键盘、字幕演出、读屏和对话记录，无需录音权限或语音文件。安装前请用自己的签名证书签名。
+从仓库根目录执行 `python -B android/build.py`，默认生成 `build/android/JIngy-text-unsigned.apk`。文字版支持键盘、字幕演出、读屏和对话记录，无需录音权限或语音文件。安装前请用自己的签名证书签名。
 
 ## 构建环境
 
@@ -27,19 +27,19 @@ python -B android/build.py
 
 ```sh
 keytool -genkeypair -keystore ../xiaojing-local.p12 -storetype PKCS12 -alias xiaojing -keyalg RSA -keysize 3072 -validity 10000 -dname "CN=Xiaojing Local"
-apksigner sign --ks ../xiaojing-local.p12 --ks-key-alias xiaojing --out build/android/xiaojing.apk build/android/xiaojing-text-unsigned.apk
-apksigner verify --verbose build/android/xiaojing.apk
+apksigner sign --ks ../xiaojing-local.p12 --ks-key-alias xiaojing --out build/android/JIngy.apk build/android/JIngy-text-unsigned.apk
+apksigner verify --verbose build/android/JIngy.apk
 adb devices
-adb install -r build/android/xiaojing.apk
+adb install -r build/android/JIngy.apk
 ```
 
-同时连接多台设备时，用 `adb -s 设备序列号 install -r build/android/xiaojing.apk` 指定目标。文字版和语音版共用一个应用 ID，安装另一种构建会更新当前版本。
+同时连接多台设备时，用 `adb -s 设备序列号 install -r build/android/JIngy.apk` 指定目标。文字版和语音版共用一个应用 ID，安装另一种构建会更新当前版本。
 
 ## 第一次使用
 
 1. 点「＋」→「偏好设置」→「设置密钥」，在设备上输入自己的 AMD Radeon Cloud API 密钥。模型对话需要联网。演出预览可以离线播放。
 2. 将游戏放在上屏，点小鲸左上角的标题填写游戏名。支持双屏的 Retroid Pocket Duo 会尝试将小鲸开在下屏。
-3. 读屏需要 Android 14 或更新版本。点「看上屏」，选择「单个应用」并选中游戏。如果系统只允许共享整个屏幕，请取消。RP Duo 上的 PPSSPP 或 PPSSPP Gold 还可以在系统无障碍设置里开启「小鲸 · 社区版游戏伴读」，再回到小鲸选择看屏方式。
+3. 读屏需要 Android 14 或更新版本。点「看上屏」，选择「单个应用」并选中游戏。如果系统只允许共享整个屏幕，请取消。RP Duo 上的 PPSSPP 或 PPSSPP Gold 还可以在系统无障碍设置里开启「JIngy 小鲸 · 社区版游戏伴读」，再回到小鲸选择看屏方式。
 4. 在「偏好设置」中选「一起聊」「只做表情」或「等我问」。前两种模式会把选中的游戏画面发给模型。「等我问」平时在本机保留画面，提问时仍可能发送相关截图。切到私人信息前先停止看屏。
 
 ## 可选的离线语音版
@@ -52,7 +52,7 @@ adb install -r build/android/xiaojing.apk
 python -B android/build.py --voice-pack ../voice-pack
 ```
 
-签名时把输入文件换成 `build/android/xiaojing-voice-unsigned.apk`。语音目录中的文件会打入该 APK。分享前请核对各模型和音色的授权。
+签名时把输入文件换成 `build/android/JIngy-voice-unsigned.apk`。语音目录中的文件会打入该 APK。分享前请核对各模型和音色的授权。
 
 | 语音目录下的路径 | 所需内容 |
 | --- | --- |
