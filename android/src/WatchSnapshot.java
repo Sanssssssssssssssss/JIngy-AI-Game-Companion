@@ -7,6 +7,7 @@ import java.util.regex.Pattern;
 final class WatchSnapshot {
     final boolean granted,connected,active,playing;
     final String pkg,title,mediaId,url;
+    // Zero means the player supplied an upload ID without a part number.
     final int page;
     final long positionMs,durationMs;
     final float speed;
@@ -20,11 +21,11 @@ final class WatchSnapshot {
         this.granted=granted;this.connected=connected;this.pkg=pkg;active=!pkg.isEmpty();
         this.title=title;mediaId=id;this.page=page;
         url=id.isEmpty()?"":"https://www.bilibili.com/"+(id.startsWith("ep")?"bangumi/play/":"video/")
-                +id+(page==1?"":"?p="+page);
+                +id+(page==0||id.startsWith("ep")?"":"?p="+page);
         this.playing=playing;positionMs=position;durationMs=duration;this.speed=speed;this.sampled=sampled;
     }
     static WatchSnapshot empty(boolean granted,boolean connected){
-        return new WatchSnapshot(granted,connected,"","","",1,false,-1,-1,0,0,null);
+        return new WatchSnapshot(granted,connected,"","","",0,false,-1,-1,0,0,null);
     }
     boolean sameSource(WatchSnapshot other){
         return origin==other.origin&&pkg.equals(other.pkg)&&granted==other.granted&&connected==other.connected;
@@ -41,19 +42,30 @@ final class WatchSnapshot {
     private static final Pattern LINK=Pattern.compile(
             "(?:"+SITE+"video/("+VIDEO+")/?|"+SITE+"bangumi/play/("+EP+")/?"
             +"|bilibili://video/([1-9][0-9]{0,15})/?|("+VIDEO+"|"+EP+"))(?:\\?([^#]*))?(?:#.*)?");
-    private static final Pattern PART=Pattern.compile("(?:^|&)p=([1-9][0-9]{0,4})(?:&|$)");
+    private static final Pattern PART=Pattern.compile("(?:^|&)[pP](?:=([^&]*))?(?=&|$)");
     static WatchSnapshot fromLink(String value){
         if(value==null||value.length()>2048)return empty(false,false);
         Matcher m=LINK.matcher(value.trim());
         if(!m.matches())return empty(false,false);
         String id=m.group(1)!=null?m.group(1):m.group(2)!=null?m.group(2):
                 m.group(3)!=null?"av"+m.group(3):m.group(4);
-        int page=1;
+        int page=id.startsWith("ep")?1:0;
         if(!id.startsWith("ep")&&m.group(5)!=null){
             Matcher part=PART.matcher(m.group(5));
-            if(part.find())page=Integer.parseInt(part.group(1));
+            if(part.find()){
+                String digits=part.group(1);
+                if(digits==null||!digits.matches("[0-9]{1,5}")||part.find())return empty(false,false);
+                page=Integer.parseInt(digits);
+                if(page<1||page>10000)return empty(false,false);
+            }
         }
         return new WatchSnapshot(false,false,"","",id,page,false,-1,-1,0,0,null);
+    }
+    static WatchSnapshot fromMetadata(String uri,String identifier){
+        WatchSnapshot link=fromLink(uri);
+        if(link.page>0)return link;
+        WatchSnapshot other=fromLink(identifier);
+        return link.mediaId.isEmpty()||link.mediaId.equals(other.mediaId)&&other.page>0?other:link;
     }
 
     static WatchSnapshot player(String pkg,String title,WatchSnapshot key,boolean playing,long position,

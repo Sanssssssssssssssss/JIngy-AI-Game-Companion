@@ -10,7 +10,7 @@ import org.json.*;
 
 /** Original test cards for the actual image path. No player screenshots, account or network. */
 final class WatchVision {
-    private static byte[] card(String label,String line)throws Exception{
+    static byte[] card(String label,String line)throws Exception{
         BufferedImage picture=new BufferedImage(800,450,BufferedImage.TYPE_INT_RGB);
         Graphics2D g=picture.createGraphics();
         try{
@@ -29,6 +29,19 @@ final class WatchVision {
         ImageIO.write(picture,"jpeg",out);
         return out.toByteArray();
     }
+    static int[] sample(byte[] jpeg)throws Exception{
+        BufferedImage picture=ImageIO.read(new java.io.ByteArrayInputStream(jpeg));
+        BufferedImage small=new BufferedImage(80,48,BufferedImage.TYPE_INT_RGB);
+        Graphics2D g=small.createGraphics();
+        try{g.drawImage(picture,0,0,80,48,null);}finally{g.dispose();}
+        int[] luma=small.getRGB(0,0,80,48,null,0,80);
+        for(int i=0;i<luma.length;i++){
+            int v=luma[i];
+            luma[i]=((v>>16)&255)+2*((v>>8)&255)+(v&255);
+        }
+        assert WatchFrames.usable(luma);
+        return luma;
+    }
     static void check(AiriSession airi,Path root,Path folder)throws Exception{
         ImageIO.setUseCache(false);
         JSONArray cases=new JSONArray(Files.readString(root.resolve("tests/watchlistener/vision.json")));
@@ -39,8 +52,7 @@ final class WatchVision {
             String q=row.getString(6);
             WatchMoment m=new WatchMoment("series".equals(row.getString(0)),row.getString(1),"vision"+i,46100,true,1,"弹幕有人打字","热评不属于字幕");
             byte[] before=card(row.getString(2),row.getString(3)),now=card(row.getString(4),row.getString(5));
-            int[] key=new int[80*48],after=new int[80*48];
-            Arrays.fill(key,215);Arrays.fill(after,680);
+            int[] key=sample(before),after=sample(now);
             PageHistory h=PageHistory.EMPTY.retain(before,key,8,3000);
             byte[] previous=WatchFrames.previous(h,q,after,8,5600);
             boolean compare=i<9;

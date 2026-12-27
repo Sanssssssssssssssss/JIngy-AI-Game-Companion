@@ -33,7 +33,10 @@ final class WatchMoment {
         return position<0?"?":String.format(Locale.ROOT,"%02d:%02d",sec/60,sec%60);
     }
     String stamp(){
-        return key+"·"+playhead()+" ·"+(name.isEmpty()?"未命名":name);
+        // The displayed clock is whole seconds. Preserve the finer position
+        // in the journal so a rewind within that second hides the later turn.
+        String fraction=position>0&&position%1000!=0?String.format(Locale.ROOT,".%03d",position%1000):"";
+        return key+"·"+playhead()+fraction+" ·"+(name.isEmpty()?"未命名":name);
     }
     List<DialogueContext.Round> history(List<Backlog.Entry> saved,boolean aside,String query){
         return new WatchMemory(this,aside,query).select(saved,false,()->false);

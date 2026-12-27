@@ -50,7 +50,7 @@ final class WatchListener {
     sources = [src / (k + ".java") for k in names.split()]
     subprocess.run([*compile_java, "-cp", cp, "-d", path, *sources, *path.glob("*.java"),
                     *here.glob("*Check.java")], check=True, cwd=temp)
-    for test in ("WatchSnapshotCheck", "WatchPartyCheck", "WatchFramesCheck"):
+    for test in ("WatchSnapshotCheck", "WatchPartyCheck", "WatchFramesCheck", "WatchPartsCheck"):
         subprocess.run([tool("java"), *flags, "-ea", "-cp", cp, "cn.xiaojing.duo." + test],
                        check=True, cwd=temp)
     if args.depth:

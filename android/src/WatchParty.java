@@ -6,7 +6,7 @@ import org.json.JSONObject;
 /** Main-thread subscription. No capture, account or network use until opt-in. */
 final class WatchParty implements AutoCloseable {
     final WatchClock clock=new WatchClock();
-    private final BiliFeed feed=new BiliFeed();
+    private final BiliFeed feed;
     private final MainActivity host;
     private WatchSnapshot selected,observed;
     private boolean enabled,community,manual,running,changedSource;
@@ -15,7 +15,8 @@ final class WatchParty implements AutoCloseable {
     private int percent=100,cueQuality;
     private long start,base,bullet=-1,comment=-1;
     volatile WatchMoment current;
-    WatchParty(MainActivity host){this.host=host;}
+    WatchParty(MainActivity host){this(host,new BiliFeed());}
+    WatchParty(MainActivity host,BiliFeed feed){this.host=host;this.feed=feed;}
     boolean on(){return enabled;}
     boolean sourceChanged(){return changedSource;}
     boolean start(String kind,String link,long position,boolean publicData){
@@ -56,24 +57,24 @@ final class WatchParty implements AutoCloseable {
         sample();
         return true;
     }
-    void speed(int value){
-        if(!manual||!enabled||!(value==50||value==75||value==100||value==125||value==150||value==200))return;
+    boolean speed(int value){
+        if(!manual||!enabled||!(value==50||value==75||value==100||value==125||value==150||value==200))return false;
         long now=SystemClock.elapsedRealtime();
         base=at(now);start=now;percent=value;
-        sample();
+        return sample();
     }
-    void audience(boolean allow){
-        if(!enabled||community==allow)return;
+    boolean audience(boolean allow){
+        if(!enabled||community==allow)return false;
         community=allow;
         if(!community){clock.disconnect();feed.clear();}
-        sample();
+        return sample();
     }
-    void toggle(){
-        if(!manual||!enabled)return;
+    boolean toggle(){
+        if(!manual||!enabled)return false;
         long now=SystemClock.elapsedRealtime();
         base=at(now);
         running=!running;start=now;
-        sample();
+        return sample();
     }
     String status(){
         WatchMoment m=current;
@@ -96,7 +97,10 @@ final class WatchParty implements AutoCloseable {
         }
         if(!manual&&!selected.mediaId.isEmpty()&&media.active){
             if(bound.isEmpty())bound=source;
-            if(!source.equals(bound)||!media.mediaId.isEmpty()&&(!selected.mediaId.equals(media.mediaId)||selected.page!=media.page)){
+            // Some controllers announce only the upload ID even when the
+            // viewer explicitly supplied P2. A different, known part wins.
+            if(!source.equals(bound)||!media.mediaId.isEmpty()&&(!selected.mediaId.equals(media.mediaId)
+                    ||media.page>0&&selected.page!=media.page)){
                 selected=WatchSnapshot.empty(false,false);bound="";
             }
         }
@@ -105,12 +109,16 @@ final class WatchParty implements AutoCloseable {
         boolean series=mode.equals("series")||mode.equals("auto")&&id.startsWith("ep");
         boolean playing=manual?running:media.playing;
         long ms=manual?at(now):media.positionMs;
-        if(community&&!id.isEmpty())feed.warm(id,page);
+        if(community&&!id.isEmpty()){
+            if(page==0)feed.warmSingle(id);else feed.warm(id,page);
+        }
         BiliFeed.Snapshot data=feed.at(community?id:"",page,ms);
         if(manual&&data.durationMs>0&&ms>=data.durationMs){base=ms=data.durationMs;running=playing=false;}
         String name=media.title.isEmpty()?data.title:media.title;
         if(name.isEmpty())name=id;
-        String item=id.isEmpty()?source:id+"/"+page;
+        // Keep the existing bare-ID history key. New explicit P1 entries
+        // must not inherit observations from an unspecified part.
+        String item=id.isEmpty()?source:id+"/"+(page==0?"1":page==1&&!id.startsWith("ep")?"p1":page);
         if(id.isEmpty()&&media.title.isEmpty()){
             // An unidentified stretch ends when a player is recognized or replaced.
             if(unknown==null||changedSource)unknown=java.util.UUID.randomUUID().toString();

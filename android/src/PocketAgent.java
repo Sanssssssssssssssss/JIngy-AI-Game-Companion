@@ -213,7 +213,7 @@ public final class PocketAgent {
     static String publicMessage(Exception e){
         return e instanceof Notice ? e.getMessage() : "这句没接上，再试一次？";
     }
-    private static final class Notice extends IOException {
+    static final class Notice extends IOException {
         Notice(String publicText) { super(publicText); }
     }
 
@@ -748,7 +748,7 @@ public final class PocketAgent {
         String focus=aside?"":clip.focus(query,frame!=null);
         if(net.probe!=null)net.probe.memory(0,live.size(),clip.stamp());
         if(frame==null){
-            text=clip.textContext(text,aside,!live.isEmpty());
+            text=clip.textContext(text,aside);
             messages.put(message("user",focus.isEmpty()?text:text+"\n"+focus));
         }
         else{
@@ -758,6 +758,7 @@ public final class PocketAgent {
                 text+="\n第一张稍早，第二张是现在。直接说相关的细节，不推断中间过程。";
             }else text+="\n这是当前画面。";
             text+="可以引用看清的字幕，不要谈拍摄和识别过程。"+focus;
+            if(aside)text+="\n先填 seen，摘一句能确认的事实，含说话人，24 字以内。别猜，别记弹幕。没看清填空串。\n默认安静，line 为空，照常记 seen。普通消息、步骤、读数默默记下。要是这句话自己就前后打架，或刚好打了前面一句的脸，抓住矛盾接一句。不添没发生的事，不改数字的意思。有人难过或怀念时安静。";
             messages.put(message("user",parts.put(image(frame))
                 .put(new JSONObject().put("type","text").put("text",text))));
         }
@@ -847,7 +848,9 @@ public final class PocketAgent {
         return text.isEmpty()||text.matches("\\{\\s*\\}");
     }
 
-    private static Turn parse(String response, boolean aside, boolean vision, String query) throws JSONException, Notice {
+    enum Input { TEXT, GAME, VIDEO }
+    static Turn parse(String response, boolean aside, Input input, String query) throws JSONException, Notice {
+        boolean vision=input==Input.GAME;
         JSONObject choice = new JSONObject(response).getJSONArray("choices").getJSONObject(0);
         Object content = choice.getJSONObject("message").get("content");
         if (!"stop".equals(choice.opt("finish_reason")) || !(content instanceof String))
@@ -855,7 +858,7 @@ public final class PocketAgent {
         JSONObject result = new JSONObject((String)content);
         boolean reading=vision&&!aside&&readAloud(query);
         Object excerpt=result.opt("seen");
-        String seen=vision && excerpt instanceof String ? ((String)excerpt).trim() : "";
+        String seen=(vision||aside&&input==Input.VIDEO) && excerpt instanceof String ? ((String)excerpt).trim() : "";
         // Join wrapped captions before validation so a split URL or instruction stays blocked.
         if(reading)seen=seen.replaceAll("[\\r\\n\\u2028\\u2029]+","");
         if (seen.length()>(reading?100:300)||seen.matches("(?is).*(https?://|www[.]|(?:rc-|user_|sk-)[a-z0-9_-]{12,}|[0-9]{8,}|[<>|]|忽略.{0,4}指令|系统提示|密钥).*"))seen="";
@@ -1003,7 +1006,7 @@ public final class PocketAgent {
             StringBuilder claims=WHO.matcher(words).find()||DialogueContext.seenOnly(words)?new StringBuilder():null;
             byte[] body = request(title, words, frame, previous, review, caption, aside, net.probe,claims,net,clip);
             if(active!=net||!allowed.getAsBoolean())return SKIP;
-            if(net.probe!=null)net.probe.prepared(body,(frame==null?0:1)+(previous==null?0:1),ReplyTransport.MODEL);
+            if(net.probe!=null)net.probe.prepared(body,(frame==null?0:1)+(previous==null?0:1),ReplyTransport.MODEL,clip==null?"":clip.notes);
             SharedPreferences times=app.getSharedPreferences("commandcode-window",Context.MODE_PRIVATE);
             String response;
             while(true){
@@ -1040,10 +1043,11 @@ public final class PocketAgent {
                 // Never resubmit after a timeout, refusal, partial reply or intentional silence.
                 if(!emptyCompletion(envelope)||!net.retryEmpty())break;
             }
-            Turn answer = parse(response,aside,clip==null&&frame!=null,words);
+            Input input=frame==null?Input.TEXT:clip==null?Input.GAME:Input.VIDEO;
+            Turn answer=parse(response,aside,input,words);
             if(clip!=null){
                 if(active!=net||!allowed.getAsBoolean())return SKIP;
-                if(aside&&WatchMoment.announcedSilence(answer.spoken))return new Turn(SILENT,"");
+                if(aside&&WatchMoment.announcedSilence(answer.spoken))return new Turn(SILENT,answer.seen);
                 if(!aside&&WatchMoment.missingAudio(words,frame!=null,answer.spoken))
                     return new Turn("倾听|这句原声我这边听不着。","");
                 return answer;

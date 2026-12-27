@@ -83,7 +83,10 @@ final class WatchReplay {
         try {
             WatchReplay replay=new WatchReplay(node);
             for(int i=0;i<cases.length();i++)replay.sample(cases.getJSONObject(i),i,trace);
-            if(trace!=null)WatchVision.check(replay.airi,root,trace.resolveSibling("vision"));
+            if(trace!=null){
+                WatchVision.check(replay.airi,root,trace.resolveSibling("vision"));
+                WatchRecall.check(replay.airi,trace.resolveSibling("recall"));
+            }
             System.out.println("PASS "+cases.length()+" viewing requests via AIRI, roles and evidence");
         } finally {node.destroy();}
     }

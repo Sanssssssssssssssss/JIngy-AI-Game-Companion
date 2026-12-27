@@ -38,15 +38,21 @@ final class PageHistory {
         return older!=null && (!older.valid(version,now)||now-older.at>=span)?new PageHistory(latest,null):this;
     }
     Page previous(int[] key,long version,long now){
+        return previous(key,version,now,PageHistory::changed);
+    }
+    Page previous(int[] key,long version,long now,java.util.function.BiPredicate<int[],int[]> different){
         if(latest==null || !latest.valid(version,now))return null;
-        if(changed(key,latest.key))return latest;
-        return older!=null && older.valid(version,now) && changed(key,older.key)?older:null;
+        if(different.test(key,latest.key))return latest;
+        return older!=null && older.valid(version,now) && different.test(key,older.key)?older:null;
     }
     PageHistory retain(byte[] image,int[] key,long version,long now){
+        return retain(image,key,version,now,PageHistory::changed);
+    }
+    PageHistory retain(byte[] image,int[] key,long version,long now,java.util.function.BiPredicate<int[],int[]> different){
         // Both capture workers report the time of acquisition, not the callback time.
         if(latest!=null && now<latest.at)return this;
         if(image==null || key==null || version<0)return EMPTY;
-        Page prev=previous(key,version,now);
+        Page prev=previous(key,version,now,different);
         boolean keep=latest!=null && latest.valid(version,now) && prev!=latest && sameLine(key,latest.mark.origin);
         return new PageHistory(new Page(image,key,version,now,keep?latest.lastSentence:null,
                 keep?latest.speaker:"",keep?latest.mark:new Mark(key),keep?latest.captionAt:0),prev);

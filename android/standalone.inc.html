@@ -859,7 +859,13 @@ function confirmDelivery(audible=false){
 for(const dialog of [sheet,closet])dialog.addEventListener("close",()=>requestAnimationFrame(()=>confirmDelivery()));
 window.whaleReceive=m=>{
   if(m.type==="mediaChange"){
-    if(waiting)fail(m.seek?"进度变了，这句留在输入框里。":"换片了，这句留在输入框里。");
+    const why=m.seek?"进度变了":"换片了";
+    if(capturing){
+      // Retire the recognizer even if native capture already stopped. Keep
+      // partial words for review without sending them against a new scene.
+      fail(why+"，听写已停止。",false);
+      if(words.value)hint(why+"，这句留在输入框里。");
+    }else if(waiting)fail(why+"，这句留在输入框里。");
     else if(speaking||last||pendingDelivery){
       interrupt();
       reader.cite();write("……");
@@ -1628,7 +1634,7 @@ function filmPanel(mode,keep=false){
     const share=mode==="share";
     el("filmNotice").dataset.notice=mode;
     el("noticeTitle").textContent=share?"只选 B 站窗口":"连接上屏播放器";
-    el("noticeText").textContent=share?"本机短暂保留最近两幕。问到变化时，最多两张图会发给 Command Code。停止共享即清空缓存。图文回看只保留文字与时序。":
+    el("noticeText").textContent=share?"自动接话发一张图，提问最多发两张给 Command Code。两幕保留约 12 秒，三条短记最多 4 分钟。停止共享清空缓存，记录可能保留文字。":
       "需要系统通知使用权。小鲸只读 B 站的播放信息，不读通知正文。可以随时在系统里关闭。";
     el("approveFilm").textContent=share?"选窗口":"去设置";
   }

@@ -62,7 +62,7 @@ final class MainActivity {
     sources = [src / (name+'.java') for name in names] + list(work.glob('*.java')) + [here/'SessionMemory.java',here/'Observations.java',
         here/'ArchiveCapacity.java',here/'ContextWindow.java',here/'TurnOwnership.java',here/'LateFrames.java',here/'ProviderCheck.java']
     if trace:
-        sources.extend([src/'BiliFeed.java',here/'WatchReplay.java',here/'WatchVision.java',src/'WatchFrames.java',src/'PageHistory.java'])
+        sources.extend([src/'BiliFeed.java',here/'WatchReplay.java',here/'WatchVision.java',here/'WatchRecall.java',src/'WatchFrames.java',src/'PageHistory.java'])
     flags = ['-XX:-UsePerfData', '-Dfile.encoding=UTF-8', '-Djava.io.tmpdir='+str(work)]
     subprocess.run(['javac', *['-J'+f for f in flags], '-encoding', 'UTF-8', '-cp', cp, '-d', work, *sources],
                    check=True, cwd=work)

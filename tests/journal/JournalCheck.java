@@ -257,6 +257,28 @@ public final class JournalCheck {
         check(m.getBoolean("byAudio")== (test!=2)&&m.getBoolean("remembered")== (test!=2),"wrong receipt");
         if(test!=2)check(m.getInt("shown")>m.getInt("audio"),"confirmation clock");
     }
+    private void videoNotes(int test)throws Exception{
+        start();
+        var row=log.begin("提问","视频");
+        row.attachVideo(new ReplyTransport(false,false));
+        row.question("一起追番","台阶旁边呢？");
+        String prior="\n01:15 "+JSONObject.quote("短记专用标记，纸船写着「东」");
+        String text="早先画面"+prior+"\n朋友说台阶旁边呢？";
+        var parts=new org.json.JSONArray().put(new JSONObject().put("type","text").put("text",text));
+        var msg=new JSONObject().put("role","user").put("content",test==0?text:parts);
+        var body=new JSONObject().put("messages",new org.json.JSONArray().put(msg));
+        row.prepared(body.toString().getBytes(UTF_8),test==0?0:1,"synthetic",test==2?"位置改变":prior);
+        var turn=new JSONObject().put("mood","安静").put("line","").put("seen","模型观察专用标记")
+                .put("extra","未识别字段专用标记");
+        row.answered(new JSONObject().put("choices",new org.json.JSONArray().put(new JSONObject()
+            .put("message",new JSONObject().put("content",turn.toString())))).toString());
+        row.finish("结束");
+        Turn t=only();
+        for(byte[] file:t.files.values())check(!new String(file,UTF_8).contains("专用标记"),"kept transient note");
+        if(test==2)check(!t.files.containsKey("request.json"),"mismatched note leaked");
+        else check(t.json("request").toString().contains("台阶旁边呢")&&t.json("answer").toString().contains("安静"),
+                "lost the question or the spoken mood");
+    }
     private void video(int test)throws Exception{
         start();
         var r=log.begin("提问","对话");
@@ -316,6 +338,7 @@ public final class JournalCheck {
             case "mute" -> mute(n);
             case "audioFirst" -> audioFirst(n);
             case "video" -> video(n);
+            case "notes" -> videoNotes(n);
             case "privacy" -> privacy(n);
             case "clear" -> clear(n);
             default -> throw new IllegalArgumentException(group);
@@ -324,7 +347,7 @@ public final class JournalCheck {
     public static void main(String[] args)throws Exception{
         Path out=Path.of(args[0]);
         int failed=0;
-        for(String group:"marathon usage snapshot archive cold cancel mute audioFirst privacy video clear".split(" ")){
+        for(String group:"marathon usage snapshot archive cold cancel mute audioFirst privacy video notes clear".split(" ")){
             for(int n=0;n<3;n++){
                 String id=group+"-"+(n+1);
                 try{

@@ -79,8 +79,10 @@ final class BiliFeed implements AutoCloseable {
     }
 
     // Superseded media never build up in a queue. Keep the last three results in memory.
-    synchronized void warm(String id,int page){
-        if(worker.isShutdown()||id==null||!ID.matcher(id).matches()||page<1||page>10000
+    void warm(String id,int page){if(page>0)enqueue(id,page);}
+    void warmSingle(String id){enqueue(id,0);}
+    private synchronized void enqueue(String id,int page){
+        if(worker.isShutdown()||id==null||!ID.matcher(id).matches()||page>10000
                 ||id.startsWith("ep")&&page!=1)return;
         String key=id+"/"+page;
         if(!key.equals(active)){
@@ -126,7 +128,14 @@ final class BiliFeed implements AutoCloseable {
                     :"x/web-interface/view?"+(id.startsWith("BV")?"bvid="+id:"aid="+id.substring(2));
             JSONObject root=new JSONObject(source.get(path,until));
             if(root.optInt("code",-1)!=0)return;
-            Entry found=metadata(root.getJSONObject(episode?"result":"data"),id,page);
+            JSONObject info=root.getJSONObject(episode?"result":"data");
+            // With no part number, use the upload only if metadata confirms
+            // that it has exactly one part. Never fall back to P1 of a series.
+            if(page==0){
+                if(info.getJSONArray("pages").length()!=1||info.optInt("videos",1)!=1)return;
+                page=1;
+            }
+            Entry found=metadata(info,id,page);
             if(found==null)return;
             e=found;
             synchronized(this){

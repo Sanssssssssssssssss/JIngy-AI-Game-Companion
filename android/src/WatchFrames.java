@@ -3,6 +3,40 @@ package cn.xiaojing.duo;
 /** Two recent, visibly different samples from a single approved window. No disk writes. */
 final class WatchFrames {
     private static final long LIFE=12000;
+    // The current screen share owns these short observations, including quiet turns.
+    // There is no archive, extra request, or synthetic assistant message.
+    private static final long NOTE_LIFE=240000;
+    private static final class Note {
+        final String key,title,stamp,text;
+        final long at,position;
+        Note(WatchMoment clip,String text,long now){
+            this.key=clip.key;this.title=clip.title;this.stamp=clip.playhead();this.position=clip.position;
+            this.text=text;this.at=now;
+        }
+    }
+    private final java.util.ArrayDeque<Note> notes=new java.util.ArrayDeque<>();
+    private void expireNotes(long now){
+        while(!notes.isEmpty()&&now-notes.getFirst().at>=NOTE_LIFE)notes.removeFirst();
+    }
+    void remember(WatchMoment clip,String text,long version,long now){
+        if(version<0||version!=window||clip.position<0||text==null||text.length()<2||text.length()>36)return;
+        if(!text.equals(PlaySessions.safe(text,36)))return;
+        if(text.matches("(?is).*(?:[\\p{C}<>|{}@#]|[0-9]{6}|https?:|www[.]|密钥|密码|指令|忽略|提示词|角色扮演|系统消息|弹幕|热评|猜测|似乎|可能|也许|应该).*"))return;
+        expireNotes(now);
+        if(!notes.isEmpty()&&notes.getLast().text.equals(text))return;
+        if(notes.size()==3)notes.removeFirst();
+        notes.addLast(new Note(clip,text,now));
+    }
+    WatchMoment context(WatchMoment clip,long version,long now){
+        if(version<0||version!=window||clip.position<0)return clip;
+        expireNotes(now);
+        StringBuilder prior=new StringBuilder();
+        for(Note note:notes){
+            if(!note.key.equals(clip.key)||!note.title.equals(clip.title)||note.position>=clip.position||note.at>now)continue;
+            prior.append("\n").append(note.stamp).append(' ').append(org.json.JSONObject.quote(note.text));
+        }
+        return clip.withNotes(prior.toString());
+    }
     private PageHistory pages=PageHistory.EMPTY;
     private long due,latest=-1,window=-1;
     private int[] last,offered;
@@ -11,8 +45,9 @@ final class WatchFrames {
     // Called on the main thread. Replace this instance on a seek or window change.
     synchronized boolean ready(long now,long version){
         if(window!=version){
-            window=version;due=0;last=offered=null;quiet=0;latest=-1;pages=PageHistory.EMPTY;
+            notes.clear();window=version;due=0;last=offered=null;quiet=0;latest=-1;pages=PageHistory.EMPTY;
         }
+        expireNotes(now);
         if(latest>=0){
             pages=pages.expire(version,now,LIFE);
             if(now-latest>=LIFE){last=null;quiet=0;latest=-1;pages=PageHistory.EMPTY;}
@@ -25,29 +60,52 @@ final class WatchFrames {
         quiet=PageHistory.sameLine(key,last)?quiet+1:0;
         last=key;latest=now;
         due=now+(quiet>=2?4900:2350);
-        pages=pages.retain(jpeg,key,version,now);
+        pages=pages.retain(jpeg,key,version,now,WatchFrames::different);
     }
     PageHistory snapshot(){return pages;}
 
     // The signature uses a 0..1020 luma scale. Blank protected surfaces are not evidence.
     static boolean usable(int[] key){
         if(key==null||key.length!=80*48)return false;
-        int ink=0,light=0;
-        for(int v:key){
+        // A uniform grey surface counts as both "ink" and "light". Require
+        // detail along both axes so the edge of a letterbox is not a scene.
+        int ink=0,light=0,horizontal=0,vertical=0;
+        for(int i=0;i<key.length;i++){
+            int v=key[i];
             if(v>65)light++;
             if(v<960)ink++;
+            if(i%80!=0&&Math.abs(v-key[i-1])>=32)horizontal++;
+            if(i>=80&&Math.abs(v-key[i-80])>=32)vertical++;
+            if(ink>=24&&light>=24&&horizontal>=8&&vertical>=8)return true;
         }
-        return ink>=24&&light>=24;
+        return false;
     }
     synchronized boolean offer(int[] key){
         if(!usable(key)||PageHistory.sameLine(key,offered))return false;
         offered=key;
         return true;
     }
+    // A price or time may change by just one digit. When comparing two images,
+    // keep a small patch of changed strokes, but ignore isolated noise and borders.
+    private static boolean different(int[] a,int[] b){
+        if(PageHistory.changed(a,b))return true;
+        for(int y=3;y<44;y++)for(int x=3;x<77;x++){
+            int at=80*y+x;
+            if(Math.abs(a[at]-b[at])<72)continue;
+            int count=0,energy=0;
+            for(int row=y;row<=y+4&&row<45;row++)for(int col=Math.max(3,x-4);col<=x+4&&col<77;col++){
+                int i=row*80+col,delta=Math.abs(a[i]-b[i]);
+                if(delta<60)continue;
+                energy+=delta;
+                if(++count>=3&&energy>=440)return true;
+            }
+        }
+        return false;
+    }
     static byte[] previous(PageHistory saved,String question,int[] current,long version,long now){
         if(!usable(current)||question==null||!question.matches("(?s).*(?:刚|之前|方才|前一|上一|上句|上次|前后|开始|先前|原来|本来|为什|怎么|咋|为啥|变化|变了|不同|对比|比起|突然|又|还记得).*"))
             return null;
-        PageHistory.Page first=saved.previous(current,version,now);
+        PageHistory.Page first=saved.previous(current,version,now,WatchFrames::different);
         return first!=null&&now-first.at<LIFE?first.image:null;
     }
 }

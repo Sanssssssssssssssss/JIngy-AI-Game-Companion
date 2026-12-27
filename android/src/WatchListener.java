@@ -157,8 +157,8 @@ public final class WatchListener extends NotificationListenerService {
             String name=m==null?null:m.getString(MediaMetadata.METADATA_KEY_TITLE);
             if(m!=null&&(name==null||name.isEmpty()))name=m.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE);
             if(name==null)name="";
-            WatchSnapshot next=WatchSnapshot.fromLink(m==null?null:m.getString(MediaMetadata.METADATA_KEY_MEDIA_URI));
-            if(next.mediaId.isEmpty()&&m!=null)next=WatchSnapshot.fromLink(m.getString(MediaMetadata.METADATA_KEY_MEDIA_ID));
+            WatchSnapshot next=m==null?WatchSnapshot.empty(false,false):WatchSnapshot.fromMetadata(
+                    m.getString(MediaMetadata.METADATA_KEY_MEDIA_URI),m.getString(MediaMetadata.METADATA_KEY_MEDIA_ID));
             // A player may publish the new clock before the new title. Invalidate
             // the old pair and sample once after the update if no event follows.
             if(last!=null&&(!title.equals(name)||!key.url.equals(next.url))){

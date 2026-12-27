@@ -7,7 +7,7 @@ import java.util.regex.Pattern;
 
 /** Select delivered turns in the current viewing category and save. */
 final class WatchMemory {
-    private static final Pattern STAMP=Pattern.compile("[A-Za-z]{12}·(?:([0-9]{2,5}):([0-5][0-9])|[?]) ·(.+)");
+    private static final Pattern STAMP=Pattern.compile("[A-Za-z]{12}·(?:([0-9]{2,5}):([0-5][0-9])(?:\\.([0-9]{3}))?|[?]) ·(.+)");
     private static final Pattern LAST=Pattern.compile("(?:上|前)一?(?:[集话]|部(?!分)|[个条支段]?(?:视频|番剧?|动画|片子|短片))");
     private static final Pattern OTHER=Pattern.compile("(?:之前|以前|上次|上回|那次|原来)(?:一起)?(?:看(?!见|到)|追)|那[部集话]|那[个条]视频");
     private static final Pattern JOKE=Pattern.compile("梗|笑话|外号|绰号|暗号|代号|昵称|[起取]的名|改叫|约定|叫(?:什么|啥)");
@@ -24,10 +24,11 @@ final class WatchMemory {
     private static final Pattern PREDICT=Pattern.compile("押|赌|猜|预测");
     private static final Pattern PROMISE=Pattern.compile("说好|说定|约好|约定|约在|商量|答应|承诺|共识");
     private static final Pattern BET_RECALL=Pattern.compile("(?:押|赌|猜|预测)(?:过|了|的|中|对|错)|打的赌|赌约");
-    private static final Pattern EPISODE=Pattern.compile("^(.*?)第\\s*([0-9]{1,4}|[一二三四五六七八九]?十[一二三四五六七八九]?|[一二三四五六七八九])\\s*[集话]");
+    private static final Pattern EPISODE=Pattern.compile("(?i)^(.*?)(?:第\\s*([0-9]{1,4}|[一二三四五六七八九]?十[一二三四五六七八九]?|[一二三四五六七八九])\\s*[集话]"
+        +"|(?<=[^a-z])ep(?:isode)?[.：:#_\\s-]*([0-9]{1,4})(?![0-9]))");
 
     private final WatchMoment clip;
-    private final boolean aside,previous,cross,joke,recall,prediction,promise;
+    private final boolean aside,previous,cross,compare,joke,recall,prediction,promise;
     private final String here;
     private final Matcher episode;
     private final Set<String> terms=new LinkedHashSet<>();
@@ -39,6 +40,7 @@ final class WatchMemory {
         boolean other=OTHER.matcher(q).find();
         joke=JOKE.matcher(q).find()&&(previous||other||PAST.matcher(q).find()||DialogueContext.callback(q));
         cross=clip.position>=0&&(previous||other||joke&&PAST.matcher(q).find()&&!CURRENT.matcher(q).find());
+        compare=cross&&CURRENT.matcher(q).find();
         Matcher m=EPISODE.matcher(clip.name);
         episode=cross&&WatchMoment.SERIES.equals(clip.title)&&m.find()?m:null;
         prediction=PREDICT.matcher(q).find();
@@ -48,7 +50,7 @@ final class WatchMemory {
                 &&q.matches(".*(?:谁|哪|什么|怎么|多少|记得|来着|[？?呢吗]).*"));
         if(!cross&&!joke&&!recall)return;
         String subject=LAST.matcher(OTHER.matcher(q).replaceAll(" ")).replaceAll(" ");
-        if(recall)subject=REVISIT.matcher(subject).replaceAll(" ");
+        if(recall||compare)subject=REVISIT.matcher(CURRENT.matcher(subject).replaceAll(" ")).replaceAll(" ");
         if(prediction)
             Collections.addAll(terms,"猜","赌","押");
         for(String word:NOISE.split(JOKE.matcher(subject).replaceAll(" ")))
@@ -108,8 +110,8 @@ final class WatchMemory {
                 starts.putIfAbsent(e.seen.substring(0,13),e.id);
                 if(e.answer.isEmpty())continue;
                 if(mark.group(1)==null)unknown=true;
-                else earliest=Math.min(earliest,seconds(mark));
-                add(e.question);add(e.answer);add(mark.group(3));
+                else earliest=Math.min(earliest,millis(mark));
+                add(e.question);add(e.answer);add(mark.group(4));
                 if(!names)names=CUE.matcher(e.question).find()||JOKE.matcher(e.answer).find()||e.mood.equals("吐槽");
                 if(!bets)bets=PREDICT.matcher(e.question).find()||PREDICT.matcher(e.answer).find();
                 if(!promises)promises=PROMISE.matcher(e.question).find();
@@ -204,7 +206,7 @@ final class WatchMemory {
                 if(e.answer.isEmpty()||!mark.reset(e.seen).matches())continue;
                 if(e.seen.startsWith(here)){
                     if(visible(mark))recent++;
-                }else if(allowPast&&e.id<boundary&&mark.group(1)!=null&&earlier(mark.group(3))
+                }else if(allowPast&&e.id<boundary&&mark.group(1)!=null&&earlier(mark.group(4))
                         &&(!previous||e.seen.startsWith(last))){
                     prior++;
                     if(previous&&last.isEmpty())last=e.seen.substring(0,here.length());
@@ -216,11 +218,11 @@ final class WatchMemory {
                 Page p=index.pages.get(i++);
                 long before=Math.min(tail.get(0).id,p.last+1);
                 if(before<=p.first)continue;
-                boolean same=p.starts.containsKey(here)&&(clip.position<0?p.unknown:p.earliest<=clip.position/1000);
+                boolean same=p.starts.containsKey(here)&&(clip.position<0?p.unknown:p.earliest<=clip.position);
                 boolean foreign=allowPast&&p.first<boundary;
                 boolean anchor=p.first<=boundary&&boundary<=p.last;
                 if(!anchor&&!(same&&recent<8||foreign&&prior<2)
-                    &&!((foreign||same&&(recall||joke&&!previous))&&p.relevant(this)))continue;
+                    &&!((foreign||same&&(recall||compare||joke&&!previous))&&p.relevant(this)))continue;
                 page=log.fetch(clip.title,run,before,(int)(before-p.first),expired);
                 if(page.isEmpty())return new WatchMemory(clip,false,"").select(tail,screen,stopped);
                 break;
@@ -238,23 +240,30 @@ final class WatchMemory {
         if(ten<0)return digits.indexOf(text);
         return (ten==0?1:digits.indexOf(text.charAt(0)))*10+(text.endsWith("十")?0:digits.indexOf(text.charAt(ten+1)));
     }
+    private static int episodeNumber(Matcher episode){
+        return number(episode.group(2)==null?episode.group(3):episode.group(2));
+    }
     // Watch order is not episode order. An explicit title can disqualify a later episode,
     // but a public ep ID by itself cannot establish adjacency.
     private boolean earlier(String title){
         if(episode==null)return true;
         Matcher old=EPISODE.matcher(title);
-        if(!old.find())return true;
+        // An unnumbered interlude cannot displace an identified predecessor.
+        if(!old.find())return !previous;
         if(!old.group(1).trim().equals(episode.group(1).trim()))return !previous;
-        int gap=number(episode.group(2))-number(old.group(2));
+        int gap=episodeNumber(episode)-episodeNumber(old);
         return previous?gap==1:gap>0;
     }
 
     // A known playhead can never verify an unknown position or vice versa.
     private boolean visible(Matcher mark){
         if(mark.group(1)==null)return clip.position<0;
-        return clip.position>=0&&seconds(mark)<=clip.position/1000;
+        return clip.position>=0&&millis(mark)<=clip.position;
     }
-    private static int seconds(Matcher mark){return Integer.parseInt(mark.group(1))*60+Integer.parseInt(mark.group(2));}
+    private static long millis(Matcher mark){
+        return Long.parseLong(mark.group(1))*60000+Long.parseLong(mark.group(2))*1000
+            +(mark.group(3)==null?0:Integer.parseInt(mark.group(3)));
+    }
 
     private int rank(Backlog.Entry e,String title){
         int score=0;
@@ -303,6 +312,7 @@ final class WatchMemory {
         int limit=aside?2:8;
         List<Integer> recent=new ArrayList<>();
         int best=-1,next=-1,high=-1,low=-1,rename=-1;
+        int local=-1,localNext=-1,localScore=0,localLow=0;
         String last="",source="";
         Matcher mark=STAMP.matcher("");
         for(int i=rows.size()-1;i>=0;i--){
@@ -310,19 +320,29 @@ final class WatchMemory {
             Backlog.Entry e=rows.get(i);
             if(e.answer.isEmpty()||aside&&!e.question.isEmpty())continue;
             boolean same=e.seen.startsWith(here);
-            if(same&&recent.size()==limit&&!recall&&(!joke||previous))continue;
+            if(same&&recent.size()==limit&&!recall&&!compare&&(!joke||previous))continue;
             if(!same&&(!cross||i>=boundary||!e.seen.startsWith(last)))continue;
             if(!mark.reset(e.seen).matches())continue;
             if(same){
                 if(!visible(mark))continue;
                 if(recent.size()<limit)recent.add(i);
+                if(compare){
+                    // Rank the two sides independently. A hit in a prior work
+                    // must not crowd out the matching fact early in this one.
+                    int score=rank(e,"");
+                    if(score>localScore){
+                        localNext=local;localLow=localScore;
+                        local=i;localScore=score;
+                    }else if(score>localLow){localNext=i;localLow=score;}
+                    continue;
+                }
                 if(!cross&&!joke&&!recall&&recent.size()==limit)break;
                 if(!recall&&(!joke||previous))continue;
             }else{
-                if(mark.group(1)==null||!earlier(mark.group(3)))continue;
+                if(mark.group(1)==null||!earlier(mark.group(4)))continue;
                 if(previous&&last.isEmpty())last=e.seen.substring(0,here.length());
             }
-            int score=rank(e,mark.group(3));
+            int score=rank(e,mark.group(4));
             if((joke||recall)&&score==0)continue;
             // "改叫饭碗" can omit the subject. Pair such a correction only with
             // the preceding declaration in the same work, never across a rewind.
@@ -346,14 +366,16 @@ final class WatchMemory {
         if(stopped.getAsBoolean())return new ArrayList<>();
         SortedMap<Integer,DialogueContext.Round> selected=new TreeMap<>();
         if(best>=0)selected.put(best,round(rows.get(best)));
-        if(next>=0)selected.put(next,round(rows.get(next)));
+        if(local>=0)selected.put(local,round(rows.get(local)));
+        if(localNext>=0)recent.add(0,localNext);
+        if(next>=0)recent.add(0,next);
         // Keep the recalled pair even with a frame and long recent turns. Use the
         // same prompt budget as PocketAgent so its final trim won't remove it.
         for(int i:recent){
             if(selected.size()>=limit)break;
             if(selected.containsKey(i))continue;
             selected.put(i,round(rows.get(i)));
-            if(best>=0){
+            if(best>=0||local>=0){
                 List<DialogueContext.Round> bounded=new ArrayList<>(selected.values());
                 DialogueContext.bound(bounded,screen,aside);
                 if(bounded.size()<selected.size())selected.remove(i);

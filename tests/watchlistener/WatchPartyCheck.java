@@ -348,6 +348,44 @@ public final class WatchPartyCheck {
         assert !aside.get(0).observation.contains(now.key);
         assert !recall(now,journal,"order","之前看到那人了吗",true).contains("另一次观看");
     }
+    private static void sameSecond(){
+        Backlog journal=new Backlog(new File("."));
+        WatchMoment now=moment("ep807","花店",5010);
+        WatchMoment later=moment("ep807","花店",5875);
+        journal.append(now.title,"fraction","旧记录","倾听","问路",now.key+"·00:04 ·花店");
+        journal.append(now.title,"fraction","刚才谁来过","倾听","青禾",now.stamp());
+        journal.append(now.title,"fraction","后来呢","倾听","阿紫",later.stamp());
+        journal.append(now.title,"fraction","错行","倾听","坏时间",now.key+"·00:05.1 ·花店");
+        String hit=recall(now,journal,"fraction","刚才谁来过",false);
+        assert hit.contains("问路")&&hit.contains("青禾")&&!hit.contains("阿紫")&&!hit.contains("坏时间"):hit;
+        assert recall(later,journal,"fraction","后来呢",true).contains("阿紫");
+    }
+    private static void combined(){
+        Backlog journal=new Backlog(new File("."));
+        WatchMoment first=moment("ep791","灯街 第1集",54220);
+        WatchMoment second=moment("ep473","灯街 第2集",49000);
+        WatchMoment unrelated=moment("ep592","石船纪事",28000);
+        WatchMoment future=moment("ep133","灯街 EP03",12000);
+        String id="combined",q="上一集和本集开头的守塔人分别是谁？";
+        journal.append(first.title,id,"守塔人是谁","讲解","青竹",first.stamp());
+        journal.append(first.title,id,"守塔人是谁","讲解","异片",unrelated.stamp());
+        journal.append(first.title,id,"守塔人是谁","讲解","后集",future.stamp());
+        journal.append(first.title,id,"守塔人换成了谁","讲解","橙叶",second.stamp());
+        journal.append(first.title,id,"更正，守塔人是青苔。","倾听","以青苔为准。",second.stamp());
+        for(int i=0;i<420;i++)journal.append(first.title,id,"天气呢","倾听","晴天",second.stamp());
+        Backlog.barrier();
+        String hit=recall(second,journal,id,q,true);
+        assert hit.contains("青竹")&&hit.contains("橙叶")&&hit.contains("以青苔为准")
+            &&!hit.contains("异片")&&!hit.contains("后集"):hit;
+        String back=recall(moment("ep473","灯街 第2集",48999),journal,id,q,true);
+        assert back.contains("青竹")&&!back.contains("橙叶"):back;
+        assert recall(future,journal,id,"上一集守塔人是谁",false).contains("后集");
+        WatchMoment later=moment("ep848","灯街 episode 03",4500);
+        assert recall(later,journal,id,"上一集守塔人是谁",false).contains("橙叶");
+        // A bare ep number identifies an item, not its episode order.
+        journal.append(first.title,"id_only","给我听听","倾听","旧曲",moment("ep890","ep890",9000).stamp());
+        assert recall(moment("ep160","ep160",3200),journal,"id_only","上一集呢",false).contains("旧曲");
+    }
     private static void callbacks(){
         Backlog journal=new Backlog(new File("."));
         WatchMoment old=moment("ep319","走廊",52000),now=moment("ep320","门外",4000);
@@ -419,7 +457,7 @@ public final class WatchPartyCheck {
         missingTrack();
         if(!WatchPartyCheck.class.desiredAssertionStatus())throw new IllegalStateException("run with -ea");
         timing();silence();manual();calibration();sources();automatic();history();limits();
-        rewind();episodeOrder();callbacks();longRun(true);longRun(false);
+        rewind();sameSecond();episodeOrder();combined();callbacks();longRun(true);longRun(false);
         System.out.println("PASS episode/video callbacks, corrections, private rows, run isolation, rewind, cancellation and erasure");
         System.out.println("PASS manual sync, automatic sessions, wall/media clocks, seek, stale answers, disk recall and spoiler isolation");
     }

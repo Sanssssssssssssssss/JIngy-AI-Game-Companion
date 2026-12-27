@@ -10,7 +10,10 @@ final class ReplyTransport {
     interface Route { HttpURLConnection open() throws IOException; }
     interface Claim { void beforeWrite() throws IOException; }
     interface Probe {
-        void prepared(byte[] request,int frames,String model);
+        default void prepared(byte[] request,int frames,String model){
+            prepared(request,frames,model,"");
+        }
+        void prepared(byte[] request,int frames,String model,String transientNotes);
         void answered(String response);
         void memory(int count,int pairs,String context);
         void written();

@@ -20,22 +20,36 @@ final class TurnLog {
     private int ordinal;
     // A video turn can keep the text and delivery timings, but not the captured pixels.
     // Rebuild only the text pieces. An unfamiliar payload is never saved as a fallback.
-    private static byte[] withoutImages(byte[] packet){
+    private static byte[] videoText(byte[] packet,String notes){
         try{
             JSONObject root=new JSONObject(new String(packet,UTF_8));
             JSONArray messages=root.getJSONArray("messages");
+            boolean found=notes.isEmpty();
             for(int i=0;i<messages.length();i++){
                 JSONObject m=messages.getJSONObject(i);
-                if(m.get("content") instanceof String)continue;
+                if(m.get("content") instanceof String){
+                    String raw=m.getString("content");
+                    if(!notes.isEmpty()&&raw.contains(notes)){
+                        found=true;
+                        m.put("content",raw.replace(notes,"[短记已隐去]"));
+                    }
+                    continue;
+                }
                 JSONArray parts=m.getJSONArray("content");
                 JSONArray text=new JSONArray();
                 for(int j=0;j<parts.length();j++){
                     JSONObject part=parts.getJSONObject(j);
-                    if("text".equals(part.optString("type")))
-                        text.put(new JSONObject().put("type","text").put("text",part.getString("text")));
+                    if(!"text".equals(part.optString("type")))continue;
+                    String raw=part.getString("text");
+                    if(!notes.isEmpty()&&raw.contains(notes)){
+                        found=true;
+                        raw=raw.replace(notes,"[短记已隐去]");
+                    }
+                    text.put(new JSONObject().put("type","text").put("text",raw));
                 }
                 m.put("content",text);
             }
+            if(!found)return null;
             String value=root.toString();
             return value.contains("data:image/")||value.contains("image_url")?null:value.getBytes(UTF_8);
         }catch(JSONException malformed){return null;}
@@ -229,25 +243,25 @@ final class TurnLog {
             synchronized(TurnLog.this){video=true;attach(transport,"视频");}
         }
         void source(String path){synchronized(TurnLog.this){route=path;}}
-        @Override public void prepared(byte[] bytes,int count,String model){
+        @Override public void prepared(byte[] bytes,int count,String model,String notes){
             boolean keep,strip;
             synchronized(TurnLog.this){
                 if(terminal)return;
                 frames=count;this.model=model;prepared=ms();stage="";
-                keep=capture&&armed();strip=video&&count>0;
+                keep=capture&&armed();strip=video&&(count>0||!notes.isEmpty());
             }
             if(!keep)return;
             String skip=bytes.length>MAX_BODY?"too_large":SECRET.matcher(new String(bytes,UTF_8)).find()?"sensitive":"";
             byte[] stored=bytes;
             if(strip&&skip.isEmpty()){
-                stored=withoutImages(bytes);
-                skip="video_frames";
+                stored=videoText(bytes,notes);
+                skip=count>0?"video_frames":"video_notes";
             }
             synchronized(TurnLog.this){
                 if(!capture||!armed()||terminal)return;
                 omitted=skip;
                 if("sensitive".equals(skip)){erase();discard(id);return;}
-                body=skip.isEmpty()||"video_frames".equals(skip)?stored:null;
+                body="too_large".equals(skip)?null:stored;
             }
         }
         @Override public void answered(String raw){
@@ -278,6 +292,14 @@ final class TurnLog {
                 Object text=c.getJSONObject("message").opt("content");
                 String finish=c.optString("finish_reason","");
                 if(!(text instanceof String)||SECRET.matcher((String)text).find())return;
+                if(video){
+                    // Never persist an observation, even on a silent turn or
+                    // when the provider adds unrecognised fields.
+                    JSONObject rawTurn=new JSONObject((String)text),spoken=new JSONObject();
+                    for(String key:new String[]{"mood","line","cue","intensity","beats"})
+                        if(rawTurn.has(key))spoken.put(key,rawTurn.get(key));
+                    text=spoken.toString();
+                }
                 byte[] data=json("content",text,"finish_reason",finish.matches("[a-z_]{1,32}")?finish:"other").toString().getBytes(UTF_8);
                 synchronized(TurnLog.this){if(body!=null&&armed()&&!terminal)answer=data;}
             }catch(JSONException ignored){/* A malformed envelope never becomes a raw dump. */}

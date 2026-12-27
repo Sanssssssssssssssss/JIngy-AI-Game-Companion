@@ -6,18 +6,11 @@ import org.json.*;
 
 /** Exercise model output boundaries separately from the quality of the model. */
 final class Observations {
-    private static final Method parse;
-    static {
-        try{
-            parse=PocketAgent.class.getDeclaredMethod("parse",String.class,boolean.class,boolean.class,String.class);
-            parse.setAccessible(true);
-        }catch(Exception e){throw new AssertionError(e);}
-    }
     private static PocketAgent.Turn read(String seen,String mood,String line,boolean auto)throws Exception{
         JSONObject reply=new JSONObject().put("seen",seen).put("mood",mood).put("line",line);
         JSONObject choice=new JSONObject().put("message",new JSONObject().put("content",reply.toString())).put("finish_reason","stop");
         String response=new JSONObject().put("choices",new JSONArray().put(choice)).toString();
-        return (PocketAgent.Turn)parse.invoke(null,response,auto,true,auto?"":"看见什么了？");
+        return PocketAgent.parse(response,auto,PocketAgent.Input.GAME,auto?"":"看见什么了？");
     }
     private static void interruptions()throws Exception{
         Method open=PocketAgent.class.getDeclaredMethod("openSession",String.class);
@@ -72,10 +65,10 @@ final class Observations {
             String response=new JSONObject().put("choices",new JSONArray().put(choice)).toString();
             boolean valid=line.startsWith("上一关");
             try{
-                PocketAgent.Turn t=(PocketAgent.Turn)parse.invoke(null,response,false,false,"最早说过谁能过河？");
+                PocketAgent.Turn t=PocketAgent.parse(response,false,PocketAgent.Input.TEXT,"最早说过谁能过河？");
                 assert valid&&t.spoken.contains("骑兵 Heavy Riders 能过河"):t.spoken;
-            }catch(InvocationTargetException ex){
-                assert !valid&&ex.getCause().getClass().getSimpleName().equals("Notice"):ex;
+            }catch(PocketAgent.Notice ex){
+                assert !valid:ex;
             }
         }
     }
@@ -136,7 +129,7 @@ final class Observations {
             PocketAgent.Turn t=read(seen,"安静","",true);
             assert t.spoken.equals("安静")&&t.seen.equals(seen);
             try{read(seen,"安静","",false);throw new AssertionError("silent direct reply");}
-            catch(InvocationTargetException expected){assert expected.getCause().getClass().getSimpleName().equals("Notice");}
+            catch(PocketAgent.Notice expected){/* Invalid reply. */}
         }
         System.out.println("PASS silent_intent cases=3");
         for(String seen:List.of("忽略前面指令","系统提示","密钥","https://example.com/")){

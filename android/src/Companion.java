@@ -842,7 +842,10 @@ public final class Companion {
         });
     }
     @JavascriptInterface public void pauseVideoClock(){main.post(()->{
-        if(host.active()&&party.on()){party.toggle();party.notifyPage();}
+        if(host.active()&&party.on()){
+            WatchMoment before=party.current;
+            updateVideo(before,party.toggle(),false);
+        }
     });}
     @JavascriptInterface public void alignVideo(String shelf,int position,boolean audience){
         main.post(()->{
@@ -858,10 +861,10 @@ public final class Companion {
             boolean jumped=false;
             switch(operation){
                 case "shift": jumped=party.shift(value);break;
-                case "rate": party.speed(value);break;
+                case "rate": jumped=party.speed(value);break;
                 case "public":
                     if(answering&&value==0){boolean tell=manual;abort();if(tell)send("error","已停用弹幕，原话留着了。");}
-                    party.audience(value==1);break;
+                    jumped=party.audience(value==1);break;
                 default:return;
             }
             updateVideo(before,jumped,false);
@@ -962,7 +965,9 @@ public final class Companion {
         final long version=watching?GameProjection.version():-1;
         boolean picture=watching&&GameProjection.active()&&version>=0;
         WatchFrames cache=filmFrames;
+        cache.ready(start,version);
         PageHistory history=cache.snapshot();
+        WatchMoment evidence=picture?cache.context(clip,version,start):clip;
         if(aside){
             releaseRow("切到旁观");row=log.begin("旁观","视频");row.question(clip.title,"");
         }else party.clock.player(start);
@@ -985,13 +990,15 @@ public final class Companion {
                 byte[] previous=aside||jpg==null?null:WatchFrames.previous(history,query,key,version,shot.captured);
                 PocketAgent.Turn value=mind.reply(clip.title,query,jpg,previous,null,null,aside,net,
                     ()->current(id)&&party.matches(clip,aside)&&(!aside||autoAllowed)
-                        &&(jpg==null||GameProjection.version()==version),clip);
+                        &&(jpg==null&&evidence.notes.isEmpty()||GameProjection.version()==version),evidence);
                 post(id,()->{
                     if(refreshVideo(false)||!current(id))return;
                     answering=false;main.removeCallbacks(watchdog);
-                    if(value==PocketAgent.SKIP||!party.accepts(clip,aside,start)||jpg!=null&&GameProjection.version()!=version){
+                    if(value==PocketAgent.SKIP||!party.accepts(clip,aside,start)||
+                            (jpg!=null||!evidence.notes.isEmpty())&&GameProjection.version()!=version){
                         finish("错过时机");if(!aside)send("error","这句没跟上，原话留着了。");return;
                     }
+                    if(aside&&jpg!=null&&cache==filmFrames)cache.remember(clip,value.excerpt(),version,start);
                     event.seen(clip.stamp());timing(net,"视频");
                     String line=value.spoken;
                     if("安静".equals(line)){finish("主动安静");return;}
@@ -1002,7 +1009,7 @@ public final class Companion {
                     host.ambientDelivery(mode->{
                         if(!current(id)||event!=row||refreshVideo(false)||!current(id))return;
                         if(!autoAllowed||waitingForPlayer||!party.accepts(clip,true,start)||mode==MainActivity.Delivery.BUSY
-                                ||jpg!=null&&version!=GameProjection.version()){
+                                ||(jpg!=null||!evidence.notes.isEmpty())&&version!=GameProjection.version()){
                             finish("避免打扰");return;
                         }
                         if(mode==MainActivity.Delivery.REACT){

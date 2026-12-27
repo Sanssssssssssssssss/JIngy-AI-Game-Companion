@@ -2,9 +2,60 @@ const path=require('node:path'),fs=require('node:fs'),assert=require('node:asser
 const {pageFor,chromium}=require('../performance.cjs')
 const out=path.resolve(process.env.WATCH_TEST_OUT||'build/watch-test')
 fs.mkdirSync(out,{recursive:true})
+// A source change can stop native recognition without any final packet.
+// A seek can leave both recognizers running. Neither may send the old question.
+async function dictation(browser){
+ const errors=[],p=await pageFor(browser,'base',480,errors)
+ const check=opts=>p.evaluate(({event,typed='',partial='',quick=true,opening=false})=>{
+   const sent=[]
+   Object.assign(window.Pocket,{mic(){},quickMic(){},ask(title,text){sent.push(text)}})
+   const media=delta=>whaleReceive({type:'media',state:{group:'一起看视频',name:'纸船入水',playing:true,ms:53000,...delta}})
+   media({})
+   document.querySelector(quick?'[data-end=quick]':'[data-end=auto]').click()
+   fill(typed);mic.click()
+   const id=rid
+   const packet=(type,text)=>whaleReceive({type,text,rid:id})
+   if(opening){packet('paused','permission');packet('resumed')}
+   else{
+     packet('listening')
+     if(partial)packet('partial',partial)
+     packet('recognizing')
+   }
+   if(event==='pause'){media({playing:false});media({playing:true})}
+   else if(event==='background'){packet('paused');whaleReceive({type:'resumed'})}
+   else if(event==='source'||event==='seek'){
+     whaleReceive({type:'mediaChange',seek:event==='seek'})
+     media(event==='seek'?{ms:160000}:{name:'列车进站',ms:800})
+   }
+   const released=!words.readOnly&&!mic.disabled&&!el('extra').disabled&&el('recording').hidden
+   const draft=words.value
+   if(opening)packet('listening')
+   packet('candidate','纸船是谁叠的');packet('draft','纸船是谁叠的')
+   const result={released,draft,sent,after:words.value}
+   interrupt();fill('')
+   return result
+ },opts)
+ try{
+   for(const opts of [
+     {event:'source',partial:'纸船是谁叠的'},
+     {event:'source',typed:'原先的草稿',opening:true},
+     {event:'seek',partial:'纸船是谁叠的'},
+     {event:'seek',typed:'我想问',partial:'纸船是谁叠的',quick:false},
+     {event:'background',partial:'纸船是谁叠的'}
+   ]){
+     const draft=[opts.typed,opts.partial].filter(Boolean).join(' ')
+     assert.deepEqual(await check(opts),{released:true,draft,sent:[],after:draft},JSON.stringify(opts))
+   }
+   // Ordinary play/pause and the Android microphone prompt do not change the scene.
+   for(const opts of [{event:'pause',partial:'纸船是谁叠的'},{event:'permission',opening:true}])
+     assert.deepEqual((await check(opts)).sent,['纸船是谁叠的'])
+   assert.deepEqual(errors,[])
+ }finally{await p.close()}
+}
 ;(async()=>{
  const browser=await chromium.launch()
  try{
+ await dictation(browser)
  for(const width of [480,640,960]){
   const errors=[],p=await pageFor(browser,'base',width,errors)
   p.setDefaultTimeout(3600)
