@@ -44,11 +44,17 @@
 
 ## 👀 眨眼时，她在看哪儿
 
-[把「关心」放慢四倍](https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/blink.html?outfit=sakura&zoom=1&slow=1#5)，再切到[「吐槽」](https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/blink.html?zoom=1&slow=1#4)。拖动时间条，她从睁眼、微垂、半闭、将闭到闭眼，再慢一点睁开。斜眼时少走一档，笑弯了眼睛时就让她笑完。
+<picture><source media="(prefers-reduced-motion: reduce)" srcset="blink-poses.webp"><img src="blink-poses.gif" alt="小鲸拿笔思考、抱着笔记本听你说话、戴着耳机侧眼偷看。三套衣装同步眨眼，先原速，再慢放四倍。" width="100%"></picture>
 
-[眼睛图集](../duo/portraits/eyelids.webp) 上面两排是眼周底色，下面四排是左右睫毛。瞳孔一直取自同一张立绘。[演出代码](../duo/actor.js) 根据每个姿势的眼角和倾斜角度，确定眼皮挡住多少瞳孔。一次眨眼约 236 毫秒。
+[把「关心」放慢四倍](https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/blink.html?outfit=sakura&zoom=1&slow=1#5)，再切到[「吐槽」](https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/blink.html?zoom=1&slow=1#4)。拖到 46 毫秒看半闭，再拖到 100 毫秒看闭眼。留意第四排，小鲸的视线一直朝右。
 
-这个做法参考了 [Ren’Py 的角色分层](https://www.renpy.org/doc/html/layeredimage.html)和 [Live2D 的眨眼参数](https://docs.live2d.com/en/cubism-editor-manual/eye-blink-settings/)。网页和 Android 共用同一套 Canvas 演出。
+![潮汐手记五个姿势的眨眼帧，从左到右依次是睁眼、微垂、半闭、将闭、闭眼](../duo/portraits/eyes-base.webp)
+
+每一排都从同一张立绘出发。先生成半闭和闭眼，再补两张过渡画，沿着刘海和眼角对齐。看[花见夜](../duo/portraits/eyes-sakura.webp)和[街机少女](../duo/portraits/eyes-echo.webp)时，可以对着发饰找差别。[新动作](../duo/portraits/eyes-extra.webp)最下面一排，小鲸捂着脸偷笑，已经笑弯的那只眼睛一直没动。
+
+[演出代码](../duo/actor.js)按时间切换整帧。眼皮落得快，睁开稍慢，一次约 236 毫秒。网页和 Android 共用同一套画面和时序。
+
+设计参考了 [Ren’Py 的角色分层](https://www.renpy.org/doc/html/layeredimage.html)和 [Live2D 的眨眼参数](https://docs.live2d.com/en/cubism-editor-manual/eye-blink-settings/)。
 
 点开[「歇会儿」](https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/?outfit=sakura&room=bay&filter=clean#6)，留意「我陪你缓缓」后面的停顿。关心人时她嘴张得小，庆祝时能看到一点牙齿。每个姿势都单独对齐嘴角，声音只控制嘴张多大。停顿时嘴合上，下巴轮廓始终来自同一张原画。
 

@@ -23,7 +23,7 @@
 
 点动图就能玩这一幕。网页用十段预写对白演示表情、口型和动作，静音播放，无需账号。点左上角选幕，或用左右方向键。也可以下载后打开 [duo/index.html](duo/index.html)。
 
-[把眨眼放慢四倍](https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/blink.html?outfit=sakura&zoom=1&slow=1#5)，拖动进度条，看她眯着眼睛吐槽时还在瞟谁。
+[把眨眼放慢四倍](https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/blink.html?outfit=sakura&zoom=1&slow=1#4)，拖动进度条，看看小鲸吐槽时往哪儿瞟。也可以[逐帧对照](duo/portraits/eyes-sakura.webp)。
 
 ## 🪞 小鲸的衣橱和房间
 

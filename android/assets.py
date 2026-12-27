@@ -36,9 +36,9 @@ def prepare_assets(dest, voice=False):
              "reader.js", "perform.js", "preview.js")
     public = [UI / name for name in names]
     for folder in ("portraits", "collection"):
-        # The shared eyelid sheet supersedes the old per-outfit frames.
+        # Keep the registered eye frames and skip the superseded sheets.
         public.extend(p for p in sorted((UI / folder).glob("*.webp"))
-                      if p.name not in {"blink.webp", "half.webp"})
+                      if p.name not in {"blink.webp", "half.webp", "eyelids.webp"})
     for source in public:
         rel = source.relative_to(UI)
         if not source.resolve().is_relative_to(UI) or not re.fullmatch(r"[a-z0-9_/-]+\.(?:css|js|webp)", rel.as_posix()):

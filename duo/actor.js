@@ -78,102 +78,40 @@ const faceOffsets = {
 };
 const lips = [[289,215],[279,213],[256,214],[295,211],[267,230],[263,210]];
 
-// Eye geometry in the open cel. The local X axis follows the head tilt.
-const eyeLines = [
-  [277,175,.30,[-51,-14,0,12], [14,52,1,13]],
-  [265,175,.35,[-53,-15,0,11], [13,49,-2,12]],
-  [244,171,.33,[-51,-14,0,14], [14,52,1,15]],
-  [278,174,.32,[-51,-14,2,12], [14,51,-1,11]],
-  [251,189,.30,[-51,-14,0,12], [14,52,0,13]]
-];
-const gestureEyes = [
-  [271,192,.22,[-51,-15,-4,12],[17,55,-4,13]],
-  [250,208,.24,[-54,-17,-4,12],[14,52,-5,14]],
-  [249,172,.30,[-54,-17,0,14],[15,55,0,15]],
-  [271,176,.35,[-54,-17,0,14],[14,53,0,15]],
-  null,[249,180,.30,[-54,-17,0,14]]
-];
-// Frame rectangles in portraits/eyelids. One eye occupies 380 px per row.
-// Y, height, reference line, ink scale, lid offset and upper arc height.
-const lidKeys=[
-  null, [192,104,62,.15,1,7.3], [296,68,35,.235,3.5,4.3],
-  [364,44,22,.27,5.5,1.5], [408,62,26,.25,4,0]
-];
+// Anchors for the five generated frames of each expression, in 512 px cels.
+// The smiling pose needs no blink. The last gesture closes just the open eye.
+const eyeLines=[[277,175],[265,175],[244,171],[278,174],[251,189]];
+const gestureEyes=[[271,192],[250,208],[249,172],[271,176],null,[249,180]];
 const takes=new WeakMap();
 function loadTake(node,skin,n){
   const take={step:0,ready:false,since:performance.now()};
   takes.set(node,take);
   const extra=skin==="extra", line=(extra?gestureEyes:eyeLines)[n];
   if(!line || (reduced.matches&&!node.hasAttribute("data-manual")))return;
-  const open=new Image(), lids=new Image();
+  const open=new Image(), frames=new Image();
   open.src=extra?"collection/extra.webp":art(skin);
-  lids.src=art("eyelids");
+  frames.src=art("eyes-"+skin);
   const canvas=document.createElement("canvas");
   canvas.width=canvas.height=512;
   canvas.className="cel";
   canvas.setAttribute("aria-hidden","true");
   const ctx=canvas.getContext("2d");
   if(!ctx)return;
-  ctx.imageSmoothingQuality="high";
-  const [x,y,slope,...eyes]=line;
-  const [dx,dy]=extra?[0,0]:skin==="sakura"?[[-5,-6],[-9,-6],[-10,-8],[-5,-10],[0,-16]][n]:faceOffsets[skin][n];
+  const [dx,dy]=extra?[0,0]:faceOffsets[skin][n];
+  const w=144,h=96,row=n===5?4:n;
+  const left=line[0]+dx-w/2, top=line[1]+dy-h/2;
   const ox=n%3*512,oy=Math.floor(n/3)*512;
-  const drawOpen=()=>ctx.drawImage(open,ox,oy,512,512,0,0,512,512);
-  // The two rows of skin bases have no eyes or eyelashes. Feather only the
-  // outer edge once, clear of the pupils, before the first blink.
-  const plate=document.createElement("canvas");
-  plate.width=144;
-  plate.height=96;
-  const mask=plate.getContext("2d");
-  if(!mask)return;
-  function prepare(){
-    mask.save();
-    mask.translate(72,48);
-    mask.transform(1,-slope,0,1,0,0);
-    mask.filter="blur(1.6px)";
-    for(const [a,b,edge,depth] of eyes){
-      mask.beginPath();
-      if(mask.roundRect)mask.roundRect(a-6,edge-depth-5,b-a+12,depth*2+10,11);
-      else mask.rect(a-6,edge-depth-5,b-a+12,depth*2+10);
-      mask.fill();
-    }
-    mask.restore();
-    mask.globalCompositeOperation="source-in";
-    mask.drawImage(lids,Math.min(n,4)*144,extra?96:0,144,96,0,0,144,96);
-  }
-  take.squint=extra?n===0||n===1:n===3;
-  // Keep the same pixels for both irises, even during a sidelong glance.
-  // Only the opening and the lash drawing change as the eye closes.
+  // Each cell is a complete, registered frame of the changing region.
+  // Replace it 1:1. Painting over the slightly translucent cel darkens it.
   take.draw=step=>{
-    ctx.globalCompositeOperation="copy";
-    drawOpen();
+    ctx.clearRect(left,top,w,h);
+    ctx.drawImage(frames,step*w,row*h,w,h,left,top,w,h);
     take.step=step;
-    if(!step)return;
-    ctx.globalCompositeOperation="source-atop";
-    ctx.drawImage(plate,x+dx-72,y+dy-48);
-    ctx.save();
-    ctx.translate(x+dx,y+dy);
-    ctx.transform(1,-slope,0,1,0,0);
-    const [src,h,baseline,scale,drop,rise]=lidKeys[step];
-    for(const [i,[a,b,edge,depth]] of eyes.entries()){
-      const c=(a+b)/2, cy=edge+drop;
-      const lower=edge+depth*(step===3 ? .79 : 1);
-      if(step!==4){
-        ctx.save();
-        ctx.beginPath();ctx.moveTo(a+3,cy);
-        ctx.quadraticCurveTo(c,cy-2*rise,b-3,cy);
-        ctx.quadraticCurveTo(c,2*lower-cy,a+3,cy);
-        ctx.clip();ctx.resetTransform();drawOpen();ctx.restore();
-      }
-      // A second ink pass retains tapered tips at small display sizes.
-      for(let pass=0;pass<2;pass++)
-        ctx.drawImage(lids,i*380,src,380,h,a,cy-baseline*scale,b-a,h*scale);
-    }
-    ctx.restore();
   };
-  take.loaded=Promise.all([open.decode(),lids.decode()]).then(()=>{
+  take.loaded=Promise.all([open.decode(),frames.decode()]).then(()=>{
     if(takes.get(node)!==take)return;
-    prepare();
+    if(frames.naturalWidth!==5*w||frames.naturalHeight!==5*h)throw Error("Blink sheet size");
+    ctx.drawImage(open,ox,oy,512,512,0,0,512,512);
     take.draw(0);
     node.querySelector(".cel")?.remove();
     node.prepend(canvas);
@@ -182,10 +120,8 @@ function loadTake(node,skin,n){
   }).catch(()=>{take.failed=true});
 }
 function aperture(node,amount){
-  const take=takes.get(node);
-  if(!take?.ready)return;
-  const step=amount<.1 ? 0 : amount<.38&&!take.squint ? 1 : amount<.69 ? 2 : amount<.94 ? 3 : 4;
-  if(step!==take.step)take.draw(step);
+  const take=takes.get(node), step=Math.round(amount*4);
+  if(take?.ready&&step!==take.step)take.draw(step);
 }
 
 // Each pose specifies a fixed cover for the original ink, then the
@@ -255,9 +191,12 @@ function resetLids(){
   cancelAnimationFrame(blinkFrame);
   aperture(portrait,0);
 }
+// Give all three passing drawings at least 20 ms on the way down.
+// A quicker close and slower reopening fit the same pause in a spoken line.
+const blinkCuts=[12,32,54,76,116,144,178,216];
 function blinkAmount(t){
-  const ease=x=>x*x*(3-2*x);
-  return t<=0||t>=blinkDuration?0:t<86?ease(t/86):t<106?1:1-ease((t-106)/130);
+  const i=blinkCuts.findIndex(cut=>t<cut);
+  return i<0?0:Math.min(i,8-i)/4;
 }
 function blink(){
   setTimeout(blink,3200+Math.random()*3600);
@@ -277,6 +216,7 @@ function blinkOnce(node,elapsed){
   if(node.hasAttribute("data-manual")||document.hidden||reduced.matches)return;
   const start=performance.now();
   lastBlink=start;
+  let next=0;
   function schedule(){
     const id=requestAnimationFrame(tick);
     if(node===portrait)blinkFrame=id;
@@ -285,7 +225,12 @@ function blinkOnce(node,elapsed){
     if(takes.get(node)!==take)return;
     const t=elapsed?elapsed():Math.max(0,now-start);
     if(t>=blinkDuration||document.hidden||reduced.matches)return aperture(node,0);
-    aperture(node,blinkAmount(t));
+    // A missed refresh can span two cels. Show one per paint while the
+    // older one is still timely. Catch up on long stalls or a seek.
+    while(next<blinkCuts.length&&t-blinkCuts[next]>40)next++;
+    if(next<blinkCuts.length&&t>=blinkCuts[next]){
+      aperture(node,blinkAmount(blinkCuts[next++]));
+    }
     schedule();
   }
   schedule();

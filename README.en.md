@@ -23,7 +23,7 @@ Tell her you're tired and she offers to hold your controller. She finishes the l
 
 Click either GIF to replay that scene. The browser demo uses ten scripted Chinese exchanges with silent mouth animation. Choose a scene at the top left or use the arrow keys. You can also open [duo/index.html](duo/index.html) locally.
 
-[Slow down a blink](https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/blink.html?outfit=sakura&zoom=1&slow=1#5) and drag the slider. Watch how she keeps that sideways glance.
+[Watch her blink in slow motion](https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/blink.html?outfit=sakura&zoom=1&slow=1#4). Drag the slider to follow her sideways glance or [compare the five frames](duo/portraits/eyes-sakura.webp).
 
 ## 🪞 Outfits and rooms
 
