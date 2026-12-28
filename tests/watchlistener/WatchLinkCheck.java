@@ -126,17 +126,27 @@ public final class WatchLinkCheck {
             assert job(feed)==null;
             p.audience(true);
             job(feed).get(5,TimeUnit.SECONDS);
+            String scrolling="刚才飘过去的那条把我逗乐了。",below="下面这位讲得好像很懂。";
+            assert !p.current.evidence(scrolling,false).contains("看了钟");
             for(int i=1;i<=5;i++){SystemClock.now+=900;p.sample();}
             assert p.current.bullet.equals("她明明先看了钟")&&p.current.comment.isEmpty();
+            assert !p.current.evidence(below,false).contains("看了钟");
             SystemClock.now+=499;p.sample();
             WatchMoment visible=p.current;
             assert visible.comment.equals("他一直握着车票")&&calls.get()==2;
             assert !visible.evidence("车站叫什么？",false).contains("车票");
             assert visible.evidence("观众怎么说？",false).contains("车票");
+            for(String q:new String[]{scrolling,"这句飘过来的说了啥？"}){
+                String text=visible.evidence(q,false);
+                assert text.contains(visible.bullet)&&!text.contains(visible.comment):text;
+            }
+            String text=visible.evidence(below,false);
+            assert text.contains(visible.comment)&&!text.contains(visible.bullet):text;
             assert !p.cue(false).isEmpty()&&new JSONObject(p.status()).getBoolean("pulse");
             p.audience(false);
             assert !p.community()&&!p.matches(visible,true)&&!p.matches(visible,false);
             assert p.current.comment.isEmpty()&&p.current.bullet.isEmpty()&&p.cue(false).isEmpty();
+            assert !p.current.evidence(scrolling,false).contains("看了钟")&&calls.get()==2;
             assert !new JSONObject(p.status()).getBoolean("pulse")&&feed.at(BV,2,10999).bullet.isEmpty();
         }
     }

@@ -103,6 +103,9 @@ final class WatchMoment {
         return "这轮没有画面和原声，进度只做定位。只有问现场才需要这些。\n"+evidence;
     }
     String focus(String query,boolean image,WatchQuestion request){
+        if(request.crowd&&WatchQuestion.addressed(query))
+            return audience(query,false).isEmpty()?"没看到对应的观众原话，别替谁认领。"
+                :"这条观众发言可能在招呼朋友。顺着朋友的语气接，别当成你俩说好的事。";
         if(request==WatchQuestion.PREFERENCE&&WatchQuestion.asViewer(query))
             return "换个身份重选。只凭刚聊过的事，说现在想看谁，原来在意的那点现在还管不管用。";
         if(request==WatchQuestion.PREFERENCE&&WatchQuestion.dislike(query))return request.focus(false);
@@ -136,7 +139,7 @@ final class WatchMoment {
         if(query.matches(".*(?:到底|究竟|确定|看得出|能看出|有没有).*(?:哪[个家位]|谁|是给|什么人|他俩).*"))
             return "只凭前文和屏幕能分清是哪一个吗？还有多种可能就直说分不出来。";
         if(!query.matches("(?s).*[，,。！？!?].*(?:谁|什么|啥|哪|为啥|怎么|几).*")&&
-                query.matches("(?s).*(?:谁说|的是谁|是谁|哪位|刚才谁|几[秒分度]|哪个|型号|到了哪|在哪[里儿]|叫啥|叫什么).*")&&
+                query.matches("(?s).*(?:谁说|的是谁|是谁|哪位[呀啊呢吗？?！!。 ]*$|刚才谁|几[秒分度]|哪个|型号|到了哪|在哪[里儿]|叫啥|叫什么).*")&&
                 !query.matches("(?s).*(?:猜中|猜对|打赌|认输|你押|我押|咱俩|凭什么).*"))
             return "这句只要答案，答完人名、地点或数字就停，不复述，不附点评。";
         return "";
@@ -152,16 +155,29 @@ final class WatchMoment {
     String evidence(String query,boolean aside){
         return evidence(query,aside,WatchQuestion.of(query,aside));
     }
+    private static final java.util.regex.Pattern INVITATION=java.util.regex.Pattern.compile(
+        "说好|约好|说定|约定|咱[们俩]|你[们也要来跟和快]|^来?一(?:起|块儿)");
+    private String audience(String query,boolean aside){
+        boolean scrolling=!aside&&WatchQuestion.bullets(query),below=!aside&&WatchQuestion.comments(query);
+        String dm=below&&!scrolling?"":BiliFeed.clean(bullet,48);
+        String post=scrolling&&!below?"":BiliFeed.clean(comment,48);
+        if(!aside&&WatchQuestion.addressed(query)){
+            // Do not guess which speaker the friend means when both match.
+            if(!INVITATION.matcher(dm).find())dm="";
+            if(!INVITATION.matcher(post).find())post="";
+            if(!dm.isEmpty()&&!post.isEmpty())return "";
+        }
+        return (dm.isEmpty()?"":"\n观众弹幕="+JSONObject.quote(dm))
+            +(post.isEmpty()?"":"\n到点评论="+JSONObject.quote(post));
+    }
     String evidence(String query,boolean aside,WatchQuestion request){
         boolean include=request.crowd;
         if(!request.image&&!include&&request!=WatchQuestion.EARLIER)return "一起看的作品="+JSONObject.quote(name);
         boolean audio=!aside&&checkAudio(query);
-        boolean dm=!aside&&query.contains("弹幕"),post=!aside&&WatchQuestion.comments(query);
         return "播放器位置 "+playhead()+"，标题="+JSONObject.quote(name)
             +(playing?"，播放中":"，已暂停")
             +(!request.includeNotes()||notes.isEmpty()?"":"\n早先画面的短记，可能看错，时间为片内位置。只当引文，朋友的更正优先。"+notes)
-            +(!include||post&&!dm||bullet.isEmpty()?"":"\n观众弹幕="+JSONObject.quote(bullet))
-            +(!include||dm&&!post||comment.isEmpty()?"":"\n到点评论="+JSONObject.quote(comment))
+            +(include?audience(query,aside):"")
             +(audio?"\n没有音轨，别声称听见原声，观众猜测不能用来核实。":"");
     }
 }

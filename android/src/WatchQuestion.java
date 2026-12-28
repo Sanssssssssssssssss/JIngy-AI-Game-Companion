@@ -16,8 +16,11 @@ enum WatchQuestion {
     // "Below" needs a posting cue. A neighbour downstairs or somebody
     // under a bridge is still part of the scene.
     private static final String BELOW="(?:底下|下面|下边)(?:(?:肯定|果然|居然|还真|总|一定|也|又)?有人(?:也|会|在)?(?:这么问|这么说|留言|刷屏|回复)"
+        +"|的?[这那]一?[个条位句](?:还|倒|居然|又)?(?:说|写|回|讲)[得的]"
         +"|(?:的)?(?:那条|这条)(?:高赞|置顶|神评|神回复)|(?:的)?(?:老哥|网友|楼主).{0,4}(?:说|问|回))";
-    private static final String PUBLIC="弹幕|热评|评论区?|留言|(?:高赞|热门|楼主的?)回复|楼主|观众|网友|大伙|大家|"+BELOW;
+    private static final String SCROLL="(?:[这那]一?[条句](?:刚才?|正|又)?[飘划]过[去来]?的|[飘划]过[去来]?的?[这那]一?[条句])"
+        +"(?=$|[，,。？！!? ]|弹幕|[把给]我|[说写读念笑逗])";
+    private static final String PUBLIC="弹幕|热评|评论区?|留言|(?:高赞|热门|楼主的?)回复|楼主|观众|网友|大伙|大家|"+BELOW+"|"+SCROLL;
     private static final String NO="(?:别|甭|不(?:用|要|必|想)?|没(?:有)?|忽略|跳过|无视)";
     private static final String GAP="[^，,。！？!?；;\\n]";
     private static Pattern excluded(String sources){
@@ -84,8 +87,16 @@ enum WatchQuestion {
     private static final Pattern NOW=Pattern.compile("猜中|猜对|猜错|赢了|认输|算数|发生了|紧张|现在|快看|刚刚又|[进出][去来]的|眼下");
 
     private static final Pattern COMMENTS=Pattern.compile("热评|评论区?|留言|楼主|高赞回复|热门回复|"+BELOW);
+    private static final Pattern BULLETS=Pattern.compile("弹幕|"+SCROLL);
+    // An unknown speaker addressing the player might be on screen. Keep the
+    // picture and let the current, time-aligned text supply a possible speaker.
+    private static final Pattern ADDRESS=Pattern.compile("^(?:这|那|是|又是|到底是){0,2}(?:谁|哪一?位)[啊呀呢哟，,？！!? ]+"
+        +GAP+"{0,6}[替拉喊叫劝约邀催]我");
+    private static final Pattern COMPARISON=Pattern.compile("[这那][一-鿿]{1,8}(?:像我|让我想起|[跟和]我.{1,8}一样)");
     boolean includeNotes(){return image||this==EARLIER||this==CORRECTION;}
     static boolean comments(String q){return COMMENTS.matcher(q).find();}
+    static boolean bullets(String q){return BULLETS.matcher(q).find();}
+    static boolean addressed(String q){return ADDRESS.matcher(q).find()&&!FEED.matcher(q).find();}
 
     static boolean ignoreCrowd(String q){return EXCLUDE.matcher(q).find();}
 
@@ -126,6 +137,7 @@ enum WatchQuestion {
         if(!exclude&&FEED.matcher(audience).find()&&(SPECIFIC.matcher(q).find()||!GENERAL.matcher(audience).find()))
             return visible&&!quoteOnly(q)?COMPARE:DISCUSSION;
         if(imagine(q))return IMAGINE;
+        if(!exclude&&!visible&&addressed(q))return noScreen?DISCUSSION:COMPARE;
         if(noScreen)return SOUND.matcher(q).find()?AUDIO:PERSONAL;
         if(EARLIER_TEXT.matcher(q).find()&&!NOW.matcher(q).find())return EARLIER;
         if(visible)return SCENE;
@@ -133,7 +145,8 @@ enum WatchQuestion {
         if(GENERAL.matcher(audience).find())return REPUTATION;
         if(LIFE.matcher(q).find())return EXPERIENCE;
         if(!audience.equals(q)||dislike(q)||TASTE.matcher(q).find())return PREFERENCE;
-        if(SOCIAL.matcher(q).find()||PAIR.matcher(q).find()&&!NOW.matcher(q).find())return PERSONAL;
+        if(PAIR.matcher(q).find()&&!NOW.matcher(q).find())return PERSONAL;
+        if(SOCIAL.matcher(q).find()&&!COMPARISON.matcher(q).find())return PERSONAL;
         return SCENE;
     }
 

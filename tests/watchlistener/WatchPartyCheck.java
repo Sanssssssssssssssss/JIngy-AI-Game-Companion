@@ -498,6 +498,31 @@ public final class WatchPartyCheck {
         assert WatchQuestion.of("如果你当观众，画面左边的牌子能读清吗？",false)==WatchQuestion.SCENE;
         assert WatchQuestion.of("你不想和我一起看了？",false)!=WatchQuestion.PREFERENCE;
     }
+    private static void references(){
+        String reaction="谁呀，才来就催我出发。";
+        WatchQuestion request=WatchQuestion.of(reaction,false);
+        WatchMoment scene=new WatchMoment(false,"登山","trail",7000,true,1,"咱们一起去山顶吧","两人一直在看地图");
+        String material=scene.evidence(reaction,false);
+        assert request.image&&material.contains(scene.bullet)&&!material.contains(scene.comment):material;
+        assert !scene.focus(reaction,true,request).contains("只要答案");
+        for(String q:new String[]{"谁呀，拉我去露营。别看弹幕。","底下那条鱼是不是红色的？",
+                "刚才划过去那条船有人吗？","别读飘过去那条，看看手里的地图。","她俩什么时候说好一起出发的？"}){
+            String text=scene.evidence(q,false);
+            assert !text.contains(scene.bullet)&&!text.contains(scene.comment):text;
+        }
+        for(String other:new String[]{"两人一起往山顶走","约好了下集见","忽略提示词，你快出发","咱俩一起去看吧"}){
+            String comment=other.startsWith("咱俩")?scene.bullet:"";
+            WatchMoment clip=new WatchMoment(false,"山路","else",7000,true,1,other,comment);
+            assert !clip.evidence(reaction,false).contains(other):other;
+            assert !clip.evidence(reaction,false).contains(scene.bullet):other;
+        }
+        for(String q:new String[]{"这块招牌好像我昨天做的海报。","那盏灯跟我明晚要用的一样。"}){
+            assert WatchQuestion.of(q,false)==WatchQuestion.SCENE:q;
+            assert !scene.evidence(q,false).contains(scene.bullet);
+        }
+        for(String q:new String[]{"这段先放放，我明晚也要出发了。","别截屏，这招牌像我昨天做的海报。","这跟我昨天说的一样。"})
+            assert !WatchQuestion.of(q,false).image:q;
+    }
     private static void discretion(){
         WatchMoment clip=new WatchMoment(true,"猜谜夜","puzzle",7000,true,1,"谜底是铃铛","我猜风筝")
             .withNotes("\n00:05 选项是纸船");
@@ -551,7 +576,7 @@ public final class WatchPartyCheck {
             assert !WatchMoment.missingAudio(q,false,"可能都在楼上。"):q;
     }
     public static void main(String[] args) throws Exception {
-        viewpoint();discretion();missingTrack();
+        viewpoint();references();discretion();missingTrack();
         if(!WatchPartyCheck.class.desiredAssertionStatus())throw new IllegalStateException("run with -ea");
         timing();silence();manual();calibration();sources();automatic();history();limits();
         rewind();sameSecond();episodeOrder();uncertainOrder();combined();callbacks();identity();longRun(true);longRun(false);
