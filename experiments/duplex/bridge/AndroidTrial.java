@@ -5,6 +5,7 @@ import android.content.Context;
 import android.content.pm.PackageManager;
 import android.media.AudioDeviceInfo;
 import android.media.AudioTrack;
+import android.media.AudioManager;
 import android.os.SystemClock;
 import com.k2fsa.sherpa.onnx.Vad;
 import java.io.IOException;
@@ -72,12 +73,13 @@ final class AndroidTrial implements AutoCloseable {
     private AndroidTrial(Context app,boolean consent,BooleanSupplier allowed,LocalAsr local,AudioTrack track,
                          PcmBridge.Player player,Vad vad,PcmBridge.Policy policy){
         this.app=app;this.allowed=allowed;this.vad=vad;this.track=track;
+        AudioManager media=app.getSystemService(AudioManager.class);
         bridge=new PcmBridge(permitted(app),consent,allowed.getAsBoolean()&&wired(track),window->{
             vad.acceptWaveform(window);
             boolean voiced=vad.isSpeechDetected();
             while(!vad.empty())vad.pop();
             return voiced;
-        },local,SystemClock::elapsedRealtime,player,policy);
+        },local,SystemClock::elapsedRealtime,player,policy,media::isMusicActive);
     }
     // Exactly once after open. Only the capture worker owns native release.
     void capture() throws IOException {
@@ -113,6 +115,7 @@ final class AndroidTrial implements AutoCloseable {
         if(!allowed.getAsBoolean())close();
         return bridge.poll();
     }
+    boolean manualOnly(){return bridge.manualOnly();}
     String takeCut(){return allowed.getAsBoolean()&&permitted(app)?bridge.takeCut():"";}
     public synchronized void close(){
         stopped=true;bridge.close();

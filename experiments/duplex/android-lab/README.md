@@ -11,9 +11,11 @@
 
 ## 数据和边界
 
-使用 [AndroidTrial](../bridge/AndroidTrial.java) 和 [PcmBridge](../bridge/PcmBridge.java) 的 CONFIRM 策略。复用 [PocketVoice](../../../android/src/PocketVoice.java)、[Listen](../../../android/src/Listen.java) 及语音包里的 Suxin、Silero 和 SenseVoice。实验版 [Recorder](Recorder.java) 仅使用麦克风。识别结果仅在本页显示，录音和文字都不落盘。应用没有联网权限、后台服务或屏幕采集组件。
+使用 [AndroidTrial](../bridge/AndroidTrial.java) 和 [PcmBridge](../bridge/PcmBridge.java) 的 EARLY_ACK 策略。复用 [PocketVoice](../../../android/src/PocketVoice.java)、[Listen](../../../android/src/Listen.java) 及语音包里的 Suxin、Silero 和 SenseVoice。实验版 [Recorder](Recorder.java) 仅使用麦克风。识别结果仅在本页显示，录音和文字都不落盘。应用没有联网权限、后台服务或屏幕采集组件。
 
-持续说话约 3 秒时，播放器清掉旧回复。同一条录音继续到检测到 704 毫秒停顿或单段满 12 秒，然后最多等 2 秒取一次本机识别结果。本轮总时限仍优先。说“暂停”会直接结束，撤销或失焦会丢弃未显示的结果。
+播放前发现有别的媒体在播，先用「日常按键」。示例中途出现声音时，小鲸先暂停。等自己的播放状态消退后，收音线程才检查系统的媒体活动。有其他媒体在播或信号不稳定时，放弃本轮录音，继续原句。系统状态无法识别说话人，有可能漏掉跟视频同时说话的玩家。260 毫秒起采样的参数来自一台 RP Duo 的静音测试。
+
+持续说话约 3 秒时，播放器清掉旧回复。同一条录音继续到检测到 704 毫秒停顿或单段满 12 秒，识别提交和等待本机结果共用 650 毫秒，到期放弃草稿。本轮总时限仍优先。说“暂停”会直接结束，撤销或失焦会丢弃未显示的结果。
 
 开始时用静音确认实际输出。[AudioTrack.getRoutedDevice](https://developer.android.com/reference/android/media/AudioTrack#getRoutedDevice()) 只在播放时有效。暂停期间持续监听[设备移除](https://developer.android.com/reference/android/media/AudioDeviceCallback#onAudioDevicesRemoved(android.media.AudioDeviceInfo%5B%5D))和[外放预告](https://developer.android.com/reference/android/media/AudioManager#ACTION_AUDIO_BECOMING_NOISY)，检查原设备 ID 是否仍在。暂缓时保存已经听到的位置，清掉尚未播出的音频缓冲。续播先写静音，确认播放头走动且输出仍是原耳机，再从保存的位置继续。800 毫秒内无法确认就退出。系统事件可能延迟，实机需检查拔插瞬间是否有声音漏出。撤销后会丢弃晚到的识别结果，进行中的本地模型计算可能稍后才退出。
 
@@ -89,3 +91,15 @@ python -B experiments/duplex/android-lab/timing.py timing-handoff.txt
 ```
 
 `host` 检查在问题说完前终止旧回复、继续收音、只识别一次并取走一份草稿。`whole_pcm` 逐采样校验送识别的片段，与合成原音比对，要求覆盖首尾幅度达到约 2% 的样本。`prefix` 和 `suffix` 去掉标点与空白后逐字检查题目首尾，前三句分别以“不要”“不是”“别”开头。这只能发现指定词丢失或误认，不能代表整句语义正确率。汇总中的 `cutToSubmitMs` 含剩余说话和停顿时间，`submitToDraftMs` 才是识别提交到拿到草稿的耗时。
+
+
+### 其他媒体也在播
+
+在无权限包运行下面的命令。18 组合成输入各跑两遍，交替先后，使用 EARLY_ACK。两边语音完全相同，实验侧额外注入模拟播放状态。看到 `done=18` 才算跑完。
+
+```sh
+adb shell am start -W -S -n cn.xiaojing.skydive.replay/cn.xiaojing.duo.SilentReplay --es suite media
+adb exec-out cat /sdcard/Android/data/cn.xiaojing.skydive.replay/files/timing-media.txt
+```
+
+STOP 和 LONG 模拟持续的外部媒体，ASK 在暂停 360 毫秒后才出现其他播放。ACK 和 PAUSE 只有小鲸自己的播放尾巴。TURN 模拟玩家和媒体同时开口，退回手按属于漏接。看结果时分别数误停、误写草稿和漏接。该回放没有采集真实串音。

@@ -24,7 +24,8 @@ public final class BridgeCheck {
         Consumer<String> pending;
         final PcmBridge bridge;
         Run(){this(PcmBridge.Policy.ORIGINAL);}
-        Run(PcmBridge.Policy policy){
+        Run(PcmBridge.Policy policy){this(policy,null);}
+        Run(PcmBridge.Policy policy,java.util.function.BooleanSupplier music){
             bridge=new PcmBridge(true,true,true,x->{
                 if(duringDetection!=null)duringDetection.run();
                 return x[0]>.05f;
@@ -33,13 +34,13 @@ public final class BridgeCheck {
                 if(busy)return false;
                 pending=done;
                 return true;
-            },()->now,track,policy);
+            },()->now,track,policy,music);
         }
         void feed(int ms,boolean voice){
             Arrays.fill(frame,(short)(voice?5000:0));
             for(int i=0;i<ms/20;i++){
                 now+=20;
-                if(bridge.accepting())assert bridge.samples(frame,320);
+                if(bridge.accepting())assert bridge.samples(frame,320)||bridge.manualOnly();
                 if(bridge.poll()==PcmBridge.Action.PLAY)track.cursor++;
             }
         }
@@ -348,9 +349,46 @@ public final class BridgeCheck {
         control.busy=true;control.shortSound();
         assert control.submissions==1&&silent(control.lastAudio);
     }
+    private static void otherMedia(){
+        for(PcmBridge.Policy mode:new PcmBridge.Policy[]{PcmBridge.Policy.CONFIRM,PcmBridge.Policy.EARLY_ACK})
+        for(int duration:new int[]{180,3500}){
+            Run r=new Run(mode,()->true);
+            r.feed(duration,true);r.feed(950,false);
+            assert r.bridge.manualOnly()&&!r.bridge.accepting()&&r.submissions==0;
+            assert r.track.holds==1&&r.track.resumes==1&&r.track.flushes==0;
+            assert r.bridge.localDraft()==null;
+            r.bridge.close();assert r.bridge.poll()==PcmBridge.Action.CUT;
+        }
+        Run slow=new Run(PcmBridge.Policy.EARLY_ACK,()->false);
+        slow.feed(3400,true);slow.feed(850,false);
+        assert slow.track.flushes==1&&slow.pending!=null;
+        slow.now+=310;
+        assert slow.bridge.takeCut()==null;
+        slow.pending.accept("前面有个问题");
+        assert "前面有个问题".equals(slow.bridge.takeCut());
+        Run clean=new Run(PcmBridge.Policy.CONFIRM,()->false);
+        clean.shortSound();clean.pending.accept("停");
+        assert clean.bridge.poll()==PcmBridge.Action.CUT&&!clean.bridge.manualOnly();
+        boolean[] active={false};
+        Run late=new Run(PcmBridge.Policy.CONFIRM,()->active[0]);
+        late.shortSound();
+        active[0]=true;late.feed(140,false);
+        late.pending.accept("暂停");
+        assert late.bridge.manualOnly()&&late.track.resumes==1&&late.track.flushes==0;
+        assert late.bridge.localDraft()==null;
+        // An interruption during a binder query still revokes the lease.
+        Run[] blocked=new Run[1];
+        Run ending=blocked[0]=new Run(PcmBridge.Policy.CONFIRM,()->{blocked[0].bridge.close();return true;});
+        ending.feed(200,true);
+        for(int i=0;i<15&&ending.bridge.accepting();i++){
+            ending.now+=20;ending.bridge.samples(ending.frame,320);ending.bridge.poll();
+        }
+        assert ending.bridge.poll()==PcmBridge.Action.CUT&&!ending.bridge.manualOnly()&&ending.track.resumes==0;
+        System.out.println("PASS overlap, long voice, late playback, own pause and revocation");
+    }
     public static void main(String[] args)throws Exception{
         if(!BridgeCheck.class.desiredAssertionStatus())throw new AssertionError("enable assertions");
-        stream();commands();review();conversation();earlyAck();slowDecoder();longSpeech();revokeDuringDetection();
+        otherMedia();stream();commands();review();conversation();earlyAck();slowDecoder();longSpeech();revokeDuringDetection();
         System.out.println("PASS permissions, partial reads, ring wrap, hold, review, confirm, early ACK, bounded ASR retry, cut, resume, timeout, expiry and stale ASR");
     }
 }

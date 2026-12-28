@@ -1,6 +1,7 @@
 package cn.xiaojing.duo;
 
 import java.util.Arrays;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 
@@ -31,6 +32,55 @@ final class PcmBridge implements AutoCloseable {
         void pause();
         void resume();
         void flush();
+    }
+
+    // isMusicActive includes our own track. On RP Duo it can remain true
+    // for ~240 ms after pause() returns. Only query while actually paused.
+    private static final class Pause {
+        final long start;
+        long next;
+        boolean sampled,active;
+        volatile boolean clear;
+        Pause(long now){start=now;next=now+260;}
+        // Only the capture worker calls this. No binder calls under the
+        // permission lock or on the thread driving playback.
+        boolean interference(long now,BooleanSupplier music){
+            if(now<next)return false;
+            boolean playing;
+            try{playing=music.getAsBoolean();}
+            catch(RuntimeException unavailable){return true;}
+            next=now+20;
+            if(sampled&&playing==active){
+                if(playing)return true;
+                clear=true;
+                next=now+100;
+                return false;
+            }
+            if(!clear&&now<start+320){
+                sampled=true;active=playing;
+                return false;
+            }
+            // A later arrival after the initial quiet check, or an
+            // unstable signal at the end of the sampling window.
+            return true;
+        }
+    }
+    private final BooleanSupplier music;
+    private volatile Pause paused;
+    private volatile boolean diverted;
+    boolean manualOnly(){return diverted;}
+    private void checkPlayback(){
+        Pause epoch=paused;
+        if(epoch!=null&&action==Action.HOLD&&epoch.interference(millis.getAsLong(),music))
+            access.callback(token,()->{if(epoch==paused&&action==Action.HOLD)divert();});
+    }
+    // Resume the interrupted reply, close capture and drop this turn. Do
+    // not use close(): that is a revocation which must stop playback too.
+    private void divert(){
+        diverted=ended=true;
+        discardFinal();draft=null;probe=null;
+        Arrays.fill(history,(short)0);
+        action=Action.PLAY;
     }
 
     private final class Input implements DuplexGuard.Sink {
@@ -72,6 +122,11 @@ final class PcmBridge implements AutoCloseable {
         this(permission,consent,isolated,vad,decoder,millis,track,Policy.ORIGINAL);
     }
     PcmBridge(boolean permission,boolean consent,boolean isolated,Detector vad,Decoder decoder,LongSupplier millis,Player track,Policy policy){
+        this(permission,consent,isolated,vad,decoder,millis,track,policy,null);
+    }
+    PcmBridge(boolean permission,boolean consent,boolean isolated,Detector vad,Decoder decoder,LongSupplier millis,Player track,
+              Policy policy,BooleanSupplier music){
+        this.music=music;
         detector=vad;this.decoder=decoder;this.millis=millis;this.track=track;
         this.policy=policy;
         token=access.trial(permission,consent,isolated&&vad!=null);
@@ -82,13 +137,15 @@ final class PcmBridge implements AutoCloseable {
     // Android's Recorder can return a partial read. Keep the samples, not the caller's array.
     boolean samples(short[] pcm,int n){
         if(!accepting()||pcm==null||n<=0||n>pcm.length||n>FRAME)return false;
-        if(!access.callback(token,()->{
+        checkPlayback();
+        if(!accepting()||!access.callback(token,()->{
             for(int i=0;i<n;i++)history[count++%history.length]=pcm[i];
             prepareWindow();
         }))return false;
         return detect();
     }
     boolean packet(byte[] pcm16le){
+        if(accepting())checkPlayback();
         return accepting()&&access.pcm(token,pcm16le)&&detect();
     }
     private void prepareWindow(){
@@ -117,8 +174,12 @@ final class PcmBridge implements AutoCloseable {
             if(last-onset>=policy.limit)action=Action.CUT;
         }
         if(onset<0)return;
+        if(music!=null&&processed-onset>=RATE/2&&(paused==null||!paused.clear)){
+            divert();return;
+        }
         if(processed-last<END&&processed-onset<MAX){
-            if(policy==Policy.EARLY_ACK&&!speech&&last-onset<RATE)earlyAck();
+            if(policy==Policy.EARLY_ACK&&!speech&&last-onset<RATE
+                    &&(music==null||paused!=null&&paused.clear))earlyAck();
             return;
         }
         boolean longer=action==Action.CUT;
@@ -267,12 +328,13 @@ final class PcmBridge implements AutoCloseable {
     Action poll(){
         access.callback(token,()->{
             serviceFinal(true);
-            if(action==Action.PLAY&&applied==Action.HOLD){track.resume();applied=Action.PLAY;}
+            if(action==Action.PLAY&&applied==Action.HOLD){paused=null;track.resume();applied=Action.PLAY;}
         });
         Action state=action;
         if(state!=Action.PLAY&&state!=applied){
             if(applied!=Action.HOLD)track.pause();
             if(state==Action.CUT)track.flush();
+            else if(music!=null)paused=new Pause(millis.getAsLong());
             applied=state;
         }
         return applied;

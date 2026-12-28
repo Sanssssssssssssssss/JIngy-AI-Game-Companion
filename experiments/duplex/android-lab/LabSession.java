@@ -149,8 +149,10 @@ final class LabSession {
         float[] spoken=voice.synthesize(DEMO);
         try(AndroidTrial.LocalAsr decoder=new AndroidTrial.LocalAsr(voice)){
             if(!permit.allowed())return "测试已结束";
+            // This check precedes playback, including the route priming silence.
+            if(audio.isMusicActive())return "有其他声音在播，先用按住说话吧";
             prepareTrack();
-            AndroidTrial current=AndroidTrial.open(app,true,permit::allowed,listen,decoder,track,playback,PcmBridge.Policy.CONFIRM);
+            AndroidTrial current=AndroidTrial.open(app,true,permit::allowed,listen,decoder,track,playback,PcmBridge.Policy.EARLY_ACK);
             if(current==null)return "未确认耳机输出或本机语音不可用";
             trial=current;
             // Even an immediately revoked trial runs capture() exactly once to release its VAD.
@@ -170,6 +172,7 @@ final class LabSession {
         long deadline=SystemClock.elapsedRealtime()+25000;
         status.accept("正在播放和收音，可以说「嗯」或「暂停」");
         Supplier<PcmBridge.Action> poll=trial::poll;
+        boolean diverted=false;
         while(permit.allowed()&&SystemClock.elapsedRealtime()<deadline){
             boolean held=playback.action()==PcmBridge.Action.HOLD;
             boolean probing=playback.probing();
@@ -182,11 +185,14 @@ final class LabSession {
                 if(text==null||!permit.allowed())return "测试已停止";
                 return text.isEmpty()?"本轮播放已中断":"本机识别　"+text;
             }
-            if(!held&&action==PcmBridge.Action.HOLD)status.accept("已暂缓，正在听你说");
+            if(trial.manualOnly()){
+                if(!diverted)status.accept("听到别的声音了，这句先用按住说话吧");
+                diverted=true;
+            }else if(!held&&action==PcmBridge.Action.HOLD)status.accept("已暂缓，正在听你说");
             else if(held&&playback.probing())status.accept("正在确认耳机输出，仍在收音");
             else if((held||probing)&&action==PcmBridge.Action.PLAY&&!playback.probing())
                 status.accept("已从暂停处继续播放和收音");
-            if(playback.finished(spoken.length))return "播放完毕，话筒已关闭";
+            if(playback.finished(spoken.length))return diverted?"有其他声音，试试按住说话":"播放完毕，话筒已关闭";
             SystemClock.sleep(10);
         }
         return "测试已停止";

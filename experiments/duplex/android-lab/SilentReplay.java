@@ -20,7 +20,7 @@ public final class SilentReplay extends Activity {
     private void log(String value){metrics.append(value).append('\n');}
     private static final int RATE=PcmBridge.RATE, FRAME=PcmBridge.FRAME;
     private volatile boolean stopped;
-    private boolean early,busyTest,handoff;
+    private boolean early,busyTest,handoff,media;
     private TextView caption;
     private Thread job;
 
@@ -80,12 +80,13 @@ public final class SilentReplay extends Activity {
         caption.setLineSpacing(10,1.15f);
         caption.setText("小鲸的插话练习\n\n点一下，开始无声回放\n只用合成声音，不开麦克风");
         String suite=getIntent().getStringExtra("suite");
+        media="media".equals(suite);
         handoff="handoff".equals(suite);
         busyTest="busy".equals(suite);
         early=busyTest||"early_ack".equals(suite);
         caption.setOnClickListener(v->startReplay());
         setContentView(caption);
-        if(early||handoff)caption.post(this::startReplay);
+        if(media||early||handoff)caption.post(this::startReplay);
     }
     private void startReplay(){
         if(job!=null||stopped)return;
@@ -104,11 +105,11 @@ public final class SilentReplay extends Activity {
     private void runCases(){
         long boot=now();
         show("小鲸的插话练习\n\n正在准备本地语音");
-        Expected[] cases=busyTest?BUSY:early?Expected.values():ORIGINAL;
+        Expected[] cases=media?new Expected[]{Expected.STOP,Expected.LONG,Expected.ASK,Expected.PAUSE,Expected.ACK,Expected.TURN}:busyTest?BUSY:early?Expected.values():ORIGINAL;
         int rounds=busyTest?2:3;
         int passed=0,baseline=0,n=0,total=rounds*cases.length;
-        if(early||handoff){
-            String suite=handoff?"handoff cases="+QUESTIONS.length:(busyTest?"busy":"early_ack")+" pairs="+total;
+        if(early||handoff||media){
+            String suite=media?"media pairs="+total:handoff?"handoff cases="+QUESTIONS.length:(busyTest?"busy":"early_ack")+" pairs="+total;
             log("suite="+suite+" run_ms="+boot);
             save();
         }
@@ -135,7 +136,7 @@ public final class SilentReplay extends Activity {
                     boolean control=(j+n)%2==0;
                     PcmBridge.Policy policy=early?(control?PcmBridge.Policy.CONVERSE:PcmBridge.Policy.EARLY_ACK)
                         :(control?PcmBridge.Policy.CONFIRM:PcmBridge.Policy.CONVERSE);
-                    if(replay(e,i,j+1,audio,decoder,listener,policy)){
+                    if(replay(e,i,j+1,audio,decoder,listener,media?PcmBridge.Policy.EARLY_ACK:policy,control)){
                         if(control)baseline++;else passed++;
                     }
                 }
@@ -158,7 +159,7 @@ public final class SilentReplay extends Activity {
     private void save(){
         File root=getExternalFilesDir(null);
         if(root==null){show("无法保存本轮计时");return;}
-        String file=handoff?"timing-handoff.txt":busyTest?"timing-busy.txt":early?"timing-early.txt":"timing.txt";
+        String file=media?"timing-media.txt":handoff?"timing-handoff.txt":busyTest?"timing-busy.txt":early?"timing-early.txt":"timing.txt";
         try(FileOutputStream out=new FileOutputStream(new File(root,file))){
             out.write(metrics.toString().getBytes(StandardCharsets.US_ASCII));
         }catch(java.io.IOException ex){show("无法保存本轮计时");}
@@ -237,7 +238,18 @@ public final class SilentReplay extends Activity {
         public void resume(){resumes++;play=now();}
         public void flush(){cut=now();}
     }
-    private boolean replay(Expected expected,int index,int order,short[] pcm,AndroidTrial.LocalAsr decoder,Listen listener,PcmBridge.Policy policy){
+    // Test the same waveform under known and uncertain playback conditions.
+    // Emulate the system flag, never record or play actual media.
+    private static boolean music(Expected e,long elapsed){
+        if(elapsed<240)return true; // our own track's tail
+        switch(e){
+            case STOP:case LONG:case TURN:return true;
+            case ASK:return elapsed>=360;
+            default:return false;
+        }
+    }
+    private boolean replay(Expected expected,int index,int order,short[] pcm,AndroidTrial.LocalAsr decoder,
+                           Listen listener,PcmBridge.Policy policy,boolean control){
         Head head=new Head();
         Vad vad=listener.detector();
         if(vad==null)throw new IllegalStateException();
@@ -284,7 +296,7 @@ public final class SilentReplay extends Activity {
                 if(endpoint&&head.rejected<0)head.rejected=submitted;
             }else if(endpoint&&head.rejected>=0&&head.restarts==0)head.retryWait=submitted-head.rejected;
             return accepted;
-        },SilentReplay::now,head,policy)){
+        },SilentReplay::now,head,policy,media&&!control?()->music(expected,now()-head.hold):null)){
             for(int at=0;at<pcm.length&&!stopped;at+=FRAME){
                 int count=Math.min(FRAME,pcm.length-at);
                 System.arraycopy(pcm,at,frame,0,count);
@@ -306,11 +318,16 @@ public final class SilentReplay extends Activity {
             boolean draft=bridge.localDraft()!=null;
             boolean paused=head.hold>=0,cut=head.cut>=0;
             boolean match=expected.matched(head,draft);
+            // TURN is the player's actual request while a movie is playing.
+            // Blocking it is a missed turn even when the risk flag is correct.
+            if(media&&(expected==Expected.LONG||expected==Expected.STOP||expected==Expected.ASK))
+                match=!cut&&!draft&&(!paused||head.play>=0);
             if(early&&(head.resumes>1||cut&&head.resumes>0||head.completed+head.busy!=head.calls))match=false;
             String extra=early?String.format(Locale.ROOT,
                 " order=%d holds=%d resumes=%d busy=%d completed=%d first_decode_ms=%d decode_total_ms=%d gap_ms=%d",
                 order,head.holds,head.resumes,head.busy,head.completed,head.firstDecode,head.decodeTotal,
                 expected==Expected.GAP?gapMs(index):0):"";
+            if(media)extra+=" guarded="+!control+" manual="+bridge.manualOnly();
             if(busyTest)extra+=String.format(Locale.ROOT,
                 " injected=%d added_delay_ms=%d final_calls=%d final_done=%d retry_wait_ms=%d restarts=%d",
                 head.injected,head.addedDelay,head.finalCalls,head.finalDone,head.retryWait,head.restarts);
