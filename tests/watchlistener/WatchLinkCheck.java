@@ -37,6 +37,9 @@ public final class WatchLinkCheck {
         field.setAccessible(true);
         return (Future<?>)field.get(feed);
     }
+    private static boolean canAsk(WatchParty p,JSONObject shown)throws Exception{
+        return p.acceptsQuestion(shown.getString("group"),shown.getString("item"),shown.getInt("generation"));
+    }
     private static void clockAndHistory()throws Exception{
         int reads=WatchListener.reads;
         BiliFeed feed=new BiliFeed((path,until)->{throw new AssertionError("Public data is off");});
@@ -46,6 +49,9 @@ public final class WatchLinkCheck {
             WatchMoment original=p.current;
             JSONObject status=new JSONObject(p.status());
             assert p.linked()&&p.duo()&&status.getBoolean("internal")&&!status.getBoolean("manual");
+            assert canAsk(p,status);
+            assert !p.acceptsQuestion(WatchMoment.SERIES,original.key,original.generation);
+            assert !p.acceptsQuestion(original.title,original.key,original.generation+1);
             assert original.title.equals(WatchMoment.VIDEO)&&original.name.equals("北站的雨");
             // A clock alone cannot trigger a model turn, even after the visual cooldown.
             for(int i=1;i<=20;i++){
@@ -60,12 +66,15 @@ public final class WatchLinkCheck {
             p.sample();SystemClock.now+=750;p.sample();
             assert !p.current.playing&&p.current.position==34000;
             assert !p.matches(before,true)&&p.matches(before,false):"Pausing only cancels spontaneous remarks";
+            assert canAsk(p,status):"The screen may not have received the pause yet";
             p.link(player(0,2,34000,true,.5f),237,41,false,false);
             p.sample();SystemClock.now+=1000;p.sample();
             assert p.current.position==34500&&p.matches(before,false)&&!p.matches(before,true);
+            assert canAsk(p,status);
             WatchMoment ahead=p.current;
             p.link(player(0,2,34000,true,.5f),237,41,false,false);
             assert p.sample()&&!p.matches(ahead,false)&&!p.matches(ahead,true);
+            assert !canAsk(p,status):"A retry from before the rewind expired";
             p.link(player(0,2,60000,true,1),237,41,false,false);
             assert p.sample()&&!p.matches(before,false);
             WatchMoment first=p.current;
@@ -73,21 +82,30 @@ public final class WatchLinkCheck {
                     .put("讲解").put("雨桥站").put(first.stamp()));
             for(int page:new int[]{2,0}){
                 // Keep BV, displayed name and time identical. Only the cid changes.
+                JSONObject shown=new JSONObject(p.status());
                 p.link(player(0,page,60000,true,1),237,42,false,false);
                 assert p.sample()&&!first.key.equals(p.current.key)&&!p.matches(first,false);
+                // The player update wins the main queue. The delayed ask then
+                // samples B a second time, before JavaScript has heard about B.
+                assert !p.sample()&&!canAsk(p,shown)&&canAsk(p,new JSONObject(p.status()));
                 assert p.current.history(Collections.singletonList(prior),false,"叫什么？").isEmpty();
                 p.link(player(0,page,60100,true,1),237,41,false,false);
                 assert p.sample()&&first.key.equals(p.current.key)&&!p.matches(first,true);
+                assert !canAsk(p,shown):"A to B to A cannot revive an old question";
                 assert p.current.history(Collections.singletonList(prior),false,"叫什么？").size()==1;
             }
             p.link(player(77,1,60100,true,1),237,41,true,false);
             assert p.sample()&&p.current.title.equals(WatchMoment.SERIES)&&!p.matches(first,false);
             WatchMoment episode=p.current;
+            JSONObject shown=new JSONObject(p.status());
             p.link(player(78,1,60100,true,1),237,41,true,false);
             assert p.sample()&&!p.matches(episode,false);
+            assert !canAsk(p,shown);
             WatchMoment leaving=p.current;
+            JSONObject last=new JSONObject(p.status());
             p.reset();
             assert !p.linked()&&!p.on()&&p.current==null&&p.status().isEmpty()&&!p.matches(leaving,false);
+            assert !canAsk(p,last):"A video question cannot become a game question";
             assert !p.sample()&&WatchListener.reads==reads;
         }
     }

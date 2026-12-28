@@ -845,16 +845,16 @@ function deferBusy(text){
   const count=()=>{
     if(!waiting||rid!==ticket.id)return;
     const rest=due-Date.now();
-    if(current!==ticket.game||ticket.screen!==watching||retryBlocked()||
+    if(current!==ticket.game||ticket.screen!==watching||ticket.film?.item!==film?.item||retryBlocked()||
        (ticket.quick&&endMode()!=="quick")||rest < -1300){
       fail("刚才那句我没听清。");return;
     }
-    if(rest<=0){ask(original,true);return}
+    if(rest<=0){ask(original,true,false,false,null,ticket.film);return}
     turnTimer=setTimeout(count,Math.min(rest,1000));
   };
   count();return true;
 }
-function ask(text,retry=false,reading=false,quick=false,quote=null){
+function ask(text,retry=false,reading=false,quick=false,quote=null,scene=film){
   if(!text)return;
   interrupt();last=null;reader.cite();hint("");
   // A quick read replaces Android's last-frame retry token. Keep the original for manual review.
@@ -862,12 +862,13 @@ function ask(text,retry=false,reading=false,quick=false,quote=null){
   else saveRetry();
   startWait(text);saveEdit();
   if(!retry&&!reading&&!quote&&text.length<=48&&!needsReview(text))
-    retryTicket={id:rid,game:current,screen:watching,quick,at:Date.now()};
+    retryTicket={id:rid,game:current,screen:watching,film:scene,quick,at:Date.now()};
   if(quote&&quote.game===current&&text.startsWith(quote.prefix)&&quote.run===activeRun()){
     try{bridge.quoteLine?.(current,quote.run,quote.id,quote.prefix)}catch{} // Older builds can still send the text.
   }
   try{
-    if(retry&&bridge.retry)bridge.retry(current,text);
+    if(scene&&bridge.askVideo)bridge.askVideo(current,text,retry,scene.item,scene.generation);
+    else if(retry&&bridge.retry)bridge.retry(current,text);
     else bridge.ask(current,text);
   }catch{fail("这句没发出去。")}
 }
@@ -911,6 +912,7 @@ window.whaleReceive=m=>{
     return;
   }
   if(m.type==="mediaChange"){
+    sendPress=null;
     if(sheet.open&&!el("logbook").hidden){dialogueLog.leave();sheet.close()}
     const why=m.seek?"进度变了":"换片了";
     if(capturing){

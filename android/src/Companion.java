@@ -503,12 +503,19 @@ public final class Companion {
             if(review||!clean||!confirmed||tail)send("reviewMic",tail?"tail":"");
         });
     }
-    @JavascriptInterface public void ask(String title,String query){askTurn(title,query,false);}
-    @JavascriptInterface public void retry(String title,String query){askTurn(title,query,true);}
-    private void askTurn(String title,String query,boolean retry){
+    @JavascriptInterface public void ask(String title,String query){askTurn(title,query,false,null,-1);}
+    @JavascriptInterface public void retry(String title,String query){askTurn(title,query,true,null,-1);}
+    @JavascriptInterface public void askVideo(String title,String query,boolean retry,String item,int generation){
+        askTurn(title,query,retry,item==null?"":item,generation);
+    }
+    private void askTurn(String title,String query,boolean retry,String item,int generation){
         main.post(()->{
             if(!host.active()||query==null||title==null)return;
             if(opening!=null){send("error","先点一下上屏，展开播放控件。");return;}
+            // A delayed game request cannot become a video request, or vice versa.
+            if((item!=null||party.on())&&!party.acceptsQuestion(title,item,generation)){
+                send("pageChanged","播放内容变了，这句先留着。");return;
+            }
             abort();
             guideSource=null;
             // Refresh before binding the player's question. A seek can arrive between polling ticks.
@@ -516,8 +523,8 @@ public final class Companion {
                 if(party.linked()&&!link.available()){send("error","等上屏同步，原话留着了。");return;}
                 syncSharing();
                 if(refreshVideo(true))return;
-                if(!party.on()||!party.current.title.equals(title)){
-                    send("error","播放内容变了，原话留着了。");return;
+                if(!party.acceptsQuestion(title,item,generation)){
+                    send("pageChanged","进度变了，这句先留着。");return;
                 }
             }
             // An already active reader can outlive this activity. Bind its first title
@@ -1080,7 +1087,7 @@ public final class Companion {
         link.resume();
         if(party.on())schedule(0);
     }
-    // Manual questions may follow the new playhead, never a different work or source.
+    // A manual request checks the refreshed scene before starting its turn.
     private boolean refreshVideo(boolean asking){
         WatchMoment before=party.current;
         boolean jumped=party.sample();

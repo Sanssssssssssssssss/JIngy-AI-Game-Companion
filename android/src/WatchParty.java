@@ -111,7 +111,8 @@ final class WatchParty implements AutoCloseable {
         WatchMoment m=current;
         if(m==null)return "";
         return "{\"group\":"+JSONObject.quote(m.title)+",\"name\":"+JSONObject.quote(m.name)
-            +",\"item\":"+JSONObject.quote(m.key)+",\"internal\":"+linked()+",\"duo\":"+duo()+",\"estimated\":"+estimated
+            +",\"item\":"+JSONObject.quote(m.key)+",\"generation\":"+m.generation
+            +",\"internal\":"+linked()+",\"duo\":"+duo()+",\"estimated\":"+estimated
             +",\"shelf\":"+JSONObject.quote(mode)+",\"ms\":"+m.position+",\"playing\":"+m.playing+",\"manual\":"+manual+",\"rate\":"+percent
             +",\"publicData\":"+community+",\"linked\":"+(linked()||!selected.mediaId.isEmpty())
             +",\"pulse\":"+(!m.bullet.isEmpty()||!m.comment.isEmpty())+"}";
@@ -167,6 +168,13 @@ final class WatchParty implements AutoCloseable {
         return jumped||changedSource;
     }
     String cue(boolean visual){return clock.due(SystemClock.elapsedRealtime(),bullet,comment,visual,cueQuality);}
+    // The UI can still show the previous episode after a player callback.
+    // A pause advances generation without leaving the scene.
+    boolean acceptsQuestion(String title,String item,int generation){
+        WatchMoment m=current;
+        return m!=null&&m.title.equals(title)&&m.key.equals(item)
+            &&generation<=m.generation&&clock.sameScene(generation);
+    }
     boolean matches(WatchMoment clip,boolean aside){
         WatchMoment m=current;
         if(m==null||!m.key.equals(clip.key)||!m.title.equals(clip.title))return false;

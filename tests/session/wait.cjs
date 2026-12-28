@@ -25,7 +25,7 @@ async function exercise(p){
     window.Pocket={
       currentVoice:()=>104,currentVolume:()=>55,readerState:()=>3,
       sessions:()=>'[]',games:()=>'["秋之回忆","海风钓场","彩虹赛道","钟楼"]',
-      ...Object.fromEntries(['delivered','acknowledge','stopAck','ask','retry','cancel','guide','speak','mic',
+      ...Object.fromEntries(['delivered','acknowledge','stopAck','ask','retry','askVideo','cancel','guide','speak','mic',
         'changeGame','editor','projected','sessionReady','ambient','cut','readGame'].map(k=>[k,call(k)]))
     }
     window.setTestHidden=hidden=>{
@@ -376,6 +376,54 @@ async function exercise(p){
     await tick(8000)
     assert.equal((await read()).words,original)
     assert.equal((await read()).calls.filter(c=>c.method==='retry').length,1)
+  })
+  const film={group:'一起追番',name:'纸伞巷',item:'rain',generation:7,playing:true,ms:15000}
+  const questions=state=>state.calls.filter(c=>['ask','retry','askVideo'].includes(c.method))
+  await test('video-retry-keeps-original-scene',async()=>{
+    await send('media',{state:film})
+    const line='刚才谁递的那把伞？'
+    await submit(line)
+    await send('error',{text:'CMD_429:1'})
+    await send('media',{state:{...film,generation:8,playing:false}})
+    await tick(1081)
+    const calls=questions(await read())
+    assert.deepEqual(calls.map(c=>c.method),['askVideo','askVideo'])
+    assert.deepEqual(calls.map(c=>c.args),[false,true].map(retry=>[film.group,line,retry,film.item,7]))
+    // Native already changed episodes while the WebView still displays A.
+    await send('pageChanged',{text:'换了一段。'})
+    assert.equal((await read()).words,line)
+    await send('media',{state:{...film,item:'sun',generation:9}})
+    assert.equal((await read()).words,'')
+    await send('media',{state:{...film,generation:10}})
+    assert.equal((await read()).words,line)
+    await p.evaluate(()=>sendButton.click())
+    assert.deepEqual(questions(await read()).at(-1).args,[film.group,line,false,film.item,10])
+  })
+  await test('video-switch-cancels-delayed-retry',async()=>{
+    await send('media',{state:film})
+    await submit('门外是谁？')
+    await send('error',{text:'CMD_429:1'})
+    await tick(1079)
+    await send('mediaChange',{seek:false})
+    await send('media',{state:{...film,item:'sun',generation:9}})
+    await tick(5000)
+    const s=await read()
+    assert.equal(questions(s).length,1)
+    assert.equal(s.waiting,false)
+    assert.equal(s.words,'')
+  })
+  await test('video-seek-during-send-press',async()=>{
+    await send('media',{state:film})
+    await p.evaluate(()=>{
+      fill('这一幕是在船上吗？')
+      sendButton.dispatchEvent(new PointerEvent('pointerdown',{isPrimary:true,button:0,bubbles:true}))
+    })
+    await send('mediaChange',{seek:true})
+    await send('media',{state:{...film,generation:9,ms:2000}})
+    await p.evaluate(()=>sendButton.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,detail:1})))
+    const s=await read()
+    assert.equal(questions(s).length,0)
+    assert.equal(s.words,'这一幕是在船上吗？')
   })
   for(const [mode,request,refusal] of [
       ['quota','这是谁啊','CMD_429:4'],['timeout','看这一下','回复等太久了，原话留着了。'],
