@@ -11,5 +11,4 @@ import build
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
-    build.HERE = HERE
-    build.build(parser.parse_args().output.resolve())
+    build.build(parser.parse_args().output.resolve(), HERE, (*build.TRIPLES, build.HERE / "Reference.java"))

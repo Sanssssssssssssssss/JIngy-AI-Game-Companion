@@ -53,4 +53,4 @@ adb shell run-as cn.xiaojing.skydive.vision cat files/vision.json
 
 每 3 帧切换一次状态。每轮游戏对话、短字幕、单个数字、上半屏镜头切换各有 10 次真变化。光标闪烁和状态条变化归为干扰。每条路径分别输出命中 `tp`、误报 `fp`、漏检 `miss` 和正确忽略 `tn`。这里比较已经取得的两帧。按时间抽样会错过多少短字幕，见[连续看屏回放](../README.md)。
 
-调试包可用 `run-as` 读取结果。构建时只摘用生产代码中的签名与可用性检查方法，打包实验类和 PageHistory，不包含正式应用、模型或音频资源。
+调试包可用 `run-as` 读取结果。为复现这轮测量，实验包固定了 2026 年 12 月的[Companion 签名函数](Reference.java)和[画面可用性检查](WatchFrames.java)，直接编译正式的 PageHistory。JVM 连续回放使用正式的 WatchFrames。实验包不含正式应用、模型或音频资源。

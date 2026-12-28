@@ -8,16 +8,13 @@ from zipfile import ZipFile, ZIP_DEFLATED
 
 HERE = Path(__file__).resolve().parent
 SRC = HERE.parents[3] / "android/src"
+DETAIL = HERE.parent / "detail"
+BITMAP = (HERE / "Reference.java", HERE / "WatchFrames.java", HERE.parent / "StillGate.java")
+SCENES = (DETAIL / "Drawing.java", DETAIL / "Detail.java")
+TRIPLES = (*SCENES, DETAIL / "TripleBench.java")
 
 
-def method(name, declaration):
-    # Only standalone pure methods. Do not package the host, secrets or network stack.
-    text = (SRC / (name + ".java")).read_text(encoding="utf-8")
-    start = text.index("    " + declaration + "{")
-    return text[start:text.index("\n    }", start) + 6]
-
-
-def build(out):
+def build(out, app=HERE, sources=BITMAP):
     out.mkdir(parents=True, exist_ok=True)
     apk = out / "VisionBench-unsigned.apk"
     if apk.exists():
@@ -40,21 +37,15 @@ def build(out):
             return subprocess.run(list(map(str, args)), cwd=work, env=env, check=True,
                                   stdout=subprocess.PIPE if read else None, encoding="utf-8").stdout
 
-        original = method("Companion", "private static int[] signature(byte[] jpg)")
-        usable = method("WatchFrames", "static boolean usable(int[] key)")
-        (work / "Reference.java").write_text(
-            "package cn.xiaojing.duo;\nimport android.graphics.*;\nfinal class Reference {\n"
-            "    static int[] decode(byte[] jpeg){return signature(jpeg);}\n" + original +
-            "\n}\nfinal class WatchFrames {\n" + usable + "\n}\n", encoding="utf-8")
         run(jdk / ("javac" + ext), *["-J" + flag for flag in vm], "--release", "8",
             "-encoding", "UTF-8", "-Xlint:-options", "-cp", platform, "-d", "classes",
-            "Reference.java", SRC / "PageHistory.java", HERE.parent / "StillGate.java", HERE / "VisionBench.java")
+            SRC / "PageHistory.java", *sources, app / "VisionBench.java")
         with ZipFile(work / "classes.jar", "w") as jar:
             for file in sorted((work / "classes").rglob("*.class")):
                 jar.write(file, file.relative_to(work / "classes"))
         run(jdk / ("java" + ext), *vm, "-cp", tools / "lib/d8.jar", "com.android.tools.r8.D8",
             "--min-api", "28", "--lib", platform, "--output", work, "classes.jar")
-        run(aapt, "link", "-I", platform, "--manifest", HERE / "AndroidManifest.xml", "-o", "base.apk")
+        run(aapt, "link", "-I", platform, "--manifest", app / "AndroidManifest.xml", "-o", "base.apk")
         with ZipFile(work / "base.apk", "a") as z:
             z.write(work / "classes.dex", "classes.dex", ZIP_DEFLATED)
         run(align, "4", "base.apk", "verified.apk")

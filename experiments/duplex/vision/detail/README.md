@@ -50,8 +50,10 @@ python experiments/duplex/vision/detail/report.py result.json
 
 | 方法 | 操作 |
 | --- | --- |
-| `jpeg` | 长边缩至 960，JPEG 质量 88，调用 Companion 的签名函数与 PageHistory.sameLine |
+| `jpeg` | 长边缩至 960，JPEG 质量 88，调用[固定的 Companion 签名函数](../android/Reference.java)与 PageHistory.sameLine |
 | `direct` | 复用 80×48 缓冲直接缩放，调用相同比较函数 |
 | `detail` | 直接缩至 320×180，统计全图相邻变化点和区域填充率。连续填满的长条比零散笔画更易被抑制。变化超过全图四分之一时优先保留切镜 |
 
 每类前三种样式用于开发和预热，其余六种用新种子改变位置、字号、前景色与底纹，独立计分。三条路径使用同一批输入，轮换执行顺序。规则在看留出结果前固定。共 36 组三帧预热，81 组计分。时间统计合并开发和留出组。首帧建立参照，后两帧各计时一次，每条路径计 162 帧。CPU 为单线程时间，另记实际耗时。测试从软件位图开始，不含窗口截图、GPU 回读和网络。两条直接缩图路径也未计后续留图压缩成本。
+
+[场景与判定](Detail.java)和[Android 取样、计时及文件写入](TripleBench.java)同时供[短字幕实验](../flash/README.md)编译。各自的 VisionBench 负责预热、运行顺序和计分。
