@@ -493,6 +493,9 @@ window.stageAct=(()=>{
     // An unprompted observation can underline its second phrase. Don't ask
     // for the player's attention with a listening pose during a short aside.
     if(aside&&(!split&&!cut||pose==="倾听"||pose==="关心"))return;
+    // Upright listening is a setup. Save the cupped ear for a real
+    // handoff, rather than holding it all the way to the punchline.
+    if(pose==="倾听"&&cut&&final==="吐槽")return;
     const joking=score.action===10||score.action===17;
     const idx=({倾听:0,思考:1,讲解:2,关心:4,开心:5,吐槽:joking?5:1})[pose];
     if(idx==null||pose==="吐槽"&&[14,16].includes(score.action))return;
@@ -600,7 +603,10 @@ window.stageAct=(()=>{
       const retreat=(mood==="吐槽"&&concession(line)&&concession(tail))||
         /我收回|我认栽|我举白旗|算我说早|当我没说|这锅我背|我改口/.exec(tail);
       if(retreat&&line===unquoted(line))return cue("whiteFlag",retreat);
-      const prize=/颁给你|给你颁|奖归你|奖颁给|我封你为|颁个.{0,8}奖/.exec(tail);
+      const invited=/(?:颁|发|授|给).{0,6}奖/.test(question)&&
+        !/(?:别|先不|不许|不想|不要|如果|要是|为什么|谁|据说|怎么).{0,9}奖/.test(question);
+      const prize=/颁给你|给你颁|奖归你|奖颁给|我封你为|颁个.{0,8}奖/.exec(tail)
+        ||invited&&/(?:奖名|奖项|这个奖|这奖)(?:就)?(?:叫|是)|(?:得奖的|获奖者)是/.exec(tail);
       if(prize&&!/没颁|不颁|没拿到|没得奖|取消|收回|系统/.test(line))return cue("finMedal",prize);
     }
     const rubber=/橡皮|铅笔|擦掉|擦什么/.exec(line);

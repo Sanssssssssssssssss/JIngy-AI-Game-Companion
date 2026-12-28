@@ -352,6 +352,13 @@ group('noComic',[
   {line:'全是空盒。',cue:13,reduce:true},
   {line:'他先往前走。',cue:12,reading:true}
 ].map(c=>({mood:'吐槽',...c})))
+group('playingAlong',[
+  {question:'能帮他圆个场？',line:'那根线呀，是我留着钓星星的。',mood:'开心',cue:12,want:'开心',avoid:'讲解'},
+  {question:'你给这俩发个奖呗。',line:'这奖就叫双人落水奖！',mood:'吐槽',cue:12,want:'finMedal'},
+  {question:'先不要给我发奖。',line:'这奖就叫大风奖啊。',mood:'吐槽',avoid:'finMedal'},
+  {question:'主持人把奖给谁了？',line:'获奖者是去年的队长。',mood:'讲解',avoid:'finMedal'},
+  {question:'这头盔合适吗？',line:'帽檐再压低一点，连路都省得看了。',mood:'吐槽',cue:12,want:'倾听 吐槽',avoid:'chat-0'}
+])
 if(args['direction-only'])fixtures.splice(0,directionStart)
 const sessions=new Map()
 const replays=args.turns?fs.readFileSync(args.turns,'utf8').trim().split(/\r?\n/).filter(Boolean).map((raw,i)=>{
@@ -514,7 +521,7 @@ async function drive(c){
       }
       const frameStart=performance.now()
       voice=now()
-      const duration=['replay','rest','timing','streamTiming','reaction','comic','noComic','conversation','aside','breath'].includes(kind)?track.length*80:c.ms||1250
+      const duration=['replay','rest','timing','streamTiming','reaction','comic','noComic','conversation','aside','breath','playingAlong'].includes(kind)?track.length*80:c.ms||1250
       let prev=-1,aligned=false
       while(performance.now()-frameStart<duration){
         const i=Math.floor((performance.now()-frameStart)/80)

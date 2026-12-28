@@ -351,7 +351,8 @@ function guardExpression(player,text,tag,quoted,lingering){
   // the whole outcome below, not as if it described the opening words.
   if(tag!=="开心")return "";
   // Question punctuation alone includes opinions, invitations and jokes.
-  const opinion=/觉得|认为|猜|想法|意见|好不好|要不要|怎么样|[吧呢呗][？?]?$/.test(player);
+  const invited=/(?:替|帮|给).{0,6}(?:圆个?场|圆一|配个?音|想个|取个|起个|演一|颁|发个奖|编个)/.test(player);
+  const opinion=invited||/觉得|认为|猜|想法|意见|好不好|要不要|怎么样|[吧呢呗][？?]?$/.test(player);
   const fact=asksForFact.test(player)||!opinion&&/啥|哪|怎么|[？?]$|[吗没么嘛]。?$|是不是/.test(player);
   const result=roundResult(text);
   if(result==="开心")return "";
