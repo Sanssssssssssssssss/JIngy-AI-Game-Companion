@@ -315,6 +315,25 @@ group('conversation',[
   {line:'这间小屋真漂亮，咱俩也住这儿吧！',mood:'开心',want:'chat-5',skin:'sakura'},
   {line:'别着急，我在这里陪着你。',mood:'关心',want:'chat-4',skin:'base'}
 ])
+// An unsolicited remark and a reply share the same second-clause timing.
+// A quiet or dry line should never acquire a triumphant wink.
+group('aside',[
+  {line:'桥底下是星星，桥面才是河。',mood:'讲解',skin:'fox',want:'chat-2'},
+  {line:'帽子在这儿，人是不是也没走远？',mood:'思考',skin:'echo',want:'倾听 思考',avoid:'chat-0'},
+  {line:'进门要排队，出门还得取号。',mood:'吐槽',skin:'base',want:'chat-1',avoid:'chat-5'},
+  {line:'捉迷藏冠军，连领奖都没来。',mood:'吐槽',skin:'sakura',intensity:1},
+  {line:'我想再看一眼。',mood:'倾听',skin:'fox',avoid:'chat-0'}
+].map(c=>({...c,auto:true})))
+// Long introductions allow an earlier blink to cool down. The stream test
+// supplies measured cadence after playback starts. An unmeasured stall, a
+// short dip and a quiet tail must not be interpreted as a phrase break.
+const breathLead='1'.repeat(39)
+group('breath',[
+  {skin:'base',want:'blink',track:breathLead+'0000000111111'},
+  {skin:'fox',want:'blink',track:breathLead+'0000000111111',stream:true,align:true},
+  {skin:'sakura',track:breathLead+'0000000111111',stream:true},
+  {skin:'echo',track:breathLead+'0001111100000000'}
+].map(c=>({...c,reading:true,mood:'讲解',line:'每张卡片的背后都画着一枚月亮，翻过来看看。'})))
 group('comic',[
   {line:'队长把自己的通缉令贴歪了。',cue:12,skin:'fox',auto:true},
   {line:'本店不卖水，只出售杯底的冰。',cue:13,skin:'echo'},
@@ -401,7 +420,7 @@ async function drive(c){
     const variant=portrait.dataset.variant
     if(variant&&visible(portrait)&&mouth!=='0'){
       if(c.reduce||c.reading||c.via||!visible(portrait.querySelector('.lip .vowel')))errors.push('invalid speaking variant')
-      if(kind==='conversation'&&ms-voice<500)errors.push('changed before first clause')
+      if((kind==='conversation'||kind==='aside')&&ms-voice<500)errors.push('changed before first clause')
       cues.push(variant)
     }
     const action=el('touch').getAnimations().find(a=>a.id.startsWith('cue-'))
@@ -415,7 +434,7 @@ async function drive(c){
     if(kind==='glance'&&el('caption').textContent!==caption)errors.push('changed caption')
     if(voice!=null&&(c.reading||c.reduce||['guide','reduce'].includes(kind))&&(props.length||visible(el('gesture'))))errors.push('unwanted '+[...props,body])
     if(stage.dataset.beat==='speak'){
-      if(c.intensity===1&&(props.length||visible(el('gesture'))))errors.push('loud accent on quiet line')
+      if(c.intensity===1&&(props.length||visible(el('gesture'))||variant))errors.push('loud accent on quiet line')
       if(kind==='readTurns'&&body!=='讲解')errors.push('acted quoted line')
       if(c.faces&&voice==null&&(props.length||action||mouth!=='0'))errors.push('performed before voice')
       if(voice!=null&&measure&&visible(portrait)){
@@ -445,7 +464,10 @@ async function drive(c){
     if(kind==='idle'&&mouth!=='0')errors.push('idle mouth')
     if((kind==='cancel'||kind==='cutTurns')&&stage.dataset.beat==='idle'&&(mouth!=='0'||props.length||cloud.length))errors.push('stale')
     if(mouth!=='0')cues.push('voiced')
-    if(takes.get(portrait)?.step>0)cues.push('blink')
+    if(takes.get(portrait)?.step>0){
+      if(kind==='breath'&&voice!=null&&(!c.want||ms-voice<39*80||ms-voice>=46*80))errors.push('blink outside breath')
+      cues.push('blink')
+    }
     for(const key of cues)seen[key]??=ms
     if(c.snapshot&&ms>=c.snapshot){c.snapshot=0;capture=window.snapshot(c.id)}
     const next=[stage.dataset.beat,...cues].join(' ')
@@ -490,11 +512,11 @@ async function drive(c){
       }
       const frameStart=performance.now()
       voice=now()
-      const duration=['replay','rest','timing','streamTiming','reaction','comic','noComic','conversation'].includes(kind)?track.length*80:c.ms||1250
+      const duration=['replay','rest','timing','streamTiming','reaction','comic','noComic','conversation','aside','breath'].includes(kind)?track.length*80:c.ms||1250
       let prev=-1,aligned=false
       while(performance.now()-frameStart<duration){
         const i=Math.floor((performance.now()-frameStart)/80)
-        if((kind==='streamTiming'||c.stream&&c.faces)&&!aligned&&i>=5){
+        if((c.align||kind==='streamTiming'||c.stream&&c.faces)&&!aligned&&i>=5){
           packet('cadence',{text:Math.round(performance.now()-frameStart)+'|'+track})
           aligned=true
         }

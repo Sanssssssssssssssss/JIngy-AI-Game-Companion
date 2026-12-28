@@ -474,13 +474,17 @@ window.stageAct=(()=>{
   }
   // A hand or gaze can change within the same mood. Use a real phrase
   // boundary, leaving any explicit acting beats and short replies alone.
-  function converse(events,turns,score,line,at){
+  function converse(events,turns,score,line,at,aside){
     const {head,final,cut,mid,quiet}=score;
     if(mid||quiet||line!==unquoted(line)||spokenLength(line)<5)return;
     const end=at(line.length),start=at(0);
     const split=cut?undefined:clauseStarts(line).map(at).find(t=>t-start>=620&&end-t>=650);
     const pose=split?final:head;
-    const idx=({倾听:0,思考:1,讲解:2,关心:4,开心:5,吐槽:score.action===15?1:5})[pose];
+    // An unprompted observation can underline its second phrase. Don't ask
+    // for the player's attention with a listening pose during a short aside.
+    if(aside&&(!split&&!cut||pose==="倾听"||pose==="关心"))return;
+    const joking=score.action===10||score.action===17;
+    const idx=({倾听:0,思考:1,讲解:2,关心:4,开心:5,吐槽:joking?5:1})[pose];
     if(idx==null||pose==="吐槽"&&[14,16].includes(score.action))return;
     const t=split??start,span=(turns[0]??end)-t;
     if(span<640||span>2950||performance.now()-lastChat[idx]<7200)return;
@@ -1029,18 +1033,35 @@ window.stageAct=(()=>{
     take.pickup=false;
     move(touch,{translate:["0","0 -.44%","0 .48%","0"]},440);
   }
-  function pauseBlinks(events,track,marks=[]){
-    // Ignore leading/trailing silence, short stops and imminent pose changes.
+  function blinkWindows(events,track,marks=[]){
+    const windows=[];
+    // Only a measured pause with more speech ahead. Leave time to finish
+    // opening both eyes before a new pose or accent takes the stage.
     for(const gap of track.matchAll(/[123](0{5,})(?=[123])/g)){
       const start=(gap.index+1)*80+(gap[1].length*80-blinkDuration)/2;
       const end=start+blinkDuration;
       if(events.some(([t])=>t>start-350&&t<end+60))continue;
       if(marks.some(([,t])=>t>start-120&&t<end+70))continue;
-      events.push([start,()=>{
-        const elapsed=()=>audio.currentTime*1000-start;
-        if(elapsed()<50&&!portrait.hasAttribute("data-gesture"))tryBlink(portrait,elapsed);
-      }]);
+      windows.push({from:(gap.index+1)*80,at:start});
     }
+    return windows;
+  }
+  // Speech cues sleep while PCM is quiet. Only arm an eyelid timer on a
+  // matching sound edge, never on an estimated pause or a decoder stall.
+  function breath(){
+    const current=take;
+    if(!current?.voiced||current.quiet==null||!current.blinks?.length)return;
+    const {quiet,start}=current;
+    const rest=current.blinks.find(b=>Math.abs(quiet-start-b.from)<=145);
+    if(!rest)return;
+    const due=start+rest.at;
+    const delay=due-performance.now();
+    if(delay< -40||delay>500||due-quiet<52)return;
+    later(delay,()=>{
+      if(take!==current||take.quiet!==quiet||take.start!==start||audio.paused||
+          performance.now()-due>45||portrait.hasAttribute("data-gesture"))return;
+      tryBlink(portrait);
+    });
   }
   // The native callback is edge-triggered by AudioTrack, not a sequence of
   // phonemes. Bridge one ~42ms quiet sample before sealing the lips. A real
@@ -1051,7 +1072,7 @@ window.stageAct=(()=>{
     if(!/^[0-3]$/.test(shape))return;
     clearTimeout(take.release);
     if(shape==="0"){
-      if(take.quiet==null)take.quiet=now;
+      if(take.quiet==null){take.quiet=now;breath()}
       if(take.voiced){
         portrait.dataset.mouth="1";
         take.release=setTimeout(closeMouth,52);
@@ -1157,8 +1178,8 @@ window.stageAct=(()=>{
       const span=last?Math.max(340,at(line.length)-t):parts[i+1].t-t-110;
       inflect(events,pose,t,span,(lead?i===0:last)?action:0,level);
     }
-    if(!m.auto&&!used&&!m.via&&!reading&&!cue&&!startled&&!reduced.matches)
-      converse(events,turns,score,line,at);
+    if(canAct&&!cue&&!startled&&!reduced.matches)
+      converse(events,turns,score,line,at,m.auto);
     if(cue){
       events.push([cue.start,()=>gesturePose(cue.i,true)]);
       if(Number.isFinite(cue.end))events.push([cue.end,hideGesture]);
@@ -1175,6 +1196,7 @@ window.stageAct=(()=>{
     if(effect&&(!cue||at(effect.at)>cue.end+250))accentAt(effect);
     const after=canAct&&!action&&!startled&&!cut&&!cue&&!effect&&/.{2}[，,。！？…!?；;]+.{2}/u.test(line)
       ?(final==="倾听"?460:880):0;
+    const blinks=live&&m.estimated?[]:blinkWindows(events,track,m.marks);
     if(!live){
       if(after){
         for(const gap of track.matchAll(/[123](0{2,10})(?=[123])/g)){
@@ -1182,7 +1204,10 @@ window.stageAct=(()=>{
           if(t>=after){events.push([t,pickup]);break}
         }
       }
-      pauseBlinks(events,track,m.marks);
+      for(const {at:t} of blinks)events.push([t,()=>{
+        const elapsed=()=>audio.currentTime*1000-t;
+        if(elapsed()<50&&!portrait.hasAttribute("data-gesture"))tryBlink(portrait,elapsed);
+      }]);
     }
     events.sort((a,b)=>a[0]-b[0]);
     const still=canAct&&!startled&&(
@@ -1192,7 +1217,7 @@ window.stageAct=(()=>{
     const boundaries=estimated?clauseStarts(line).map(at):[];
     const earliest=turns.map(t=>(t+Math.max(0,...boundaries.filter(b=>b<t)))/2);
     take={level,at,events,shapes,next:0,cue,still,live,turns,final,startled,pickup:after,start:performance.now(),played:-1,waitVoice,onset,
-      estimated,earliest,nextTurn:0};
+      estimated,earliest,blinks,nextTurn:0};
     if(waitVoice&&!/[123]/.test(track))take.quiet=take.start;
     if(reduced.matches)return;
     resetLids();
@@ -1220,6 +1245,8 @@ window.stageAct=(()=>{
     take.at=at;
     take.onset=at(0);
     take.start=performance.now()-position;
+    take.blinks=blinkWindows(take.events,track);
+    breath();
     tick();
     return true;
   }

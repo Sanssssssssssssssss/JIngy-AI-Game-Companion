@@ -1,10 +1,19 @@
 <style>
 #quiet,#stage footer>button{display:none}
-/* Keep game and screen controls together, clear of the character's crown. */
-#stage header{gap:1cqw}
-#stage header nav{display:contents}
-#stage header #watch{margin-right:auto;white-space:nowrap}
 #stage #title{max-width:24cqw}
+#stage #game svg{flex:none}
+#stage header nav{flex:none;white-space:nowrap}
+#stage header #watch{font-variant-numeric:tabular-nums}
+/* Leave the crown clear even for a long game title and an hours-long video. */
+@container (aspect-ratio < 5/3){
+ #stage #game{max-width:30cqw}
+ #stage header #watch{position:absolute;left:0;top:calc(100% + 1cqw)}
+ #stage #notice{top:calc(4.25cqw + 2 * var(--tap));max-width:27cqw}
+}
+@container (min-aspect-ratio:5/3){
+ #stage header{left:33cqw;gap:1cqw}
+ #stage #game{min-width:0}
+}
 #nowPlaying{display:flex;align-items:center;gap:2cqw;background:#e7f2fa;border-radius:3cqw;padding:2cqw;color:#2b4668}
 #nowPlaying div{flex:1;min-width:0}
 #nowPlaying b{display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
