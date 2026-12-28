@@ -20,6 +20,7 @@ public final class SilentReplay extends Activity {
     private void log(String value){metrics.append(value).append('\n');}
     private static final int RATE=PcmBridge.RATE, FRAME=PcmBridge.FRAME;
     private volatile boolean stopped;
+    private boolean early,busyTest;
     private TextView caption;
     private Thread job;
 
@@ -35,20 +36,30 @@ public final class SilentReplay extends Activity {
         TURN("换一个","我不想看了","不是，刚刚那个人是谁呀"),
         LONG("我换个问题，前面拿着蓝色雨伞的那个人后来去哪儿了",
              "等一下，我刚才说的和你说的好像完全不是一回事",
-             "我想先问问前面那只戴帽子的猫，为什么突然又跑回来了");
+             "我想先问问前面那只戴帽子的猫，为什么突然又跑回来了"),
+        SHORT("好的","嗯嗯","行啊"),
+        GAP("好","好的","嗯"),
+        SLOW("嗯","好","对呀");
         final String[] lines;
         Expected(String... lines){this.lines=lines;}
         boolean matched(Head head,boolean draft){
             boolean paused=head.hold>=0,cut=head.cut>=0;
             switch(this){
             case QUIET:return !paused&&head.calls==0;
-            case ACK:return !cut&&(!paused||head.play>=0);
+            case ACK:case SHORT:case SLOW:return !cut&&(!paused||head.play>=0);
             case STOP:case PAUSE:return cut&&!draft;
             case GO:case FOLLOW:return paused&&!cut&&head.play>=0;
             default:return cut&&draft;
             }
         }
     }
+    private static final Expected[] ORIGINAL={Expected.QUIET,Expected.ACK,Expected.GO,Expected.STOP,
+        Expected.FOLLOW,Expected.ASK,Expected.NEGATE,Expected.PAUSE,Expected.TURN,Expected.LONG};
+    private static final Expected[] BUSY={Expected.STOP,Expected.PAUSE,Expected.ASK,Expected.TURN,
+        Expected.GO,Expected.GAP,Expected.NEGATE};
+    private static final int[] GAP_MS={320,480,560};
+    private int gapMs(int index){return busyTest&&index==0?820:GAP_MS[index];}
+    private static final String QUESTION="我有个问题，前面为什么要跳过去";
 
     @Override public void onCreate(Bundle state){
         super.onCreate(state);
@@ -59,12 +70,18 @@ public final class SilentReplay extends Activity {
         caption.setTextSize(21);
         caption.setLineSpacing(10,1.15f);
         caption.setText("小鲸的插话练习\n\n点一下，开始无声回放\n只用合成声音，不开麦克风");
-        caption.setOnClickListener(v->{
-            if(job!=null||stopped)return;
-            job=new Thread(this::runCases,"synthetic-stream");
-            job.start();
-        });
+        String suite=getIntent().getStringExtra("suite");
+        busyTest="busy".equals(suite);
+        early=busyTest||"early_ack".equals(suite);
+        caption.setOnClickListener(v->startReplay());
         setContentView(caption);
+        if(early)caption.post(this::startReplay);
+    }
+    private void startReplay(){
+        if(job!=null||stopped)return;
+        caption.setKeepScreenOn(true);
+        job=new Thread(this::runCases,"synthetic-stream");
+        job.start();
     }
     @Override protected void onStop(){
         stopped=true;
@@ -77,29 +94,38 @@ public final class SilentReplay extends Activity {
     private void runCases(){
         long boot=now();
         show("小鲸的插话练习\n\n正在准备本地语音");
-        int passed=0,baseline=0,n=0,total=3*Expected.values().length;
+        Expected[] cases=busyTest?BUSY:early?Expected.values():ORIGINAL;
+        int rounds=busyTest?2:3;
+        int passed=0,baseline=0,n=0,total=rounds*cases.length;
+        if(early){
+            log("suite="+(busyTest?"busy":"early_ack")+" pairs="+total+" run_ms="+boot);
+            save();
+        }
         try(PocketVoice voice=new PocketVoice(this);AndroidTrial.LocalAsr decoder=new AndroidTrial.LocalAsr(voice)){
             voice.prepareAsr();
             voice.prepare(102);
             Listen listener=new Listen(this);
             log("ready_ms="+(now()-boot));
-            for(int i=0;i<3;i++)for(Expected e:Expected.values()){
+            for(int i=0;i<rounds;i++)for(Expected e:cases){
                 if(stopped)return;
                 String text=e.lines[i];
                 String tone=new String[]{"倾听","开心","关心"}[i];
-                show("小鲸的插话练习  ·  "+(++n)+" / "+total+"\n\n"+(text.isEmpty()?"留一段安静":text));
-                short[] audio=text.isEmpty()?new short[RATE*2]:input(voice.synthesize(text,tone,102),voice.sampleRate());
+                String label=e==Expected.GAP?text+"……"+QUESTION:text;
+                show("小鲸的插话练习  ·  "+(++n)+" / "+total+"\n\n"+(label.isEmpty()?"留一段安静":label));
+                short[] audio=fixture(voice,e,i,tone);
                 if(stopped)return;
                 // The same waveform with alternating run order reduces warm-cache bias.
                 for(int j=0;j<2;j++){
                     if(stopped)return;
                     boolean control=(j+n)%2==0;
-                    PcmBridge.Policy policy=control?PcmBridge.Policy.CONFIRM:PcmBridge.Policy.CONVERSE;
-                    if(replay(e,i,audio,decoder,listener,policy)){
+                    PcmBridge.Policy policy=early?(control?PcmBridge.Policy.CONVERSE:PcmBridge.Policy.EARLY_ACK)
+                        :(control?PcmBridge.Policy.CONFIRM:PcmBridge.Policy.CONVERSE);
+                    if(replay(e,i,j+1,audio,decoder,listener,policy)){
                         if(control)baseline++;else passed++;
                     }
                 }
                 Arrays.fill(audio,(short)0);
+                if(early&&!stopped)save();
             }
             if(!stopped){
                 log("done="+n+" baseline="+baseline+" passed="+passed+" elapsed_ms="+(now()-boot));
@@ -110,13 +136,35 @@ public final class SilentReplay extends Activity {
             log("failed="+ex.getClass().getSimpleName());
             show("本地语音暂时没准备好");
         }finally{
-            File root=getExternalFilesDir(null);
-            if(root!=null&&!stopped){
-                try(FileOutputStream out=new FileOutputStream(new File(root,"timing.txt"))){
-                    out.write(metrics.toString().getBytes(StandardCharsets.US_ASCII));
-                }catch(java.io.IOException ex){show("无法保存本轮计时");}
-            }
+            if(!stopped)save();
+            runOnUiThread(()->caption.setKeepScreenOn(false));
         }
+    }
+    private void save(){
+        File root=getExternalFilesDir(null);
+        if(root==null){show("无法保存本轮计时");return;}
+        String file=busyTest?"timing-busy.txt":early?"timing-early.txt":"timing.txt";
+        try(FileOutputStream out=new FileOutputStream(new File(root,file))){
+            out.write(metrics.toString().getBytes(StandardCharsets.US_ASCII));
+        }catch(java.io.IOException ex){show("无法保存本轮计时");}
+    }
+    private short[] fixture(PocketVoice voice,Expected e,int i,String tone)throws Exception{
+        if(e==Expected.QUIET)return new short[RATE*2];
+        float[] first=voice.synthesize(e.lines[i],tone,102);
+        int rate=voice.sampleRate();
+        // Slowing playback by resampling also lowers pitch. This is a stress input.
+        if(e==Expected.SLOW)return input(first,rate*2/3);
+        if(e!=Expected.GAP)return input(first,rate);
+        float[] next=voice.synthesize(QUESTION,tone,102);
+        int end=first.length,start=0;
+        while(end>0&&Math.abs(first[end-1])<.02f)end--;
+        while(start<next.length&&Math.abs(next[start])<.02f)start++;
+        if(end==0||start==next.length)throw new IllegalStateException("Silent fixture");
+        int offset=end+gapMs(i)*rate/1000;
+        float[] joined=new float[offset+next.length-start];
+        System.arraycopy(first,0,joined,0,end);
+        System.arraycopy(next,start,joined,offset,next.length-start);
+        return input(joined,rate);
     }
 
     // A little silence on both sides lets the bridge measure onset and release.
@@ -135,12 +183,18 @@ public final class SilentReplay extends Activity {
     private static final class Head implements PcmBridge.Player {
         long hold=-1,play=-1,cut=-1;
         volatile long decoded=-1;
-        int calls;
-        public void pause(){if(hold<0)hold=now();}
-        public void resume(){play=now();}
+        volatile int completed;
+        volatile long firstDecode=-1,decodeTotal;
+        int calls,busy,holds,resumes;
+        int quietWindows,injected,restarts,finalCalls;
+        volatile int finalDone;
+        volatile long addedDelay;
+        long rejected=-1,retryWait=-1;
+        public void pause(){holds++;if(hold<0)hold=now();}
+        public void resume(){resumes++;play=now();}
         public void flush(){cut=now();}
     }
-    private boolean replay(Expected expected,int index,short[] pcm,AndroidTrial.LocalAsr decoder,Listen listener,PcmBridge.Policy policy){
+    private boolean replay(Expected expected,int index,int order,short[] pcm,AndroidTrial.LocalAsr decoder,Listen listener,PcmBridge.Policy policy){
         Head head=new Head();
         Vad vad=listener.detector();
         if(vad==null)throw new IllegalStateException();
@@ -150,14 +204,43 @@ public final class SilentReplay extends Activity {
             vad.acceptWaveform(window);
             boolean active=vad.isSpeechDetected();
             while(!vad.empty())vad.pop();
+            if(busyTest){
+                if(active&&head.quietWindows>=22&&head.busy>0)head.restarts++;
+                head.quietWindows=active?0:head.quietWindows+1;
+            }
             return active;
         },(samples,result)->{
             head.calls++;
             long submitted=now();
-            return decoder.submit(samples,words->{
+            // Each VAD window is 32 ms. The probe fires at 224 ms and only
+            // the full endpoint reaches 704 ms in these short fixtures.
+            boolean endpoint=busyTest&&head.quietWindows>=22;
+            if(endpoint)head.finalCalls++;
+            if(endpoint&&index==1&&head.injected<2){
+                head.injected++;head.busy++;
+                if(head.rejected<0)head.rejected=submitted;
+                return false;
+            }
+            boolean accepted=decoder.submit(samples,words->{
+                if(busyTest&&index==0&&!endpoint){
+                    // Keep the sole decoder occupied through the endpoint.
+                    // Only delay the real callback. Never stall the PCM clock.
+                    long delay=Math.max(0,submitted+(expected==Expected.GAP?880:600)-now());
+                    SystemClock.sleep(delay);
+                    head.addedDelay+=delay;
+                }
                 result.accept(words);
+                if(endpoint)head.finalDone++;
                 head.decoded=now()-submitted;
+                if(head.firstDecode<0)head.firstDecode=head.decoded;
+                head.decodeTotal+=head.decoded;
+                head.completed++;
             });
+            if(!accepted){
+                head.busy++;
+                if(endpoint&&head.rejected<0)head.rejected=submitted;
+            }else if(endpoint&&head.rejected>=0&&head.restarts==0)head.retryWait=submitted-head.rejected;
+            return accepted;
         },SilentReplay::now,head,policy)){
             for(int at=0;at<pcm.length&&!stopped;at+=FRAME){
                 int count=Math.min(FRAME,pcm.length-at);
@@ -172,17 +255,26 @@ public final class SilentReplay extends Activity {
                 }
                 if(bridge.accepting())bridge.samples(frame,count);
                 bridge.poll();
-                if(!bridge.accepting()&&head.decoded>=0)break;
+                // A rejected endpoint can still be waiting for its retry. Keep polling the silent tail.
+                if(!bridge.accepting()&&head.busy==0&&head.completed==head.calls)break;
             }
             if(stopped)return false;
             bridge.poll();
             boolean draft=bridge.localDraft()!=null;
             boolean paused=head.hold>=0,cut=head.cut>=0;
             boolean match=expected.matched(head,draft);
+            if(early&&(head.resumes>1||cut&&head.resumes>0||head.completed+head.busy!=head.calls))match=false;
+            String extra=early?String.format(Locale.ROOT,
+                " order=%d holds=%d resumes=%d busy=%d completed=%d first_decode_ms=%d decode_total_ms=%d gap_ms=%d",
+                order,head.holds,head.resumes,head.busy,head.completed,head.firstDecode,head.decodeTotal,
+                expected==Expected.GAP?gapMs(index):0):"";
+            if(busyTest)extra+=String.format(Locale.ROOT,
+                " injected=%d added_delay_ms=%d final_calls=%d final_done=%d retry_wait_ms=%d restarts=%d",
+                head.injected,head.addedDelay,head.finalCalls,head.finalDone,head.retryWait,head.restarts);
             log(String.format(Locale.ROOT,
                 "policy=%s case=%s-%d ok=%b hold_ms=%d cut_ms=%d resume_ms=%d decode_ms=%d calls=%d draft=%b slip_ms=%d",
                 policy,expected,index,match,paused&&first>=0?head.hold-first:-1,cut&&first>=0?head.cut-first:-1,
-                head.play<0?-1:head.play-head.hold,head.decoded,head.calls,draft,slip));
+                head.play<0?-1:head.play-head.hold,head.decoded,head.calls,draft,slip)+extra);
             return match;
         }finally{vad.release();}
     }

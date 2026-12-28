@@ -51,3 +51,25 @@ RP Duo 在 30 组配对合成输入上，CONFIRM 符合预期 21 组，CONVERSE 
 | 起声至终止原句 | 18 | 1781 ms | 3141 ms |
 
 起声指首个 RMS 超过 0.01 的音频帧。时长包含实际输入话语，首轮模型准备另用 5255 毫秒。这些样本曾用于调试，复跑合成声音可能不同。真人说话、上屏串音、耳机路由与实际出声都没有经过这套回放。日常模式仍按键收音，CONVERSE 只用于对照。
+
+## 短附和与句中停顿
+
+在无权限回放包里，指定 `early_ack` 自动运行 39 对本地合成输入。CONVERSE 和 EARLY_ACK 交替先行，使用同一份 PCM。保持页面可见，等末行显示 `done=39`。汇总脚本使用 NumPy，核对成对顺序和用例完整性。
+
+```sh
+adb shell am start -W -S -n cn.xiaojing.skydive.replay/cn.xiaojing.duo.SilentReplay --es suite early_ack
+adb exec-out cat /sdcard/Android/data/cn.xiaojing.skydive.replay/files/timing-early.txt > timing-early.txt
+python experiments/duplex/android-lab/timing.py timing-early.txt
+```
+
+RP Duo 首轮两套都符合 39/39。6 条短附和从暂缓到恢复的中位数为 1040 和 930 毫秒，逐对快 100 至 120 毫秒。含较长附和的 15 条整体 P95 均约 2.05 秒。320、480、560 毫秒停顿后继续提问的三条都没有提前续播。两组各 21 条需要停止的输入，从起声到终止中位数都为 1981 毫秒。
+
+识别提交从 36 次增到 52 次，解码累计耗时从 4974 增到 6740 毫秒。该轮解码器无忙拒，测试未接麦克风或播放声音。首轮结果只说明合成输入下的控制流和耗时，不能代表上屏串音环境。
+
+## 解码忙时会不会漏接
+
+把启动参数换成 `--es suite busy`，读取 `files/timing-busy.txt`。在上面的命令中将两处本地文件名也换成 `timing-busy.txt`。末行应为 `done=14`。
+
+首轮 7 对延迟 EARLY_ACK 的预识别回调，实际解码工作线程会占用到正式端点。第二轮 7 对在完整端点最多注入两次拒绝，接下来才交给真实解码器。CONVERSE 遇到拒绝直接放弃。第一轮的解码耗时包含人为延迟，不能用来比较吞吐量。
+
+RP Duo 上，第一轮两组动作分别符合 6/7 和 7/7，第二轮 1/7 和 7/7。第二轮实际完成整句识别为 0/7 和 7/7。一次放弃识别后恰好续播也会命中动作，所以应同时看 `finalDecoded`。EARLY_ACK 第二轮从首次被拒到再次被接受中位 99 毫秒。合成输入只检查是否留下草稿，不评价识别文字。

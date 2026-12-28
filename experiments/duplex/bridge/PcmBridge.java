@@ -19,10 +19,11 @@ final class PcmBridge implements AutoCloseable {
     enum Action { PLAY, HOLD, CUT }
     // Keep the original 1 s policy as the control. The alternatives share its onset.
     enum Policy {
-        ORIGINAL(1,false), DELAYED(2,false), REVIEW(2,true), CONFIRM(3,true), CONVERSE(3,true);
+        ORIGINAL(1,false), DELAYED(2,false), REVIEW(2,true), CONFIRM(3,true), CONVERSE(3,true), EARLY_ACK(3,true);
         final int limit;
         final boolean review;
         Policy(int seconds,boolean review){limit=seconds*RATE;this.review=review;}
+        boolean conversational(){return this==CONVERSE||this==EARLY_ACK;}
     }
     interface Player {
         void pause();
@@ -33,7 +34,7 @@ final class PcmBridge implements AutoCloseable {
     private final class Input implements DuplexGuard.Sink {
         @Override public void reset(){
             if(open)action=Action.CUT;
-            open=false;pending=null;draft=null;
+            open=false;discardFinal();draft=null;probe=null;
             Arrays.fill(history,(short)0);
         }
         @Override public void pcm(byte[] frame){
@@ -58,7 +59,12 @@ final class PcmBridge implements AutoCloseable {
     private int count,processed,onset=-1,last,consumed;
     private long deadline;
     private Object pending;
+    private float[] deferred;
+    private Consumer<String> deferredResult;
+    private long retryAt;
     private String draft;
+    private Object probe;
+    private boolean acknowledged,probed;
 
     PcmBridge(boolean permission,boolean consent,boolean isolated,Detector vad,Decoder decoder,LongSupplier millis,Player track){
         this(permission,consent,isolated,vad,decoder,millis,track,Policy.ORIGINAL);
@@ -98,22 +104,34 @@ final class PcmBridge implements AutoCloseable {
     private void decision(boolean speech){
         // The decoder can commit CUT while the capture worker is outside the lock in JNI.
         if(ended)return;
-        expire();
+        serviceFinal(!speech);
         if(speech){
             if(onset<0){
-                pending=null;
+                discardFinal();probed=false;
                 onset=processed;action=Action.HOLD;
             }
+            acknowledged=false;
             last=processed;
             if(last-onset>=policy.limit)action=Action.CUT;
         }
-        if(onset<0||processed-last<END&&processed-onset<MAX)return;
+        if(onset<0)return;
+        if(processed-last<END&&processed-onset<MAX){
+            if(policy==Policy.EARLY_ACK&&!speech&&last-onset<RATE)earlyAck();
+            return;
+        }
         boolean longer=action==Action.CUT;
         boolean review=policy.review&&last-onset>=RATE;
         int start=Math.max(consumed,onset-ROLL);
         onset=-1;
         if(longer)ended=true;
-        // Snapshot exactly once at the end of the utterance. No ASR work during silence.
+        if(acknowledged){
+            // Only overlap the ASR latency. A shorter gap can split “好……我想问”.
+            for(int i=start;i<processed;i++)history[i%history.length]=0;
+            consumed=processed;
+            action=Action.PLAY;
+            return;
+        }
+        // Only the complete endpoint may authorize CUT or a draft.
         float[] audio=new float[processed-start];
         for(int i=0;i<audio.length;i++){
             int at=(start+i)%history.length;
@@ -123,10 +141,10 @@ final class PcmBridge implements AutoCloseable {
         consumed=processed;
         if(longer)Arrays.fill(history,(short)0);
         Object ticket=pending=new Object();
-        deadline=millis.getAsLong()+(policy==Policy.CONVERSE?650:400);
-        if(!decoder.submit(audio,text->access.callback(token,()->{
-            expire();
-            if(ticket!=pending)return;
+        deadline=millis.getAsLong()+(policy.conversational()?650:400);
+        submitFinal(audio,text->access.callback(token,()->{
+            serviceFinal(false);
+            if(ticket!=pending||deferred!=null)return;
             pending=null;
             if(longer)draft=text;
             else{
@@ -138,15 +156,48 @@ final class PcmBridge implements AutoCloseable {
                     Arrays.fill(history,(short)0);
                 }else action=Action.PLAY;
             }
-        }))){
+        }));
+    }
+    private void submitFinal(float[] audio,Consumer<String> result){
+        if(decoder.submit(audio,result))return;
+        if(policy==Policy.EARLY_ACK){
+            // Busy is a rejection. The bridge still owns this one endpoint.
+            deferred=audio;deferredResult=result;
+            retryAt=millis.getAsLong()+40;
+        }else{
             Arrays.fill(audio,0f);pending=null;
-            if(!longer)action=Action.PLAY;
+            if(action==Action.HOLD)action=Action.PLAY;
         }
+    }
+    // One speculative read per short utterance. It can only resume, never cut
+    // or consume the ring. A second syllable invalidates even a completed read.
+    private void earlyAck(){
+        int quiet=processed-last;
+        if(!probed&&probe==null&&quiet>=RATE*224/1000){
+            probed=true;
+            int start=Math.max(consumed,onset-ROLL);
+            float[] audio=new float[last+END-start]; // Pad the unobserved tail with silence.
+            for(int i=start;i<processed;i++)audio[i-start]=history[i%history.length]/32768f;
+            Object ticket=probe=new Object();
+            int voiceEnd=last;
+            if(!decoder.submit(audio,text->access.callback(token,()->{
+                if(ticket!=probe)return;
+                probe=null;
+                serviceFinal(false);
+                if(onset<0||last!=voiceEnd)return;
+                acknowledged=text!=null&&ack(text.replaceAll("[\\p{P}\\s]",""));
+            }))){
+                probe=null;Arrays.fill(audio,0f);
+            }
+        }
+    }
+    private static boolean ack(String words){
+        return words.matches("嗯{1,4}|哦{1,3}|好(?:的|呀|啊)?|对(?:的|呀|啊)?|行啊?|是的|知道啦");
     }
     private enum Intent { RESUME, STOP, TURN }
     private Intent classify(String words,boolean review){
         if(words.isEmpty())return Intent.RESUME;
-        if(policy!=Policy.CONVERSE){
+        if(!policy.conversational()){
             if(words.matches("停|暂停|等等|等一下|别说了"))return Intent.STOP;
             return review&&!keepPlaying(words)?Intent.TURN:Intent.RESUME;
         }
@@ -154,7 +205,7 @@ final class PcmBridge implements AutoCloseable {
         // and changing the subject must never discard a potential new turn.
         if(words.matches("(?:小鲸)?(?:请|你|先){0,3}(?:暂?停(?:下|一下|一会儿?)?|等等|等一下|别(?:再)?(?:说|讲|播)[了啦]?)(?:呀|吧|啊)?"))
             return Intent.STOP;
-        if(words.matches("嗯{1,4}|哦{1,3}|好(?:的|呀|啊)?|对(?:的|呀|啊)?|行啊?|是的|知道啦")||keepPlaying(words))
+        if(ack(words)||keepPlaying(words))
             return Intent.RESUME;
         boolean request=words.matches("(换|跳|重来|回去|慢|等等|不对|我想|我不|不是|等会|能不能|我有.{0,2}问题|我问).{0,12}")
             ||words.matches("(?:你?先)?别.{1,5}了|先.{1,4}一下");
@@ -163,10 +214,10 @@ final class PcmBridge implements AutoCloseable {
         return review||request||ask?Intent.TURN:Intent.RESUME;
     }
     private boolean keepPlaying(String words){
-        if(policy==Policy.CONFIRM||policy==Policy.CONVERSE){
+        if(policy==Policy.CONFIRM||policy.conversational()){
             // Keep requests like “不是让你继续说” out of the resumption grammar.
             if(words.matches(".*(为什么|谁|不是|怎么|别再|不要再|不能|不许|吗).*"))return false;
-            if(policy==Policy.CONVERSE){
+            if(policy.conversational()){
                 if(words.matches(".*(?:别|不要|不用)(?:说|讲|播).*"))return false;
                 // A homophone alone never means stop. Only resume if the
                 // surrounding clause explicitly confirms continued listening.
@@ -184,15 +235,34 @@ final class PcmBridge implements AutoCloseable {
         return words.matches("(你)?(先)?(别|不要|不用|不)(暂停|停|停下|停下来)(呀|啊|吧)?"
             +"|(你)?(继续|接着)(说|讲|播|播放)?(吧|呀|啊)?|.{0,3}我在听(着|呢)?");
     }
-    private void expire(){
-        if(pending!=null&&action==Action.HOLD&&millis.getAsLong()>=deadline){
-            pending=null;action=Action.PLAY;
+    private void discardFinal(){
+        pending=null;
+        if(deferred!=null){
+            Arrays.fill(deferred,0f);
+            deferred=null;deferredResult=null;
+        }
+    }
+    private void serviceFinal(boolean canRetry){
+        if(pending==null)return;
+        long now=millis.getAsLong();
+        if(now>=deadline&&(action==Action.HOLD||policy==Policy.EARLY_ACK)){
+            discardFinal();
+            if(action==Action.HOLD)action=Action.PLAY;
+            return;
+        }
+        // LocalAsr's only worker is still busy inside its own callback. Retry
+        // on an existing player/capture tick, preserving the original deadline.
+        if(canRetry&&deferred!=null&&probe==null&&now>=retryAt){
+            float[] audio=deferred;
+            Consumer<String> result=deferredResult;
+            deferred=null;deferredResult=null;
+            submitFinal(audio,result);
         }
     }
     // Only the owning player calls this, before its next nonblocking write.
     Action poll(){
         access.callback(token,()->{
-            expire();
+            serviceFinal(true);
             if(action==Action.PLAY&&applied==Action.HOLD){track.resume();applied=Action.PLAY;}
         });
         Action state=action;

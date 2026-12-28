@@ -20,6 +20,7 @@ public final class BridgeCheck {
         Runnable duringDetection;
         final Track track=new Track();
         final short[] frame=new short[320];
+        float[] lastAudio;
         Consumer<String> pending;
         final PcmBridge bridge;
         Run(){this(PcmBridge.Policy.ORIGINAL);}
@@ -28,7 +29,7 @@ public final class BridgeCheck {
                 if(duringDetection!=null)duringDetection.run();
                 return x[0]>.05f;
             },(pcm,done)->{
-                submissions++;samples=pcm.length;
+                submissions++;samples=pcm.length;lastAudio=pcm;
                 if(busy)return false;
                 pending=done;
                 return true;
@@ -213,10 +214,143 @@ public final class BridgeCheck {
         expired.shortSound();expired.feed(680,false);expired.pending.accept("暂停");
         assert expired.bridge.poll()==PcmBridge.Action.PLAY;
     }
+    private static Run probe(){
+        Run r=new Run(PcmBridge.Policy.EARLY_ACK);
+        r.feed(1100,false);r.feed(240,true);r.feed(320,false);
+        assert r.track.holds==1&&r.submissions==1&&r.track.resumes==0;
+        return r;
+    }
+    private static void earlyAck(){
+        Run fast=probe();
+        fast.pending.accept("嗯。");
+        fast.feed(100,false);
+        assert fast.track.resumes==0;
+        fast.feed(200,false);
+        assert fast.track.resumes==0;
+        fast.feed(300,false);
+        assert fast.track.resumes==1&&fast.submissions==1&&fast.track.flushes==0;
+        for(String partial:new String[]{"停","别停","我不想看了","听","","嗯，我有个问题"}){
+            Run r=probe();
+            r.pending.accept(partial);r.feed(320,false);
+            assert r.track.resumes==0&&r.track.flushes==0:partial;
+            r.feed(200,false);r.pending.accept("不要停");
+            assert r.bridge.poll()==PcmBridge.Action.PLAY&&r.track.flushes==0;
+        }
+        for(boolean late:new boolean[]{false,true}){
+            Run r=probe();
+            Consumer<String> old=r.pending;
+            if(!late)old.accept("好");
+            r.feed(260,false);r.feed(1600,true);
+            if(late)old.accept("好");
+            r.feed(800,false);
+            assert r.track.resumes==0&&r.submissions==2&&r.samples>3*16000;
+            r.pending.accept("好，我想换个问题");
+            assert r.bridge.poll()==PcmBridge.Action.CUT;
+            assert "好，我想换个问题".equals(r.bridge.localDraft());
+        }
+        Run closed=probe();
+        closed.bridge.close();closed.pending.accept("嗯");
+        assert closed.bridge.poll()==PcmBridge.Action.CUT&&closed.track.resumes==0;
+        Run retry=new Run(PcmBridge.Policy.EARLY_ACK);
+        retry.busy=true;retry.feed(240,true);retry.feed(400,false);
+        assert retry.track.resumes==0&&retry.submissions==1;
+        retry.busy=false;retry.feed(420,false);retry.pending.accept("暂停");
+        assert retry.bridge.poll()==PcmBridge.Action.CUT&&retry.bridge.localDraft()==null;
+        Run late=probe();
+        Consumer<String> old=late.pending;
+        late.feed(500,false);old.accept("嗯");
+        assert late.bridge.poll()==PcmBridge.Action.HOLD;
+        late.pending.accept("先停一下");
+        assert late.bridge.poll()==PcmBridge.Action.CUT&&late.bridge.localDraft()==null;
+        Run longTurn=probe();
+        longTurn.pending.accept("嗯");longTurn.feed(3600,true);longTurn.feed(800,false);
+        assert longTurn.track.resumes==0&&longTurn.track.flushes==1&&longTurn.submissions==2;
+        longTurn.pending.accept("嗯，我想先问问前面那只戴帽子的猫");
+        assert !longTurn.bridge.accepting()&&longTurn.bridge.localDraft()!=null;
+    }
 
+    private static Run blockedFinal(){
+        Run r=probe();
+        // The worker is still decoding the probe at the full 704 ms endpoint.
+        r.busy=true;
+        for(int i=0;i<30&&r.submissions<2;i++)r.feed(20,false);
+        assert r.submissions==2&&r.track.resumes==0&&r.track.flushes==0;
+        assert !silent(r.lastAudio);
+        return r;
+    }
+    private static boolean silent(float[] pcm){
+        for(float value:pcm)if(value!=0f)return false;
+        return true;
+    }
+    private static void slowDecoder(){
+        for(String words:new String[]{"暂停","换一个","不要停"}){
+            Run r=blockedFinal();
+            Consumer<String> probe=r.pending;
+            float[] endpoint=r.lastAudio;
+            r.feed(180,false);
+            assert r.submissions==2; // No spin while a known probe occupies the worker.
+            probe.accept("嗯");
+            assert r.submissions==2; // A callback cannot submit to its own worker.
+            r.busy=false;
+            assert r.bridge.poll()==PcmBridge.Action.HOLD;
+            assert r.submissions==3&&r.pending!=probe&&r.lastAudio==endpoint&&!silent(endpoint);
+            r.now+=469; // 649 ms since the endpoint, including the wait.
+            r.pending.accept(words);
+            boolean play=words.equals("不要停");
+            assert r.bridge.poll()==(play?PcmBridge.Action.PLAY:PcmBridge.Action.CUT);
+            assert words.equals("换一个")?words.equals(r.bridge.localDraft()):r.bridge.localDraft()==null;
+        }
+        Run expired=blockedFinal();
+        expired.feed(200,false);expired.pending.accept("停");expired.busy=false;
+        assert expired.bridge.poll()==PcmBridge.Action.HOLD&&expired.submissions==3;
+        expired.now+=450;expired.pending.accept("换一个");
+        assert expired.bridge.poll()==PcmBridge.Action.PLAY&&expired.bridge.localDraft()==null;
+        Run stuck=blockedFinal();
+        float[] clip=stuck.lastAudio;
+        stuck.pending.accept("停");
+        for(int i=1;i<=650;i++){
+            stuck.now++;
+            assert stuck.bridge.poll()==(i<650?PcmBridge.Action.HOLD:PcmBridge.Action.PLAY);
+            assert stuck.lastAudio==clip;
+        }
+        assert stuck.submissions<=18&&silent(clip)&&stuck.track.flushes==0;
+        Run hung=blockedFinal();
+        hung.now+=650;hung.pending.accept("停");
+        assert silent(hung.lastAudio)&&hung.submissions==2;
+        assert hung.bridge.poll()==PcmBridge.Action.PLAY&&hung.track.flushes==0;
+        Run closed=blockedFinal();
+        closed.bridge.close();closed.busy=false;closed.pending.accept("停");closed.feed(200,false);
+        assert silent(closed.lastAudio)&&closed.submissions==2&&closed.track.resumes==0;
+        Run revoked=blockedFinal();
+        revoked.pending.accept("嗯");revoked.busy=false;revoked.feed(80,false);
+        assert revoked.submissions==3;
+        revoked.bridge.close();revoked.pending.accept("换一个");
+        assert revoked.bridge.localDraft()==null&&revoked.bridge.poll()==PcmBridge.Action.CUT;
+        Run newer=blockedFinal();
+        float[] stale=newer.lastAudio;
+        newer.feed(240,true);
+        assert silent(stale)&&newer.track.resumes==0;
+        newer.pending.accept("嗯");newer.busy=false;
+        newer.feed(320,false);newer.pending.accept("别停");
+        newer.feed(500,false);newer.pending.accept("暂停");
+        assert newer.bridge.poll()==PcmBridge.Action.CUT&&newer.track.resumes==0;
+        // A long turn is already cut. Its late result must not create a draft
+        // after expiry or restart playback while the final request waits.
+        Run longTurn=probe();
+        longTurn.feed(3300,true);longTurn.busy=true;
+        for(int i=0;i<45&&longTurn.submissions<2;i++)longTurn.feed(20,false);
+        assert longTurn.submissions==2&&!longTurn.bridge.accepting();
+        longTurn.now+=100;longTurn.pending.accept("嗯");longTurn.busy=false;
+        assert longTurn.bridge.poll()==PcmBridge.Action.CUT&&longTurn.submissions==3;
+        longTurn.now+=550;longTurn.pending.accept("换一个");
+        assert longTurn.bridge.localDraft()==null&&longTurn.track.resumes==0;
+        Run control=new Run(PcmBridge.Policy.CONVERSE);
+        control.busy=true;control.shortSound();
+        assert control.submissions==1&&silent(control.lastAudio);
+    }
     public static void main(String[] args)throws Exception{
         if(!BridgeCheck.class.desiredAssertionStatus())throw new AssertionError("enable assertions");
-        stream();commands();review();conversation();longSpeech();revokeDuringDetection();
-        System.out.println("PASS permissions, partial reads, ring wrap, hold, review, confirm, cut, resume, timeout, expiry and stale ASR");
+        stream();commands();review();conversation();earlyAck();slowDecoder();longSpeech();revokeDuringDetection();
+        System.out.println("PASS permissions, partial reads, ring wrap, hold, review, confirm, early ACK, bounded ASR retry, cut, resume, timeout, expiry and stale ASR");
     }
 }

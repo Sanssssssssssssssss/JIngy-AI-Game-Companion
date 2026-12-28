@@ -44,7 +44,13 @@ def cases(pack, args):
                  ("turns", (37, 94, 144), (.65, 1.), OTHER_TURNS))
     holdout = (("controls", (36, 88), (.7, 1.05), FINAL_KEEP),
                ("turns", (36, 88), (.7, 1.05), FINAL_TURNS))
-    if args.conversation:
+    if args.early:
+        tests = tuple((kind, (14, 78, 135), (.8, 1.08), phrases) for kind, phrases in (
+            ("ack", ("嗯", "嗯嗯", "好", "好的", "对呀", "行啊", "哦")),
+            ("controls", ("不用停，我还在听呢", "别停", "我没说让你停", "你接着说吧")),
+            ("turns", ("暂停", "别说了", "等一下", "你能不能慢点", "谁让你继续说的",
+                       "不是叫你继续讲", "我想先问问前面那只戴帽子的猫，为什么突然又跑回来了"))))
+    elif args.conversation:
         # A separate vocabulary. Keep the PCM and native recognition result paired.
         tests = tuple((kind, (14, 78, 135), (.8, 1.08), phrases) for kind, phrases in (
             ("controls", ("别停", "你说下去吧", "嗯我在听呢", "好的", "行啊", "不用停，我还在听呢",
@@ -149,6 +155,7 @@ def main():
     mode.add_argument("--challenge", action="store_true", help="Unseen wording, speakers and slower speech")
     mode.add_argument("--holdout", action="store_true", help="Challenge plus fresh forms and negated requests")
     mode.add_argument("--conversation", action="store_true", help="Compare short interjections, requests and negative controls")
+    mode.add_argument("--early", action="store_true", help="Pair early acknowledgements with CONVERSE on synthetic input")
     args = parser.parse_args()
     if args.report.exists():
         parser.error("Choose a fresh report path")
@@ -172,10 +179,12 @@ def main():
             policies = POLICIES if args.holdout else POLICIES[:3] if args.compare or args.challenge else POLICIES[:1]
             if args.conversation:
                 policies = ("CONFIRM", "CONVERSE")
+            if args.early:
+                policies = ("CONVERSE", "EARLY_ACK")
             for sample in cases(pack, args):
                 cache = {}
                 batch = [replay(java, rec, sample, policy, cache) for policy in policies]
-                if any(r["hold"] != batch[0]["hold"] or r["clips"] != batch[0]["clips"] for r in batch):
+                if any(r["hold"] != batch[0]["hold"] or (not args.early and r["clips"] != batch[0]["clips"]) for r in batch):
                     raise AssertionError("Paired inputs diverged")
                 rows.extend(batch)
             java.stdin.write(struct.pack(">i", 0))
@@ -185,6 +194,9 @@ def main():
     result = dict(version=so.__version__, loadMs=load_ms)
     if len(policies) > 1:
         result["policies"] = {p: summary([r for r in rows if r["policy"] == p]) for p in policies}
+        if args.early:
+            result["ack"] = {p: summary([r for r in rows if r["policy"] == p and r["group"] == "ack"])
+                             for p in policies}
         if args.holdout:
             result["holdout"] = {p: summary([r for r in rows if r["policy"] == p and r["speaker"] in (36, 88)])
                                  for p in policies}

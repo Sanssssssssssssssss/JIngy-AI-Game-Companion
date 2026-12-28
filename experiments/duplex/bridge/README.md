@@ -54,6 +54,14 @@ CONVERSE 先让小鲸停住。听完整句后，明确的停止指令结束播�
 
 每条的两种策略共用音频和识别耗时。这两批曾用于调试，重新合成会有差异。此表只判断有没有切断，保留草稿与直接停止在[掌机回放](../android-lab/README.md)中分开检查。120 条里“别播了”被听成了“也播了”等，92 条里“嗯你接着讲”和“别停你继续说”仍有误切。实验没有判断声音来自玩家还是游戏。
 
+## 短附和预识别
+
+EARLY_ACK 只供对照。发声跨度不足 1 秒、静音达到 224 毫秒时，复制一份音频并补静音，提前做一次本地识别。只接受完整的“嗯”“好的”等附和。继续发声就作废，原音频留到 704 毫秒端点。其余情况仍由 CONVERSE 的整句规则裁决。预识别占用单个解码器，耗时超过 480 毫秒时可能挤掉正式识别。此时只暂存一份完整音频，沿用播放与收音时钟，至少隔 40 毫秒再试。期限仍从第一次提交算起，650 毫秒到期、再次开口或撤销时清掉待提交数据，超时仍可能漏接。
+
+桌面用 3 个音色、2 档语速配对合成 108 条。两策略都接住 41/42，误切 0/66。“别说了”都被听成“也说了”。42 条短附和有 37 条触发暂缓，停顿中位数由 1220 降到 1120 毫秒，P95 由 1440 降到 1304 毫秒。单字“嗯”只有 1/6 触发，停顿从 800 降到 700 毫秒。整组提交识别从 103 增到 139 次。输入音频配对，只有完全相同的识别片段才共享结果和耗时。
+
+另把“好”或“好的”与后续问题隔开 260、380、500、560 毫秒。曾试过 512 毫秒就续播，24 条里抢话 8 次。保留原端点后重新合成的 24 条都能接话，均未提前续播。另测 3 条有参考的双路径回声，经 EchoFilter 处理后两组都没暂停。缺少参考的外部对白“请暂停”两组均误切 3/3。只建议掌机静音对照，需关注解码器繁忙和额外功耗。
+
 ## 接入前要解决的四件事
 
 1. [Companion.openMic](../../../android/src/Companion.java) 会先调用 `abort()`。[Speech.stop](../../../android/src/Speech.java) 会同时停止录音、取消草稿、暂停并清空播放。短暂缓时必须保留这一轮，让播放线程在写入前调用 `poll()`。HOLD 停止写入、口型推进和完成通知，PLAY 从原播放头继续，CUT 清队列并让旧合成失效。同步处理原生 32.5 秒和[页面](../../../android/standalone.inc.html) 35 秒超时，打断后不得补记完整送达。
@@ -85,4 +93,5 @@ python -B experiments/duplex/bridge/recognize.py /path/to/pack/speech paired.jso
 python -B experiments/duplex/bridge/recognize.py /path/to/pack/speech challenge.json --challenge
 python -B experiments/duplex/bridge/recognize.py /path/to/pack/speech holdout.json --holdout
 python -B experiments/duplex/bridge/recognize.py /path/to/pack/speech conversation.json --conversation
+python -B experiments/duplex/bridge/recognize.py /path/to/pack/speech early.json --early
 ```
