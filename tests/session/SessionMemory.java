@@ -381,6 +381,57 @@ public final class SessionMemory extends Context {
         System.out.println("PASS speaker_and_ambiguous_promises cases=2");
     }
 
+    private void sharedMemory()throws Exception{
+        // Outlive both the resume checkpoint and the 96-row casual chat search.
+        for(String[] row:List.of(
+                new String[]{"云梯镇","如果我跑到六百米，你就请我吃饭。","之前的约定取消。","这顿算谁的？"},
+                new String[]{"风车谷","打到九十分，我就买你一杯奶茶。","不是九十分，改成八十分。","有人该兑现了吧？"},
+                new String[]{"海螺湾","如果我过三关，我就给你做早餐。","赌约的条件改成拿到银牌。","谁欠谁？"})){
+            String title=row[0],revision=row[2];
+            PocketAgent a=open(title);
+            a.remember(title,row[1],"开心|成交。");
+            a.remember(title,revision,"倾听|好。");
+            boolean extra=revision.contains("银牌");
+            if(extra)a.remember(title,"彩头换成讲个笑话。","开心|行。");
+            for(int i=0;i<100;i++)a.remember(title,"走到第"+i+"盏路灯。","倾听|嗯。");
+            Backlog.barrier();
+            String prompt=lastPrompt(title,row[3]);
+            assert prompt.contains(row[1])&&prompt.indexOf(revision)>prompt.indexOf(row[1]):prompt;
+            assert !prompt.contains("朋友定过的彩头"):prompt;
+            if(extra)assert prompt.indexOf("讲个笑话")>prompt.indexOf(revision):prompt;
+            new PlaySessions(this).action(title,"new","");
+            String fresh=lastPrompt(title,row[3]);
+            assert !fresh.contains(revision)&&!fresh.contains(row[1]):fresh;
+        }
+        for(String[] row:List.of(
+                new String[]{"帆船","船长对副手说，咱俩就叫灯塔队。","船长说，赌约作废。"},
+                new String[]{"茶馆","老板说：「我想好了，咱俩就叫灯塔队。」","掌柜说，如果我输了我就弹琴。"},
+                new String[]{"水寨","「咱俩就叫灯塔队。」","旁白：赌约条件改成找到宝箱。"})){
+            String title=row[0];
+            PocketAgent a=open(title);
+            a.remember(title,"小鲸，咱俩就叫青鱼队。","开心|我喜欢。");
+            a.remember(title,"如果我赢了，我就买你一份年糕。","开心|成交。");
+            a.remember(title,row[1],"倾听|嗯。");
+            a.remember(title,row[2],"倾听|哦。");
+            for(int i=0;i<20;i++)a.remember(title,"走了"+i+"步。","倾听|好。");
+            Backlog.barrier();
+            String team=lastPrompt(title,"咱俩队名是什么？"),pact=lastPrompt(title,"有人该兑现了吧？");
+            assert team.contains("青鱼队")&&!team.contains("灯塔队"):team;
+            assert pact.contains("年糕")&&!pact.contains(row[2]):pact;
+        }
+        String title="星光球场";
+        PocketAgent a=open(title);
+        a.remember(title,"如果我跑到三百米，你就请我吃馄饨。","倾听|这我可没答应。");
+        a.remember(title,"如果我拿到八十分，我就请你喝酸奶。","开心|好呀。");
+        for(int i=0;i<20;i++)a.remember(title,"看台第"+i+"排。","倾听|嗯。");
+        Backlog.barrier();
+        String refused=lastPrompt(title,"那碗馄饨该谁请？");
+        assert refused.contains("没答应")&&!refused.contains("酸奶"):refused;
+        String unclear=lastPrompt(title,"谁请客？");
+        assert !unclear.contains("馄饨")&&!unclear.contains("酸奶"):unclear;
+        System.out.println("PASS durable_revisions_and_reported_speech cases=8");
+    }
+
     private void longCallbacks()throws Exception{
         for(String[] test:List.of(
                 new String[]{"荒漠电台","灯塔","晾衣杆","追风筝","不得唱歌","午时落下黑雨"},
@@ -525,10 +576,10 @@ public final class SessionMemory extends Context {
         }
         for(String v:new String[]{"我用盾反打断冲锋","我用手刹漂移过弯","我靠跳跃躲箭雨"})
             memory.said(v,3000);
-        String recall=memory.sharedPrompt("我之前的打法是什么？");
+        String recall=memory.sharedPrompt("我之前的打法是什么？",true);
         assert !recall.contains("盾反")&&recall.contains("手刹")&&recall.contains("跳跃");
         for(String q:new String[]{"刚才谁进门了","今天心情真好","我们要去哪儿"})
-            assert memory.sharedPrompt(q).isEmpty();
+            assert memory.sharedPrompt(q,true).isEmpty();
         memory.clear();
         assert memory.moves().length==0;
         System.out.println("PASS move_negative_controls cases=5");
@@ -842,6 +893,7 @@ public final class SessionMemory extends Context {
         app.screenAndDialogueAge();
         app.declarationOnly();
         app.promises();
+        app.sharedMemory();
         app.longCallbacks();
         app.bilingualScenes();
         app.evidenceBoundaries();

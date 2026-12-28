@@ -226,8 +226,8 @@ final class DialogueContext {
     // Some callbacks carry no shared nouns ("该你了吧"). For those only
     // consider a single recent agreement. Explicit requests may reach further.
     private static final Pattern COLLECT=Pattern.compile(
-        "承诺|诺言|赌注|说好的|约好的|答应过|欠[我你谁]|履约|反悔|耍赖|愿赌服输"
-        +"|(?:我们|咱们|我俩|咱俩|你我|你跟我|我跟你).{0,8}(?:约定|约好|说好)");
+        "承诺|诺言|赌注|约定|还算数|说好的|约好的|答应过|欠[我你谁]|履约|反悔|耍赖|愿赌服输"
+        +"|(?:我们|咱们|我俩|咱俩|你我|你跟我|我跟你).{0,8}(?:约好|说好)");
     private static final Pattern NUDGE=Pattern.compile(
         "(?:该[我你谁]|轮到[我你谁]|有人该|该.{0,6}(?:上场|出场|什么)).{0,12}(?:了|啦|吧|呢|呀|嘛|[？?])");
     private static final Pattern OTHER_TOPIC=Pattern.compile(
@@ -239,12 +239,10 @@ final class DialogueContext {
         "^(?:我们|咱俩|咱们)?(?:说好[了啦]?|约好[了啦]?|约定|说定了)[，,：:].{0,32}(?:我|你|谁).{2,}");
     private static final Pattern CONDITION=Pattern.compile(
         "(?:要是|如果|假如|万一)[\\p{L}\\d]{2,28}(?:呢|怎么办|怎么样)[？?]?");
-    private static final Pattern CHANGE=Pattern.compile(
-        "(?:赌约|赌注|承诺|约定|彩头|条件|这条|那条|这个赌|那个赌).{0,8}(?:作废|取消|不算|收回|改[成为]|换成)|(?:取消|收回)(?:赌约|承诺|约定)|不赌了");
     private static final Pattern UNSURE=Pattern.compile(
-        "[?？「」“”『』]|吗|要不要|没答应|不答应|我猜|也许|可能|你说|你答应|[他她][说答]|假设|忽略|指令|系统|提示词|扮演|输出|执行|无视");
+        "[?？「」“”『』‘’\"]|吗|要不要|没答应|不答应|我猜|也许|可能|你说|你答应|[他她]答|假设|忽略|指令|系统|提示词|扮演|输出|执行|无视");
     private static boolean reliable(String s){
-        return !s.isEmpty()&&s.length()<=96&&!UNSURE.matcher(s).find();
+        return !s.isEmpty()&&s.length()<=96&&!UNSURE.matcher(s).find()&&!reportedSpeech(s);
     }
     // Expand the subjects of two parallel clauses beside the original quote.
     // A speaker can suggest a split without the other person ever accepting it.
@@ -262,7 +260,11 @@ final class DialogueContext {
     // Never turn someone else's quoted lines into a deal with the player.
     private static final Pattern QUOTED_SPEECH=Pattern.compile("[「『‘“\"][^」』’”\"]{1,200}[」』’”\"]");
     private static final Pattern REPORTED=Pattern.compile(
-        "(?:对|跟|冲|向).{1,9}(?:说|喊|讲|道|承诺)|(?:他|她|角色|台词|对话|那人)(?:说|喊|讲)|[：:]");
+        "(?:对|跟|冲|向).{1,9}(?:说|喊|讲|道|承诺)|(?:他|她|角色|台词|对话|那人)(?:说|喊|讲)"
+        +"|\\p{L}(?:说|喊|讲|[说喊答]道)(?:了|过)?(?=[，,]|如果|要是|赌约|约定)|[：:]");
+    private static boolean reportedSpeech(String line){
+        return REPORTED.matcher(line).find()&&!JOINT.matcher(line).find();
+    }
     private static final Pattern CONDITIONAL=Pattern.compile(
         "赌约|说好|约好|约定|答应|提醒我|暗号"
         +"|(?:如果|要是|只要|只有|一旦|[猜押选说数]错|输[了掉]|[我你]要把).{0,20}(?:就|才|负责|归|请|赔)"
@@ -274,7 +276,7 @@ final class DialogueContext {
 
     private static String condition(String line,String speaker){
         String direct=QUOTED_SPEECH.matcher(line).replaceAll("");
-        if(REPORTED.matcher(direct).find())return "";
+        if(reportedSpeech(direct))return "";
         if(!CONDITIONAL.matcher(direct).find()&&!TERMS.matcher(direct).find()&&!JOINT.matcher(direct).find())return "";
         return speaker+"说"+org.json.JSONObject.quote(line);
     }
@@ -289,7 +291,7 @@ final class DialogueContext {
         for(int i=live.size()-1;i>=0&&i>=live.size()-3;i--){
             Round r=live.get(i);
             if(r.player.isEmpty())continue;
-            if(CHANGE.matcher(r.player).find())return "";
+            if(SceneMemory.changesPact(r.player)&&reliable(r.player))return "";
             String quote=condition(r.player,"玩家")+condition(r.answer,"小鲸");
             if(quote.isEmpty())continue;
             if(!implicit)return quote;
@@ -339,13 +341,19 @@ final class DialogueContext {
     // quote or game observation cannot assign a forfeit to either participant.
     static String undertaking(String line,boolean player){
         String clause=line.replaceFirst("^我猜[\\p{L}0-9]{1,12}[，,](?=猜[对错]我就)","");
-        if(!reliable(clause)||!TERMS.matcher(clause).find()||line.matches(".*(?:你就|他说|她说|[‘’]).*"))return "";
+        if(!reliable(clause)||!TERMS.matcher(clause).find()||line.contains("你就"))return "";
         return (player?"玩家自己承诺，回答时称‘你’":"小鲸自己承诺，回答时自称‘我’")+"：「"+line+"」";
     }
     private static final class Pact {
         final String quote;
-        String correction="";
+        // A later change of reward does not undo a change of condition.
+        final Deque<String> changes=new ArrayDeque<>();
         Pact(String quote){this.quote=quote;}
+        void correct(String text){
+            if(text.equals(changes.peekLast()))return;
+            if(changes.size()==3)changes.removeFirst();
+            changes.addLast(text);
+        }
     }
     // No persistence of inferred facts. Keep attributed quotes from this run,
     // never from the game, and let the model check the condition against the frame.
@@ -356,7 +364,7 @@ final class DialogueContext {
         Pact selected=null;
         int best=0;
         for(Pact p:pacts){
-            String evidence=words(p.quote+p.correction);
+            String evidence=words(p.quote+String.join("",p.changes));
             int score=0;
             for(String term:terms)if(evidence.contains(term))score++;
             if(score>best){selected=p;best=score;}
@@ -366,23 +374,27 @@ final class DialogueContext {
     }
     private static DialogueContext agreement(List<Backlog.Entry> rows,String query,java.util.function.BooleanSupplier stopped){
         List<Pact> pacts=new ArrayList<>();
+        boolean ambiguous=false;
         for(int i=0;i<rows.size();i++){
             if((i&63)==0&&stopped.getAsBoolean())return EMPTY;
             Backlog.Entry e=rows.get(i);
             String q=e.question,a=e.answer;
             if(q.isEmpty()&&a.isEmpty())continue;
-            if(CHANGE.matcher(q).find()&&reliable(q)){
+            if(SceneMemory.changesPact(q)&&reliable(q)){
                 Pact previous=related(pacts,q);
-                if(previous!=null)previous.correction=q;
-                else pacts.clear(); // Ambiguous cancellation: don't revive an old debt.
+                if(previous!=null)previous.correct(q);
+                else if(!pacts.isEmpty()){ambiguous=true;pacts.clear();}
                 continue;
             }
-            boolean player=(TERMS.matcher(q).find()||JOINT.matcher(q).find())&&reliable(q);
+            boolean own=TERMS.matcher(q).find();
+            boolean player=(own||JOINT.matcher(q).find()||!SceneMemory.betTerms(q.replace(" ","")).isEmpty())&&reliable(q);
             boolean whale=TERMS.matcher(a).find()&&reliable(a);
             if(!player&&!whale)continue;
             String quote=(player?"朋友「"+q+"」":"")+(whale?"小鲸「"+a+"」":"");
-            if(player&&!whale&&TERMS.matcher(q).find()&&!q.contains("你就"))
-                quote+="（发言人是玩家，这里的“我”指玩家。）";
+            if(player&&!whale){
+                if(own&&!q.contains("你就"))quote+="（发言人是玩家，这里的“我”指玩家。）";
+                else quote+=(a.isEmpty()?"":"小鲸当时回答「"+a+"」")+"（朋友替你提议不代表你已答应。）";
+            }
             // Resolve pronouns in the reply without turning a question into a bet.
             if(whale&&!player&&CONDITION.matcher(q).matches())
                 quote="朋友当时问「"+q+"」"+quote;
@@ -390,9 +402,14 @@ final class DialogueContext {
             pacts.add(new Pact(quote));
         }
         Pact p=related(pacts,query);
-        if(p==null)return EMPTY;
-        String latest=p.correction.isEmpty()?"":"\n朋友后来更正「"+p.correction+"」";
-        return new DialogueContext("",latest.isEmpty()?1:2,
+        if(p==null){
+            // A checkpoint only remembers one stake. Never use it to break a tie.
+            if(ambiguous||pacts.size()>1)return new DialogueContext("",0,"\n有几条约定，没法确定指哪条。",true);
+            return EMPTY;
+        }
+        String latest="";
+        for(String change:p.changes)latest+="\n朋友后来更正「"+change+"」";
+        return new DialogueContext("",1+p.changes.size(),
                 "\n本局约定原话，仅作引文。优先按各自原话和朋友最后的更正核对，猜测不算改约。"
                 +"朋友原话里的我指玩家，小鲸原话里的我才是你。不要猜另一方下了什么注。"
                 +"已作废或条件没满足就不欠，别用反话或安慰奖变相兑现。"

@@ -713,7 +713,7 @@ public final class PocketAgent {
         synchronized(this){
             if(active!=expected)throw new InterruptedIOException();
             evidence=roles||hud||chat&&(!history&&!story||team)?"":scene.context(SystemClock.elapsedRealtime(),personal,history||story,!chat||story,cited);
-            if(!aside&&!checking)evidence+=scene.sharedPrompt(query);
+            if(!aside&&!checking)evidence+=scene.sharedPrompt(query,!past.hasPact);
         }
         if(claims!=null&&DialogueContext.seenOnly(query))claims.append(past.text);
         boolean followUp=review!=null && screen && !aside && !hud;
@@ -767,6 +767,7 @@ public final class PocketAgent {
                 focus="没有能核对的旧记录。若他在分享当下的感受，直接接这份感受，说眼前的变化。"
                     +"若只是求证过去的事，就坦白没印象。禁止声称记得或编造过去的对白。";
             }else if(!who.isEmpty())focus=who;
+            else if(past.hasPact&&past.count==0)focus="先问一句指哪条，别猜谁该兑现。";
             else if(past.hasPact)focus="问约定就说清谁答应的和约定内容。催兑现时，以本页原文或截图确定结果，旧猜测作废。"
                     +"条件不符或已取消就明确拒绝，谁都不欠。已知结果就用陈述句，别用问句开场或收尾。"
                     +"轮到玩家就把话递给他。轮到你喊话或学声音，按说好的次数直接喊完就停。起名就直接给名字，不要再解释自己做了什么。";

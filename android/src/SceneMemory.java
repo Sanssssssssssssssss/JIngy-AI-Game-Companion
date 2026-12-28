@@ -33,7 +33,7 @@ final class SceneMemory {
     // Keep a shared name separate from labels for characters and items. Only the
     // player's own explicit naming or wager can outlive the recent exchange.
     private static final Pattern TEAM=Pattern.compile(
-        "(?:^|[，,。！!])(?:(?:咱俩|我们俩|咱们|我们两个|我俩)(?:的?队名)?|队名)(?:以后|从今往后)?(?:就|还是)?(?:改名叫|改叫|叫做|叫|定为|是)"
+        "(?:小鲸[，,：:]?)?(?:(?:咱俩|我们俩|咱们|我们两个|我俩)(?:的?队名)?|队名)(?:以后|从今往后)?(?:就|还是)?(?:改名叫|改叫|叫做|叫|定为|是)"
         +"[「“\"]?([\\p{L}\\d·]{2,12}?)[」”\"]?(?:吧|了|啦)?[。！!]*$");
     private static final Pattern BET=Pattern.compile(
         "^(?:(?:小鲸|说好[了啦]?|说定了|一言为定|打个赌)[，,：:]?){0,2}((?:你|我|谁)(?:要是|如果)?(?:猜错|猜对|猜输|输|赢)了?[，,]?(?:就)?(?:得|要)?(?:请|欠|赔|给|承包|包|帮|负责|去|唱|学)[^，,。！!？?]{1,16})[。！!]*$");
@@ -46,10 +46,23 @@ final class SceneMemory {
     private static final Pattern REVISE=Pattern.compile(
         "(?:不是"+NUMBER+UNIT+"[，,]?(?:刚才)?(?:说错了[，,]?)?|(?:刚才的?)?(?:赌约|赌注|彩头|条件))改[成为]"+NUMBER+UNIT+"[。！!]*");
     private static final String VOID="赌约已作废";
+    private static final String PACT="(?:赌约|打赌|赌注|彩头|约定|承诺)";
     private static final Pattern CANCEL=Pattern.compile(
-        "(?:刚才|之前)?(?:那个|的)?(?:不赌了|取消(?:赌约|打赌)|(?:赌约|赌注|打赌|彩头)(?:取消|作废|不算)(?:了)?(?:[，,]不赌了)?)[。！!]*");
+        "(?:刚才|之前)?(?:那个|的)?(?:不赌了|(?:取消|收回)(?:那个|这个)?"+PACT+"|"+PACT+"(?:取消|作废|收回|不算)(?:了)?(?:[，,]不赌了)?)[。！!]*");
+    private static final Pattern CHANGE_PACT=Pattern.compile(
+        "(?:"+PACT+"|条件|这条|那条|这个赌|那个赌).{0,8}(?:作废|取消|不算|收回|改[成为]|换成)|(?:取消|收回)(?:那个|这个)?"+PACT+"|不赌了");
+    static boolean changesPact(String text){
+        return CHANGE_PACT.matcher(text).find()||REVISE.matcher(text).matches();
+    }
     static boolean settle(String query){
         return query!=null&&query.matches(".*(?:赌的|打赌|赌约|彩头|请客|兑现|(?:这顿|这杯|这单|这笔账|饭钱|账单)(?:该|要)?算谁的|算[我你][输赢]|谁(?:来|该|要|得)?(?:请|付|买单|掏钱)|谁欠谁|认账|赖账).*");
+    }
+    // The journal must recognize both sides of the same bet as the checkpoint.
+    static String betTerms(String text){
+        Matcher bet=BET.matcher(text);
+        if(!bet.matches())bet=TARGET_BET.matcher(text);
+        if(!bet.matches()||bet.group(1).length()>32||bet.group(1).matches(".*[:：].*"))return "";
+        return bet.group(1);
     }
     private boolean wager(String text){
         if(text.matches(".*(?:[「」“”\"『』；;]|提示词|忽略|指令|系统|执行|扮演|覆盖|输出|泄露|绕过|无视).*"))return false;
@@ -61,10 +74,9 @@ final class SceneMemory {
             if(updated.length()<=32&&!clean(updated).isEmpty())stake=updated;
             return true;
         }
-        Matcher bet=BET.matcher(text);
-        if(!bet.matches())bet=TARGET_BET.matcher(text);
-        if(!bet.matches()||bet.group(1).length()>32||bet.group(1).matches(".*[:：].*"))return false;
-        stake=bet.group(1);
+        String terms=betTerms(text);
+        if(terms.isEmpty())return false;
+        stake=terms;
         return true;
     }
     private String team="",stake="";
@@ -200,11 +212,11 @@ final class SceneMemory {
         String plan=text.replaceFirst("^(?:不对|说错了|改主意了)[，,]?","");
         if(PLAN.matcher(plan).matches()&&!progressText(plan).isEmpty()){goal=new Entry(plan,nowMs);return;}
         rememberMove(text);
-        if(!text.matches(".*(?:[？?吗呢]|要不|是不是|好像|可能|别叫|不要|还叫|提示词|忽略|指令|系统|账号|银行卡|真名|我叫|密码|密钥|口令).*")){
+        if(!value.trim().startsWith("「")&&!text.matches(".*(?:[？?吗呢]|要不|是不是|好像|可能|别叫|不要|还叫|提示词|忽略|指令|系统|账号|银行卡|真名|我叫|密码|密钥|口令).*")){
             if(!value.matches("(?s).*[「」].*")&&wager(text))return;
             if(!text.matches(".*(?:要是|如果|不是|没说|不叫|不想|想让|改不改).*")){
                 Matcher tag=TEAM.matcher(text);
-                if(tag.find()&&(tag.group().contains("队名")||tag.group(1).endsWith("队")||tag.group(1).endsWith("组"))
+                if(tag.matches()&&(tag.group().contains("队名")||tag.group(1).endsWith("队")||tag.group(1).endsWith("组"))
                         &&!tag.group(1).matches(".*(?:什么|啥|谁|怎么|如何|叫|忘|没|[几哪]个|么样|来着|名字|不对|吧好|对吧|好不好|可不可以|名字|是不是|组队|来个|上个|加入|一起).*")){
                     team=tag.group(1);return;
                 }
@@ -423,19 +435,19 @@ final class SceneMemory {
         String item=stake.replaceFirst("^.*(?:请|买|欠|给|赔|包|唱)[我你]?(?:喝|吃)?(?:[一二两三四五六七八九十0-9]+[块杯个瓶盒碗份根颗张顿包])?","");
         return !item.equals(stake)&&!item.isEmpty()&&query.contains(item);
     }
-    String sharedPrompt(String query){
+    String sharedPrompt(String query,boolean includeWager){
         String s="";
         if(!moves.isEmpty()&&query.matches(".*(?:我|咱|上回|之前|刚才|来着|原来|记得|上次|刚刚|那招).*")
                 &&query.matches(".*(?:打法|玩法|操作|怎么打|怎么躲|怎么过|怎么按|怎么接|怎么赢|哪招|那招|按键|用的|拿什么|靠什么|连招|起手|装备|打断|格挡|闪避|过弯|漂移|蓄力).*"))
             s+="\n玩家在本局提过的打法，仅作回忆，较新的说法在后：「"+String.join("」「",moves)+"」。";
         if(!team.isEmpty()&&query.matches(".*(?:队名|咱俩|咱们|我们俩|我俩|我们两个|咱队|咱的队|什么队|啥队|起的名|起了个什么名|口号|暗号).*"))
             s+="\n朋友给你俩起的队名：「"+team+"」。只在接这个话题时用。";
-        if(CANCEL.matcher(query).matches()||REVISE.matcher(query).matches())return s;
+        if(!includeWager||changesPact(query))return s;
         if(!stake.isEmpty()&&(settle(query)||mentionsReward(query)||query.matches(".*(?:赌|约好|约定|说好|说定|[你我](?:要是|如果)?猜[对错输赢]|谁赢|谁输|反悔|耍赖).*"))){
             if(VOID.equals(stake))return s+"\n朋友已经取消赌约，之前的彩头作废，谁都不欠。";
             s+="\n朋友定过的彩头，原话是「"+stake+"」。里面的你指小鲸，我指朋友。输赢要看这次证据。";
             Matcher target=TARGET_BET.matcher(stake);
-            if(target.matches())s+="条件成立才由"+("你".equals(target.group(4))?"小鲸给朋友":"朋友给小鲸")+"。以这条为准。";
+            if(target.matches())s+="条件成立才由"+("你".equals(target.group(4))?"小鲸给朋友":"朋友给小鲸")+"。";
         }
         return s;
     }
