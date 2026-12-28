@@ -21,6 +21,7 @@ async function exercise(p){
   await p.addInitScript(()=>{
     localStorage.clear()
     window.calls=[]
+    if(location.search==='?lower')window.LowerTouch={editArea(){}}
     const call=method=>(...args)=>calls.push({method,args,time:Date.now()})
     window.Pocket={
       currentVoice:()=>104,currentVolume:()=>55,readerState:()=>3,
@@ -60,10 +61,10 @@ async function exercise(p){
     return s
   }
   let passed=0,failed=0
-  async function test(name,script){
+  async function test(name,script,lower=false){
     errors.length=0
     try{
-      await p.goto(base+'pocket.html')
+      await p.goto(base+'pocket.html'+(lower?'?lower':''))
       await tick(64)
       await script()
       assert.deepEqual(errors,[])
@@ -362,6 +363,40 @@ async function exercise(p){
     assert.equal(s.tickets.length+s.spoken.length,0)
     if(action==='draft')assert.equal(s.retry,'刚刚那局算谁赢？')
   })
+  for(const lower of [true,false])await test('timeout-during-'+(lower?'pinyin':'system-ime'),async()=>{
+    const old='门口是谁？',next='你好'
+    const id=await submit(old)
+    await p.evaluate(lower=>{
+      words.focus()
+      if(lower){
+        for(const key of 'nihao')document.querySelector('#deck [data-key="'+key+'"]').click()
+      }else words.dispatchEvent(new CompositionEvent('compositionstart',{bubbles:true}))
+    },lower)
+    await tick(9700)
+    await send('error',{rid:id,text:'回复等太久了，原话留着了。'})
+    const state=await read()
+    assert.equal(state.words,'')
+    assert.equal(state.retry,old)
+    assert.equal(state.ack.length,0)
+    assert(await p.evaluate(()=>document.activeElement===words))
+    if(lower){
+      assert.equal(await p.textContent('#pick b'),'nihao')
+      await p.evaluate(()=>document.querySelector('#pick [data-key="@0"]').click())
+    }else{
+      await p.keyboard.insertText(next)
+      await p.evaluate(()=>words.dispatchEvent(new CompositionEvent('compositionend',{bubbles:true})))
+    }
+    assert.equal((await read()).words,next)
+    for(const draft of [old,next]){
+      await click('extra')
+      assert(await p.isVisible('#tryAgain'))
+      await click('tryAgain')
+      assert.equal((await read()).words,draft)
+    }
+    await p.evaluate(()=>sendButton.click())
+    const calls=(await read()).calls.filter(c=>['ask','retry'].includes(c.method))
+    assert.deepEqual(calls.map(c=>c.args[1]),[old,next])
+  },lower)
   for(const seconds of [1,2,3])await test('retry-refused-'+seconds,async()=>{
     const original='那个门怎么开？'
     const prior=await submit(original)

@@ -851,7 +851,7 @@ function fail(text,save=true,collecting=false){
   if(capturing&&!words.value&&reviewFirst)fill(failedQuestion);
   const restore=waiting?pendingText:"";
   interrupt(collecting);
-  if(restore&&!words.value)fill(restore);
+  if(restore&&!words.value&&!composingWord())fill(restore);
   retryText=save&&words.value===restore?restore:"";
   const limit=/^CMD_429:([1-9]\d*)$/.exec(text);
   if(limit||text===busyNotice||/^(?:网络没连上|回复等太久|没收到回话|没等到回复|这会儿没接上|这会儿有点忙|刚才没接上|这句回话没接全|这句话没接全|这句没发出去|这句没跟上)/.test(text))
@@ -940,7 +940,7 @@ function startWait(text){
   pendingText=text;syncQuickReads();
   write(text||"……","取消");
   progressTimer=setTimeout(()=>{
-    if(!waiting)return;
+    if(!waiting||composingWord())return;
     hint(slowNotice);
     if(text&&!pressed(mute)&&!document.hidden&&!sheet.open&&!closet.open&&!words.value&&
        !/读|念|安静|别说(?!答案)|别出声|别打扰/.test(text)){
@@ -2397,6 +2397,11 @@ words.onkeydown=e=>{
   }
 };
 const smallKeys=window.LowerTouch&&window.whaleKeys?.(words,stage,hint);
+// Both keyboards can hold the first word while the textarea is still empty.
+let systemComposing=false;
+words.addEventListener("compositionstart",()=>{systemComposing=true});
+for(const event of ["compositionend","blur"])words.addEventListener(event,()=>{systemComposing=false});
+function composingWord(){return systemComposing||smallKeys?.composing()}
 window.closeLocalKeys=()=>smallKeys?.back()||false;
 sendButton.addEventListener("mousedown",e=>{if(stage.hasAttribute("data-compose"))e.preventDefault()});
 // A tap commits what was visible at touch-down. A new partial, permission pause or

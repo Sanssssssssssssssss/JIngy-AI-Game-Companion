@@ -117,6 +117,7 @@ window.whaleKeys=function(field,stage,notify){
   // Commit the exact words before a send tap takes its snapshot.
   return {
     commit,
+    composing:()=>!!im.state().raw,
     back(){if(deck.hidden)return false;field.blur();close();return true}
   };
 };
