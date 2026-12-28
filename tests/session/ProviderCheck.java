@@ -206,7 +206,7 @@ final class ProviderCheck extends Context {
     private static void repairs(String good)throws Exception{
         revoke=limited=false;
         var cases=List.of("chat","game","film","cancel","seek","key-change","old-frame","large",
-            "refusal","unauthorized","denied","rate","server-rate","malformed-rate","resubmit",
+            "refusal","unauthorized","denied","rate","film-rate","film-seek","opening-rate","opening-busy","server-rate","malformed-rate","resubmit",
             "ambient","recap","lost","gateway-timeout","server-error","twice","damaged","missing",
             "truncated","reconnect-then-empty","empty-then-gateway","gateway-then-busy","unsafe","ocr");
         for(String mode:cases){
@@ -218,11 +218,12 @@ final class ProviderCheck extends Context {
             boolean[] live={true};
             retryAfter=null;
             discarded=()->{};
-            boolean repaired=List.of("chat","game","film","damaged","missing").contains(mode);
-            boolean video=mode.equals("film")||mode.equals("seek");
+            boolean repaired=List.of("chat","game","film","film-rate","opening-rate","damaged","missing").contains(mode);
+            boolean video=mode.startsWith("film")||mode.equals("seek");
+            net.atOpening=mode.startsWith("opening-");
             var clip=video?new WatchMoment(false,"风筝","item",5000,true,1,"",""):null;
             byte[] frame=null;
-            if(video||aside||List.of("game","old-frame","large","ocr").contains(mode)){
+            if(video||net.atOpening||aside||List.of("game","old-frame","large","ocr").contains(mode)){
                 frame=new byte[mode.equals("large")?400_000:8];
                 frame[0]=-1;frame[1]=-40;
             }
@@ -243,13 +244,15 @@ final class ProviderCheck extends Context {
                 case "unsafe" -> replies.add(answer("{\"mood\":\"讲解\",\"line\":\"https://example.invalid\"}"));
                 case "ocr" -> replies.add(answer("{\"language\":\"中文\",\"seen\":\"\"}"));
                 case "empty-then-gateway","reconnect-then-empty" -> replies.add(answer("{}"));
-                case "rate","gateway-then-busy" -> retryAfter="1";
+                case "rate","gateway-then-busy","opening-rate","film-rate" -> retryAfter="1";
+                case "film-seek" -> {retryAfter="1";discarded=()->live[0]=false;}
+                case "opening-busy" -> retryAfter="19";
             }
             switch(mode){
                 case "game" -> codes.add(502);
                 case "unauthorized" -> codes.add(401);
                 case "denied" -> codes.add(403);
-                case "rate" -> codes.add(429);
+                case "rate","film-rate","film-seek","opening-rate","opening-busy" -> codes.add(429);
                 case "lost" -> codes.add(408);
                 case "gateway-timeout" -> codes.add(504);
                 case "server-error" -> codes.add(500);

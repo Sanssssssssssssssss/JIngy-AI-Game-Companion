@@ -306,8 +306,15 @@ final class Speech {
             try{
                 Listen.SoftReply soft=new Listen.SoftReply();
                 Correction correction=new Correction(id);
+                java.util.concurrent.atomic.AtomicLong readyAt=new java.util.concurrent.atomic.AtomicLong();
                 live.begin(part->{
-                    if(listener.heard())owner.post(id,()->owner.send("partial",part));
+                    if(listener.heard()){
+                        int first=listener.firstSoundMs();
+                        owner.post(id,()->{
+                            owner.firstSound(readyAt.get(),first);
+                            owner.send("partial",part);
+                        });
+                    }
                     else soft.update(part);
                 });
                 if(!owner.current(id))return;
@@ -316,9 +323,11 @@ final class Speech {
                 long opened=SystemClock.elapsedRealtime();
                 float[] audio=listener.record(()->owner.current(id),auto,
                     level->owner.post(id,()->owner.send("level",Integer.toString(level))),live::add,
-                    ()->owner.post(id,()->owner.send("listening","")),()->held,soft,correction::start,
+                    ()->{readyAt.set(SystemClock.elapsedRealtime());owner.post(id,()->owner.send("listening",""));},()->held,soft,correction::start,
                     quick?pcm->owner.fastMic(opened,listener.firstSoundMs())&&correction.agrees(pcm):null);
-                int overlap=owner.recorded(id,opened,listener.firstSoundMs(),listener.earlyOnly());
+                int onset=listener.firstSoundMs();
+                owner.post(id,()->owner.firstSound(readyAt.get(),onset));
+                int overlap=owner.recorded(id,opened,onset,listener.earlyOnly());
                 restored=true;
                 if(!owner.current(id))return;
                 long start=SystemClock.elapsedRealtime();

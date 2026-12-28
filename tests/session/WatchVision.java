@@ -42,8 +42,53 @@ final class WatchVision {
         assert WatchFrames.usable(luma);
         return luma;
     }
+    private static void opening(AiriSession airi)throws Exception{
+        for(boolean series:new boolean[]{true,false}){
+            String name=series?"回家的列车":"沿途探站",id=series?"voiceseries":"voicevideo";
+            WatchMoment first=new WatchMoment(series,name,id,42000,true,1,"","");
+            WatchMoment sample=new WatchMoment(series,name,id,46900,true,1,"站牌是白沙","应该是南滩");
+            WatchMoment press=new WatchMoment(series,name,id,47400,true,1,"车票印反了","先看票号");
+            WatchMoment later=new WatchMoment(series,name,id,50100,true,1,"已经到红叶了","终点是港口");
+            byte[] jpeg=card("下一站","白沙");
+            WatchFrames cache=new WatchFrames();
+            cache.ready(4000,7);
+            cache.remember(first,"列车驶出山洞",7,4000);
+            cache.retain(jpeg,sample(jpeg),7,8000,sample);
+            WatchMoment film=cache.atOpening(press,7,8500);
+            PageHistory.Page page=cache.openingFrame(press,7,8500);
+            assert film==sample&&page!=null&&page.image==jpeg;
+            // A new shot and a later conversation arrive during dictation.
+            byte[] next=card("到达","红叶");
+            cache.retain(next,sample(next),7,11200,later);
+            cache.remember(later,"列车抵达红叶",7,11200);
+            WatchMoment evidence=cache.context(film,7,page.at);
+            for(String query:new String[]{"画面里的站名是什么？","画面和弹幕说的是同一站吗？",
+                    "画面和热评说的是同一站吗？","热评让他先检查什么？","弹幕在怀疑什么？"}){
+                ProviderCheck app=new ProviderCheck();
+                PlaySessions journal=new PlaySessions(app);
+                String run=journal.current(film.title);
+                journal.append(film.title,run,later.bullet,"倾听",later.comment,later.stamp());
+                Backlog.barrier();
+                assert journal.backlog.recent(film.title,run,1).size()==1;
+                airi.finish(null);
+                boolean image=query.contains("画面");
+                WatchMoment clip=image?evidence:press;
+                String prompt=Observations.scenePrompt(new PocketAgent(app,airi),clip.title,query,
+                        image?page.image:null,clip,image);
+                assert prompt.contains(clip.playhead())&&!prompt.contains(later.playhead()):prompt;
+                assert prompt.contains("列车驶出山洞")==image&&!prompt.contains("列车抵达红叶"):prompt;
+                assert prompt.contains(sample.bullet)==(image&&query.contains("弹幕")):prompt;
+                assert prompt.contains(sample.comment)==(image&&query.contains("热评")):prompt;
+                assert prompt.contains(press.bullet)==(!image&&query.contains("弹幕")):prompt;
+                assert prompt.contains(press.comment)==(!image&&query.contains("热评")):prompt;
+                assert !prompt.contains(later.bullet)&&!prompt.contains(later.comment):prompt;
+            }
+        }
+        System.out.println("PASS opening frame, audience and playhead isolation via AIRI cases=10");
+    }
     static void check(AiriSession airi,Path root,Path folder)throws Exception{
         ImageIO.setUseCache(false);
+        opening(airi);
         JSONArray cases=new JSONArray(Files.readString(root.resolve("tests/watchlistener/vision.json")));
         Files.createDirectories(folder);
         int paired=0;

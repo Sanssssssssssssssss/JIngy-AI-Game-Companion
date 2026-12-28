@@ -2,7 +2,7 @@ package cn.xiaojing.duo;
 
 /** Two recent, visibly different samples from a single approved window. No disk writes. */
 final class WatchFrames {
-    private static final long LIFE=12000;
+    private static final long LIFE=12000, OPENING_MS=1600;
     // The current screen share owns these short observations, including quiet turns.
     // There is no archive, extra request, or synthetic assistant message.
     private static final long NOTE_LIFE=240000;
@@ -38,29 +38,52 @@ final class WatchFrames {
         return clip.withNotes(prior.toString());
     }
     private PageHistory pages=PageHistory.EMPTY;
-    private long due,latest=-1,window=-1;
+    private long due,latest=-1,window=Long.MIN_VALUE;
+    private WatchMoment sampled;
     private int[] last,offered;
     private int quiet;
 
     // Called on the main thread. Replace this instance on a seek or window change.
     synchronized boolean ready(long now,long version){
         if(window!=version){
-            notes.clear();window=version;due=0;last=offered=null;quiet=0;latest=-1;pages=PageHistory.EMPTY;
+            notes.clear();window=version;due=0;last=offered=null;quiet=0;latest=-1;pages=PageHistory.EMPTY;sampled=null;
         }
         expireNotes(now);
         if(latest>=0){
             pages=pages.expire(version,now,LIFE);
-            if(now-latest>=LIFE){last=null;quiet=0;latest=-1;pages=PageHistory.EMPTY;}
+            if(now-latest>=LIFE){last=null;quiet=0;latest=-1;pages=PageHistory.EMPTY;sampled=null;}
         }
         return version>=0&&now>=due;
     }
     void started(long now){due=now+2550;}
     void retain(byte[] jpeg,int[] key,long version,long now){
+        retain(jpeg,key,version,now,null);
+    }
+    synchronized void retain(byte[] jpeg,int[] key,long version,long now,WatchMoment sample){
         if(now<latest||version<0||jpeg==null||!usable(key))return;
+        if(window==Long.MIN_VALUE)window=version;
+        if(window!=version)return;
         quiet=PageHistory.sameLine(key,last)?quiet+1:0;
         last=key;latest=now;
         due=now+(quiet>=2?4900:2350);
         pages=pages.retain(jpeg,key,version,now,WatchFrames::different);
+        // Notes are selected separately at the sampled playhead. Never borrow
+        // a later comment, subtitle or note from the live player.
+        sampled=sample!=null&&sample.notes.isEmpty()?sample:null;
+    }
+    synchronized WatchMoment atOpening(WatchMoment live,long version,long now){
+        return openingFrame(live,version,now)==null?null:sampled;
+    }
+    synchronized PageHistory.Page openingFrame(WatchMoment live,long version,long now){
+        if(sampled==null||live==null||version!=window||sampled.generation!=live.generation
+                ||!sampled.key.equals(live.key)||!sampled.title.equals(live.title)
+                ||sampled.position<0||live.position<sampled.position)return null;
+        PageHistory.Page page=pages.latestBefore(version,now,OPENING_MS);
+        if(page==null||page.at!=latest)return null;
+        // Allow up to 2x playback and one clock update of skew. The full
+        // window still represents at most 3.2 seconds of media.
+        long allowed=Math.min(2*OPENING_MS,2*(now-page.at)+500);
+        return live.position-sampled.position<=allowed?page:null;
     }
     PageHistory snapshot(){return pages;}
 

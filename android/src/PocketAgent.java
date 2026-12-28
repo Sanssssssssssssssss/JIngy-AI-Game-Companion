@@ -113,9 +113,12 @@ public final class PocketAgent {
 
     String games(){return sessions.games();}
     String library(){return sessions.library();}
+    String currentRun(String game){return sessions.selected(game);}
     private static boolean mediaGroup(String name){
         return WatchMoment.SERIES.equals(name)||WatchMoment.VIDEO.equals(name);
     }
+    // null requires a manual choice. An empty result means the current game
+    // already matches or there is no known game in the window title.
     String matchGame(ScreenSource source,String selected){
         String label=source==null?"":source.gameLabel(selected);
         if(label.isEmpty()||mediaGroup(label))return "";
@@ -806,7 +809,7 @@ public final class PocketAgent {
         messages.getJSONObject(0).put("content",system+Performance.PROMPT+(speakers?SPEAKERS:""));
         if (frame == null) messages.put(message("user", text));
         else {
-            text+="\nseen 只抄当前截图。";
+            text+=expected!=null&&expected.atOpening?"\n这是朋友开口那一刻的上屏。只答当时能看到的，seen 只抄这张图。":"\nseen 只抄当前截图。";
             if(aside)text+="\n菜单、提示、选项和停在原页时填安静。意外反转用惊讶。险胜挑个小东西跟着乐，翻车就替他抱怨一句。用中文的陈述句，不反问、不劝重来。略掉数量、分数和字母缩写，别播报结果。"+payoff;
             if(linking)text+="先写 seen。姓名框确实存在才用姓名加冒号；叙述动作时用“旁白：”开头。line 必须符合这行原文。";
             JSONArray parts=new JSONArray();
@@ -874,7 +877,7 @@ public final class PocketAgent {
             if(previous!=null&&!aside){
                 parts.put(image(previous));
                 text+="\n第一张稍早，第二张是现在。不要推断中间过程。";
-            }else text+="\n这是当前画面。";
+            }else text+=net.atOpening?"\n这是朋友开口时的画面，时间和弹幕以这一刻为准。":"\n这是当前画面。";
             text+=(aside?"可以引用看清的字幕，不要谈拍摄和识别过程。":"只在问题相关时参考。")+focus;
             if(aside)text+="\n先填 seen，摘一句能确认的事实，含说话人，24 字以内。别猜，别记弹幕。没看清填空串。\n默认安静，line 为空，照常记 seen。普通消息、步骤、读数默默记下。要是这句话自己就前后打架，或刚好打了前面一句的脸，抓住矛盾接一句。不添没发生的事，不改数字的意思。有人难过或怀念时安静。没有原声，不声称听见。";
             messages.put(message("user",parts.put(image(frame))
@@ -1184,6 +1187,7 @@ public final class PocketAgent {
                     long delay=ReplyTransport.retryDelay(conn.getHeaderField("Retry-After"),now);
                     if(delay>0)times.edit().putLong("serverUntil",now+delay).apply();
                     else times.edit().putLong("quietUntil",now+61_000).apply();
+                    if((clip!=null||net.atOpening)&&net.retryPinned(delay,live))continue;
                     throw cooldown(delay);
                 }
                 if (status == 401 || status == 403) throw new Notice("密钥没能通过验证，去设置里看看吧。");
@@ -1222,9 +1226,9 @@ public final class PocketAgent {
         } catch (Exception ex) {
             if(ex instanceof Notice && ex.getMessage()!=null && ex.getMessage().matches("CMD_429:[0-9]{1,6}")){
                 net.retrySeconds=Integer.parseInt(ex.getMessage().substring(8));
-                // Short rate limits are retried by the foreground UI only,
-                // and share this turn's single extra attempt.
-                if(!net.canDefer())ex=cooldown(0);
+                // The foreground can resubmit ordinary questions. Rebuilding a
+                // pinned one would silently switch the picture or audience.
+                if(clip!=null||net.atOpening||!net.canDefer())ex=cooldown(0);
             }
             synchronized (this) { if (active != net || aside || !allowed.getAsBoolean()) return SKIP; }
             if(revision!=DeviceKey.revision())throw new Notice("连接设置变了，你的话还在。");

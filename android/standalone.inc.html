@@ -512,7 +512,7 @@ body:has(#sheet[open]:not([data-returning]) #logbook:not([hidden])) :is(#stage >
    <small id="readerNote">无障碍服务有权读取整个屏幕。小鲸的游戏伴读只看上屏的 PPSSPP 或 PPSSPP Gold 窗口。玩其他游戏时点「选择游戏窗口」。</small>
   </div>
   <p>只共享游戏窗口。授权期间会发缩小的画面到云端，追问时可能附上前一幕。</p>
-  <small>停止看屏会清空两页临时画面（最多 45 秒）。最近 50 轮图文默认另存，可在「偏好设置」暂停。标记和游玩记录需单独删除。</small>
+  <small>停看会清空临时画面（最长 45 秒）。语音提问可沿用开口时那一幕。最近 50 轮图文默认另存，可在「偏好设置」暂停。标记和游玩记录需单独删除。</small>
   <div class="row"><button id="later">先不了</button><button id="share" class="primary">选择游戏窗口</button><button id="readGame" class="primary" hidden></button><button id="stopWatch" class="primary" hidden>停止看屏</button></div>
   <button id="disableReader" hidden>关闭系统里的游戏伴读</button>
  </section>
@@ -575,7 +575,7 @@ function hint(text){
   clearTimeout(noticeTimer);
   noticeTimer=setTimeout(()=>n.hidden=true,3600);
 }
-let micFragment="",speakerTail=false;
+let micFragment="",speakerTail=false,spokenDraft=null,micSource=null;
 function write(line,label="聊两句"){
   micFragment="";
   reader.layout(line);
@@ -684,6 +684,7 @@ function readingChoice(chosen,other){
 }
 function showDictation(chosen,other,original,swap=false){
   fill(appendSpeech(chosen));
+  if(!beforeMic)spokenDraft={id:rid,text:words.value.trim()};
   alternate=other?{chosen:other,other:chosen,original:!original}:null;
   direct(swap?"swap":"draft",{uncertain:!!other||original});
   const [question,label]=other?readingChoice(chosen,other):
@@ -885,7 +886,7 @@ function interrupt(collecting=false){
     rid++;
     try{bridge?.cancel?.(rid)}catch{} // Retire the request even if Android has gone away.
   }
-  clearWait();pendingText=retryText="";alternate=null;beforeMic=micFragment="";
+  clearWait();pendingText=retryText="";alternate=spokenDraft=micSource=null;beforeMic=micFragment="";
   audio.pause();endThought();
   waiting=speaking=false;
   resetMic();direct("idle");syncQuickReads();
@@ -976,7 +977,20 @@ function deferBusy(text){
 }
 function ask(text,retry=false,reading=false,quick=false,quote=null,scene=film){
   if(!text)return;
-  interrupt();last=null;reader.cite();hint("");
+  // Pass the microphone request and the question together. A regular cancel
+  // would release its screen sample before the question reached Android.
+  const from=rid;
+  const spoken=micSource?.id===rid&&!retry&&!reading&&!quote&&(watching||scene)&&bridge?.askSpoken&&
+    (capturing&&!beforeMic&&(quick||text===preview.trim())||
+     spokenDraft?.id===rid&&spokenDraft.text===text);
+  const later=spoken&&micSource.later===letters(text);
+  if(spoken){
+    // Validate the item and seek generation at mic-open even when no JPEG
+    // survived. A draft can sit in the editor while playback advances.
+    scene=micSource.film;
+    interrupt(true);rid++;
+  }else interrupt();
+  last=null;reader.cite();hint("");
   // A quick read replaces Android's last-frame retry token. Keep the original for manual review.
   if(reading&&failedQuestion)saveRetry(failedQuestion,Math.max(0,(retryAt-Date.now())/1000),true);
   else saveRetry();
@@ -987,7 +1001,8 @@ function ask(text,retry=false,reading=false,quick=false,quote=null,scene=film){
     try{bridge.quoteLine?.(current,quote.run,quote.id,quote.prefix)}catch{} // Older builds can still send the text.
   }
   try{
-    if(scene&&bridge.askVideo)bridge.askVideo(current,text,retry,scene.item,scene.generation);
+    if(spoken)bridge.askSpoken(from,rid,current,text,scene?.item||"",scene?.generation??-1,later);
+    else if(scene&&bridge.askVideo)bridge.askVideo(current,text,retry,scene.item,scene.generation);
     else if(retry&&bridge.retry)bridge.retry(current,text);
     else bridge.ask(current,text);
   }catch{fail("这句没发出去。")}
@@ -1090,6 +1105,10 @@ window.whaleReceive=m=>{
       }
       break;
     case "matchedGame":switchContext(m.text,false,{matched:true});write("换到"+current+"啦。");break;
+    case "chooseGame":
+      suggestedGame="";
+      if(waiting)fail("上屏游戏没认准，原话留着了。");
+      hint(m.text);break;
     case "suggestGame":
       if(waiting)fail("上屏换游戏了，刚才那句先留着。");
       suggestedGame=m.text;
@@ -1217,6 +1236,7 @@ window.whaleReceive=m=>{
     case "afterPause":
       if(capturing&&!micOpening){
         lateStart=m.type==="afterPause";handsFree=false;
+        if(lateStart&&micSource)micSource.later=letters(m.text||"");
         if(letters(m.text||""))separated=m.text;
       }
       break;
@@ -2311,6 +2331,7 @@ mic.onclick=()=>{
   // Keep the returned question for cancel/silence, never as a prefix for fresh speech.
   if(replace){reviewFirst=true;fill("")}
   beforeMic=words.value;words.readOnly=true;
+  micSource={id:rid,film:film?{item:film.item,generation:film.generation}:null,later:""};
   handsFree=endMode()==="quick"&&!beforeMic&&!failedQuestion;
   sendButton.disabled=true;
   turnTimer=setTimeout(()=>{if(capturing)fail("听写超时了。")},38000);
@@ -2342,6 +2363,7 @@ mic.addEventListener("click",e=>{
 },true);
 mic.addEventListener("pointerdown",e=>{mic.dataset.down=capturing?"0":"1"},true);
 words.addEventListener("input",()=>{
+  spokenDraft=null;
   if(capturing||(!alternate&&!micFragment))return;
   alternate=null;micFragment="";
   direct("idle");

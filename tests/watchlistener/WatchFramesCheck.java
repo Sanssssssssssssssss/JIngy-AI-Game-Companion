@@ -52,7 +52,99 @@ public final class WatchFramesCheck {
         cache.ready(260001,-1);
         assert cache.context(after,8,260002).notes.isEmpty();
     }
+    private static void opening(){
+        WatchFrames f=new WatchFrames();
+        byte[] a={1},b={2};
+        f.ready(1000,7);
+        WatchMoment start=new WatchMoment(true,"花房","west",40000,true,1,"红信封","早先的评论");
+        WatchMoment later=new WatchMoment(true,"花房","west",42200,true,1,"后来的弹幕","后来的评论");
+        f.remember(scene("west",38500),"桌子上有信",7,950);
+        f.retain(a,key(300),7,1000,start);
+        f.remember(scene("west",40500),"她收起信封",7,1200);
+        f.retain(b,key(450),7,990,later);
+        PageHistory.Page page=f.openingFrame(later,7,2200);
+        assert page!=null&&page.image==a&&page.at==1000;
+        WatchMoment sample=f.atOpening(later,7,2200);
+        assert sample==start&&sample.bullet.equals("红信封")&&sample.comment.equals("早先的评论");
+        String notes=f.context(sample,7,page.at).notes;
+        assert notes.contains("桌子上有信")&&!notes.contains("她收起信封");
+        assert f.atOpening(scene("west",43200),7,2600)==start;
+        assert f.atOpening(scene("west",43201),7,2600)==null;
+        assert f.atOpening(later,7,1100)==null; // large media jump in only 100 ms
+        assert f.openingFrame(later,7,2601)==null&&f.atOpening(start,7,999)==null;
+        assert f.atOpening(start,8,1000)==null;
+        for(WatchMoment other:new WatchMoment[]{
+                null,scene("west",-1),scene("west",39999),scene("east",40000),
+                new WatchMoment(false,"花房","west",40000,true,1,"",""),
+                new WatchMoment(true,"花房","west",40000,true,2,"","")}){
+            assert f.atOpening(other,7,1200)==null&&f.openingFrame(other,7,1200)==null;
+        }
+        // A later callback, even with identical pixels, must not borrow old metadata.
+        f.retain(b,key(300),7,2300,later);
+        assert f.atOpening(later,7,2300)==later&&f.openingFrame(later,7,2300).image==b;
+        assert f.openingFrame(start,7,2200)==null;
+        f.retain(a,key(300),7,2400);
+        assert f.atOpening(later,7,2400)==null;
+        f.retain(a,key(300),7,2450,later.withNotes("其他时间的笔记"));
+        assert f.atOpening(later,7,2450)==null;
+        f.ready(2500,8);
+        f.retain(b,key(300),8,2510,later);
+        f.retain(a,key(450),7,2520,start);
+        assert f.atOpening(later,8,2600)==later&&f.openingFrame(later,8,2600).image==b;
+        f.ready(2700,-1);
+        assert f.atOpening(later,8,2710)==null;
+        System.out.println("PASS voice opening: video frame, playhead, audience and prior notes");
+    }
+    private static void spoken(){
+        Object visit=new Object();
+        byte[] tap={11},later={22};
+        PageHistory game=PageHistory.EMPTY.retain(tap,key(200),4,900,"港口.iso");
+        SpeechScene g=SpeechScene.game(game,4,1200,visit,"港口","a");
+        assert g!=null&&g.video==null;
+        game=game.retain(later,key(700),4,1350,"港口.iso");
+        assert SpeechScene.game(game,4,1200,visit,"港口","a").page.image==tap;
+        assert SpeechScene.game(game,4,3400,visit,"港口","a")==null;
+        assert g.owns("港口","a",4,visit);
+        assert !g.owns("港口","b",4,visit)&&!g.owns("港口","a",4,new Object());
+        assert !g.owns("港口","a",5,visit)&&!g.owns("空港","a",4,visit);
+
+        WatchFrames frames=new WatchFrames();
+        WatchMoment a=new WatchMoment(false,"修表铺","a",16000,true,2,"他在找扳手","有两只表");
+        WatchMoment b=new WatchMoment(false,"修表铺","a",17000,true,2,"原来他早知道了","已经修好了");
+        frames.ready(900,10);frames.retain(tap,key(200),10,900,a);
+        SpeechScene v=SpeechScene.video(frames,b,10,1700,"b");
+        assert v!=null&&v.owns(a.title,"b",10,frames);
+        frames.retain(later,key(700),10,1900,b);
+        assert !v.owns(a.title,"b",10,new WatchFrames());
+        assert v.video==a&&v.page.image==tap&&v.page.at==900;
+        assert v.audience==b&&v.nearSpeech(2400)&&!v.nearSpeech(3100);
+        SpeechScene textOnly=v.atFirstSound(2650);
+        assert textOnly.page==null&&textOnly.video==null&&textOnly.audience==b;
+        assert v.atFirstSound(3320)==null&&g.atFirstSound(3000)==null;
+        SpeechScene text=SpeechScene.video(new WatchFrames(),b,-1,1900,"b");
+        assert text.page==null&&text.video==null&&text.audience==b;
+        assert !text.owns(b.title,"b",-1,frames);
+        assert text.relevant("刚才弹幕说什么",3900)&&!text.relevant("现在弹幕说什么",3900);
+        assert g.nearSpeech(1150)&&!g.nearSpeech(3000);
+        assert game.forWindow("港口续篇.iso")==PageHistory.EMPTY;
+        assert game.forWindow("港口.iso")==game;
+        assert g.page.image==tap&&g.page.window.equals("港口.iso");
+        for(int length:new int[]{500,1200,2500,5000,10000}){
+            assert g.relevant("他为什么扭头啊",1200+length);
+            assert v.relevant("他拿的什么啊",1700+length);
+            assert !v.relevant("现在呢",1700+length);
+            assert !g.relevant("前后有什么区别",1200+length);
+            assert !g.relevant("路牌跟刚才有什么不同",1200+length);
+        }
+        assert v.relevant("他怎么了",12899)&&!v.relevant("他怎么了",12900);
+        assert g.relevant("怎么回事",12899)&&!g.relevant("怎么回事",12900);
+        assert text.relevant("他怎么了",13899)&&!text.relevant("他怎么了",13900);
+        assert !g.relevant("选哪个",1199);
+        System.out.println("PASS spoken reference across cuts, scope, expiry and comparison");
+    }
     public static void main(String[] args) {
+        spoken();
+        opening();
         quietObservation();
         blanks();
         WatchFrames frames=new WatchFrames();

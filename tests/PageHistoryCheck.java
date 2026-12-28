@@ -94,7 +94,32 @@ public final class PageHistoryCheck {
                 .retain(new byte[]{14},key[4],WINDOW,1800).retain(new byte[]{15},key[5],WINDOW,6400);
         check("device_fade_kept_prior",page(h.previous(key[5],WINDOW,8200),b,QUOTE));
     }
+    private static void atSpeechStart(){
+        int[] a=new int[80*48], b=paint(a,BAND,45);
+        byte[] first={1},next={2},other={3};
+        String name="PPSSPP — 星 港  [DISC 1]";
+        PageHistory h=PageHistory.EMPTY.retain(first,a,WINDOW,NOW,name);
+        PageHistory.Mark mark=h.mark(first);
+        h=h.caption(mark,QUOTE,"小泉").retain(next,b,WINDOW,NOW+900,name);
+        PageHistory.Page opening=h.latestBefore(WINDOW,NOW+700,700);
+        check("voice_page_before_turn",page(opening,first,QUOTE)&&name.equals(opening.window)
+                &&opening.at==NOW&&"小泉".equals(opening.speaker));
+        check("voice_page_expired_before_next",h.latestBefore(WINDOW,NOW+701,700)==null);
+        check("voice_page_on_turn",page(h.latestBefore(WINDOW,NOW+900,0),next,null));
+        check("voice_page_reject_future_and_other_window",h.latestBefore(WINDOW,NOW-1,2000)==null
+                &&h.latestBefore(WINDOW+1,NOW+901,2000)==null&&h.latestBefore(WINDOW,NOW+900,-1)==null);
+        check("voice_page_retention_limit",h.latestBefore(WINDOW,NOW+900+PageHistory.TTL,Long.MAX_VALUE)==null);
+
+        // Same PPSSPP window, same pixels, different title. A late transcription
+        // cannot resurrect the previous game's dialogue or speaker.
+        PageHistory switched=h.retain(other,b,WINDOW,NOW+1000,"PPSSPP — 星 港  [DISC 2]")
+                .caption(h.mark(next),"前一局的字幕","馆长");
+        check("voice_game_changed_without_window_change",switched.previous(a,WINDOW,NOW+1100).image==other
+                &&switched.previous(b,WINDOW,NOW+1100)==null&&switched.cached(b,WINDOW,NOW+1100)==null
+                &&switched.latestBefore(WINDOW,NOW+950,500)==null);
+    }
     public static void main(String[] args){
+        atSpeechStart();
         int[] a=new int[80*48], b=paint(a,BAND,45), c=paint(a,BAND+160,40);
         byte[] ia={1}, ib={2}, ic={3};
         PageHistory empty=PageHistory.EMPTY;

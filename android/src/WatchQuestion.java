@@ -68,6 +68,20 @@ enum WatchQuestion {
 
     static boolean ignoreCrowd(String q){return EXCLUDE.matcher(q).find();}
 
+    // Only a complete request for one audience line can override visual hints
+    // such as "读一下" and "现在…是". A question about the picture still needs it.
+    private static final String READ="(?:再)?(?:照着|逐字|原样)?(?:念|读|朗读|复述)(?:一遍|一下|出来|下)?";
+    private static final String AUDIENCE_LINE="(?:刚才|刚刚|现在|刚)?(?:飘过去|飘过|划过)?的?(?:[这那]一?[条句])?"
+        +"(?:弹幕|热评|评论|高赞回复)(?:[这那]一?[条句])?";
+    private static final Pattern RECITE=Pattern.compile(
+        "(?:小鲸|哈{1,6}|请|帮我|给我|把|麻烦你|能不能){0,5}"
+        +"(?:"+READ+AUDIENCE_LINE+"|"+AUDIENCE_LINE+"(?:再?给我|我想抄下来)?"
+        +"(?:"+READ+"|怎么说的|说(?:的|了)?(?:什么|啥)|原[句话文](?:是(?:什么|啥))?))"
+        +"(?:来着|啊|呢|呀|吧|吗|呗)?(?:原话就行|照着念就行|一个字别改|别加点评|就好)?");
+    static boolean quoteOnly(String query){
+        return query.length()<=64&&RECITE.matcher(query.replaceAll("[\\s，,。！？!?、…]","")).matches();
+    }
+
     // A short follow-up inherits the last conversational subject. A new subject
     // ("why did she leave?") still goes through the normal evidence selection.
     private static final Pattern CONTINUE=Pattern.compile("(?:[，,那哦哎诶嗯再啊 ]|可是|所以){0,4}"
@@ -89,7 +103,7 @@ enum WatchQuestion {
         boolean visible=!noScreen&&VISIBLE.matcher(q).find();
         String audience=VIEWER.matcher(q).replaceAll("");
         if(!exclude&&FEED.matcher(audience).find()&&(SPECIFIC.matcher(q).find()||!GENERAL.matcher(audience).find()))
-            return visible?COMPARE:DISCUSSION;
+            return visible&&!quoteOnly(q)?COMPARE:DISCUSSION;
         if(noScreen)return SOUND.matcher(q).find()?AUDIO:PERSONAL;
         if(EARLIER_TEXT.matcher(q).find()&&!NOW.matcher(q).find())return EARLIER;
         if(visible)return SCENE;

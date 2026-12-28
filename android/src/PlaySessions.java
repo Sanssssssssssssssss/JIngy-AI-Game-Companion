@@ -186,7 +186,9 @@ final class PlaySessions {
                 String k=order.optString(i);
                 String name=prefs.getString("title/"+k,"");
                 if(name.isEmpty()||!label.equals(normalize.apply(name))||!k.equals(key(name)))continue;
-                if(!match.isEmpty()&&!match.equals(name)){match="";break;}
+                // Cache an ambiguous label as null. A miss ("") would allow
+                // the next frame to be sent to an unrelated conversation.
+                if(!match.isEmpty()&&!match.equals(name)){match=null;break;}
                 match=name;
             }
             matchedRevision=titlesRevision;matchedKey=lookup;matchedName=match;

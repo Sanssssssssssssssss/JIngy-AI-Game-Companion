@@ -8,7 +8,7 @@ import org.json.*;
 // Use the bundled AIRI renderer in a child process instead of implementing its protocol twice.
 final class WatchReplay {
     private int localQuotes;
-    private final AiriSession airi=new AiriSession(this::route);
+    final AiriSession airi=new AiriSession(this::route);
     private final BufferedReader input;
     private final PrintWriter output;
 
@@ -193,6 +193,14 @@ final class WatchReplay {
         assert dual.quote("给我念一下弹幕").equals("山雨快来了");
         assert dual.quote("刚才那条热评我想抄下来，原句是什么？").equals("先收下阳台的衣服");
         assert dual.quote("哈哈哈，弹幕那句再给我念一遍，一个字别改。").equals("山雨快来了");
+        for(String q:new String[]{"现在的弹幕原话是什么？","帮我读一下弹幕。","现在那条热评说了什么？"}){
+            assert WatchQuestion.of(q,false)==WatchQuestion.DISCUSSION:q;
+            assert dual.quote(q).equals(q.contains("热评")?"先收下阳台的衣服":"山雨快来了"):q;
+        }
+        for(String q:new String[]{"现在的弹幕说什么，画面上真下雨了？","读一下热评，和画面比一比。"}){
+            assert WatchQuestion.of(q,false)==WatchQuestion.COMPARE:q;
+            assert dual.quote(q).isEmpty():q;
+        }
         for(String q:new String[]{"别念弹幕","弹幕和热评原话是什么？","弹幕说什么，你同意么？",
                 "弹幕说啥，画面上真有？","上集的热评说了什么？","不是问热评原话","评论的意思是什么？"})
             assert dual.quote(q).isEmpty():q;

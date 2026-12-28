@@ -20,6 +20,7 @@ final class ReplyTransport {
     }
     Probe probe;
     Runnable afterUpload;
+    boolean atOpening;
     String pendingName="";
     volatile String projection="";
     volatile String provider="";
@@ -76,7 +77,15 @@ final class ReplyTransport {
         long delay=retryDelay(after,System.currentTimeMillis());
         if(after!=null&&delay==0&&!"0".equals(after.trim()))return false;
         delay=Math.max(200,delay);
-        if(delay>1000||!canRepair(delay))return false;
+        return delay<=1000&&retryStatus(delay,valid);
+    }
+    // A video can keep playing while the server is busy. Reuse the same
+    // request bytes after an explicit short refusal, or leave the draft.
+    boolean retryPinned(long delay,BooleanSupplier valid)throws IOException{
+        return status==429&&delay>0&&delay<=2000&&retryStatus(delay+50,valid);
+    }
+    private boolean retryStatus(long delay,BooleanSupplier valid)throws IOException{
+        if(!canRepair(delay))return false;
         retriedStatus=status;
         resetAttempt();
         phase="重连";

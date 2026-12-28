@@ -12,15 +12,15 @@ final class PageHistory {
         final byte[] image;
         final int[] key;
         final long version,at,captionAt;
-        final String lastSentence,speaker;
+        final String window,lastSentence,speaker;
         final int[] captionKey;
         final Mark mark;
-        Page(byte[] image,int[] key,long version,long at,String text,String speaker,Mark mark,long captionAt){
-            this.image=image;this.key=key;this.version=version;this.at=at;lastSentence=text;
+        Page(byte[] image,int[] key,long version,long at,String window,String text,String speaker,Mark mark,long captionAt){
+            this.image=image;this.key=key;this.version=version;this.at=at;this.window=window;lastSentence=text;
             this.speaker=speaker;this.mark=mark;captionKey=text==null?null:mark.origin;this.captionAt=captionAt;
         }
         boolean valid(long v,long now){return version==v && now>=at && now-at<TTL;}
-        Page withText(String text,String name){return new Page(image,key,version,at,text,name,mark,at);}
+        Page withText(String text,String name){return new Page(image,key,version,at,window,text,name,mark,at);}
         // A passive refresh may keep a page visible but cannot renew its OCR for a new answer.
         boolean freshCaption(long now){
             return lastSentence!=null && !lastSentence.isEmpty() && now>=captionAt && now-captionAt<TTL;
@@ -30,12 +30,21 @@ final class PageHistory {
     private final Page latest,older;
     private PageHistory(Page latest,Page older){this.latest=latest;this.older=older;}
 
+    PageHistory forWindow(String name){
+        return latest!=null&&latest.window.equals(name)?this:EMPTY;
+    }
     PageHistory expire(long version,long now){
         return expire(version,now,TTL);
     }
     PageHistory expire(long version,long now,long span){
         if(latest==null || !latest.valid(version,now)||now-latest.at>=span)return EMPTY;
         return older!=null && (!older.valid(version,now)||now-older.at>=span)?new PageHistory(latest,null):this;
+    }
+    // The decoder can report when a word began after a newer page has arrived.
+    Page latestBefore(long version,long now,long maxAge){
+        if(latest==null||latest.version!=version||maxAge<0)return null;
+        Page page=latest.at<=now?latest:older;
+        return page!=null&&page.at>=0&&page.valid(version,now)&&now-page.at<=maxAge?page:null;
     }
     Page previous(int[] key,long version,long now){
         return previous(key,version,now,PageHistory::changed);
@@ -46,15 +55,23 @@ final class PageHistory {
         return older!=null && older.valid(version,now) && different.test(key,older.key)?older:null;
     }
     PageHistory retain(byte[] image,int[] key,long version,long now){
-        return retain(image,key,version,now,PageHistory::changed);
+        return retain(image,key,version,now,"");
+    }
+    PageHistory retain(byte[] image,int[] key,long version,long now,String window){
+        return retain(image,key,version,now,window==null?"":window,PageHistory::changed);
     }
     PageHistory retain(byte[] image,int[] key,long version,long now,java.util.function.BiPredicate<int[],int[]> different){
+        return retain(image,key,version,now,"",different);
+    }
+    private PageHistory retain(byte[] image,int[] key,long version,long now,String window,java.util.function.BiPredicate<int[],int[]> different){
         // Both capture workers report the time of acquisition, not the callback time.
         if(latest!=null && now<latest.at)return this;
         if(image==null || key==null || version<0)return EMPTY;
-        Page prev=previous(key,version,now,different);
-        boolean keep=latest!=null && latest.valid(version,now) && prev!=latest && sameLine(key,latest.mark.origin);
-        return new PageHistory(new Page(image,key,version,now,keep?latest.lastSentence:null,
+        // PPSSPP can change the game without replacing its Android window.
+        boolean same=latest!=null && latest.valid(version,now) && window.equals(latest.window);
+        Page prev=same?previous(key,version,now,different):null;
+        boolean keep=same && prev!=latest && sameLine(key,latest.mark.origin);
+        return new PageHistory(new Page(image,key,version,now,window,keep?latest.lastSentence:null,
                 keep?latest.speaker:"",keep?latest.mark:new Mark(key),keep?latest.captionAt:0),prev);
     }
     String cached(int[] key,long version,long now){

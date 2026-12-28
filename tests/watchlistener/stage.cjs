@@ -188,6 +188,37 @@ async function reviewMic(browser){
     return {released,sent:sentMic.slice()}
    })
    assert.deepEqual(next,{released:true,sent:['有只小鸭']})
+   for(const kind of ['direct','manual','swap','edited','restore','prefix','aborted','delayed','seek']){
+    const result=await p.evaluate(kind=>{
+     interrupt();fill(kind==='prefix'?'先别急':'');const calls=[]
+     Object.assign(Pocket,{
+      cancel(){},askSpoken(from,to,title,text,item,gen,late){calls.push(['voice',from===id,to===rid,text,item,gen,late])},
+      ask(title,text){calls.push(['ask',text])},askVideo(title,text){calls.push(['ask',text])}
+     })
+     if(film)film.generation=3
+     mic.click()
+     const id=rid,packet=(type,text='')=>whaleReceive({rid:id,type,text}),q='他看到了什么'
+     packet('listening');packet('partial',q)
+     if(kind==='aborted'){interrupt();fill(q);packet('draft',q)}
+     else{
+      if(kind!=='direct')packet('reviewMic')
+      packet('recognizing')
+      if(kind==='swap')packet('separated','看到了什么')
+      if(kind==='delayed')packet('afterPause','看到了什么')
+      packet('candidate',q);packet('draft',q)
+      if(kind==='swap')el('action').click()
+      if(kind==='edited'||kind==='restore')fill('换个问题')
+      if(kind==='restore')fill(q)
+      if(kind==='seek'&&film)film.generation=9
+     }
+     if(kind!=='direct')el('ask').requestSubmit()
+     return calls
+    },kind)
+    const route=['direct','manual','swap','delayed','seek'].includes(kind)
+    assert.deepEqual(result,route?
+     [['voice',true,true,kind==='swap'||kind==='delayed'?'看到了什么':'他看到了什么',video?'pond':'',video?3:-1,kind==='delayed']]:
+     [['ask',kind==='prefix'?'先别急 他看到了什么':kind==='edited'?'换个问题':'他看到了什么']],kind)
+   }
    assert.deepEqual(errors,[])
    console.log('PASS reviewMic',video?'linked':'game','draft, manual send, quick stop and stale events')
   }finally{await p.close()}

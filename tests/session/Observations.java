@@ -6,6 +6,45 @@ import org.json.*;
 
 /** Exercise model output boundaries separately from the quality of the model. */
 final class Observations {
+    // Inspect exactly what the transport would send. A microphone sample
+    // substitutes for the live image and must not create an extra attachment.
+    static String scenePrompt(PocketAgent agent,String title,String query,byte[] frame,
+                              WatchMoment clip,boolean opening)throws Exception{
+        ReplyTransport net=new ReplyTransport(false,false);
+        net.atOpening=opening;
+        ProviderCheck.sent.clear();ProviderCheck.replies.clear();
+        ProviderCheck.replies.add(ProviderCheck.answer("{\"line\":\"找到了。\",\"mood\":\"倾听\"}"));
+        agent.reply(title,query,frame,null,null,null,false,net,()->true,clip);
+        assert ProviderCheck.sent.size()==1:query;
+        if(clip!=null)assert "AIRI".equals(net.projection);
+        JSONArray messages=ProviderCheck.sent.get(0).packet().getJSONArray("messages");
+        assert messages.length()==2:query;
+        Object content=messages.getJSONObject(1).get("content");
+        String prompt;
+        if(frame==null){
+            assert content instanceof String:query;
+            prompt=(String)content;
+        }else{
+            JSONArray parts=(JSONArray)content;
+            assert parts.length()==2:query;
+            String url=parts.getJSONObject(0).getJSONObject("image_url").getString("url");
+            assert url.equals("data:image/jpeg;base64,"+java.util.Base64.getEncoder().encodeToString(frame));
+            prompt=parts.getJSONObject(1).getString("text");
+        }
+        assert prompt.contains(query)&&prompt.contains("朋友开口")==opening:prompt;
+        return prompt;
+    }
+    private static void gameOpening()throws Exception{
+        ProviderCheck.offline();
+        PocketAgent agent=new PocketAgent(new ProviderCheck());
+        String game="山谷邮局",q="左上角还剩几颗心？";
+        byte[] atPress={(byte)0xff,(byte)0xd8,4,7},live={(byte)0xff,(byte)0xd8,4,8};
+        String spoken=scenePrompt(agent,game,q,atPress,null,true);
+        assert spoken.contains("当时")&&spoken.contains("seen")&&!spoken.contains("当前截图"):spoken;
+        String typed=scenePrompt(agent,game,q,live,null,false);
+        assert typed.contains("当前截图"):typed;
+        System.out.println("PASS game speech and live image packets");
+    }
     private static PocketAgent.Turn read(String seen,String mood,String line,boolean auto)throws Exception{
         return read(seen,mood,line,auto,auto?"":"看见什么了？");
     }
@@ -76,6 +115,7 @@ final class Observations {
         }
     }
     static void check()throws Exception{
+        gameOpening();
         String longLine="Do not remove the memory card or turn off the system while the indicator is flashing or your saved progress may be lost.";
         PocketAgent.Turn english=read(longLine.replace("memory card","memory\ncard"),"","",false,"念一下这句");
         assert english.seen.equals(longLine)&&english.spoken.equals("倾听|"+longLine);
@@ -136,7 +176,7 @@ final class Observations {
         System.out.println("PASS recognized_title cases=3");
         for(String window:List.of("PPSSPP","银河战士2 序幕","Gold_sun","空岛邮差 2","银河战士", ""))
             assert matcher.matchGame(ScreenSource.game(window),"银河战士").isEmpty();
-        System.out.println("PASS ambiguous_title cases=6");
+        System.out.println("PASS unrecognized_or_current_title cases=6");
         for(String title:games){
             ScreenSource now=ScreenSource.video(title,4000);
             assert !ScreenSource.game(title).visibleAt(now)&&!now.visibleAt(ScreenSource.game(title));
@@ -151,8 +191,14 @@ final class Observations {
         assert matcher.matchGame(gold,"gold sun").isEmpty();
         assert new PocketAgent(new SessionMemory()).matchGame(gold,"").isEmpty();
         // One Activity may write a colliding title or remove it while another is sampling.
+        for(int i=0;i<16;i++)catalog.current("云岛"+i);
         catalog.current("Ｇold sun");
-        assert matcher.matchGame(gold,"").isEmpty();
+        assert !matcher.games().contains("Gold Sun");
+        assert matcher.matchGame(gold,"空岛邮差")==null;
+        assert matcher.matchGame(gold,"")==null;
+        assert matcher.matchGame(gold,"Gold Sun").isEmpty();
+        assert matcher.matchGame(gold,"Ｇold sun").isEmpty();
+        assert matcher.matchGame(gold,"银河战士")==null;
         assert catalog.action("Ｇold sun","clear","");
         assert matcher.matchGame(gold,"").equals("Gold Sun");
         for(String group:List.of(WatchMoment.SERIES,WatchMoment.VIDEO)){
