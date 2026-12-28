@@ -242,6 +242,20 @@ group('actionRun',[
   {cue:1,action:0,delay:2000},{cue:2,action:2},{cue:1,action:1,reset:true}
 ].map(c=>({sequence:'same-run',skin:'base',line:directions[c.cue-1][1],mood:directions[c.cue-1][0],ms:540,...c})))
 
+// One explanation after another. The lean and the double take also
+// count as used when the next turn changes mood. Silence and a missing
+// cue must not manufacture an action.
+group('sharedMoves',[
+  {line:'第一排留给小朋友。',cue:3,action:3},
+  {line:'接着是窗边的座位。',cue:3,action:8},
+  {line:'剩下那张给你留着。',cue:3,action:11},
+  {line:'后排好像也有空位。',mood:'思考',cue:11,action:2},
+  {line:'我记下啦。',cue:3,action:0},
+  {line:'再往后是走廊。',cue:0,action:0,reset:true},
+  {line:'红色的是出口。',cue:3,action:3},
+  {line:'到门口就行。',cue:3,action:0,delay:0},
+].map((c,i)=>({sequence:'shared-moves',skin:'echo',mood:'讲解',ms:570,delay:i?2210:0,...c})))
+
 // Paired takes use the same words, clothes and voice. Judge visible motion,
 // not the requested number. Sample every mood equally in the intensity sweep.
 const directionStart=fixtures.length

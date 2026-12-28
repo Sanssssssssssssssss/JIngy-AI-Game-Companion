@@ -469,6 +469,7 @@ window.stageAct=(()=>{
   // The same expression can have a second drawing. Record only a drawing
   // that actually made it on screen. Never retain the words or speaker.
   const lastChat=new Float64Array(6).fill(-Infinity);
+  let spokenCel=-1;
   function seenChat(i){lastChat[i]=performance.now()}
   function listeningCel(i,delay,allowed,hold=false){
     const still=outfitStill("chat",i);
@@ -503,15 +504,20 @@ window.stageAct=(()=>{
     if(idx==null||pose==="吐槽"&&[14,16].includes(score.action))return;
     const t=split??start,span=(turns[0]??end)-t;
     if(span<640||span>2950)return;
-    if(!split&&performance.now()-lastChat[idx]<7200)return;
+    // A long clause followed by a new question can outlast the normal
+    // hand-pose cooldown. Give the most recent spoken drawing another beat.
+    const rest=spokenCel===idx?12000:7200;
+    if(!split&&performance.now()-lastChat[idx]<rest)return;
     const still=outfitStill("chat",idx);
     if(!still)return;
     if(split)turns.push(split);
     events.push([t,()=>{
       // A measured cadence can move a late phrase past the cooldown.
-      if(performance.now()-lastChat[idx]<7200)return;
-      if((!take.live||take.voiced)&&portrait.dataset.pose===pose&&conversationPose(still))
+      if(performance.now()-lastChat[idx]<rest)return;
+      if((!take.live||take.voiced)&&portrait.dataset.pose===pose&&conversationPose(still)){
         seenChat(idx);
+        spokenCel=idx;
+      }
     }]);
   }
   // One full pose after the punchline. Keep the speaking face visible until
@@ -760,7 +766,7 @@ window.stageAct=(()=>{
     });
   }
   function watch(on){
-    if(!on){recentAccents.length=0;lastAction.fill(-Infinity);recentComic.length=0;lastChat.fill(-Infinity)}
+    if(!on){recentAccents.length=0;lastAction.fill(-Infinity);recentComic.length=0;lastChat.fill(-Infinity);spokenCel=-1}
     careUntil=0;
     glanced=-Infinity;glanceKind="";
     if(on)glance("start");
@@ -1148,13 +1154,18 @@ window.stageAct=(()=>{
     if(wake)tick();
     if(portrait.dataset.mouth!==shape)portrait.dataset.mouth=shape;
   }
+  // A repeated nod can become a lean or a second look. A shrug can't
+  // become a celebration. Keep each cue's real cooldown, including shared
+  // moves already used in another mood.
+  const measured={思考:[2,9,11],讲解:[3,8,11],关心:[5,8]};
   function inflect(events,pose,t,span,id,level){
     if(span<290)return;
     events.push([t,()=>{
       if(portrait.hasAttribute("data-gesture"))return;
       const now=performance.now();
-      if((take.live&&!take.voiced)||portrait.dataset.pose!==pose||
-         now-lastAction[0]<2400||now-lastAction[id]<18000)id=0;
+      if((take.live&&!take.voiced)||portrait.dataset.pose!==pose||now-lastAction[0]<2400)id=0;
+      else if(id&&now-lastAction[id]<18000)
+        id=measured[pose]?.find(n=>now-lastAction[n]>=18000)||0;
       const {duration,transform}=performanceScore.motion(pose,id,level);
       const a=move(touch,{transform},Math.min(duration,span));
       if(id&&a){
