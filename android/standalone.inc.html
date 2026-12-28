@@ -650,6 +650,7 @@ const slowNotice="可以接着打字，或按话筒换一句。";
 const busyNotice="服务繁忙，原话已保留。";
 const sendButton=el("ask").querySelector("button[type=submit]");
 let failedQuestion="",retryAt=0,retryTimer,reviewFirst=false;
+const restoredQuestion=()=>!!failedQuestion&&words.value===failedQuestion&&(reviewFirst||retryText===failedQuestion);
 // One private edit on this device. Never save microphone partials, game frames or credentials.
 const editKey="whale.edit",editTTL=15*60*1000;
 let editTimer,editRun,editItem="";
@@ -903,12 +904,15 @@ for(const event of ["input","blur"])words.addEventListener(event,()=>{editAt=per
 window.whaleSampleMode=()=>{
   if(!(watching||film)||document.hidden||closet.open||changingRun||tryingVoice)return 0;
   if(sheet.open)return el("more").hidden?0:1;
-  return waiting||capturing||speaking||micOpening||alternate||retryText||
-    document.activeElement===words||
-    (words.value.trim()&&(failedQuestion||pendingQuote||performance.now()-editAt<30000||!safeEdit(words.value)))?1:company==="local"?3:2;
+  if(waiting||capturing||speaking||micOpening||alternate||micFragment||document.activeElement===words)return 1;
+  if(words.value.trim()){
+    if(pendingQuote||performance.now()-editAt<30000||!safeEdit(words.value))return 1;
+    if((failedQuestion||retryText)&&(!restoredQuestion()||retryAt>Date.now()||touching.size||sendPress))return 1;
+  }
+  return company==="local"?3:2;
 };
-// Recheck after inference. A quiet reaction is still welcome in expression mode.
-window.whaleDelivery=()=>window.whaleSampleMode()===2?company:"busy";
+// Keep the unanswered line in view. Resume expressions without speaking over it.
+window.whaleDelivery=()=>window.whaleSampleMode()===2?(restoredQuestion()?"react":company):"busy";
 window.whaleBusy=()=>window.whaleDelivery()!=="talk";
 // Hearing the first sound behind a dialog does not confirm the whole answer.
 let pendingDelivery=null;
@@ -982,7 +986,7 @@ window.whaleReceive=m=>{
     case "waitLimit":
       // Accept one native deadline per submitted question. Leave room for the
       // terminal event, including permission to finish an uploaded frame.
-      if(awaitingLimit&&waiting&&m.rid===rid&&(m.text==="16000"||m.text==="36000")){
+      if(awaitingLimit&&waiting&&m.rid===rid&&(m.text==="16000"||m.text==="36000"||film&&m.text==="12000")){
         awaitingLimit=false;
         guardReply(Number(m.text)+1500);
       }
@@ -1127,8 +1131,7 @@ window.whaleReceive=m=>{
 
 function syncQuickReads(){
   const inSheet=sheet.contains(readLines);
-  const saved=(reviewFirst||retryText)&&words.value===failedQuestion;
-  const draft=alternate||(!saved&&words.value.trim());
+  const draft=alternate||(!restoredQuestion()&&words.value.trim());
   const visible=watching&&!film&&(inSheet?!el("more").hidden:!draft&&!capturing&&!micOpening);
   readLines.hidden=!visible;
   // Muted subtitles use the speech clock too. An explicit read can skip that clock.
@@ -2050,10 +2053,14 @@ mic.onclick=()=>{
   }
   if(smallKeys&&!smallKeys.commit())return;
   if(waiting&&pendingText&&!failedQuestion)saveRetry(pendingText,0,true);
+  const replace=restoredQuestion();
   sendPress=null;
   interrupt();last=null;capturing=micOpening=true;
   el("extra").disabled=true;
-  words.blur();beforeMic=words.value;words.readOnly=true;
+  words.blur();
+  // Keep the returned question for cancel/silence, never as a prefix for fresh speech.
+  if(replace){reviewFirst=true;fill("")}
+  beforeMic=words.value;words.readOnly=true;
   handsFree=endMode()==="quick"&&!beforeMic&&!failedQuestion;
   sendButton.disabled=true;
   turnTimer=setTimeout(()=>{if(capturing)fail("听写超时了。")},38000);

@@ -379,6 +379,81 @@ async function exercise(p){
   })
   const film={group:'一起追番',name:'纸伞巷',item:'rain',generation:7,playing:true,ms:15000}
   const questions=state=>state.calls.filter(c=>['ask','retry','askVideo'].includes(c.method))
+  await test('video-watchdog-retires-late-answer',async()=>{
+    await send('media',{state:film})
+    const text='那条热评说了什么？',id=await submit(text)
+    await send('waitLimit',{text:'12000'})
+    await tick(13499)
+    assert.equal((await read()).waiting,true)
+    await tick(1)
+    assert.equal((await read()).words,text)
+    await tick(5000)
+    await send('reply',{rid:id,ticket:91,line:'迟到的回答。',mood:'开心'})
+    const s=await read()
+    assert(!s.waiting&&!s.speaking)
+    assert.equal(s.tickets.length+questions(s).length,1)
+    assert.equal(s.words,text)
+  })
+  const delivery=()=>p.evaluate(()=>[whaleSampleMode(),whaleDelivery()])
+  const timedOut=async(text,video=false,reason='回复等太久了，原话留着了。')=>{
+    if(video)await send('media',{state:film})
+    else await send('watch',{on:true})
+    const id=await submit(text)
+    await tick(9700)
+    await send('error',{rid:id,text:reason})
+    return id
+  }
+  for(const video of [false,true])await test('idle-after-timeout-'+(video?'video':'game'),async()=>{
+    const text='门口是谁？'
+    await timedOut(text,video)
+    const original=await read()
+    await tick(29999)
+    assert.deepEqual(await delivery(),[1,'busy'])
+    await tick(1)
+    assert.deepEqual(await delivery(),[2,'react'])
+    await send('glance',{text:'surprise'})
+    await send('reply',{ticket:98,line:'不该播放。',mood:'开心'})
+    await tick(1000)
+    const s=await read()
+    assert.equal(s.words,text)
+    assert.equal(s.caption,original.caption)
+    assert.equal(s.spoken.length+s.tickets.length,0)
+    assert.equal(questions(s).length,1)
+    await p.evaluate(()=>selectCompany('local'))
+    assert.deepEqual(await delivery(),[3,'busy'])
+  })
+  for(const kind of ['private','focus','edited','cooldown'])await test('protect-failed-draft-'+kind,async()=>{
+    await timedOut(kind==='private'?'说说我的密码':'上屏写什么？',false,kind==='cooldown'?'CMD_429:60':undefined)
+    if(kind==='focus')await p.evaluate(()=>words.focus())
+    if(kind==='edited')await p.evaluate(()=>fill('我要再问'))
+    await tick(31000)
+    assert.deepEqual(await delivery(),[1,'busy'])
+    assert.equal(questions(await read()).length,1)
+  })
+  for(const action of ['fresh','cancel','quiet','edited'])await test('voice-after-timeout-'+action,async()=>{
+    const old='谁拿着那把伞？',next='门口是谁呀',prefix='我想知道'
+    const id=await timedOut(old,true)
+    await p.evaluate(()=>preference('endMic','quick'))
+    if(action==='edited')await p.evaluate(s=>fill(s),prefix)
+    await click('mic')
+    await send('listening')
+    await send('reply',{rid:id,ticket:88,line:'迟到的回答。',mood:'开心'})
+    if(action==='quiet')await send('quiet',{text:'这次没听清。'})
+    else {
+      await send('partial',{text:next})
+      if(action==='cancel')await click('talk')
+      else {await send('candidate',{text:next});await send('draft',{text:next})}
+    }
+    const s=await read()
+    assert.equal(questions(s).length,1)
+    assert.equal(s.tickets.length,0)
+    if(action==='cancel'||action==='quiet'){assert.equal(s.words,old);return}
+    const expected=action==='edited'?prefix+' '+next:next
+    assert.equal(s.words,expected)
+    assert.equal(s.retry,old)
+    await p.evaluate(()=>sendButton.click())
+    assert.deepEqual(questions(await read()).at(-1).args,[film.group,expected,false,film.item,7])
+  })
   await test('video-retry-keeps-original-scene',async()=>{
     await send('media',{state:film})
     const line='刚才谁递的那把伞？'
