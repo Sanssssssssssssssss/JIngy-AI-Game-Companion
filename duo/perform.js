@@ -595,10 +595,14 @@ window.stageAct=(()=>{
     ],1260,0,1,"linear");
   }
   // Give a busy screen priority over idle business. One timer, no idle frame loop.
-  function available(){
+  function available(reaction=false){
     const words=el("words");
-    return !document.hidden&&!reduced.matches&&!take&&["idle","rest","miss","draft","swap"].includes(beatName)
-      &&!document.querySelector("dialog[open]")&&!words?.value&&document.activeElement!==words;
+    if(document.hidden||take||!["idle","rest","miss","draft","swap"].includes(beatName)||
+       document.querySelector("dialog[open]")||document.activeElement===words)return false;
+    // Recheck the editor's parked-draft policy at the moment a reaction lands.
+    // Reduced motion still allows a quiet change of expression.
+    if(reaction&&window.whaleSampleMode)return window.whaleSampleMode()===2;
+    return !reduced.matches&&!words?.value;
   }
   function stillOrPose(still,face){
     if(still?.image.naturalWidth&&still.skin===portrait.dataset.skin)gesturePose(still.i,false,still);
@@ -615,7 +619,8 @@ window.stageAct=(()=>{
     if(reduced.matches||document.hidden)return;
     later((first?8600:14500)+Math.random()*(first?3600:10500),()=>{
       if(available()&&!motions.size&&!portrait.hasAttribute("data-gesture")){
-        const watching=el("watch")?.getAttribute("aria-pressed")==="true";
+        const watch=el("watch");
+        const watching=watch?.dataset.video==="playing"||watch?.getAttribute("aria-pressed")==="true";
         const n=idleIndex++%3;
         if(n===1){
           // A quiet moment to settle in. Decode only the current outfit.
@@ -646,7 +651,7 @@ window.stageAct=(()=>{
   }
   // The native side sends a small cue after rechecking the current frame.
   function glance(kind="read"){
-    if(!available()||!el("watch")?.hasAttribute("data-video")&&el("watch")?.getAttribute("aria-pressed")!=="true")return;
+    if(!available(kind!=="start")||!el("watch")?.hasAttribute("data-video")&&el("watch")?.getAttribute("aria-pressed")!=="true")return;
     const now=performance.now(),important=kind!=="read"&&kind!=="start";
     if(now-glanced<((important||glanceKind==="start")&&kind!==glanceKind?1700:18000))return;
     if(!important&&(motions.size||portrait.hasAttribute("data-gesture")||portrait.dataset.pose!=="倾听"))return;
@@ -655,7 +660,7 @@ window.stageAct=(()=>{
     if(kind==="start"){lookUp();return}
     if(kind==="read"){
       // Let the first real excerpt visibly register after the initial look up.
-      if(portrait.dataset.skin==="base"&&extra.naturalWidth)gesturePose(1);
+      if(!reduced.matches&&portrait.dataset.skin==="base"&&extra.naturalWidth)gesturePose(1);
       else {acting.start("","思考");acting.finish()}
       move(touch,{transform:["none","translate(-.8%,.62%) rotate(-1.45deg)","rotate(.3deg)","none"]},1160);
       return;
@@ -669,13 +674,13 @@ window.stageAct=(()=>{
     const still=pose===undefined?null:outfitStill("play",pose);
     move(touch,{translate:["0","0 -.85%","0"]},510);
     later(155,()=>{
-      if(!available())return;
+      if(!available(true))return;
       stillOrPose(still,face);
       if(face==="惊讶")move(touch,{transform:performanceScore.motion(face).transform},560);
       // One reaction can span a silent glance and the next spoken aside.
       // Count the prop only after it actually had time to appear.
       careUntil=kind==="lost"?performance.now()+4800:0;
-      if(!recentAccents.some(a=>a.key===prop&&performance.now()-a.at<4800)){
+      if(!reduced.matches&&!recentAccents.some(a=>a.key===prop&&performance.now()-a.at<4800)){
         pop(prop,40,1380);
         later(180,()=>{glanceAccent=prop});
       }

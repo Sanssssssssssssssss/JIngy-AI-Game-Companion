@@ -1863,7 +1863,7 @@ function openFilm(){
 function mediaState(state){
   const changed=!film||current!==state.group||film.item!==state.item;
   if(!film&&state.duo)duoGame=current;
-  film=state;watch.dataset.video="";
+  film=state;watch.dataset.video=state.playing?"playing":"paused";
   if(!el("duoSettings").hidden)syncLinkControls();
   if(!el("filmLive").hidden)el("audience").checked=!!film.publicData;
   if(changed){

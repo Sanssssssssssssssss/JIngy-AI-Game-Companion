@@ -465,6 +465,43 @@ async function exercise(p){
   })
   for(const size of [viewport,{width:640,height:480}]){
     await p.setViewportSize(size)
+    for(const playing of [true,false])await test('video-idle-'+playing+'-'+size.width,async()=>{
+      // The player clock runs even without permission to share the screen.
+      await send('media',{state:{...film,playing}})
+      await tick(12300) // first idle beat is scheduled between 8.6 and 12.2 seconds
+      assert.equal(await p.getAttribute('#touch','data-dream'),playing?'peek':'nap')
+    })
+    for(const kind of ['reduced','parked','resumed'])await test('react-video-'+kind+'-'+size.width,async()=>{
+      const reduced=kind==='reduced'
+      if(reduced)await p.emulateMedia({reducedMotion:'reduce'})
+      try{
+        await send('media',{state:film})
+        await p.evaluate(()=>selectCompany('react'))
+        const edit=text=>p.evaluate(value=>{
+          words.value=value;words.dispatchEvent(new Event('input'))
+        },text)
+        if(!reduced){
+          await edit('伞是谁的来着')
+          assert.equal(await p.evaluate(()=>whaleDelivery()),'busy')
+          await tick(31000)
+        }
+        assert.equal(await p.evaluate(()=>whaleDelivery()),'react')
+        const before=await read()
+        await send('glance',{text:'关心'})
+        if(kind==='resumed')await edit('伞是谁的来着？')
+        await tick(200)
+        const after=await read()
+        assert.equal(after.pose,kind==='resumed'?before.pose:'关心')
+        assert.equal(after.words,kind==='resumed'?'伞是谁的来着？':before.words)
+        assert.equal(after.caption,before.caption)
+        assert.equal(after.spoken.length+after.tickets.length,0)
+        assert.equal(await p.evaluate(()=>el('nest').getAnimations().length>0),kind==='parked')
+        await tick(3000)
+        assert.equal((await read()).pose,'倾听')
+      }finally{
+        if(reduced)await p.emulateMedia({reducedMotion:'no-preference'})
+      }
+    })
     for(const [cue,prop] of [['win','shower'],['lost','shade'],['surprise','startle']]){
       await test('react-'+cue+'-'+size.width,async()=>{
         await send('watch',{on:true})
