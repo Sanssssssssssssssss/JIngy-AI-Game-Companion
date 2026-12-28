@@ -88,10 +88,6 @@ function show(){
   portrait.style.setProperty("--y",(41-py)+"%");
   el("name").textContent=(extra?actions:poses)[i];
   resetLids();
-  portrait.replaceChildren();
-  portrait.style.backgroundSize="300% 200%";
-  portrait.style.backgroundImage=extra?'url("collection/extra.webp")':'url("'+art(skin.value)+'")';
-  portrait.style.backgroundPosition=i%3*50+"% "+Math.floor(i/3)*100+"%";
   loadTake(portrait,skin.value,i);
   const t=takes.get(portrait);
   play.disabled=slow.disabled=bar.disabled=!t.loaded;

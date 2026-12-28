@@ -61,41 +61,94 @@ const lips = [[289,215],[279,213],[256,214],[295,211],[267,230],[263,210]];
 const eyeLines=[[277,175],[265,175],[244,171],[278,174],[251,189]];
 const gestureEyes=[[271,192],[250,208],[249,172],[271,176],null,[249,180]];
 const takes=new WeakMap();
-function loadTake(node,skin,n){
+// Retain just the current outfit and the shared gesture sheet. Returning to
+// a static face must not wait for a fresh CSS image load after a blink.
+const actorSheets={};
+function actorSheet(skin){
+  const key=skin==="extra"?"gesture":"outfit";
+  if(actorSheets[key]?.skin!==skin){
+    const ink=new Image();
+    if(key==="gesture")ink.fetchPriority="low";
+    const load=()=>{
+      ink.src=key==="gesture"?"collection/extra.webp":art(skin);
+      return ink.decode();
+    };
+    // One retry per sheet. A failed prefetch must not poison future gestures.
+    const ready=load().catch(load).then(()=>true,()=>{
+      if(actorSheets[key]?.ink===ink)delete actorSheets[key];
+      return false;
+    });
+    actorSheets[key]={skin,ink,ready};
+  }
+  return actorSheets[key];
+}
+function paintCel(node,image,n){
+  const canvas=node.querySelector("canvas.cel")||document.createElement("canvas");
+  if(!canvas.parentNode){
+    canvas.width=canvas.height=512;
+    canvas.className="cel";
+    canvas.setAttribute("aria-hidden","true");
+  }
+  const ctx=canvas.getContext("2d");
+  if(!ctx){
+    node.style.backgroundImage='url("'+image.src+'")';
+    node.style.backgroundSize="300% 200%";
+    node.style.backgroundPosition=n%3*50+"% "+Math.floor(n/3)*100+"%";
+    return null;
+  }
+  if(node.style.backgroundImage)node.style.backgroundImage="";
+  ctx.clearRect(0,0,512,512);
+  ctx.drawImage(image,n%3*512,Math.floor(n/3)*512,512,512,0,0,512,512);
+  canvas.dataset.sheet=image.src.split("/").pop();
+  if(!canvas.parentNode)node.prepend(canvas);
+  return ctx;
+}
+function loadTake(node,skin,n,onPaint){
   const take={step:0,ready:false,since:performance.now()};
   takes.set(node,take);
+  const sheet=actorSheet(skin),{ink}=sheet;
+  const active=()=>takes.get(node)===take;
+  const show=()=>{
+    if(!active())return;
+    delete node.dataset.loading;
+    if(!ink.naturalWidth){
+      take.failed=true;
+      return;
+    }
+    const ctx=paintCel(node,ink,n);
+    onPaint?.();
+    return ctx;
+  };
+  const loaded=ink.complete&&ink.naturalWidth;
+  if(!loaded)node.dataset.loading="";
+  const painted=loaded?Promise.resolve(show()):sheet.ready.then(show);
   const extra=skin==="extra", line=(extra?gestureEyes:eyeLines)[n];
-  if(!line || (reduced.matches&&!node.hasAttribute("data-manual")))return;
-  const open=new Image(), frames=new Image();
-  open.src=extra?"collection/extra.webp":art(skin);
-  frames.src=art("eyes-"+skin);
-  const canvas=document.createElement("canvas");
-  canvas.width=canvas.height=512;
-  canvas.className="cel";
-  canvas.setAttribute("aria-hidden","true");
-  const ctx=canvas.getContext("2d");
-  if(!ctx)return;
+  const fail=()=>{take.failed=true};
+  if(!line || (reduced.matches&&!node.hasAttribute("data-manual"))){
+    painted.catch(fail);
+    return;
+  }
+  if(!sheet.frames){
+    sheet.frames=new Image();
+    sheet.frames.onerror=()=>{delete sheet.frames};
+    sheet.frames.src=art("eyes-"+skin);
+  }
+  const {frames}=sheet;
   const [dx,dy]=extra?[0,0]:faceOffsets[skin][n];
   const w=144,h=96,row=n===5?4:n;
   const left=line[0]+dx-w/2, top=line[1]+dy-h/2;
-  const ox=n%3*512,oy=Math.floor(n/3)*512;
-  // Each cell is a complete, registered frame of the changing region.
-  // Replace it 1:1. Painting over the slightly translucent cel darkens it.
-  take.draw=step=>{
-    ctx.clearRect(left,top,w,h);
-    ctx.drawImage(frames,step*w,row*h,w,h,left,top,w,h);
-    take.step=step;
-  };
-  take.loaded=Promise.all([open.decode(),frames.decode()]).then(()=>{
-    if(takes.get(node)!==take)return;
+  take.loaded=Promise.all([painted,frames.decode()]).then(([ctx])=>{
+    if(!active()||!ctx)return;
     if(frames.naturalWidth!==5*w||frames.naturalHeight!==5*h)throw Error("Blink sheet size");
-    ctx.drawImage(open,ox,oy,512,512,0,0,512,512);
+    // The generated eye frames include the surrounding ink. Replace it 1:1.
+    take.draw=step=>{
+      ctx.clearRect(left,top,w,h);
+      ctx.drawImage(frames,step*w,row*h,w,h,left,top,w,h);
+      take.step=step;
+    };
     take.draw(0);
-    node.querySelector(".cel")?.remove();
-    node.prepend(canvas);
-    node.style.backgroundImage="none";
     take.ready=true;
-  }).catch(()=>{take.failed=true});
+  }).catch(fail);
 }
 function aperture(node,amount){
   const take=takes.get(node), step=Math.round(amount*4);
@@ -150,18 +203,22 @@ function art(id) {return "portraits/"+id+".webp"}
 // Register against this outfit's resting face. Move the ink and lips together.
 const poseFit={
   fox:{
+    portrait:{0:[.98,6,4],1:[.98,5,4],2:[.98,26,9],3:[.98,2,10],4:[.98,11,6],5:[.97,24,12],gasp:[.98,6,9]},
     chat:[[0.97,9,2],[0.947,26,11],[0.938,33,9],[0.951,20,7],[0.944,32,4],[0.935,35,7]],
     comic:[[0.975,7,0],[0.912,33,21],[0.944,26,5],[0.98,5,4],[0.907,35,6],[0.901,36,22]]
   },
   base:{
+    portrait:{2:[1,21,4],3:[1,-4,3],4:[1,13,0],5:[1,17,6]},
     chat:[[0.933,21,11],[0.924,33,16],[0.93,36,12],[0.917,32,14],[0.917,41,11],[0.905,44,14]],
     comic:[[0.957,13,4],[0.896,39,26],[0.926,32,10],[0.95,15,10],[0.907,36,7],[0.906,36,23]]
   },
   sakura:{
+    portrait:{2:[1,24,6],3:[1,-4,5],4:[1,9,0],5:[.98,21,9],gasp:[1,0,4]},
     chat:[[0.969,8,3],[0.949,24,11],[0.942,32,7],[0.95,21,7],[0.942,32,4],[0.927,37,7]],
     comic:[[0.973,8,0],[0.919,31,20],[0.951,24,4],[0.979,5,4],[0.93,29,1],[0.908,34,21]]
   },
   echo:{
+    portrait:{2:[1,21,3],3:[1,-4,2],4:[1,13,0],5:[1,17,5],gasp:[1,0,1]},
     chat:[[0.934,21,9],[0.918,34,17],[0.923,38,12],[0.927,29,11],[0.914,41,11],[0.901,45,13]],
     comic:[[0.98,7,-1],[0.905,37,23],[0.935,29,7],[0.978,7,4],[0.916,34,4],[0.933,29,17]]
   }
@@ -177,6 +234,11 @@ function registerCel(node,skin,sheet,i){
   node.style.transformOrigin="0 0";
   node.style.transform=`translate(${x/5.12}%,${y/5.12}%) scale(${s})`;
 }
+function setFace(html){
+  // Leave the previous full drawing in place until the next one is ready.
+  portrait.querySelectorAll(".lip,.doodle").forEach(node=>node.remove());
+  portrait.insertAdjacentHTML("beforeend",html);
+}
 function conversationPose(still) {
   const {skin,i,image}=still;
   const anchor=chatLips[skin]?.[i];
@@ -185,18 +247,21 @@ function conversationPose(still) {
   takes.delete(portrait);
   registerCel(portrait,skin,"chat",i);
   portrait.dataset.variant="chat-"+i;
-  portrait.style.backgroundImage='url("'+image.src+'")';
-  portrait.style.backgroundPosition=i%3*50+"% "+Math.floor(i/3)*100+"%";
-  portrait.innerHTML=facial(skin,i,false,anchor);
+  delete portrait.dataset.loading;
+  setFace(facial(skin,i,false,anchor));
+  paintCel(portrait,image,i);
   return true;
 }
-function showPose(skin,tag) {
-  // The pointing cel has its own registered eyelids. Keep the outfit's own
-  // open eyes and mouth anchors on costumes without a matching drawing.
+// The pointing cel has its own eyelids. Other outfits reuse the resting
+// drawing for a gasp, with extra space above it for the upward movement.
+function drawing(skin,tag){
   const startled=tag==="惊讶", extra=startled&&skin==="base";
   const n=startled?(extra?2:0):poses.indexOf(tag);
-  if (portrait.dataset.skin===skin && portrait.dataset.pose===tag&&!portrait.dataset.variant) return;
-  if(portrait.dataset.variant)registerCel(portrait);
+  return {startled,extra,n};
+}
+function showPose(skin,tag,refresh=false) {
+  if(!refresh&&portrait.dataset.skin===skin&&portrait.dataset.pose===tag&&!portrait.dataset.variant&&!takes.get(portrait)?.failed)return;
+  const {startled,extra,n}=drawing(skin,tag);
   delete portrait.dataset.variant;
   resetLids();
   if(portrait.dataset.skin!==skin){
@@ -206,17 +271,17 @@ function showPose(skin,tag) {
   }
   portrait.dataset.skin=skin;
   portrait.dataset.pose=tag;
-  portrait.style.backgroundImage='url("'+(extra?"collection/extra.webp":art(skin))+'")';
-  portrait.style.backgroundPosition=(n%3*50)+"% "+Math.floor(n/3)*100+"%";
-  portrait.innerHTML=facial(skin,n,startled);
-  loadTake(portrait,extra?"extra":skin,n);
+  loadTake(portrait,extra?"extra":skin,n,()=>{
+    registerCel(portrait,skin,"portrait",startled?"gasp":n);
+    setFace(facial(skin,n,startled));
+  });
   if (!window.stageAct && !reduced.matches) {
     // The standalone viewer has no director. In chat the director already
     // moves the whole figure on the syllable, leaving the cel free to breathe.
     for(const a of portrait.getAnimations())if(!a.animationName)a.cancel();
     if(tag==="开心"||tag==="关心"){
       const lift=tag==="开心"?-1.65:.58;
-      portrait.animate([{transform:"none"},{transform:"translateY("+lift+"%)",offset:.32},{transform:"none"}],
+      portrait.animate([{translate:"0 0"},{translate:"0 "+lift+"%",offset:.32},{translate:"0 0"}],
         {duration:tag==="开心"?410:620,easing:"ease-out"});
     }
   }
@@ -276,7 +341,8 @@ document.addEventListener("visibilitychange",resetLids);
 reduced.addEventListener("change",()=>{
   resetLids();
   if(portrait.dataset.variant)showPose(portrait.dataset.skin,portrait.dataset.pose);
-  if(!reduced.matches&&portrait.dataset.skin&&!takes.get(portrait)?.ready)loadTake(portrait,portrait.dataset.skin,poses.indexOf(portrait.dataset.pose));
+  else if(!reduced.matches&&portrait.dataset.skin&&!takes.get(portrait)?.ready)
+    showPose(portrait.dataset.skin,portrait.dataset.pose,true);
 });
 let mouthTimer;
 function closeMouth() {

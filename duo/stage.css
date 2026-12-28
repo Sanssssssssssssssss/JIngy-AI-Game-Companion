@@ -37,8 +37,8 @@ main[data-room="bay"] .pill{background:#11284d9e}
 .front i+i{width:1cqw;left:76%;top:43%;animation-delay:-3.7s}
 #touch{position:absolute;left:18.5%;width:63%;top:1.1%;aspect-ratio:1}
 .cel{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
-#portrait{container-type:inline-size;background-size:300% 200%;background-repeat:no-repeat}
-#portrait{position:absolute;inset:0;pointer-events:none}
+#portrait{container-type:inline-size;position:absolute;inset:0;pointer-events:none}
+#portrait[data-loading] :is(.lip,.doodle){display:none}
 .lip{
   position:absolute;pointer-events:none;
   background:radial-gradient(ellipse var(--rx) var(--ry),#fcdfd7 88%,transparent)

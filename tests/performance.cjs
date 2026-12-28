@@ -391,7 +391,8 @@ async function drive(c){
     if(body?.startsWith('comic-')){
       if(kind==='noComic'||stage.dataset.beat!=='rest')errors.push('untimely gesture')
       const atlas=(portrait.dataset.skin==='base'?'':portrait.dataset.skin+'-')+'comic.webp'
-      if(!el('gesture').style.backgroundImage.endsWith('/'+atlas+'")'))errors.push('wrong outfit')
+      const frame=el('gesture'),sheet=frame.querySelector('canvas')?.dataset.sheet
+      if(sheet?sheet!==atlas:!frame.style.backgroundImage.endsWith('/'+atlas+'")'))errors.push('wrong outfit')
     }
     if(kind==='followupWait'&&voice==null&&body==='讲解'&&seen['chat-1']==null)
       errors.push('answer pose flashed before recall')

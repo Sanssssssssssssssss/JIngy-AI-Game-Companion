@@ -83,10 +83,7 @@ window.stageAct=(()=>{
   const motions=new Set();
   const pending=new Set();
   let bodyMotion;
-  const extra=new Image();
-  extra.alt="";
-  extra.fetchPriority="low";
-  extra.src="collection/extra.webp";
+  actorSheet("extra"); // Preload, but never hold on to a failed image.
   const frame=document.createElement("span");
   frame.id="gesture";
   touch.append(frame);
@@ -175,13 +172,16 @@ window.stageAct=(()=>{
     }
     if(id==="snicker"||id==="doubleTake"){
       const laugh=id==="snicker";
-      move(node,{opacity:[0,1,1,1,0]},laugh?880:1050,delay);
+      // The strokes already ease in. A second slow ramp on their parent
+      // made the reaction appear a quarter second after the face changed.
+      move(node,[{opacity:0},{opacity:1,offset:.11},{opacity:1,offset:.72},{opacity:0}],
+        laugh?880:1050,delay,1,"linear");
       [...node.children].forEach((stroke,i)=>move(stroke,[
         {opacity:0,scale:.32,translate:"6px 4px"},
         {opacity:1,scale:1.18,translate:"-2px -1px",offset:.22},
         {opacity:1,scale:.96,translate:"-5px -3px",offset:.64},
         {opacity:0,scale:.8,translate:"-9px -6px"}
-      ],laugh?342:764,delay+i*71,laugh?2:1));
+      ],laugh?342:764,delay+i*71,laugh?2:1,"ease-out"));
       return;
     }
     if(id==="glimmer"){
@@ -317,17 +317,15 @@ window.stageAct=(()=>{
     /偷笑|没绷住|笑死|憋笑|害羞|嘿嘿|逗你的/
   ];
   function gesturePose(i,spoken=false,still){
-    const sheet=still?.image||extra;
+    const sheet=still?.image||actorSheet("extra").ink;
     if(i<0||document.hidden||reduced.matches||portrait.dataset.skin!==(still?.skin||"base")||
        !sheet.complete||!sheet.naturalWidth)return;
     const key=still?still.name+"-"+i:String(i);
     if(portrait.dataset.gesture!==key){
-      frame.replaceChildren();
-      frame.style.backgroundImage='url("'+sheet.src+'")';
-      frame.style.backgroundSize="300% 200%";
-      frame.style.backgroundPosition=i%3*50+"% "+Math.floor(i/3)*100+"%";
       registerCel(frame,portrait.dataset.skin,still?.name,i);
-      if(!still)loadTake(frame,"extra",i);
+      takes.delete(frame);
+      if(still)paintCel(frame,sheet,i);
+      else loadTake(frame,"extra",i);
       portrait.dataset.gesture=key;
       move(frame,{translate:[i===2?"0 1.3%":"0 -.5%","0 0"]},210);
     }
@@ -756,7 +754,7 @@ window.stageAct=(()=>{
     if(kind==="start"){lookUp();return}
     if(kind==="read"){
       // Let the first real excerpt visibly register after the initial look up.
-      if(!reduced.matches&&portrait.dataset.skin==="base"&&extra.naturalWidth)gesturePose(1);
+      if(!reduced.matches&&portrait.dataset.skin==="base")gesturePose(1);
       else {acting.start("","思考");acting.finish()}
       move(touch,{transform:["none","translate(-.8%,.62%) rotate(-1.45deg)","rotate(.3deg)","none"]},1160);
       return;
