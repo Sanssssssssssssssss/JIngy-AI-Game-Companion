@@ -258,7 +258,7 @@ public final class MainActivity extends Activity {
                     if(path.endsWith(".js"))mime="application/javascript";
                     try{return new WebResourceResponse(mime,"UTF-8",200,"OK",
                         Collections.singletonMap("Content-Security-Policy",
-                        "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data:; connect-src 'none'; frame-src 'none'; form-action 'none'"),getAssets().open(path));}
+                        "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data:; connect-src "+ASSETS+"collection/ "+ASSETS+"portraits/; frame-src 'none'; form-action 'none'"),getAssets().open(path));}
                     catch(IOException ignored){}
                 }
             }

@@ -313,7 +313,9 @@ group('conversation',[
   {line:'我猜是他，窗子好像开了。',mood:'思考',want:'chat-1',skin:'fox'},
   {line:'开头画的是海，后面画的是岛。',mood:'讲解',want:'chat-2',skin:'echo'},
   {line:'这间小屋真漂亮，咱俩也住这儿吧！',mood:'开心',want:'chat-5',skin:'sakura'},
-  {line:'别着急，我在这里陪着你。',mood:'关心',want:'chat-4',skin:'base'}
+  {line:'别着急，我在这里陪着你。',mood:'关心',want:'chat-4',skin:'base'},
+  {line:'我又想了一遍，最开始两条岔路是相通的，旧车站就在坡下。',mood:'思考',want:'chat-1',skin:'sakura',latePhrase:2650},
+  {line:'先看最左边的颜色，再沿着水里最亮的那一行倒影找，最后一个是蓝色。',mood:'讲解',want:'chat-2',skin:'fox',latePhrase:3380}
 ])
 // An unsolicited remark and a reply share the same second-clause timing.
 // A quiet or dry line should never acquire a triumphant wink.
@@ -420,7 +422,7 @@ async function drive(c){
     const variant=portrait.dataset.variant
     if(variant&&visible(portrait)&&mouth!=='0'){
       if(c.reduce||c.reading||c.via||!visible(portrait.querySelector('.lip .vowel')))errors.push('invalid speaking variant')
-      if((kind==='conversation'||kind==='aside')&&ms-voice<500)errors.push('changed before first clause')
+      if((kind==='conversation'||kind==='aside')&&ms-voice<(c.latePhrase||500))errors.push('changed before intended clause')
       cues.push(variant)
     }
     const action=el('touch').getAnimations().find(a=>a.id.startsWith('cue-'))

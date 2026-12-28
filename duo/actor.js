@@ -64,25 +64,43 @@ const takes=new WeakMap();
 // Retain just the current outfit and the shared gesture sheet. Returning to
 // a static face must not wait for a fresh CSS image load after a blink.
 const actorSheets={};
+// In Android WebView the first crop of an HTML image can stall the main
+// thread for four frames. Decode the bundled bytes off that path.
+async function decodeSheet(src,low){
+  if(location.origin==="https://appassets.androidplatform.net"&&window.createImageBitmap){
+    const response=await fetch(src,{mode:"same-origin",credentials:"omit",redirect:"error"});
+    if(!response.ok)throw Error("Missing sheet");
+    return createImageBitmap(await response.blob());
+  }
+  return decodeImage(src,low);
+}
+async function decodeImage(src,low){
+  const image=new Image();
+  if(low)image.fetchPriority="low";
+  image.src=src;
+  await image.decode();
+  return image;
+}
+function loadCelSheet(src,low=true){
+  const sheet={src};
+  // One image fallback also handles older WebViews or a failed prefetch.
+  sheet.ready=decodeSheet(src,low).catch(()=>decodeImage(src,low))
+    .then(image=>sheet.image=image,()=>null);
+  return sheet;
+}
 function actorSheet(skin){
-  const key=skin==="extra"?"gesture":"outfit";
+  const extra=skin==="extra",key=extra?"gesture":"outfit";
   if(actorSheets[key]?.skin!==skin){
-    const ink=new Image();
-    if(key==="gesture")ink.fetchPriority="low";
-    const load=()=>{
-      ink.src=key==="gesture"?"collection/extra.webp":art(skin);
-      return ink.decode();
-    };
-    // One retry per sheet. A failed prefetch must not poison future gestures.
-    const ready=load().catch(load).then(()=>true,()=>{
-      if(actorSheets[key]?.ink===ink)delete actorSheets[key];
-      return false;
+    const sheet=loadCelSheet(extra?"collection/extra.webp":art(skin),extra);
+    sheet.skin=skin;
+    actorSheets[key]=sheet;
+    sheet.ready.then(image=>{
+      if(!image&&actorSheets[key]===sheet)delete actorSheets[key];
     });
-    actorSheets[key]={skin,ink,ready};
   }
   return actorSheets[key];
 }
-function paintCel(node,image,n){
+function paintCel(node,{image,src},n){
   const canvas=node.querySelector("canvas.cel")||document.createElement("canvas");
   if(!canvas.parentNode){
     canvas.width=canvas.height=512;
@@ -91,7 +109,7 @@ function paintCel(node,image,n){
   }
   const ctx=canvas.getContext("2d");
   if(!ctx){
-    node.style.backgroundImage='url("'+image.src+'")';
+    node.style.backgroundImage='url("'+src+'")';
     node.style.backgroundSize="300% 200%";
     node.style.backgroundPosition=n%3*50+"% "+Math.floor(n/3)*100+"%";
     return null;
@@ -99,27 +117,27 @@ function paintCel(node,image,n){
   if(node.style.backgroundImage)node.style.backgroundImage="";
   ctx.clearRect(0,0,512,512);
   ctx.drawImage(image,n%3*512,Math.floor(n/3)*512,512,512,0,0,512,512);
-  canvas.dataset.sheet=image.src.split("/").pop();
+  canvas.dataset.sheet=src.split("/").pop();
   if(!canvas.parentNode)node.prepend(canvas);
   return ctx;
 }
 function loadTake(node,skin,n,onPaint){
   const take={step:0,ready:false,since:performance.now()};
   takes.set(node,take);
-  const sheet=actorSheet(skin),{ink}=sheet;
+  const sheet=actorSheet(skin);
   const active=()=>takes.get(node)===take;
   const show=()=>{
     if(!active())return;
     delete node.dataset.loading;
-    if(!ink.naturalWidth){
+    if(!sheet.image){
       take.failed=true;
       return;
     }
-    const ctx=paintCel(node,ink,n);
+    const ctx=paintCel(node,sheet,n);
     onPaint?.();
     return ctx;
   };
-  const loaded=ink.complete&&ink.naturalWidth;
+  const loaded=!!sheet.image;
   if(!loaded)node.dataset.loading="";
   const painted=loaded?Promise.resolve(show()):sheet.ready.then(show);
   const extra=skin==="extra", line=(extra?gestureEyes:eyeLines)[n];
@@ -240,16 +258,16 @@ function setFace(html){
   portrait.insertAdjacentHTML("beforeend",html);
 }
 function conversationPose(still) {
-  const {skin,i,image}=still;
+  const {skin,i,sheet}=still;
   const anchor=chatLips[skin]?.[i];
-  if(!anchor||!image.naturalWidth||portrait.dataset.skin!==skin||portrait.hasAttribute("data-gesture"))return false;
+  if(!anchor||!sheet.image||portrait.dataset.skin!==skin||portrait.hasAttribute("data-gesture"))return false;
   resetLids();
   takes.delete(portrait);
   registerCel(portrait,skin,"chat",i);
   portrait.dataset.variant="chat-"+i;
   delete portrait.dataset.loading;
   setFace(facial(skin,i,false,anchor));
-  paintCel(portrait,image,i);
+  paintCel(portrait,sheet,i);
   return true;
 }
 // The pointing cel has its own eyelids. Other outfits reuse the resting

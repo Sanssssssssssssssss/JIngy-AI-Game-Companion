@@ -317,9 +317,9 @@ window.stageAct=(()=>{
     /偷笑|没绷住|笑死|憋笑|害羞|嘿嘿|逗你的/
   ];
   function gesturePose(i,spoken=false,still){
-    const sheet=still?.image||actorSheet("extra").ink;
+    const sheet=still?.sheet||actorSheet("extra");
     if(i<0||document.hidden||reduced.matches||portrait.dataset.skin!==(still?.skin||"base")||
-       !sheet.complete||!sheet.naturalWidth)return;
+       !sheet.image)return;
     const key=still?still.name+"-"+i:String(i);
     if(portrait.dataset.gesture!==key){
       registerCel(frame,portrait.dataset.skin,still?.name,i);
@@ -446,16 +446,17 @@ window.stageAct=(()=>{
   function outfitStill(name,i){
     const skin=portrait.dataset.skin,atlas=wardrobes[skin]?.[name];
     if(!atlas||reduced.matches)return;
-    if(!sheets.has(atlas)){
-      const image=new Image();
-      image.fetchPriority="low";
-      image.src="collection/"+atlas+".webp";
+    let sheet=sheets.get(atlas);
+    if(!sheet){
       // Keep at most two 1536x1024 sheets (12 MiB decoded).
       if(sheets.size===2)sheets.delete(sheets.keys().next().value);
-      sheets.set(atlas,image);
-      image.decode().catch(()=>{if(sheets.get(atlas)===image)sheets.delete(atlas)});
+      sheet=loadCelSheet("collection/"+atlas+".webp");
+      sheets.set(atlas,sheet);
+      sheet.ready.then(image=>{
+        if(!image&&sheets.get(atlas)===sheet)sheets.delete(atlas);
+      });
     }
-    return {skin,name,i,image:sheets.get(atlas)};
+    return {skin,name,i,sheet};
   }
   // The same expression can have a second drawing. Record only a drawing
   // that actually made it on screen. Never retain the words or speaker.
@@ -478,7 +479,10 @@ window.stageAct=(()=>{
     const {head,final,cut,mid,quiet}=score;
     if(mid||quiet||line!==unquoted(line)||spokenLength(line)<5)return;
     const end=at(line.length),start=at(0);
-    const split=cut?undefined:clauseStarts(line).map(at).find(t=>t-start>=620&&end-t>=650);
+    // A long first pause may leave half a story to tell. Keep looking for
+    // a later phrase that the drawing can carry through to the last word.
+    const split=cut?undefined:clauseStarts(line).map(at)
+      .find(t=>t-start>=620&&end-t>=650&&end-t<=2950);
     const pose=split?final:head;
     // An unprompted observation can underline its second phrase. Don't ask
     // for the player's attention with a listening pose during a short aside.
@@ -487,11 +491,14 @@ window.stageAct=(()=>{
     const idx=({倾听:0,思考:1,讲解:2,关心:4,开心:5,吐槽:joking?5:1})[pose];
     if(idx==null||pose==="吐槽"&&[14,16].includes(score.action))return;
     const t=split??start,span=(turns[0]??end)-t;
-    if(span<640||span>2950||performance.now()-lastChat[idx]<7200)return;
+    if(span<640||span>2950)return;
+    if(!split&&performance.now()-lastChat[idx]<7200)return;
     const still=outfitStill("chat",idx);
     if(!still)return;
     if(split)turns.push(split);
     events.push([t,()=>{
+      // A measured cadence can move a late phrase past the cooldown.
+      if(performance.now()-lastChat[idx]<7200)return;
       if((!take.live||take.voiced)&&portrait.dataset.pose===pose&&conversationPose(still))
         seenChat(idx);
     }]);
@@ -700,7 +707,7 @@ window.stageAct=(()=>{
     return !reduced.matches&&!words?.value;
   }
   function stillOrPose(still,face){
-    if(still?.image.naturalWidth&&still.skin===portrait.dataset.skin)gesturePose(still.i,false,still);
+    if(still?.sheet.image&&still.skin===portrait.dataset.skin)gesturePose(still.i,false,still);
     else {acting.start("",face);acting.finish()}
   }
   function daydream(watching){
