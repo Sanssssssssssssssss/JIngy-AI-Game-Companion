@@ -741,14 +741,27 @@ public final class PocketAgent {
         return messages;
     }
 
+    private volatile WatchNames watchNames;
+    private String nameHint(WatchMoment clip,String query,java.util.List<DialogueContext.Round> live){
+        if(watchNames==null){
+            try{watchNames=WatchNames.load(app.getAssets().open("pinyin.js"));}
+            catch(IOException unavailable){return "";}
+        }
+        return watchNames.hint(query,clip.notes,live,WatchQuestion.ignoreCrowd(query)?"":clip.bullet+"\n"+clip.comment);
+    }
+
     // Project only the current video's delivered turns through the same AIRI
     // bridge and transport. The shared journal is addressed by medium and save.
     private JSONArray watching(WatchMoment clip,String query,boolean aside,byte[] frame,byte[] previous,ReplyTransport net) throws Exception {
         String run;
         synchronized(this){if(active!=net)throw new InterruptedIOException();run=sessionId;}
-        if(!aside&&WatchMoment.conversation(query))frame=previous=null;
+        WatchQuestion request=WatchQuestion.of(query,aside);
+        if(!request.image)frame=previous=null;
         String persona=read(app.getAssets().open("persona.txt"),32768).split("##",2)[0];
         persona=persona.replaceFirst("你和朋友挤在一起打游戏[^。]*。","你和朋友坐一起看视频。");
+        // A fictional backstory can look like a memory when asked about lived experience.
+        if(request==WatchQuestion.EXPERIENCE)
+            persona="你是小鲸，和朋友一块看视频的 AI 鲸鱼娘，亲昵，好奇。你只记得和他一起经历过的事。";
         JSONArray messages=new JSONArray().put(message("system",persona+clip.instruction(aside)+Performance.PROMPT));
         java.util.List<DialogueContext.Round> live=WatchMemory.read(clip,sessions.backlog,run,aside,query,
             frame!=null,()->active!=net);
@@ -766,11 +779,12 @@ public final class PocketAgent {
             messages.put(message("user",(notice?"上次旁观时刻":"朋友说")+JSONObject.quote(source)))
                 .put(message("assistant","小鲸说"+JSONObject.quote(pair.answer)));
         }
-        String text=clip.evidence(query,aside)+(aside?"\n现在适合插一句吗？":"");
-        String focus=aside?"":clip.focus(query,frame!=null)+"\n朋友现在说"+JSONObject.quote(query);
+        String text=clip.evidence(query,aside,request)+(aside?"\n现在适合插一句吗？":"");
+        String hint=request==WatchQuestion.CORRECTION?nameHint(clip,query,live):"";
+        String focus=aside?"":clip.focus(query,frame!=null,request)+hint+"\n朋友现在说"+JSONObject.quote(query);
         if(net.probe!=null)net.probe.memory(0,live.size(),clip.stamp());
         if(frame==null){
-            if(aside||!WatchMoment.conversation(query))text=clip.textContext(text,aside);
+            if(request.image)text=clip.textContext(text,aside);
             messages.put(message("user",focus.isEmpty()?text:text+"\n"+focus));
         }
         else{

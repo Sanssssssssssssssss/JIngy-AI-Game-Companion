@@ -48,12 +48,13 @@ final class WatchListener {
     static void stop(){}
 }""", encoding="utf8")
     cp = os.pathsep.join([temp, str(jar), str(android.resolve())])
-    names = "WatchSnapshot WatchClock PageHistory WatchFrames WatchMoment WatchMemory WatchParty PlaySessions SceneMemory DialogueContext Backlog BiliFeed"
+    names = "WatchSnapshot WatchClock PageHistory WatchFrames WatchMoment WatchMemory WatchNames WatchQuestion WatchParty PlaySessions SceneMemory DialogueContext Backlog BiliFeed"
     sources = [src / (k + ".java") for k in names.split()]
     subprocess.run([*compile_java, "-cp", cp, "-d", path, *sources, *path.glob("*.java"),
                     *here.glob("*Check.java")], check=True, cwd=temp)
-    for test in ("WatchSnapshotCheck", "WatchPartyCheck", "WatchFramesCheck", "WatchPartsCheck", "WatchLinkCheck"):
-        subprocess.run([tool("java"), *flags, "-ea", "-cp", cp, "cn.xiaojing.duo." + test],
+    for test in ("WatchSnapshotCheck", "WatchPartyCheck", "WatchFramesCheck", "WatchPartsCheck", "WatchLinkCheck", "WatchNamesCheck"):
+        subprocess.run([tool("java"), *flags, "-ea", "-cp", cp, "cn.xiaojing.duo." + test,
+                        root / "android/pinyin/pinyin.js"],
                        check=True, cwd=temp)
     if args.depth:
         subprocess.run([tool("javac"), "-encoding", "UTF-8", "-cp", cp, "-d", path,

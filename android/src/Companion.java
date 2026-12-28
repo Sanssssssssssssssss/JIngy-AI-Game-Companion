@@ -1151,11 +1151,13 @@ public final class Companion {
         final WatchMoment clip=party.current;
         final long start=SystemClock.elapsedRealtime();
         final long version=filmVersion();
-        boolean picture=version>=0&&(aside||!WatchMoment.conversation(query));
+        WatchQuestion request=WatchQuestion.of(query,aside);
+        boolean picture=version>=0&&request.image;
         WatchFrames cache=filmFrames;
         cache.ready(start,version);
         PageHistory history=cache.snapshot();
-        WatchMoment evidence=picture?cache.context(clip,version,start):clip;
+        WatchMoment evidence=picture||request==WatchQuestion.EARLIER||request==WatchQuestion.CORRECTION
+            ?cache.context(clip,version,start):clip;
         if(aside){
             releaseRow("切到旁观");row=log.begin("旁观","视频");row.question(clip.title,"");
         }else party.clock.player(start);

@@ -94,7 +94,8 @@ final class WatchVision {
             agent.reply(m.title,q,card("制作","白水"),null,null,null,false,net,()->true,m);
             JSONObject packet=ProviderCheck.sent.get(0).packet();
             Object request=packet.getJSONArray("messages").getJSONObject(1).get("content");
-            assert (request instanceof String)==(i<3||i==6):q;
+            // A question solely about chat needs the comment, not the unrelated credit card.
+            assert (request instanceof String)==(i<3||i>=5):q;
             String last=request instanceof String?(String)request:((JSONArray)request).getJSONObject(1).getString("text");
             assert last.endsWith(JSONObject.quote(q))&&last.contains(m.name):last;
             assert last.contains(m.bullet)==(i==5):last;

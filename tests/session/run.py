@@ -31,7 +31,7 @@ public abstract class Context {
         'AssetManager': '''package android.content.res;
 public final class AssetManager {
     public java.io.InputStream open(String key) throws java.io.IOException {
-        if(!"persona.txt".equals(key))throw new AssertionError(key);
+        if(!"persona.txt".equals(key)&&!"pinyin.js".equals(key))throw new AssertionError(key);
         return new java.io.FileInputStream(key);
     }
 }''',
@@ -56,9 +56,10 @@ final class MainActivity {
     for name, body in files.items():
         (work / (name+'.java')).write_text(body, 'utf8')
     (work / 'persona.txt').write_bytes((root / '大肥鱼.md').read_bytes())
+    (work / 'pinyin.js').write_bytes((root / 'android/pinyin/pinyin.js').read_bytes())
     android = Path(os.environ['ANDROID_HOME']) / 'platforms/android-35/android.jar'
     cp = os.pathsep.join(map(str, (work, Path(os.environ['JSON_JAR']).resolve(), android.resolve())))
-    names = 'SceneMemory PlaySessions AiriSession Backlog DialogueContext Performance WatchMoment WatchMemory PocketAgent WhaleBook Provider ReplyTransport ScreenSource'.split()
+    names = 'SceneMemory PlaySessions AiriSession Backlog DialogueContext Performance WatchMoment WatchMemory WatchNames WatchQuestion PocketAgent WhaleBook Provider ReplyTransport ScreenSource'.split()
     sources = [src / (name+'.java') for name in names] + list(work.glob('*.java')) + [here/'SessionMemory.java',here/'Observations.java',
         here/'ArchiveCapacity.java',here/'ContextWindow.java',here/'TurnOwnership.java',here/'LateFrames.java',here/'ProviderCheck.java']
     if trace:

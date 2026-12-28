@@ -35,6 +35,8 @@ final class WatchReplay {
         WatchMoment moment=new WatchMoment(item.getBoolean("series"),item.getString("name"),
             "fixture-"+index,42000,true,1,BiliFeed.clean(item.getString("bullet"),48),
             BiliFeed.clean(item.getString("comment"),48));
+        boolean conversation=item.has("frame");
+        if(item.has("note"))moment=moment.withNotes("\n00:39 "+JSONObject.quote(item.getString("note")));
         airi.finish(null);
         PocketAgent agent=new PocketAgent(new ProviderCheck(),airi);
         JSONArray prev=item.getJSONArray("previous");
@@ -50,7 +52,9 @@ final class WatchReplay {
         ProviderCheck.replies.clear();
         ProviderCheck.sent.clear();
         ProviderCheck.replies.add(ProviderCheck.answer("{\"mood\":\"倾听\",\"line\":\"嗯，我也看到了。\"}"));
-        agent.reply(moment.title,question,null,null,null,null,aside,net,()->true,moment);
+        byte[] image=conversation?WatchVision.card(item.getJSONArray("frame").getString(0),
+            item.getJSONArray("frame").getString(1)):null;
+        agent.reply(moment.title,question,image,null,null,null,aside,net,()->true,moment);
         assert net.projection.equals("AIRI"):index;
         assert ProviderCheck.sent.size()==1:index;
         JSONObject packet=ProviderCheck.sent.get(0).packet();
@@ -61,15 +65,38 @@ final class WatchReplay {
             assert round.getString("role").equals(i%2==0?"user":"assistant"):index;
             assert round.getString("content").contains(prev.getString(i)):index;
         }
-        String last=messages.getJSONObject(messages.length()-1).getString("content");
+        Object payload=messages.getJSONObject(messages.length()-1).get("content");
+        JSONArray parts=payload instanceof JSONArray?(JSONArray)payload:null;
+        String last=parts==null?(String)payload:parts.getJSONObject(parts.length()-1).getString("text");
         assert last.contains(moment.name):index;
         if(!aside)assert last.contains(question):index;
         assert !messages.toString().contains(item.getString("expect")):index;
-        for(String source:new String[]{moment.bullet,moment.comment}){
-            if(!source.isEmpty()&&!question.contains(source))
-                assert last.contains(source)==item.getBoolean("includeAudience"):index;
+        boolean include=item.getBoolean("includeAudience");
+        String channel=item.optString("source");
+        if(!moment.bullet.isEmpty()&&!question.contains(moment.bullet))assert last.contains(moment.bullet)==(include&&!channel.equals("comment")):index;
+        if(!moment.comment.isEmpty()&&!question.contains(moment.comment))assert last.contains(moment.comment)==(include&&!channel.equals("bullet")):index;
+        if(conversation){
+            String id=item.getString("id");
+            assert id.matches("q[0-9]+");
+            assert last.endsWith(JSONObject.quote(question)):id;
+            assert item.isNull("image")||(parts!=null)==item.getBoolean("image"):id;
+            assert !messages.toString().contains(item.getString("fail")):id;
+            if(trace!=null)Files.writeString(trace.resolve(id+".body.json"),packet.toString());
+            return;
         }
         if(trace!=null)Files.writeString(trace.resolve("r"+(index+1)+".body.json"),packet.toString());
+    }
+
+    private static void sources(Path root)throws Exception{
+        JSONArray turns=new JSONArray(Files.readString(root.resolve("tests/watchlistener/sources.json")));
+        for(int i=0;i<turns.length();i++){
+            JSONObject turn=turns.getJSONObject(i);
+            String question=turn.getString("q");
+            WatchQuestion request=WatchQuestion.of(question,false);
+            assert turn.isNull("image")||request.image==turn.getBoolean("image"):question;
+            assert turn.isNull("crowd")||request.crowd==turn.getBoolean("crowd"):question;
+        }
+        System.out.println("PASS "+turns.length()+" source choices before capture");
     }
 
     public static void main(String[] args)throws Exception{
@@ -77,6 +104,7 @@ final class WatchReplay {
         Path trace=System.getProperty("session.trace")==null?null:
             Files.createDirectories(Path.of(System.getProperty("session.trace"),"watch"));
         Path root=Path.of(args[0]);
+        sources(root);
         JSONArray cases=new JSONArray(Files.readString(root.resolve("tests/watchlistener/scenes.json")));
         Process node=new ProcessBuilder(args[1],root.resolve("tests/session/airi-stdio.cjs").toString())
             .redirectError(ProcessBuilder.Redirect.INHERIT).start();
@@ -84,6 +112,10 @@ final class WatchReplay {
             WatchReplay replay=new WatchReplay(node);
             for(int i=0;i<cases.length();i++)replay.sample(cases.getJSONObject(i),i,trace);
             if(trace!=null){
+                Path folder=Files.createDirectories(trace.resolveSibling("conversation"));
+                JSONArray turns=new JSONArray(Files.readString(root.resolve("tests/watchlistener/conversation.json")));
+                for(int i=0;i<turns.length();i++)replay.sample(turns.getJSONObject(i),cases.length()+i,folder);
+                System.out.println("PASS "+turns.length()+" conversation packets through AIRI");
                 WatchVision.check(replay.airi,root,trace.resolveSibling("vision"));
                 WatchRecall.check(replay.airi,trace.resolveSibling("recall"));
             }
