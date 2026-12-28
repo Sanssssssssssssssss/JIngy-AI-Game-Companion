@@ -6,12 +6,14 @@
 
 1. 连接有线耳机或系统标识为 USB 耳机的设备。点“授权麦克风”，授权后仍需手动开始。
 2. “日常按键”按住说话，松开后在本页显示本机识别结果。最长 30 秒。没有绑定手柄按键。
-3. “SkyDive 本地插话”点“测试一次”。本机合成一段示例，确认耳机输出后开麦。说“嗯”试短暂停顿与原地续播，说“暂停”试打断。播放结束或约 25 秒后结束本轮。
+3. “SkyDive 本地插话”点“测试一次”。本机合成一段示例，确认耳机输出后开麦。说“嗯”试原地续播，说“暂停”试打断，也可以插话问个长问题，等本页显示识别结果。每轮最多约 25 秒。
 4. “停止测试”或“关闭实验”随时结束。失焦、切后台、耳机移除或收到系统切换外放预告也会结束。重新连接不会重启收音。
 
 ## 数据和边界
 
-使用 [AndroidTrial](../bridge/AndroidTrial.java) 和 [PcmBridge](../bridge/PcmBridge.java) 的 CONFIRM 策略。复用 [PocketVoice](../../../android/src/PocketVoice.java)、[Listen](../../../android/src/Listen.java) 及语音包里的 Suxin、Silero 和 SenseVoice。实验版 [Recorder](Recorder.java) 仅使用麦克风。手动结果仅显示在当前页，插话结果仅用于本轮判断。录音和识别结果都不落盘。应用没有联网权限、后台服务或屏幕采集组件。
+使用 [AndroidTrial](../bridge/AndroidTrial.java) 和 [PcmBridge](../bridge/PcmBridge.java) 的 CONFIRM 策略。复用 [PocketVoice](../../../android/src/PocketVoice.java)、[Listen](../../../android/src/Listen.java) 及语音包里的 Suxin、Silero 和 SenseVoice。实验版 [Recorder](Recorder.java) 仅使用麦克风。识别结果仅在本页显示，录音和文字都不落盘。应用没有联网权限、后台服务或屏幕采集组件。
+
+持续说话约 3 秒时，播放器清掉旧回复。同一条录音继续到检测到 704 毫秒停顿或单段满 12 秒，然后最多等 2 秒取一次本机识别结果。本轮总时限仍优先。说“暂停”会直接结束，撤销或失焦会丢弃未显示的结果。
 
 开始时用静音确认实际输出。[AudioTrack.getRoutedDevice](https://developer.android.com/reference/android/media/AudioTrack#getRoutedDevice()) 只在播放时有效。暂停期间持续监听[设备移除](https://developer.android.com/reference/android/media/AudioDeviceCallback#onAudioDevicesRemoved(android.media.AudioDeviceInfo%5B%5D))和[外放预告](https://developer.android.com/reference/android/media/AudioManager#ACTION_AUDIO_BECOMING_NOISY)，检查原设备 ID 是否仍在。暂缓时保存已经听到的位置，清掉尚未播出的音频缓冲。续播先写静音，确认播放头走动且输出仍是原耳机，再从保存的位置继续。800 毫秒内无法确认就退出。系统事件可能延迟，实机需检查拔插瞬间是否有声音漏出。撤销后会丢弃晚到的识别结果，进行中的本地模型计算可能稍后才退出。
 
@@ -26,6 +28,8 @@ python -B experiments/duplex/android-lab/build.py --voice-pack /path/to/pack --o
 ```
 
 构建先运行 [DisconnectCheck](DisconnectCheck.java) 验证播放位置、撤销和过期回调，再检查最终包的清单、DEX 类定义、模型、ZIP 完整性和对齐。输出未签名 APK、`manifest.txt`、`badging.txt` 和 `dex.txt`。
+
+只测桌面控制流可运行 `python -B experiments/duplex/bridge/run.py`。虚拟时钟下用 2.8、3.2、6、11.8 秒的测试信号检查首尾各 80 毫秒是否完整。另测迟到、超时、失焦、断开和取消，识别回调由测试注入。
 
 ## 无声回放
 
@@ -73,3 +77,15 @@ RP Duo 首轮两套都符合 39/39。6 条短附和从暂缓到恢复的中位�
 首轮 7 对延迟 EARLY_ACK 的预识别回调，实际解码工作线程会占用到正式端点。第二轮 7 对在完整端点最多注入两次拒绝，接下来才交给真实解码器。CONVERSE 遇到拒绝直接放弃。第一轮的解码耗时包含人为延迟，不能用来比较吞吐量。
 
 RP Duo 上，第一轮两组动作分别符合 6/7 和 7/7，第二轮 1/7 和 7/7。第二轮实际完成整句识别为 0/7 和 7/7。一次放弃识别后恰好续播也会命中动作，所以应同时看 `finalDecoded`。EARLY_ACK 第二轮从首次被拒到再次被接受中位 99 毫秒。合成输入只检查是否留下草稿，不评价识别文字。
+
+## 旧回复停下后，问题能否听完
+
+使用上面的无权限回放包。[HandoffReplay](HandoffReplay.java) 把六条合成提问依次送入本机检测和识别，用虚拟播放头走 [LabSession](LabSession.java) 同一条 `finishCut` 路径。保持页面可见，等末行显示 `done=6`。
+
+```sh
+adb shell am start -W -S -n cn.xiaojing.skydive.replay/cn.xiaojing.duo.SilentReplay --es suite handoff
+adb exec-out cat /sdcard/Android/data/cn.xiaojing.skydive.replay/files/timing-handoff.txt > timing-handoff.txt
+python -B experiments/duplex/android-lab/timing.py timing-handoff.txt
+```
+
+`host` 检查在问题说完前终止旧回复、继续收音、只识别一次并取走一份草稿。`whole_pcm` 逐采样校验送识别的片段，与合成原音比对，要求覆盖首尾幅度达到约 2% 的样本。`prefix` 和 `suffix` 去掉标点与空白后逐字检查题目首尾，前三句分别以“不要”“不是”“别”开头。这只能发现指定词丢失或误认，不能代表整句语义正确率。汇总中的 `cutToSubmitMs` 含剩余说话和停顿时间，`submitToDraftMs` 才是识别提交到拿到草稿的耗时。

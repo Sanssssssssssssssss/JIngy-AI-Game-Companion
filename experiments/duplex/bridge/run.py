@@ -10,6 +10,7 @@ here = Path(__file__).resolve().parent
 android = here.parents[2] / "android"
 guard = here.parent / "DuplexGuard.java"
 bridge = here / "PcmBridge.java"
+lab = here.parent / "android-lab"
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--voice-pack", type=Path, help="Local Android voice pack with both AARs")
 parser.add_argument("--synth", type=Path, help="Directory with synthesized r*-104.wav fixtures")
@@ -22,8 +23,10 @@ with TemporaryDirectory(prefix="bridge-") as tmp:
     out = Path(tmp)
     flags = ["-Dfile.encoding=UTF-8", "-XX:-UsePerfData", "-Djava.io.tmpdir=" + tmp]
     javac = ["javac", *["-J" + f for f in flags], "-encoding", "UTF-8", "--release", "8", "-Xlint:-options"]
-    run(*javac, "-d", out, guard, bridge, here / "BridgeCheck.java")
+    run(*javac, "-d", out, guard, bridge, here / "BridgeCheck.java",
+        lab / "TrialPermit.java", lab / "HandoffReplay.java", lab / "DisconnectCheck.java")
     run("java", *flags, "-ea", "-cp", out, "cn.xiaojing.duo.BridgeCheck")
+    run("java", *flags, "-ea", "-cp", out, "cn.xiaojing.duo.DisconnectCheck")
     if args.voice_pack:
         sdk = Path(os.environ["ANDROID_HOME"]).resolve()
         platform = sdk / "platforms/android-35/android.jar"

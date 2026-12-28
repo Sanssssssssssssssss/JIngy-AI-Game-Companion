@@ -98,6 +98,21 @@ final class TrialPermit {
             }
         }
         PcmBridge.Action action(){return action;}
+        // A paused track has no route. Keep checking the original sink and
+        // permission while the capture worker and final decoder finish.
+        String finishCut(long until,BooleanSupplier connected,Supplier<String> take,Runnable tick){
+            if(action!=PcmBridge.Action.CUT)throw new IllegalStateException("playback still active");
+            while(allowed()&&connected.getAsBoolean()){
+                synchronized(TrialPermit.this){
+                    if(!allowed()||now.getAsLong()>=until)break;
+                    String result=take.get();
+                    if(result!=null)return result;
+                }
+                tick.run();
+            }
+            cancel();
+            return null;
+        }
         boolean probing(){return probing;}
         boolean finished(int frames){return action==PcmBridge.Action.PLAY&&!probing&&heard()>=frames;}
     }

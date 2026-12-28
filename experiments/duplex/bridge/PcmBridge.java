@@ -8,6 +8,8 @@ import java.util.function.LongSupplier;
 final class PcmBridge implements AutoCloseable {
     static final int FRAME=320, RATE=16000;
     private static final int ROLL=RATE*960/1000, MAX=12*RATE, END=RATE*704/1000;
+    // CONFIRM can afford a longer final decode once the old reply is already gone.
+    private static final int CUT_DECODE_MS=2000;
     interface Detector {
         /** Called on the capture worker with 512 new samples. Includes onset hysteresis. */
         boolean voice(float[] pcm);
@@ -141,7 +143,9 @@ final class PcmBridge implements AutoCloseable {
         consumed=processed;
         if(longer)Arrays.fill(history,(short)0);
         Object ticket=pending=new Object();
-        deadline=millis.getAsLong()+(policy.conversational()?650:400);
+        int waitMs=policy.conversational()?650:400;
+        if(longer&&policy==Policy.CONFIRM)waitMs=CUT_DECODE_MS;
+        deadline=millis.getAsLong()+waitMs;
         submitFinal(audio,text->access.callback(token,()->{
             serviceFinal(false);
             if(ticket!=pending||deferred!=null)return;
@@ -245,7 +249,7 @@ final class PcmBridge implements AutoCloseable {
     private void serviceFinal(boolean canRetry){
         if(pending==null)return;
         long now=millis.getAsLong();
-        if(now>=deadline&&(action==Action.HOLD||policy==Policy.EARLY_ACK)){
+        if(now>=deadline&&(action==Action.HOLD||policy==Policy.EARLY_ACK||policy==Policy.CONFIRM)){
             discardFinal();
             if(action==Action.HOLD)action=Action.PLAY;
             return;
@@ -277,6 +281,20 @@ final class PcmBridge implements AutoCloseable {
         String[] value={null};
         access.callback(token,()->{value[0]=draft;draft=null;});
         return value[0];
+    }
+    // CUT stops playback first. Null means still recording or decoding. An
+    // empty string finishes the turn without a draft (e.g. a stop command).
+    String takeCut(){
+        synchronized(access){
+            if(!open)return "";
+            if(action!=Action.CUT)throw new IllegalStateException("playback still active");
+            if(!ended)return null;
+            serviceFinal(true);
+            if(pending!=null)return null;
+            String text=draft;
+            draft=null;
+            return text==null?"":text.trim();
+        }
     }
     @Override public void close(){access.stop();}
 }

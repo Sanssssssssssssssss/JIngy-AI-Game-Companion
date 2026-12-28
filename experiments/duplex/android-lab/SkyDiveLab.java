@@ -13,7 +13,6 @@ import android.media.AudioDeviceInfo;
 import android.media.AudioManager;
 import android.os.Bundle;
 import android.os.Build;
-import android.text.TextUtils;
 import android.view.*;
 import android.widget.*;
 import java.util.concurrent.ExecutorService;
@@ -98,7 +97,6 @@ public final class SkyDiveLab extends Activity {
         duplex=button(modes,"SkyDive 本地插话",v->select(true));
         details=label(body,"",14,MUTED);
         status=label(body,"",16,LIGHT);
-        status.setMaxLines(2);status.setEllipsize(TextUtils.TruncateAt.END);
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         grant=button(row(body),"授权麦克风",v->{
             if(visible&&active==null)requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},1);
@@ -128,7 +126,7 @@ public final class SkyDiveLab extends Activity {
         abort("");
         this.sky=sky;
         style(daily,!sky);style(duplex,sky);
-        details.setText(sky?"点一次播放一段示例，同时开麦。短声后继续，说「暂停」可打断。":
+        details.setText(sky?"点一次同时播放示例和开麦。「嗯」继续，「暂停」打断。说完问题可查看识别结果。":
             "按住下方按钮说话，松开后在本页查看识别结果。");
         status.setText("等待手动开始");refresh();
     }

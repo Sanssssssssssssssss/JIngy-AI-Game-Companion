@@ -17,11 +17,38 @@ def timing(values):
     p50, p95 = np.percentile(values, (50, 95))
     return {"n": len(values), "median": round(float(p50), 1), "p95": round(float(p95), 1)}
 
+def handoff(lines):
+    rows = lines[2:-1]
+    if (lines[0].get("cases") != "6" or lines[-1].get("done") != "6"
+            or [r.get("case") for r in rows] != list("012345")):
+        raise SystemExit("Incomplete handoff run. Expect cases 0 through 5 in order.")
+    keys = ("host", "early_cut", "whole_pcm", "draft", "prefix", "suffix")
+    for row in rows:
+        if any(row.get(k) not in {"true", "false"} for k in (*keys, "ok")):
+            raise SystemExit("Missing handoff verdict")
+        if row["host"] == "true" and (row["calls"] != "1" or row["early_cut"] != "true"
+                or row["draft"] != "true" or int(row["cut_to_submit_ms"]) <= 0):
+            raise SystemExit("Inconsistent handoff counters")
+        if (row["ok"] == "true") != all(row[k] == "true" for k in keys):
+            raise SystemExit("Inconsistent handoff verdict")
+    passed = sum(r["ok"] == "true" for r in rows)
+    if passed != int(lines[-1]["passed"]):
+        raise SystemExit("Summary disagreement")
+    def delays(field):
+        return timing(int(r[field]) for r in rows if int(r[field]) >= 0)
+    return {"cases": len(rows), "passed": passed,
+            "failedByCheck": {k: [int(r["case"]) for r in rows if r[k] == "false"] for k in keys},
+            "cutToSubmitMs": delays("cut_to_submit_ms"), "submitToDraftMs": delays("submit_to_draft_ms"),
+            "maxSlipMs": max(int(r["slip_ms"]) for r in rows), "bootMs": int(lines[1]["ready_ms"]),
+            "elapsedMs": int(lines[-1]["elapsed_ms"])}
+
 def summarize(path):
     raw = path.read_bytes()
     text = raw.decode("utf-16" if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig")
     lines = [dict(t.split("=", 1) for t in line.split()) for line in text.splitlines() if line.strip()]
     suite = lines[0].get("suite") if lines else None
+    if suite == "handoff":
+        return handoff(lines)
     busy = suite == "busy"
     groups = busy_groups if busy else controls | commands | {"QUIET"}
     cases = {f"{g}-{i}" for g in groups for i in range(2 if busy else 3)}

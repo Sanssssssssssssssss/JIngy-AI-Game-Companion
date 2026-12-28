@@ -20,7 +20,7 @@ public final class SilentReplay extends Activity {
     private void log(String value){metrics.append(value).append('\n');}
     private static final int RATE=PcmBridge.RATE, FRAME=PcmBridge.FRAME;
     private volatile boolean stopped;
-    private boolean early,busyTest;
+    private boolean early,busyTest,handoff;
     private TextView caption;
     private Thread job;
 
@@ -60,6 +60,15 @@ public final class SilentReplay extends Activity {
     private static final int[] GAP_MS={320,480,560};
     private int gapMs(int index){return busyTest&&index==0?820:GAP_MS[index];}
     private static final String QUESTION="我有个问题，前面为什么要跳过去";
+    // Keep the opening polarity and the end of the question independently measurable.
+    private static final String[][] QUESTIONS={
+        {"不要","直接告诉我答案，我想先知道这条路通向","哪里"},
+        {"不是","让你再说一遍，我想知道刚才拿走钥匙的人是","谁"},
+        {"别","急着往下讲，我想看看刚才那个人藏起来的","东西"},
+        {"刚才","他把那封信放回桌上之后，又跑出去找谁","帮忙"},
+        {"我想","知道那个一直站在门口的人最后有没有","回家"},
+        {"等一下","我们第一次到这个车站的时候是不是见过那只","小猫"}
+    };
 
     @Override public void onCreate(Bundle state){
         super.onCreate(state);
@@ -71,11 +80,12 @@ public final class SilentReplay extends Activity {
         caption.setLineSpacing(10,1.15f);
         caption.setText("小鲸的插话练习\n\n点一下，开始无声回放\n只用合成声音，不开麦克风");
         String suite=getIntent().getStringExtra("suite");
+        handoff="handoff".equals(suite);
         busyTest="busy".equals(suite);
         early=busyTest||"early_ack".equals(suite);
         caption.setOnClickListener(v->startReplay());
         setContentView(caption);
-        if(early)caption.post(this::startReplay);
+        if(early||handoff)caption.post(this::startReplay);
     }
     private void startReplay(){
         if(job!=null||stopped)return;
@@ -97,8 +107,9 @@ public final class SilentReplay extends Activity {
         Expected[] cases=busyTest?BUSY:early?Expected.values():ORIGINAL;
         int rounds=busyTest?2:3;
         int passed=0,baseline=0,n=0,total=rounds*cases.length;
-        if(early){
-            log("suite="+(busyTest?"busy":"early_ack")+" pairs="+total+" run_ms="+boot);
+        if(early||handoff){
+            String suite=handoff?"handoff cases="+QUESTIONS.length:(busyTest?"busy":"early_ack")+" pairs="+total;
+            log("suite="+suite+" run_ms="+boot);
             save();
         }
         try(PocketVoice voice=new PocketVoice(this);AndroidTrial.LocalAsr decoder=new AndroidTrial.LocalAsr(voice)){
@@ -106,6 +117,10 @@ public final class SilentReplay extends Activity {
             voice.prepare(102);
             Listen listener=new Listen(this);
             log("ready_ms="+(now()-boot));
+            if(handoff){
+                runHandoffs(boot,voice,decoder,listener);
+                return;
+            }
             for(int i=0;i<rounds;i++)for(Expected e:cases){
                 if(stopped)return;
                 String text=e.lines[i];
@@ -143,10 +158,38 @@ public final class SilentReplay extends Activity {
     private void save(){
         File root=getExternalFilesDir(null);
         if(root==null){show("无法保存本轮计时");return;}
-        String file=busyTest?"timing-busy.txt":early?"timing-early.txt":"timing.txt";
+        String file=handoff?"timing-handoff.txt":busyTest?"timing-busy.txt":early?"timing-early.txt":"timing.txt";
         try(FileOutputStream out=new FileOutputStream(new File(root,file))){
             out.write(metrics.toString().getBytes(StandardCharsets.US_ASCII));
         }catch(java.io.IOException ex){show("无法保存本轮计时");}
+    }
+    private void runHandoffs(long boot,PocketVoice voice,AndroidTrial.LocalAsr decoder,Listen listener)throws Exception{
+        int passed=0;
+        for(int i=0;i<QUESTIONS.length&&!stopped;i++){
+            String[] parts=QUESTIONS[i];
+            String line=String.join("",parts);
+            show("听完这句话  ·  "+(i+1)+" / "+QUESTIONS.length+"\n\n"+line);
+            short[] audio=input(voice.synthesize(line,"倾听",102),voice.sampleRate());
+            if(stopped)return;
+            Vad vad=listener.detector();
+            if(vad==null)throw new IllegalStateException();
+            try{
+                HandoffReplay test=new HandoffReplay(audio,()->!stopped,SilentReplay::now,SystemClock::sleep);
+                if(test.run(window->{
+                    vad.acceptWaveform(window);
+                    boolean active=vad.isSpeechDetected();
+                    while(!vad.empty())vad.pop();
+                    return active;
+                },decoder,parts[0],parts[2]))passed++;
+                if(stopped)return;
+                log(test.metrics(i));
+                save();
+            }finally{vad.release();Arrays.fill(audio,(short)0);}
+        }
+        if(stopped)return;
+        log("done="+QUESTIONS.length+" passed="+passed+" elapsed_ms="+(now()-boot));
+        show("回放结束  ·  "+passed+" / "+QUESTIONS.length+"\n\n点一下退出");
+        runOnUiThread(()->caption.setOnClickListener(v->finish()));
     }
     private short[] fixture(PocketVoice voice,Expected e,int i,String tone)throws Exception{
         if(e==Expected.QUIET)return new short[RATE*2];

@@ -12,7 +12,7 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
-/** One worker owns the player. A second worker owns capture during playback only. */
+/** One player worker and one capture worker for a single interruptible reply. */
 final class LabSession {
     private static final String DEMO="路边那家小店还亮着灯，我们可以先去补给，再绕过前面的石桥，看看山顶上的风景。";
     final boolean manual;
@@ -175,7 +175,13 @@ final class LabSession {
             boolean probing=playback.probing();
             if(!playback.step(!(held||probing)||connected(),poll,spoken))return "耳机输出改变，已停止";
             PcmBridge.Action action=playback.action();
-            if(action==PcmBridge.Action.CUT)return captureFailed?"话筒不可用，已停止":"本轮播放已中断";
+            if(action==PcmBridge.Action.CUT){
+                status.accept("停下了，等你说完");
+                String text=playback.finishCut(deadline,this::connected,trial::takeCut,()->SystemClock.sleep(10));
+                if(captureFailed)return "话筒不可用，已停止";
+                if(text==null||!permit.allowed())return "测试已停止";
+                return text.isEmpty()?"本轮播放已中断":"本机识别　"+text;
+            }
             if(!held&&action==PcmBridge.Action.HOLD)status.accept("已暂缓，正在听你说");
             else if(held&&playback.probing())status.accept("正在确认耳机输出，仍在收音");
             else if((held||probing)&&action==PcmBridge.Action.PLAY&&!playback.probing())

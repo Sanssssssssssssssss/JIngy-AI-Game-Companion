@@ -107,12 +107,13 @@ final class AndroidTrial implements AutoCloseable {
         }
     }
     // Owning player calls before each nonblocking write. HOLD skips writes and
-    // mouth updates. CUT exits this reply without posting a delivery receipt.
+    // mouth updates. CUT ends playback only. Keep the reader until takeCut()
+    // finishes the local turn or the host revokes its lease.
     PcmBridge.Action poll(){
         if(!allowed.getAsBoolean())close();
         return bridge.poll();
     }
-    String localDraft(){return allowed.getAsBoolean()&&permitted(app)?bridge.localDraft():null;}
+    String takeCut(){return allowed.getAsBoolean()&&permitted(app)?bridge.takeCut():"";}
     public synchronized void close(){
         stopped=true;bridge.close();
         if(mic!=null)mic.stop();

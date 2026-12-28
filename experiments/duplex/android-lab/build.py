@@ -90,10 +90,10 @@ def build(pack, out, replay=False):
                                   stdout=subprocess.PIPE if capture else None, encoding="utf-8").stdout
         flags = ["-J"+s for s in vm] + ["--release", "8", "-encoding", "UTF-8", "-Xlint:-options"]
         shared = [HERE.parent / "DuplexGuard.java", BRIDGE / "PcmBridge.java", HERE / "TrialPermit.java"]
-        run(javac, *flags, "-d", "tests", *shared, HERE / "DisconnectCheck.java")
+        run(javac, *flags, "-d", "tests", *shared, HERE / "HandoffReplay.java", HERE / "DisconnectCheck.java")
         run(java, *vm, "-ea", "-cp", "tests", "cn.xiaojing.duo.DisconnectCheck")
         jars, files = assets(pack, work)
-        entry = ["SilentReplay.java"] if replay else ["SkyDiveLab.java", "LabSession.java"]
+        entry = ["SilentReplay.java", "HandoffReplay.java"] if replay else ["SkyDiveLab.java", "LabSession.java"]
         sources = [*shared, BRIDGE / "AndroidTrial.java", HERE / "Recorder.java", *[HERE / n for n in entry],
                    *[ANDROID / "src" / (k + ".java") for k in ("Listen", "VoicePause", "PocketVoice")]]
         run(javac, *flags, "-classpath", os.pathsep.join(map(str, [platform, *jars])), "-d", "classes", *sources)
