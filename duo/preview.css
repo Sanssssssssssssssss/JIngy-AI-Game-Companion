@@ -45,5 +45,8 @@
   #stage #mascot{width:13cqw;top:-5cqw}
 }
 @media (max-aspect-ratio:3/5){
-  #stage #touch #thought{top:6%}
+  /* Use the space above her hair when the screen is tall enough. */
+  #stage #touch #thought,#stage #touch[data-dream] #thought{
+    top:clamp(-17%,calc(175cqw + var(--row) - 100dvh),6%)
+  }
 }

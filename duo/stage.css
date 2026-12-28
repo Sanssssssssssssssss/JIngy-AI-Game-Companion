@@ -12,7 +12,7 @@ header>*{pointer-events:auto}
 .tools,nav{gap:1cqw}
 .pill{position:relative;gap:.75cqw;background:#2c2336a8;border:1px solid #ffedd954;border-radius:4cqw;padding:0 1.6cqw;height:5.8cqw;font-size:2.1cqw;font-weight:600}
 .pill.round{width:5.8cqw;padding:0;justify-content:center}
-.pill[aria-pressed=true]{background:#ffdda6;color:#113153}
+#stage .pill[aria-pressed=true]{background:#ffdda6;color:#113153}
 .pill svg,.bar svg,#action svg{width:2.7cqw;height:2.7cqw;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
 .pill select{position:absolute;inset:0;width:100%;height:100%;opacity:0}
 .pill:focus-within{border-color:white}
