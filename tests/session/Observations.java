@@ -130,11 +130,38 @@ final class Observations {
         assert !Performance.cast("你扮船长时说了什么？");
         assert Performance.cast("轮到你当船长了。");
         assert Performance.cast("给它开个麦。");
+        assert !Performance.cast("她刚才念出那种腔调，是故意的吗？");
+        assert !Performance.cast("你读出了什么语气？");
+        assert !Performance.cast("你听她念出那种腔调了吗？");
+        assert read("邮差","讲解","（喘）你掌舵，我去挂灯。",false,
+            "到你了。念出那种跑了八百米还得装没事的劲儿。").spoken.equals("讲解|你掌舵，我去挂灯。");
         assert read("（电车门一开）雨巷到了。","","",false,"念一下这句").spoken.contains("（电车门一开）");
         System.out.println("PASS spoken dialogue, stage notes and verbatim readback");
     }
+    private static void sourceCorrections(){
+        var earlier=new DialogueContext.Round(1,"[片内 04:31.237] 她说小鹿去拉幕。","明白。","");
+        var fix=new DialogueContext.Round(2,"[片内 04:35.501] 我说错了，是小宇说的。","那该小宇拉幕。","");
+        String corrected=DialogueContext.people(List.of(earlier,fix),"那谁来拉幕来着？");
+        assert corrected.contains("小宇")&&corrected.contains("小鹿去拉幕")&&!corrected.contains("该小宇"):corrected;
+        var old=new DialogueContext.Round(1,"[旧片 05:30] 她说老林去买票。","好。","");
+        var ambient=new DialogueContext.Round(1,"","小方写的","她说老林接站。");
+        for(var row:List.of(old,ambient))
+            assert !DialogueContext.people(List.of(row,fix),"那谁去接站来着？").contains("老林");
+        for(String q:List.of("我说错了，是阿梅写的。","我说错了，是不是阿梅说的？","刚才说的保密。"))
+            assert !DialogueContext.people(List.of(earlier),q).contains("小鹿");
+        assert !DialogueContext.people(List.of(earlier,fix),"这首是谁唱的？").contains("小鹿");
+        assert !DialogueContext.people(List.of(fix),"那谁来拉幕来着？").contains("小宇");
+        var event=new DialogueContext.Round(3,"[片内 05:19] 小鹿提琴，我搬架子，阿梅帮我看包。","阿梅搬。","");
+        var other=new DialogueContext.Round(1,"[旧片 01:10] 上次我吹笛子，小涂拿谱。","好。","");
+        String task=DialogueContext.people(List.of(other,event),"咱原本说谁搬架子来着？");
+        assert task.contains("我搬架子")&&!task.contains("小涂")&&!task.contains("阿梅搬"):task;
+        assert !DialogueContext.people(List.of(event),"咱俩谁最喜欢这首？").contains("我搬架子");
+        assert !DialogueContext.people(List.of(event),"原本剧里谁去的？").contains("我搬架子");
+        System.out.println("PASS source changes preserve quoted tasks and ignore guesses, other clips and unrelated verbs");
+    }
     static void check()throws Exception{
         stageLines();
+        sourceCorrections();
         gameOpening();
         String longLine="Do not remove the memory card or turn off the system while the indicator is flashing or your saved progress may be lost.";
         PocketAgent.Turn english=read(longLine.replace("memory card","memory\ncard"),"","",false,"念一下这句");

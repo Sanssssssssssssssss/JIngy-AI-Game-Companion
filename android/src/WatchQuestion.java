@@ -139,7 +139,9 @@ enum WatchQuestion {
         if(guarded&&!QUESTION.matcher(q).find())return SECRET;
         boolean exclude=ignoreCrowd(q);
         boolean noScreen=NO_SCREEN.matcher(q).find();
-        boolean visible=!noScreen&&(VISIBLE.matcher(q).find()||revealed(q));
+        boolean visible=!noScreen&&(VISIBLE.matcher(q).find()||revealed(q)
+            ||!TASTE.matcher(q).find()&&q.matches("(?s).*(?:剧|片|戏|番|电影|视频|动画)[里中内]"
+                +".{0,18}(?:哪边|哪一边|哪头|哪一方|能确定|确认了).*"));
         String audience=VIEWER.matcher(q).replaceAll("");
         if(!exclude&&FEED.matcher(audience).find()&&(SPECIFIC.matcher(q).find()||!GENERAL.matcher(audience).find()))
             return visible&&!quoteOnly(q)?COMPARE:DISCUSSION;

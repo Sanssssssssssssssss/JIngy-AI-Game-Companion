@@ -371,8 +371,10 @@ public final class PocketAgent {
         if(cause(query)||query.matches(".*(?:前后|怎么接|联系|关系|怪不得|原来|居然|竟然|还真|没想到|果然|[！!]).*"))return "";
         if(recall(query) && query.matches(".*(?:来着|谁|哪|几|多久|多少|叫啥|什么|说过吗|记得吗).*"))
             return "朋友只想想起那个细节。看游玩摘录和他自己的话，有依据就只说答案，四五个字也行。别挤兑人、反问或加尾巴。找不到就直说没记住。";
-        if (query.matches("(?s).*(谁|几次|几回|多久以前|哪一次).*"))
-            return TEASE;
+        if(query.matches("(?s).*(?:谁.{0,6}(?:主意|提议|让[我咱]|叫[我咱]|出的|提的|教的|教我|建议|拍板|保证|打包票)"
+                +"|(?:主意|提议|建议).{0,6}谁|你.{0,9}(?:几次|几回|哪一次)).*"))return TEASE;
+        if(query.matches("(?s).*(?:分别|各自|分工|归谁|该谁|谁管|谁来|由谁|谁负责|交给谁|喊谁).*"))
+            return "朋友问到几件事就逐个告诉他归谁。有人退场、交接，按最新说好的分工来。";
         return "";
     }
 
@@ -839,6 +841,8 @@ public final class PocketAgent {
             if(focus.isEmpty()&&!live.isEmpty()&&!screen&&!sourcesOnly&&!quoted&&!incomplete
                     &&query.matches(".*(?:怎么写|写啥|说啥|该你|轮到|开头|结尾|接一句|接着说).*"))
                 focus="如果朋友在等你说出某句话，照他最后改的要求直接说出来。";
+            if(direct&&!hold&&!fact&&!lookup&&!retold&&turn.deal==Deal.NONE&&focus.isEmpty())
+                text+=DialogueContext.people(live,query);
             text+=(focus.isEmpty()?"":"\n"+focus)+"\n朋友现在说："+JSONObject.quote(input);
             if(turn.deal==Deal.SETUP)text+="\n还在商量。奖品只记在「约好」，line 里接条件、逗逗他。奖品里的称呼连半个字和改编版都别露，别表演。请你先选就直接挑，没定的才替他补。不要给失手的人另加惩罚。";
             else if(turn.deal==Deal.SETTLE)text+="\n"+TERMS;
@@ -907,6 +911,8 @@ public final class PocketAgent {
         if(!aside&&direction.isEmpty()&&Performance.cast(query))direction=Performance.IN_CHARACTER;
         if(!aside&&hint.isEmpty()&&DialogueContext.withheld(query))direction=HOLD;
         else if(!aside&&direction.isEmpty()&&!DialogueContext.recentTerms(live,query).isEmpty())direction=HONOR;
+        if(!aside&&direction.isEmpty()&&(request==WatchQuestion.PERSONAL||request==WatchQuestion.SCENE))
+            direction=DialogueContext.people(live,query);
         String focus=aside?"":direction+"\n朋友现在说"+JSONObject.quote(query);
         if(net.probe!=null)net.probe.memory(0,live.size(),clip.stamp());
         if(frame==null){

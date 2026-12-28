@@ -447,6 +447,9 @@ public final class WatchPartyCheck {
                 "刚才是谁先举手的，字幕写的谁？"})
             assert WatchQuestion.of(q,false)==WatchQuestion.SCENE:q;
         assert WatchQuestion.of("刚才片尾，写的是谁？",false)==WatchQuestion.EARLIER;
+        assert WatchQuestion.of("我这边和剧里，哪边能确定已经坐上车了？",false)==WatchQuestion.SCENE;
+        assert WatchQuestion.of("剧里你站哪一边？",false)==WatchQuestion.PREFERENCE;
+        assert !WatchQuestion.of("别看画面，我这边和片中，哪一边能确定已经坐上车了？",false).image;
         assert !WatchQuestion.of("别看屏幕，刚才拍起飞那段的，片尾有写是谁吗？",false).image;
         assert !WatchQuestion.of("别看屏幕，刚才戴手表的那个人是谁？",false).image;
     }

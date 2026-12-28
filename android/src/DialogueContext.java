@@ -344,6 +344,66 @@ final class DialogueContext {
         }
         return s.toString();
     }
+    // Bind a source correction to one adjacent player utterance. Nothing
+    // derived here is saved, and the companion's guesses are never evidence.
+    private static final Pattern SOURCE_FIX=Pattern.compile(
+        "^(?:我刚?|刚刚)?(?:打漏.{1,3}字|打快了|打错了|说错了|听岔了|记错了)[，, ]+"
+        +"(?:是([一-鿿]{1,6}?)([说讲写提发转喊])的|给我([转发])消息的是([一-鿿]{1,6}))(?=[。！ ，,]|$)");
+    private static final Pattern RELAY=Pattern.compile(
+        "^([一-鿿]{1,6}?)([说讲写提发转喊])([^\n。！？!?]{2,56})(?:。|$)");
+    private static String currentWords(Round round){
+        return round.player.startsWith("[旧片 ")?"":
+            round.player.replaceFirst("^\\[片内 (?:[0-9]{2,5}:[0-5][0-9](?:\\.[0-9]{3})?|[?])\\] ","");
+    }
+    private static String assignments(List<Round> live){
+        // Surface only a couple of short first-person statements from this
+        // window. Keep the full conversation (including changes) in order.
+        StringJoiner notes=new StringJoiner("、");
+        for(int i=Math.max(0,live.size()-5),count=0;i<live.size();i++){
+            String words=currentWords(live.get(i));
+            if(withheld(words)||PlaySessions.privateTurn(words,""))continue;
+            for(String part:words.split("[。？！!?]")){
+                if(part.length()<6||part.length()>64||!part.matches(".*[我咱].*")||!part.matches(".*[，,].*"))continue;
+                notes.add(org.json.JSONObject.quote(part));
+                if(++count==2)return notes.toString();
+            }
+        }
+        return notes.toString();
+    }
+    static String people(List<Round> live,String query){
+        int n=live.size();
+        if(n==0||withheld(query)||SceneMemory.requestsQuiet(query))return "";
+        boolean who=query.matches("(?s).*(?:谁|哪位|哪个人|分工|各自).*");
+        Matcher fix=SOURCE_FIX.matcher(query);
+        int priorIndex=n-1;
+        if(!fix.lookingAt()&&who&&n>=2&&query.matches("(?s).*(?:来着|刚才|那句|之前|前面|上句).*")){
+            fix=SOURCE_FIX.matcher(currentWords(live.get(n-1)));
+            priorIndex--;
+        }
+        if(fix.lookingAt()){
+            String prior=currentWords(live.get(priorIndex));
+            Matcher line=RELAY.matcher(prior);
+            if(line.find()&&!withheld(prior)&&!PlaySessions.privateTurn(prior,"")&&!line.group(1).matches(".*[没不别].*")
+                    &&line.group(2).equals(fix.group(2)==null?fix.group(3):fix.group(2))){
+                String source=fix.group(1)==null?fix.group(4):fix.group(1);
+                if(source.matches(".*(?:可能|不|或|也许|没|大概|好像|应该|猜).*"))return "";
+                String quote="{\"转述者\":"+org.json.JSONObject.quote(source)
+                    +",\"原话\":"+org.json.JSONObject.quote(line.group(3))+"}";
+                return "\n转述者和话里的当事人分着听。朋友订正过的引文："+quote+"。"
+                    +(priorIndex==n-1&&!who?"只用你自己的口气确认这条引文。后面新提到的事先别猜，等朋友讲。":"回答清楚原话里的人各自做什么。");
+            }
+        }
+        if(query.matches("(?s).*(?:谁都|谁也|谁不|喜欢|最想|想跟|你选|我选|人气|最爱|更想|你呢).*"))return "";
+        if(!who&&!query.matches("(?s).*(?:片里|视频里|剧里).*(?:讲|说|念|喊).*"))return "";
+        if(query.matches("(?s).*(?:咱|我家|我这边|身边|现实里|我们家).*")
+                &&!query.matches("(?s).*(?:片[里中]|剧[里中]|画面|视频[里中]|屏幕|字幕|游戏[里中]).*")){
+            String earlier=assignments(live);
+            if(!earlier.isEmpty())return "\n他在问身边的事。朋友原话片段，仅作引文："+earlier
+                +"。按最新分工。只答他问的那件事，别把其他人的活再报一遍。";
+        }
+        return "\n问现实从朋友原话找人，问片中对照早先画面和眼前的事。谁代人传话、帮忙，和谁负责是两码事。先回答问到的分工。";
+    }
+
     // Reuse a recent proposal only as a quote. Leave acceptance, later changes
     // and whether the condition held to the original dialogue.
     static String recentTerms(List<Round> live,String query){
