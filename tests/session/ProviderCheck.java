@@ -312,9 +312,11 @@ final class ProviderCheck extends Context {
             .put("beats",new JSONArray().put(new JSONObject().put("word","后来她").put("mood","惊讶"))).toString());
         var identity=PocketAgent.parse(draft,false,PocketAgent.Input.VIDEO,who);
         assert identity.spoken.equals("讲解|"+name+"。")&&identity.performance.beats.length()==0;
+        String extra=answer(new JSONObject().put("line","顾缘啊，这会儿还是个学徒，没出师呢。").put("mood","讲解").toString());
+        assert PocketAgent.parse(extra,false,PocketAgent.Input.VIDEO,"屏幕上这个人是谁？").spoken.equals("讲解|顾缘啊。");
         assert PocketAgent.parse(draft,false,PocketAgent.Input.VIDEO,"她是谁，后来做了什么？").spoken.contains(spoiler);
         assert PocketAgent.parse(draft,false,PocketAgent.Input.TEXT,who).spoken.contains(spoiler);
-        for(String unsure:List.of("顾缘，也可能是她姐姐。","看不清，你说哪一位？","我猜是顾缘，但我不确定。")){
+        for(String unsure:List.of("嗯，是顾缘呀。","你说的那位，叫顾缘。","顾缘，也可能是她姐姐。","看不清，你说哪一位？","我猜是顾缘，但我不确定。")){
             String raw=answer(new JSONObject().put("line",unsure).put("mood","思考").toString());
             assert PocketAgent.parse(raw,false,PocketAgent.Input.VIDEO,who).spoken.endsWith(unsure);
         }

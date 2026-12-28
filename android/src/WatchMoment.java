@@ -82,10 +82,10 @@ final class WatchMoment {
         java.util.regex.Matcher parts=java.util.regex.Pattern.compile(
             "^([一-鿿·]{2,12})[，,。！!]\\s*(.+)$").matcher(line);
         if(!parts.matches())return line;
-        String first=parts.group(1),rest=parts.group(2);
-        if(first.matches(".*(?:不清|不知道|不是|不确定|不敢|不太|好像|感觉|等等|那个|这[个人位]|哪位|我看|我想|你说|你问|其实|[他她]呀|[是叫]).?$")
-                ||line.matches(".*(?:可能|没准|不确定|看不清|认不|好像|不敢|不一定|猜|或[许者]|应该|也像|但|还是|另一|左边|右边|[?？]).*"))return line;
-        if(!rest.matches(".*(?:以后|后来|接下来|将来|结局|最后|其实|之后|还没|就会|原来|马上|手[里上]|穿着|拿着|戴着).*"))return line;
+        String first=parts.group(1);
+        String name=first.replaceFirst("^(?:这|那|他|她)?(?:就是|是|叫)","").replaceFirst("[啊呀吧呢啦哦]$","");
+        if(name.length()<2||name.matches(".*(?:[我你他她这那谁的了着不没是叫]|看起来|感觉|有点|等等|记得|刚才|抱歉|认错|确实|当然|好吧|对了|名字|角色|哪位|其实).*"))return line;
+        if(line.matches(".*(?:可能|没准|不确定|不清|认不|好像|不敢|不一定|猜|或[许者]|应该|也像|但|另一|左边|右边|不对|说错|[?？]).*"))return line;
         return first+"。";
     }
 
