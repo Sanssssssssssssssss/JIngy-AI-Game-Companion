@@ -500,7 +500,7 @@ body:has(#sheet[open]:not([data-returning]) #logbook:not([hidden])) :is(#stage >
   </div>
   <small id="renameNote" hidden>换游戏会停止看屏。</small>
   <div id="played" hidden>
-   <h3>一起玩过</h3>
+   <h3>接着上回</h3>
    <div id="pastGames"></div>
    <button type="button" id="moreGames">更早的记录</button>
   </div>
@@ -631,10 +631,20 @@ function rememberReading(text){
   if(micReadings.length>64)micReadings.shift();
 }
 const openingNegative=/^[不没别勿甭未]/;
+function commonStart(a,b){
+  let i=0;
+  while(i<a.length&&i<b.length&&a[i]===b[i])i++;
+  return i;
+}
 function oppositeReading(full){
   // A single lost 不 or 别 can invert a request even when both final passes agree.
   const negates=(a,b)=>{
-    if(a===b||!openingNegative.test(a))return false;
+    // A name, subject or polite lead-in can precede the disputed word.
+    // Compare at the first edit only. Don't infer a negation from a full
+    // sentence that simply contains 不 in both readings.
+    const start=commonStart(a,b);
+    a=a.slice(start);b=b.slice(start);
+    if(!b||!openingNegative.test(a))return false;
     const match=rest=>rest===b||Math.min(rest.length,b.length)>=2&&(rest.startsWith(b)||b.startsWith(rest));
     return match(a.slice(1))||/^(?:不要|不用|不必|没有|别再)/.test(a)&&match(a.slice(2));
   };
@@ -657,10 +667,12 @@ function readingChoice(chosen,other){
   const current=letters(chosen),next=letters(other);
   const remove=current.length>next.length;
   const [longer,shorter]=remove?[current,next]:[next,current];
-  if(shorter&&longer.endsWith(shorter)){
-    const head=longer.slice(0,-shorter.length);
-    if(head&&Array.from(head).length<=4)
-      return remove?["开头的「"+head+"」要留吗？","去掉它"]:["要把「"+head+"」加回来吗？","加回来"];
+  const at=commonStart(longer,shorter);
+  const delta=longer.length-shorter.length;
+  if(delta>0&&at<shorter.length&&longer.slice(at+delta)===shorter.slice(at)){
+    const word=longer.slice(at,at+delta);
+    if(Array.from(word).length<=4)
+      return remove?[(at?"这里":"开头")+"的「"+word+"」要留吗？","去掉它"]:["要把「"+word+"」加回来吗？","加回来"];
   }
   // Keep a long candidate's differing words in view on the lower screen.
   const a=Array.from(chosen),b=Array.from(other);
@@ -775,7 +787,7 @@ function parked(outgoing="",take="",remove=null){
     for(const raw of rows){
       const d=readEdit(raw);
       if(!d)continue;
-      if(remove&&d.game===current&&(remove.op==="clear"||remove.op==="delete"&&remove.id===d.run))continue;
+      if(remove&&d.game===current&&(remove.op==="clear"||(remove.op==="delete"||remove.op==="new"&&remove.id)&&remove.id===d.run))continue;
       if(typeof d.run==="string"&&d.at<=now&&now-d.at<editTTL&&safeEdit(d.game)&&(safeEdit(d.text)||safeEdit(d.missed)))
         byRun.set(JSON.stringify([d.game,d.run,d.item||""]),raw);
     }
@@ -1771,7 +1783,7 @@ function showRuns(){
   games.replaceChildren();
   let names=[];
   try{names=JSON.parse(bridge.games())}catch{}
-  for(const name of new Set([...(names.includes(suggestedGame)?[suggestedGame]:[]),current,...names])){
+  for(const name of new Set([...(suggestedGame?[suggestedGame]:[]),current,...names])){
     const game=document.createElement("button");
     game.textContent=(name===suggestedGame?"上屏 · ":"")+name;game.setAttribute("aria-pressed",name===current);
     game.onclick=e=>{
@@ -1994,10 +2006,15 @@ el("rename").onsubmit=e=>{
   e.preventDefault();
   const name=el("gameName").value.trim();
   if(!name||launching||el("gameEditor").hidden)return;
-  if(!pick){selectGame(name);return}
-  if(name.length>56||!safeEdit(name)||name==="一起追番"||name==="一起看视频"){
+  const shelf=name==="一起追番"||name==="一起看视频";
+  if(!pick&&shelf){selectGame(name);return}
+  let allowed=false;
+  try{allowed=name.length<=56&&!shelf&&(bridge?.allowGame?bridge.allowGame(name):!!safeEdit(name))}catch{}
+  if(!allowed||pick&&!safeEdit(name)){
+    el("renameNote").hidden=false;
     el("renameNote").textContent="换个简短的游戏名吧，别带个人信息。";return;
   }
+  if(!pick){selectGame(name);return}
   el("gameName").blur();
   launchPsp(name);
 };

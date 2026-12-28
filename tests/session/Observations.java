@@ -127,11 +127,15 @@ final class Observations {
         }
         System.out.println("PASS unsupported_outcome cases=3");
         List<String> games=List.of("空岛邮差","银河战士","银河战士2","Gold Sun");
+        SessionMemory app=new SessionMemory();
+        PlaySessions catalog=new PlaySessions(app);
+        PocketAgent matcher=new PocketAgent(app);
+        for(String title:games)catalog.current(title);
         for(String window:List.of("PPSSPP - 银河战士2","银河战士2.iso","银河战士2 – PPSSPP"))
-            assert ScreenSource.game(window).otherGame("银河战士",games).equals("银河战士2");
+            assert matcher.matchGame(ScreenSource.game(window),"银河战士").equals("银河战士2");
         System.out.println("PASS recognized_title cases=3");
         for(String window:List.of("PPSSPP","银河战士2 序幕","Gold_sun","空岛邮差 2","银河战士", ""))
-            assert ScreenSource.game(window).otherGame("银河战士",games).isEmpty();
+            assert matcher.matchGame(ScreenSource.game(window),"银河战士").isEmpty();
         System.out.println("PASS ambiguous_title cases=6");
         for(String title:games){
             ScreenSource now=ScreenSource.video(title,4000);
@@ -139,9 +143,23 @@ final class Observations {
             assert !ScreenSource.video(title+"-2",2000).visibleAt(now);
             assert ScreenSource.video(title,3900).visibleAt(now)&&now.visibleAt(now);
             assert !ScreenSource.video(title,4001).visibleAt(now);
-            assert now.otherGame("",games).isEmpty();
+            assert matcher.matchGame(now,"").isEmpty();
         }
         System.out.println("PASS timeline_scope cases=4");
+        ScreenSource gold=ScreenSource.game("PPSSPP Gold - GOLD SUN.cso");
+        assert matcher.matchGame(gold,"").equals("Gold Sun");
+        assert matcher.matchGame(gold,"gold sun").isEmpty();
+        assert new PocketAgent(new SessionMemory()).matchGame(gold,"").isEmpty();
+        // One Activity may write a colliding title or remove it while another is sampling.
+        catalog.current("Ｇold sun");
+        assert matcher.matchGame(gold,"").isEmpty();
+        assert catalog.action("Ｇold sun","clear","");
+        assert matcher.matchGame(gold,"").equals("Gold Sun");
+        for(String group:List.of(WatchMoment.SERIES,WatchMoment.VIDEO)){
+            assert !catalog.current(group).isEmpty();
+            assert !matcher.allowGame(group)&&matcher.matchGame(ScreenSource.game(group+".iso"),"").isEmpty();
+        }
+        System.out.println("PASS normalized matches, shared catalog changes and media exclusions");
         for(String seen:List.of("","城外","城门关了。")){
             PocketAgent.Turn t=read(seen,"安静","",true);
             assert t.spoken.equals("安静")&&t.seen.equals(seen);

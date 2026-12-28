@@ -142,12 +142,19 @@ async function reviewMic(browser){
     [['开局别告诉我答案'],[['afterPause','别告诉我答案'],['candidate','开局别告诉我答案']],
       '开局，别告诉我答案','别告诉我答案','开局，别告诉我答案'],
     [['不要剧透'],[['afterPause','剧透'],['candidate','不要剧透']],'不要剧透','不要剧透','剧透'],
+    [['我不想听结局','我想听结局'],[['candidate','我想听结局']],'我想听结局','我不想听结局','我想听结局'],
+    [['小鲸别剧透','小鲸剧透'],[['candidate','小鲸剧透']],'小鲸剧透','小鲸别剧透','小鲸剧透'],
+    [['请不要推开门'],[['candidate','请推开门']],'请推开门','请不要推开门','请推开门'],
+    [['我捡到钥匙'],[['candidate','我捡到钥匙']],'我没捡到钥匙','我没捡到钥匙','我捡到钥匙'],
     [['别打岔我在看',...Array.from({length:12},(_,i)=>'打岔我在看'+i)], [['candidate','打岔我在看']],
       '打岔我在看','别打岔我在看','打岔我在看'],
     [['别剧透','剧透'],[['candidate','剧透'],['separated','透']],'剧透','别剧透','剧透'],
     [['告诉我答案'],[['candidate','告诉我答案'],['separated','别告诉我答案']],
       '告诉我答案','别告诉我答案','告诉我答案']
    ])assert.deepEqual(await dictate({parts,events,final}),{drafts:[chosen,other,chosen],sent:[]},chosen)
+   const neutral='这一关好像不太好打'
+   assert.deepEqual(await dictate({parts:['这一关好像','这一关好像不太',neutral],events:[['candidate',neutral]],final:neutral}),
+    {drafts:[''],sent:[neutral]})
    const normal='我没看清他刚才是从哪条路走过来的'
    const clean={parts:['我没看清',normal],events:[['candidate',normal]],final:normal}
    assert.deepEqual(await dictate({...clean,events:[...clean.events,['separated',normal]]}),

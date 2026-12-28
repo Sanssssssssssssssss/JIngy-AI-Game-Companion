@@ -725,12 +725,15 @@ public final class SessionMemory extends Context {
 
     private void migrationAndRetention(){
         PlaySessions runs=new PlaySessions(this);
+        PocketAgent agent=new PocketAgent(this);
         for(String name:new String[]{"破晓","旅店","港湾"}){
             String first=runs.current(name);
             String oldName="whale.sessions"+"title/"+PlaySessions.key(name);
             data.remove(oldName); // A legacy checkpoint with only a digest.
             assert !runs.games().contains(name);
+            assert agent.matchGame(ScreenSource.game(name),"").isEmpty();
             assert runs.current(name).equals(first)&&runs.games().contains(name);
+            assert agent.matchGame(ScreenSource.game(name),"").equals(name);
             for(int k=0;k<4;k++)assert runs.action(name,"new","");
             String snapshot=runs.list(name);
             assert !runs.action(name,"new","")&&!runs.action(name,"new","stale");
@@ -743,9 +746,15 @@ public final class SessionMemory extends Context {
             assert !data.containsKey(oldName);
         }
         for(String name:new String[]{"密码 123456","地址 123","token 123456"}){
-            runs.current(name);
-            assert !runs.games().contains(name);
+            assert !agent.allowGame(name)&&runs.current(name).isEmpty();
+            assert !runs.action(name,"new","")&&!data.containsKey("whale.sessions"+PlaySessions.key(name));
         }
+        assert !agent.allowGame(null)&&!agent.allowGame(" ")&&!agent.allowGame("长".repeat(97));
+        String hidden="山路赛车 ULUS123456";
+        data.put("whale.sessions"+PlaySessions.key(hidden),"[{\"id\":\"legacy\",\"active\":true,\"time\":1}]");
+        assert agent.allowGame(hidden)&&!agent.allowGame(hidden+"7");
+        assert runs.current(hidden).equals("legacy")&&!runs.library().contains(hidden);
+        assert runs.action(hidden,"clear","")&&!agent.allowGame(hidden);
         // Reopen an older title by name after both viewing groups and a
         // complete row of more recent games have fallen off the shortcuts.
         String title="潮汐钟楼",episode="一起追番",id=runs.current(title),group=runs.current(episode);
@@ -756,11 +765,15 @@ public final class SessionMemory extends Context {
         JSONArray recent=new JSONArray(reopened.games());
         assert recent.length()==16&&!recent.toString().contains(title);
         assert reopened.library().contains(title)&&reopened.library().contains(episode);
+        ScreenSource old=ScreenSource.game("PPSSPP - "+title+".iso");
+        assert agent.allowGame(title)&&agent.matchGame(old,"秋日山谷18").equals(title);
+        assert agent.matchGame(old,"").equals(title);
         assert !reopened.library().contains("密码 123456");
         assert reopened.current(title).equals(id)&&reopened.current(episode).equals(group);
         assert reopened.read(title).contains("顶楼");
         assert reopened.backlog.recent(title,id,1).get(0).answer.equals("顶楼。");
         reopened.action(title,"clear","");
+        assert agent.matchGame(old,"").isEmpty();
         assert !reopened.library().contains(title)&&reopened.current(episode).equals(group);
         System.out.println("PASS older games, viewing group and journal survive the recent list");
         System.out.println("PASS legacy_titles cases=3");

@@ -1,7 +1,6 @@
 package cn.xiaojing.duo;
 
 import java.text.Normalizer;
-import java.util.List;
 import java.util.Locale;
 
 /** Provenance of a single observation. Never use player-supplied OCR as a session key. */
@@ -22,19 +21,14 @@ final class ScreenSource {
     boolean visibleAt(ScreenSource now){
         return kind.equals(now.kind)&&window.equals(now.window)&&mediaMs<=now.mediaMs;
     }
-    private static String normal(String s){
+    static String normal(String s){
         return Normalizer.normalize(s,Normalizer.Form.NFKC).trim().toLowerCase(Locale.ROOT).replaceAll("\\s+"," ");
     }
-    String otherGame(String selected,List<String> known){
+    String gameLabel(String selected){
         if(!kind.equals("game")||window.isEmpty()||window.length()>180)return "";
         String label=normal(window).replaceFirst("^ppsspp(?: gold)?(?: v?[0-9.]+)?\\s+[-–—|:]\\s+","")
             .replaceFirst("\\s+[-–—|:]\\s+ppsspp(?: gold)?$","").replaceFirst("\\.(iso|cso|pbp)$","");
-        if(label.length()<2||label.equals(normal(selected))||label.startsWith("ppsspp"))return "";
-        String match="";
-        for(String name:known)if(label.equals(normal(name))){
-            if(!match.isEmpty())return "";
-            match=name;
-        }
-        return match;
+        if(label.length()<2||label.startsWith("ppsspp")||selected!=null&&label.equals(normal(selected)))return "";
+        return label;
     }
 }

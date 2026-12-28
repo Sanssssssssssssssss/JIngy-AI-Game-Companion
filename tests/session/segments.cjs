@@ -158,6 +158,7 @@ async function checkRecordActions(p) {
   await p.click('#removeRun')
   assert.deepEqual(await calls(),[[old,'new','changed']])
   await p.evaluate(()=>{
+    Pocket.allowGame=name=>name!=='含个人信息的标题'
     Pocket.library=()=>JSON.stringify([...Array.from({length:18},(_,i)=>'小岛'+i),'春夜书店'])
     Pocket.session=(title,op,id)=>whaleReceive({type:'session',title,op,id,changed:false})
   })
@@ -170,10 +171,20 @@ async function checkRecordActions(p) {
   assert(!await p.locator('#pastGames button').filter({hasText:'春夜书店'}).count())
   await p.click('#moreGames')
   assert(await p.locator('#pastGames button').filter({hasText:'春夜书店'}).count())
+  await p.fill('#gameName','含个人信息的标题')
+  await p.click('#rename .primary')
+  assert(await p.isVisible('#renameNote'))
+  assert.equal(await p.textContent('#title'),old)
   await p.fill('#gameName','书店')
   assert.equal(await p.locator('#pastGames button').count(),1)
   await p.click('#pastGames button')
   assert.equal(await p.textContent('#title'),'春夜书店')
+  await p.evaluate(()=>whaleReceive({type:'suggestGame',text:'旧街灯塔'}))
+  await p.click('#fold')
+  await p.click('#game')
+  assert((await p.textContent('#gameList')).includes('上屏 · 旧街灯塔'))
+  await recent('旧街灯塔')
+  assert.equal(await p.textContent('#title'),'旧街灯塔')
   assert(await p.isVisible('#records'))
   await p.click('#fold')
 

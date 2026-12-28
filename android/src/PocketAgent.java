@@ -113,6 +113,17 @@ public final class PocketAgent {
 
     String games(){return sessions.games();}
     String library(){return sessions.library();}
+    private static boolean mediaGroup(String name){
+        return WatchMoment.SERIES.equals(name)||WatchMoment.VIDEO.equals(name);
+    }
+    String matchGame(ScreenSource source,String selected){
+        String label=source==null?"":source.gameLabel(selected);
+        if(label.isEmpty()||mediaGroup(label))return "";
+        return sessions.matchTitle(label,ScreenSource::normal);
+    }
+    boolean allowGame(String title){
+        return title!=null&&!mediaGroup(title.trim())&&sessions.allowTitle(title);
+    }
     String sessions(String title){return sessions.list(title);}
     String backlog(String title,long before,int limit){
         String id=sessions.selected(title);

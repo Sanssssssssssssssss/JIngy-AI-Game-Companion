@@ -338,6 +338,7 @@ public final class Companion {
         main.post(()->{if(request==client&&row!=null)row.cut();});
     }
     @JavascriptInterface public void cancel(int request){main.post(()->{abort();client=request;});}
+    @JavascriptInterface public boolean allowGame(String name){return mind.allowGame(name);}
     @JavascriptInterface public String games(){return mind.games();}
     @JavascriptInterface public String library(){return mind.library();}
     @JavascriptInterface public String sessions(String title){return mind.sessions(title);}
@@ -1279,13 +1280,7 @@ public final class Companion {
         return frame==null?"":knownTitle(frame.source,selected);
     }
     private String knownTitle(ScreenSource source,String selected){
-        if(source.window.isEmpty())return "";
-        java.util.ArrayList<String> titles=new java.util.ArrayList<>();
-        try{
-            org.json.JSONArray names=new org.json.JSONArray(mind.games());
-            for(int i=0;i<names.length();i++)titles.add(names.optString(i));
-        }catch(org.json.JSONException ignored){return "";}
-        return source.otherGame(selected,titles);
+        return mind.matchGame(source,selected);
     }
     private void suggestGame(String title){
         // ScreenSource matches a unique, known foreground title only.

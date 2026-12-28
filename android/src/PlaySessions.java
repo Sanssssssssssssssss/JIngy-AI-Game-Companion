@@ -18,6 +18,10 @@ final class PlaySessions {
     static final Pattern MOODS=Pattern.compile("倾听|思考|讲解|吐槽|关心|开心|惊讶");
     private static final int RECENT=16, RUNS=5;
     private static final Object LOCK=new Object(); // Activity recreation can briefly leave two agents alive.
+    // Only the revision is shared. Each reader caches one window match, including misses.
+    private static long titlesRevision;
+    private long matchedRevision=-1;
+    private String matchedKey="",matchedName="";
     private static final Pattern PRIVATE=Pattern.compile(
         "(?i)密码|口令|密钥|秘钥|手机|电话|住址|地址|身份证|邮箱|微信|账号|验证码|银行卡|真名|我叫[\\p{L}]{2,4}$"
         +"|token|bearer|password|api.?key|(?:sk|rc)-|https?[:：]|@|\\d{6}");
@@ -160,6 +164,35 @@ final class PlaySessions {
         String name=title.trim();
         return name.equals(safe(name,96))?name:"";
     }
+    // A legacy journal may have only an exact title digest. It can still be
+    // reopened by hand, without advertising that name or creating a new key.
+    private static boolean allowed(String title,JSONArray runs){
+        JSONObject first=runs.optJSONObject(0);
+        return first!=null&&!first.optString("id").isEmpty()||!displayName(title).isEmpty();
+    }
+    boolean allowTitle(String title){
+        synchronized(LOCK){
+            String k=key(title);
+            return !k.isEmpty()&&allowed(title,rows(k));
+        }
+    }
+    String matchTitle(String label,java.util.function.UnaryOperator<String> normalize){
+        synchronized(LOCK){
+            String lookup=digest(label);
+            if(matchedRevision==titlesRevision&&lookup.equals(matchedKey))return matchedName;
+            JSONArray order=rows("order");
+            String match="";
+            for(int i=order.length()-1;i>=0;i--){
+                String k=order.optString(i);
+                String name=prefs.getString("title/"+k,"");
+                if(name.isEmpty()||!label.equals(normalize.apply(name))||!k.equals(key(name)))continue;
+                if(!match.isEmpty()&&!match.equals(name)){match="";break;}
+                match=name;
+            }
+            matchedRevision=titlesRevision;matchedKey=lookup;matchedName=match;
+            return match;
+        }
+    }
     String games(){return games(RECENT);}
     String library(){return games(Integer.MAX_VALUE);}
     private String games(int limit){
@@ -178,7 +211,10 @@ final class PlaySessions {
         SharedPreferences.Editor edit=prefs.edit();
         JSONArray order=rows("order");
         for(int i=order.length()-1;i>=0;i--)if(k.equals(order.optString(i)))order.remove(i);
-        if(rows.length()==0)edit.remove(k).remove("title/"+k);
+        if(rows.length()==0){
+            edit.remove(k).remove("title/"+k);
+            titlesRevision++;
+        }
         else{
             if(rows.length()>RUNS){
                 JSONObject oldest=rows.optJSONObject(RUNS);
@@ -187,7 +223,10 @@ final class PlaySessions {
             }
             edit.putString(k,rows.toString());
             String name=displayName(title);
-            if(!name.isEmpty())edit.putString("title/"+k,name);
+            if(!name.isEmpty()&&!name.equals(prefs.getString("title/"+k,""))){
+                edit.putString("title/"+k,name);
+                titlesRevision++;
+            }
             order.put(k);
         }
         // Recent games are a shortcut. Opening a different game must
@@ -201,8 +240,10 @@ final class PlaySessions {
             if(k.isEmpty())return "";
             String id=active(rows(k));
             if(!id.isEmpty()){
-                if(prefs.getString("title/"+k,"").isEmpty()&&!displayName(title).isEmpty())
+                if(prefs.getString("title/"+k,"").isEmpty()&&!displayName(title).isEmpty()){
                     prefs.edit().putString("title/"+k,displayName(title)).apply();
+                    titlesRevision++;
+                }
                 return id;
             }
             action(title,"new","");
@@ -294,6 +335,7 @@ final class PlaySessions {
             try{
                 JSONObject row;
                 if("new".equals(op)){
+                    if(!allowed(title,runs))return false;
                     // Validate the row the player actually saw under the same
                     // lock as eviction. A queued or repeated tap cannot delete another run.
                     if(runs.length()>=RUNS){
