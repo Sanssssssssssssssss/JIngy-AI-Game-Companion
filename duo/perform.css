@@ -171,17 +171,22 @@
 #touch[data-focus=compass] .bearings,#touch[data-focus=treasure] .loot {display:inline}
 /* A single thought balloon follows the same tilt as the portrait. */
 #littleWhale,#touch[data-dream] #thought>g:not(#littleWhale),
-#littleWhale :is(.sakuraPin,.earphones,.foxMask,.miniAsk,.miniPeek,.miniHug,.miniJoy,.miniNap,.miniLids),
+#littleWhale :is(.sakuraPin,.earphones,.foxMask,.miniAsk,.miniPeek,.miniHug,.miniJoy,.miniNap,.miniLids,.miniWow,.miniRound,.miniNote),
+#touch[data-dream=wow] .miniGaze,#touch[data-dream=note] .paws,
 #portrait:not([data-skin=base])~#thought .frill,
 #touch:is([data-dream=joy],[data-dream=nap]) .miniEyes {display:none}
 #touch[data-dream] #thought {display:block;top:19%;left:77%;width:35%;overflow:visible}
+#touch:is([data-dream=wow],[data-dream=note]) #thought {left:80%}
 #touch[data-dream] #littleWhale,#portrait[data-skin=sakura]~#thought .sakuraPin,
 #portrait[data-skin=echo]~#thought .earphones,#portrait[data-skin=fox]~#thought .foxMask,
 #touch[data-dream=think] .miniAsk,#touch[data-dream=peek] .miniPeek,
+#touch[data-dream=wow] :is(.miniWow,.miniRound),#touch[data-dream=note] .miniNote,
 #touch[data-dream=hug] .miniHug,#touch[data-dream=joy] .miniJoy,
 #touch[data-dream=nap] :is(.miniNap,.miniLids) {display:inline}
 #touch[data-dream=peek] .miniGaze {translate:-1px -1.6px}
-#touch:is([data-dream=think],[data-dream=peek],[data-dream=hug]) .miniLids {display:inline;opacity:0}
+#touch[data-dream=note] .miniGaze {translate:0 1.4px}
+.miniNote .miniPen {translate:7px 5px}
+#touch:is([data-dream=think],[data-dream=peek],[data-dream=hug],[data-dream=wow],[data-dream=note]) .miniLids {display:inline;opacity:0}
 #stage:is([data-compose],[data-keyboard]) #touch[data-dream] #thought,
 #stage:has(dialog[open],#words:focus) #touch[data-dream]:not([aria-busy]) #thought {display:none}
 @container (min-aspect-ratio:19/10){
@@ -193,6 +198,12 @@
   #touch[data-dream=think] .mini {animation:miniTilt 1.55s .22s ease-in-out}
   #touch[data-dream=think] .miniGaze {animation:miniGlance 1.55s .16s ease-in-out}
   #touch[data-dream=peek] .mini {animation:miniPeek 1.75s ease-in-out}
+  #touch[data-dream=wow] .mini {animation:miniHop .62s .12s ease-in-out}
+  #touch[data-dream=wow] .miniWow g {transform-origin:24px 34px;animation:miniNotice .37s .22s ease-out backwards}
+  /* The nib and the two strokes share one clock. Keep the finished page for reduced motion. */
+  #touch[data-dream=note] .miniPen {animation:miniWrite 1.06s .18s ease-in-out backwards}
+  #touch[data-dream=note] .miniNote [pathLength] {stroke-dasharray:1;animation:miniFirst 1.06s .18s ease-in-out backwards}
+  #touch[data-dream=note] .miniNote [pathLength]+path {animation-name:miniSecond}
   #touch[data-dream=joy] .mini {animation:miniCheer .43s ease-out 2}
   #touch[data-dream=hug] .miniHug {transform-origin:58px 58px;animation:miniBeat .68s .35s ease-in-out 2}
   #touch[data-dream=nap] .mini {animation:miniDoze 1.86s ease-in-out}
@@ -202,6 +213,14 @@
 @keyframes miniTilt {30%,70%{rotate:7deg}}
 @keyframes miniGlance {15%,70%{translate:-1.8px -1px}}
 @keyframes miniPeek {25%,74%{translate:0 -2px;rotate:-5deg}}
+@keyframes miniHop {15%{translate:0 1px}42%{translate:0 -3.5px}74%{translate:0 .8px}}
+@keyframes miniNotice {from{scale:0;rotate:14deg}60%{scale:1.1;rotate:-4deg}}
+@keyframes miniWrite {
+  0%{translate:0 0}32%{translate:10px 0}48%{translate:5px -2px}
+  65%{translate:0 5px}92%,100%{translate:7px 5px}
+}
+@keyframes miniFirst {0%{stroke-dashoffset:1}32%,100%{stroke-dashoffset:0}}
+@keyframes miniSecond {0%,65%{stroke-dashoffset:1}92%,100%{stroke-dashoffset:0}}
 @keyframes miniCheer {46%{translate:0 -3px;rotate:-4deg}}
 @keyframes miniBeat {50%{scale:1.23}}
 @keyframes miniDoze {55%,73%{rotate:-6deg;translate:0 2px}}

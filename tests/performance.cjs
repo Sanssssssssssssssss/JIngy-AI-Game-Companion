@@ -295,6 +295,8 @@ group('stillTurns',scenes.map(c=>({...c,faces:null,want:'',reduce:true,cue:7,act
 group('followupWait',[
   {question:'我选了靠窗那张桌子',want:'chat-0'},
   {question:'桌上摆着一盆薄荷',want:'chat-1'},
+  {question:'旁边还有本旧杂志。',want:'倾听',avoid:'chat-0'},
+  {question:'有一页卷边了。',avoid:'chat-1'},
   {question:'我刚才挑的哪张桌子来着？',want:'chat-1',reset:true},
   // The chin pose is still cooling down. A reason merits thought but
   // a conversational handoff can listen, even with the same punctuation.
@@ -307,7 +309,22 @@ group('followupWait',[
   {question:'咱们一人画一半好不好？',want:'chat-1'},
   {question:'我过了过了！',want:'chat-5',reset:true},
   {question:'在吗？',want:'chat-0',reset:true,avoid:'思考'},
-  {question:'你是不是又在偷笑啊',want:'chat-3',reset:true}
+  {question:'你是不是又在偷笑啊',want:'chat-3',reset:true},
+  {question:'哈哈哈，他是倒着走进来的！',want:'chat-3 joy',reset:true},
+  {question:'她说「哈哈哈，绝了」。',avoid:'joy',reset:true},
+  {question:'弟弟在隔壁笑喷了。',avoid:'chat-3',reset:true},
+  {question:'哈哈，其实我心里有点难过。',want:'chat-4',avoid:'joy',reset:true},
+  {question:'你给小面包起个名字呗。',want:'chat-2 miniNote',reset:true},
+  {question:'别给它起名字啦。',avoid:'chat-2',reset:true},
+  {question:'姐姐说你给它取个名字。',avoid:'miniNote',reset:true},
+  {question:'窗外飘过一只风筝。',delay:5380,reset:true,want:'chat-0 blink'},
+  {question:'咦，卖票的竟然也在排队。',want:'惊讶 miniWow',reset:true},
+  {question:'要是她居然猜对了呢？',avoid:'miniWow',reset:true},
+  {question:'“哇，水里有人！”这是字幕。',avoid:'miniWow',reset:true},
+  {question:'它叫得那么逗，我刚才还在笑呢，突然心里有点酸。',want:'chat-4 hug',avoid:'joy',reset:true},
+  {question:'笑归笑，我这杯柠檬水怎么突然有点酸了。',avoid:'hug',reset:true},
+  {question:'刚才提到的渡口叫什么？',hold:'chat-1',delay:2040,quiet:330,reset:true},
+  {question:'我想跟你说件事。',hold:'chat-0',delay:2760,quiet:250,reset:true}
 ].map(c=>({delay:1130,...c,line:'嗯。',mood:'倾听',skin:'fox',sequence:'same-seat',ms:350})))
 group('conversation',[
   {line:'我猜是他，窗子好像开了。',mood:'思考',want:'chat-1',skin:'fox'},
@@ -383,7 +400,7 @@ async function drive(c){
     window.sequence=c.sequence
   }
   const inventory=[...document.querySelectorAll('#touch .decal,#charm')]
-  const bubbles=['pages','memory','swimmer','bearings','loot','dots','miniHug','miniJoy','miniPeek','miniAsk','miniNap']
+  const bubbles=['pages','memory','swimmer','bearings','loot','dots','miniHug','miniJoy','miniPeek','miniAsk','miniNap','miniNote','miniWow']
     .map(id=>[({miniHug:'hug',miniJoy:'joy',miniPeek:'peek',miniAsk:'think',miniNap:'nap'})[id]||id,document.querySelector('#thought .'+id)])
   const seen={},log=[],errors=[],curve=[]
   const measure=kind==='intensity'||kind==='variation'
@@ -424,6 +441,7 @@ async function drive(c){
     }
     if(kind==='followupWait'&&voice==null&&body==='讲解'&&seen['chat-1']==null)
       errors.push('answer pose flashed before recall')
+    if(c.hold&&voice==null&&ms>=650&&body!==c.hold)errors.push('lost listener before onset')
     const mouth=portrait.dataset.mouth
     const cues=[...props,...cloud,body].filter(Boolean)
     const variant=portrait.dataset.variant

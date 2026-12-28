@@ -338,7 +338,9 @@ window.stageAct=(()=>{
     if(still){
       if(still.name==="chat"){
         seenChat(i);
-        later(1590,hideGesture);
+        // The first listening cel belongs to this wait. Hand it straight to
+        // the voice, or retire it when the long-wait animation takes over.
+        if(!still.hold)later(1590,hideGesture);
         return;
       }
       if(still.name==="comic"){
@@ -468,7 +470,7 @@ window.stageAct=(()=>{
   // that actually made it on screen. Never retain the words or speaker.
   const lastChat=new Float64Array(6).fill(-Infinity);
   function seenChat(i){lastChat[i]=performance.now()}
-  function listeningCel(i,delay,allowed){
+  function listeningCel(i,delay,allowed,hold=false){
     const still=outfitStill("chat",i);
     if(!still)return;
     later(delay,()=>{
@@ -476,7 +478,7 @@ window.stageAct=(()=>{
       // Entering the mic is an explicit handoff. Idle business must not
       // consume the ear gesture intended for the player's first words.
       if(beatName!=="listen"&&performance.now()-lastChat[i]<8400)return;
-      gesturePose(i,false,still);
+      gesturePose(i,false,{...still,hold});
     });
   }
   // A hand or gaze can change within the same mood. Use a real phrase
@@ -828,7 +830,13 @@ window.stageAct=(()=>{
     const topic=exploration(query);
     const player=unquoted(query).trim();
     const contact=/^(?:小鲸[，,\s]*)?(?:小鲸|在吗|在不在|听得见吗|听见了吗|能听到吗|你好|早安|晚安|嗨|哈喽)[呀啊呢嘛～~，。！？,!?.…]*$|(?:应|回|答应)我?(?:一声|一下|一句)(?:就|嘛|吧|呀)/.test(player);
-    const tease=!caring&&!happy&&!guide&&!read&&!correction&&!recall&&
+    const chat=!guide&&!read&&!spaceRequested(player)&&!boundary(player);
+    const play=chat&&!caring&&!happy&&!correction&&!quoted;
+    const sharing=play&&laughingAlong(player);
+    const handoff=play&&!recall&&invites(player);
+    const surprise=play&&!recall&&!sharing&&!handoff&&caughtOffGuard(player);
+    const pointing=play&&!recall&&/(?:你瞧|你看|我还以为|那边|旁边|后头|对面|边上|这小|那位|快看|仔细看)/.test(player);
+    const tease=play&&!recall&&
       (face==="吐槽"||ribbing.test(query)||/你(?:是?不是|怎么|又|还|在|偷偷|想|想要|也|可|敢){0,4}(?:憋笑|偷笑|憋得住|笑我|嘴硬)/.test(player));
     const watching=el("watch")?.getAttribute("aria-pressed")==="true"&&
       /屏幕|上屏|画面|看[一看下到见]|写的|这[里儿边张]|哪[里儿个]|什么[字意思]|谁|干嘛/.test(question);
@@ -839,7 +847,9 @@ window.stageAct=(()=>{
       (!recent||last!==lastChat[1]||asksForFact.test(player)||/怎么(?!样)|如何|猜|推理|算算/.test(player)));
     const active=()=>touch.getAttribute("aria-busy")==="true"&&!document.hidden&&!reduced.matches;
     function blinkTogether(){
-      tryBlink(portrait);
+      // The chat drawings have no eyelid strip. Blink on the visible
+      // portrait, never on a hidden face behind the drawing.
+      if(!portrait.dataset.gesture)tryBlink(portrait);
       // Use the middle of the portrait's blink. Switch ink cels
       // together so the open eyes and the lash strokes never overlap.
       if(!touch.dataset.dream||touch.dataset.dream==="joy")return;
@@ -855,6 +865,11 @@ window.stageAct=(()=>{
     }else if(caring||happy){
       touch.dataset.focus="care";
       touch.dataset.dream=caring?"hug":"joy";
+    }else if(sharing){
+      touch.dataset.dream="joy";
+    }else if(surprise){
+      touch.dataset.dream="wow";
+      acting.start("","惊讶");
     }else if(quoted||recap){
       touch.dataset.focus="search";
       const key=recap?"paperVoyage":"keepsake";
@@ -869,28 +884,33 @@ window.stageAct=(()=>{
       touch.dataset.focus="search";
       pop("finder",0,1020);
       later(1080,()=>{if(active()){delete touch.dataset.focus;touch.dataset.dream="peek"}});
-    }else if(!contact)touch.dataset.dream="think";
+    }else if(handoff)touch.dataset.dream="note";
+    else if(pointing)touch.dataset.dream="peek";
+    else if(!contact&&(pondering||!recent))touch.dataset.dream="think";
     const study=guide||read||correction||recall;
     if(!study&&!caring&&!happy&&watching)lookUp();
+    else if(surprise)move(touch,{transform:performanceScore.motion("惊讶").transform},560);
     else if(happy)move(touch,{translate:["0","0 -1.45%","0 .2%","0"]},580);
     else if(caring||study)move(touch,{transform:["none","translateY(1.1%) rotate(1.1deg)","none"]},860);
     else if(pondering)move(touch,{rotate:["0","-1.9deg","-1.2deg","0"]},1010);
     else move(touch,{translate:["0","0 1.06%","0 -.19%","0"]},570);
-    const chat=!guide&&!read&&!spaceRequested(query)&&!boundary(query);
-    if(chat){
+    if(chat&&!surprise){
       // A neutral follow-up can hold a thought instead of cupping her ear again.
       const recentEar=recent&&last===lastChat[0]&&!/(?:别|不用|不要|不必)/.test(player);
-      const i=caring?4:happy?5:correction||recall?1:contact?0:tease?3:pondering||recentEar?1:0;
+      // During a continuous anecdote a quiet nod can be enough.
+      const listening=performance.now()-last>13500||recentEar||/[?？]|你|小鲸/.test(player);
+      const i=caring?4:happy?5:sharing?3:correction||recall?1:contact?0:tease?3:handoff?2:
+        pondering||recentEar?1:listening?0:-1;
       // Cover the base pose before the study timer fires at 410 ms.
       // On a cold atlas the base pose is the only one that will be seen.
-      listeningCel(i,330,active);
+      if(i>=0)listeningCel(i,330,active,true);
     }
     // Keep listening through a conversational pause. A question, search
     // or screen inspection has a reason to change the underlying face.
-    if(!caring&&!happy&&!contact)later(study?410:710,()=>{
+    if(!caring&&!happy&&!contact&&!surprise)later(study?410:710,()=>{
       if(!active())return;
       if(study)acting.start("","讲解");
-      else if(tease&&chat)acting.start("","吐槽");
+      else if((tease||sharing)&&chat)acting.start("","吐槽");
       else if(pondering)acting.start("","思考");
     });
     later(2250,()=>{
@@ -899,14 +919,17 @@ window.stageAct=(()=>{
       touch.dataset.slow="";
       // Give the cloud back to the little swimmer on a long, ordinary wait.
       // Recall, comfort, search and screen-reading keep their own drawing.
-      if(touch.dataset.dream==="think"){
+      if(touch.dataset.dream==="think"||(!touch.dataset.dream&&!touch.dataset.focus)){
         delete touch.dataset.dream;
         touch.dataset.focus="drift";
       }
     });
     later(4760,()=>{
       if(!active())return;
-      if(chat&&!contact)listeningCel(caring?4:study?1:2,0,active);
+      if(portrait.dataset.gesture?.startsWith("chat-")){
+        hideGesture();
+        blinkTogether();
+      }else if(chat&&!contact)listeningCel(caring?4:study?1:2,0,active);
       const lean=caring?"translate(.35%,.9%) rotate(.8deg)":study?"rotate(-1.55deg)":"rotate(1.65deg)";
       move(touch,{transform:["none",lean,"none"]},1790);
     });

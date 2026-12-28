@@ -170,8 +170,30 @@ function spaceRequested(player){
   return wantsSpace.test(player)||!!refusal&&
     !/[，。；,;].{0,6}(?:能不能|能否|可以|只要|只需|还是|请|告诉我|帮我|给我|但).{0,8}(?:指|教|说|给|讲|告诉|帮|提示|怎么|哪里|哪个)/.test(player.slice(refusal.index+refusal[0].length));
 }
+// A reaction reported about a friend or a character isn't an invitation
+// to laugh. A change of heart in the same breath wins over the laugh.
+function laughingAlong(player){
+  return !discomfort.test(player)&&!/(?:其实|但是|可我|开不起|笑不出|不好笑|[说喊写]我笑)/.test(player)&&
+    /^(?:[啊哎噗嘿]+[，, ]*)?哈{2,}|(?:把我|给我|我都|我真)笑(?:死|喷|岔|出|疯|到|得)|^笑死我/.test(player);
+}
+function caughtOffGuard(player){
+  if(/(?:要是|假如|如果|可能|好像|听说|据说|你猜|[？?])/.test(player))return false;
+  return /(?:居然|竟然|没想到|想不到|怎么会).+|^(?:噢哟|哦哟|嚯|哇塞|哇哦|哎哟|嗬|噢|诶|咦|哇)[，！,!]/.test(player);
+}
+function invites(player){
+  if(/不用|别|不要|不许|不想/.test(player))return false;
+  return player.split(/[，,。！!]/).some(part=>{
+    const q=part.trim();
+    if(/^(?:那|现在|该)?(?:轮到你|换你|你来)(?:当|扮|演|评)/.test(q))return true;
+    if(/^(?:选|挑|编|写|想|起|取)一?个.+(?:吧|呗|给我)/.test(q))return true;
+    if(attribution.test(q)||/^(?:他|她|它|别人)/.test(q))return false;
+    return /(?:^(?:那|请|小鲸|你)?(?:你来|帮我|替我|给)|你[帮给])[^?？]{0,10}(?:选|挑|写|[起取]个?名|扮|演|编|配|发个奖|想个|来一[句段])/.test(q);
+  });
+}
 function listeningFace(text){
   const player=unquoted(text);
+  if(/(?:笑|乐|开心).{0,14}(?:现在|这会儿|突然|反而)(?:怎么|竟然|却|觉得|心里|又|有点|有些){0,4}酸(?:了|酸的|起来)?[。？！!?…]*$/.test(player)&&
+     !/(?:吃|喝|柠檬|味|腿|手|胳膊|肩|牙|嘴)/.test(player))return "关心";
   if(boundary(player)||quietCompany(player)||needsComfort(player)||/我好烦|真烦|玩不下去|心里堵|(?:我|有点|好|很)慌/.test(player))
     return "关心";
   if(spaceRequested(player))return "倾听";
