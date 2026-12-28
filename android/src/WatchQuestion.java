@@ -146,7 +146,11 @@ enum WatchQuestion {
         if(imagine(q))return IMAGINE;
         if(!exclude&&!visible&&addressed(q))return noScreen?DISCUSSION:COMPARE;
         if(noScreen)return SOUND.matcher(q).find()?AUDIO:PERSONAL;
-        if(EARLIER_TEXT.matcher(q).find()&&!NOW.matcher(q).find())return EARLIER;
+        // An earlier event can be the subject of a question about the
+        // credits on screen. "Earlier" applies to the event, not the list.
+        if(EARLIER_TEXT.matcher(q).find()&&!NOW.matcher(q).find()
+                &&!q.matches("(?s).*[，,] *(?:这(?:一?[张行页帧]|里的?)|片尾|字幕|屏幕上|画面上).{0,10}(?:写|印|标|署名|列|显示).*"))
+            return EARLIER;
         if(visible)return SCENE;
         if(AMEND.matcher(q).find())return CORRECTION;
         if(GENERAL.matcher(audience).find())return REPUTATION;

@@ -443,6 +443,11 @@ public final class WatchPartyCheck {
             assert recall(now,journal,"identity",q,true).contains("绿豆"):q;
         for(String q:new String[]{"前面那块人物牌上，她的名字到底怎么写？","刚才牌子上写的是啥？","之前那行的原字呢？"})
             assert WatchQuestion.of(q,false)==WatchQuestion.EARLIER:q;
+        for(String q:new String[]{"刚才拍起飞那段的，片尾有写是谁吗？","之前那个小哥，这页名单上标了什么？",
+                "刚才是谁先举手的，字幕写的谁？"})
+            assert WatchQuestion.of(q,false)==WatchQuestion.SCENE:q;
+        assert WatchQuestion.of("刚才片尾，写的是谁？",false)==WatchQuestion.EARLIER;
+        assert !WatchQuestion.of("别看屏幕，刚才拍起飞那段的，片尾有写是谁吗？",false).image;
         assert !WatchQuestion.of("别看屏幕，刚才戴手表的那个人是谁？",false).image;
     }
     private static void longRun(boolean series){
