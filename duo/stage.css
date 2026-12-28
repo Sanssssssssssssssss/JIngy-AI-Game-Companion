@@ -39,10 +39,7 @@ main[data-room="bay"] .pill{background:#11284d9e}
 .cel{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 #portrait{container-type:inline-size;position:absolute;inset:0;pointer-events:none}
 #portrait[data-loading] :is(.lip,.doodle){display:none}
-.lip{
-  position:absolute;pointer-events:none;
-  background:radial-gradient(ellipse var(--rx) var(--ry),#fcdfd7 88%,transparent)
-}
+.lip{position:absolute;pointer-events:none}
 .lip svg{display:block;width:100%;height:100%}
 [data-mouth="0"] .lip:not(.smile),.lip .seam{display:none}
 .lip .vowel{transform:scale(.84,.3)}

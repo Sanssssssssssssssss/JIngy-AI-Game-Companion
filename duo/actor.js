@@ -195,8 +195,13 @@ function facial(skin,n,startled=false,variant) {
   // The corners stay in the face's coordinate system, including at a
   // syllable boundary. No frame samples or stretches the cheek or jaw.
   let result=`<i class="lip${smile||gasp?" smile":""}" aria-hidden="true"
-    style="left:${unit(x+dx-26)};top:${unit(y+dy-23)};width:${unit(52)};height:${unit(46)};--rx:${unit(rx)};--ry:${unit(ry)}">
-    <svg viewBox="-26 -23 52 46"><g transform="rotate(${tilt}) scale(${gasp ? .58 : width/28} ${height/15})">
+    style="left:${unit(x+dx-26)};top:${unit(y+dy-23)};width:${unit(52)};height:${unit(46)}">
+    <svg viewBox="-26 -23 52 46">
+      <defs><radialGradient id="lipTint">
+        <stop offset=".8" stop-color="#fcdfd7"/><stop offset="1" stop-color="#fcdfd7" stop-opacity="0"/>
+      </radialGradient></defs>
+      <ellipse rx="${rx}" ry="${ry}" fill="url(#lipTint)"/>
+      <g transform="rotate(${tilt}) scale(${gasp ? .58 : width/28} ${height/15})">
       ${gasp?'<ellipse class="seam" fill="#ac6363" rx="6.8" ry="4.2"/>':""}
       ${smile?'<path class="seam" fill="#985959" d="M-14 -1C-12 2 6 4 13 -2C10 3 -11 5 -14 0Z"/>':""}
       <g class="vowel">
