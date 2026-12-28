@@ -12,7 +12,7 @@ out = root / 'build/session'
 out.mkdir(parents=True, exist_ok=True)
 
 
-def agent(work, trace, watch_only=False):
+def agent(work, trace, watch_only=False, conversation=None):
     # Stub only the Android process boundary. Test the same session and prompt code as on-device.
     files = {
         'SystemClock': '''package android.os;
@@ -71,6 +71,8 @@ final class MainActivity {
         trace = trace.resolve()
         trace.mkdir(parents=True, exist_ok=True)
         flags.extend(['-Djava.awt.headless=true','-Dsession.trace='+str(trace)])
+        if conversation:
+            flags.append('-Dsession.conversation='+str(conversation.resolve(strict=True)))
         subprocess.run(['java', *flags, '-ea', '-cp', cp, 'cn.xiaojing.duo.WatchReplay', root,
                         os.environ.get('NODE','node')], check=True, cwd=work, timeout=65)
     if watch_only:
@@ -95,9 +97,12 @@ if __name__ == '__main__':
     mode.add_argument('--wait',action='store_true',help='Only the WebView wait, interruption and stale reply checks')
     mode.add_argument('--watch-only',action='store_true',help='Only build and replay viewing requests')
     parser.add_argument('--trace-dir',type=Path,help='New output folder for the three synthetic campaign traces')
+    parser.add_argument('--conversation',type=Path,help='Replay an alternative synthetic viewing suite with --watch-only')
     args=parser.parse_args()
+    if args.conversation and not args.watch_only:
+        parser.error('--conversation requires --watch-only')
     with TemporaryDirectory(dir=out) as temp:
         if not args.web and not args.wait:
-            agent(Path(temp),args.trace_dir or (Path(temp) if args.watch_only else None),args.watch_only)
+            agent(Path(temp),args.trace_dir or (Path(temp) if args.watch_only else None),args.watch_only,args.conversation)
         if not args.jvm and not args.watch_only:
             stage(Path(temp),args.wait)

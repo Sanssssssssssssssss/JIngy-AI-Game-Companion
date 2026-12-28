@@ -29,3 +29,21 @@ python tests/watchlistener/run.py
 在 scenes.json 追加一行即可扩展测试。aside 表示自主插话，includeAudience 表示允许包含经过过滤的观众内容。回归检查发言顺序、观众内容、评分标准泄漏和会话来源。模型回答的好坏需要另外评分。
 
 快速生成请求可用 `python tests/session/run.py --watch-only --trace-dir build/watch-sample`。watch 收录文字题，vision 收录由 [自编画面](vision.json) 在 JVM 生成的两幕对照与单张题。检查当前帧与之前帧的顺序、数量、来源和评分信息隔离。没有连接模型。若要人工复看，确保系统有中文字体。时间、前后台切换、回拉和黑屏另由 JVM 夹具检查。
+
+## 先看取材，再看回答
+
+运行 `python tests/session/run.py --watch-only --trace-dir build/watch-review`。[来源选择](sources.json)检查取图前的决定。[连续对话](conversation.json)会把干扰图片、对话和观众发言交给实际请求构造器。比较 conversation 目录里的请求，检查同一段前文换个问题会不会带错证据。
+
+每题使用唯一的 q 加数字编号。image 可填 true、false 或 null，分别表示必须有图、禁止有图、两种都可接受。source 可指定 bullet 或 comment。expect、fail 和 names 只供人工评判。可用 `--conversation 自编题.json` 替换这一组。离线检查不会联网。评答时分开记主问题、额外事实和首轮空答，重试不能抹掉第一次失败。
+
+## 在 Android 上验证同音称呼
+
+桌面 Java 与 Android 的正则解析有差异。安装 Android 35.0.0 构建工具后，运行 `python tests/watchlistener/run.py --names-dex build/names.jar`。测试包只含本地词表、匹配器、测试和所需数据类型。下例在已选定的一台测试设备上执行，先用唯一文件名暂存，结束后移除该文件。
+
+```sh
+file=$(adb shell mktemp /data/local/tmp/jingy-names-XXXXXXXX)
+adb push build/names.jar "$file"
+adb shell chmod 444 "$file"
+adb shell "CLASSPATH=$file app_process /system/bin cn.xiaojing.duo.WatchNamesCheck"
+adb shell unlink "$file"
+```

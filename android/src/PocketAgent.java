@@ -745,9 +745,11 @@ public final class PocketAgent {
     private String nameHint(WatchMoment clip,String query,java.util.List<DialogueContext.Round> live){
         if(watchNames==null){
             try{watchNames=WatchNames.load(app.getAssets().open("pinyin.js"));}
-            catch(IOException unavailable){return "";}
+            // A missing optional dictionary or incompatible class must not end the conversation.
+            catch(IOException|LinkageError unavailable){return "";}
         }
-        return watchNames.hint(query,clip.notes,live,WatchQuestion.ignoreCrowd(query)?"":clip.bullet+"\n"+clip.comment);
+        String candidate=watchNames.hint(query,clip.notes,live,WatchQuestion.ignoreCrowd(query)?"":clip.bullet+"\n"+clip.comment);
+        return candidate.isEmpty()?watchNames.roleHint(query,live):candidate;
     }
 
     // Project only the current video's delivered turns through the same AIRI
@@ -760,7 +762,7 @@ public final class PocketAgent {
         String persona=read(app.getAssets().open("persona.txt"),32768).split("##",2)[0];
         persona=persona.replaceFirst("你和朋友挤在一起打游戏[^。]*。","你和朋友坐一起看视频。");
         // A fictional backstory can look like a memory when asked about lived experience.
-        if(request==WatchQuestion.EXPERIENCE)
+        if(request==WatchQuestion.EXPERIENCE||request==WatchQuestion.CORRECTION)
             persona="你是小鲸，和朋友一块看视频的 AI 鲸鱼娘，亲昵，好奇。你只记得和他一起经历过的事。";
         JSONArray messages=new JSONArray().put(message("system",persona+clip.instruction(aside)+Performance.PROMPT));
         java.util.List<DialogueContext.Round> live=WatchMemory.read(clip,sessions.backlog,run,aside,query,
@@ -781,7 +783,9 @@ public final class PocketAgent {
         }
         String text=clip.evidence(query,aside,request)+(aside?"\n现在适合插一句吗？":"");
         String hint=request==WatchQuestion.CORRECTION?nameHint(clip,query,live):"";
-        String focus=aside?"":clip.focus(query,frame!=null,request)+hint+"\n朋友现在说"+JSONObject.quote(query);
+        String direction=aside?"":hint.isEmpty()?clip.focus(query,frame!=null,request)
+            :hint+"\n朋友在帮你认人。结合片名，答出那个称呼或礼貌核实。只讲人，不复述错词，先前拿名字开的玩笑作废。";
+        String focus=aside?"":direction+"\n朋友现在说"+JSONObject.quote(query);
         if(net.probe!=null)net.probe.memory(0,live.size(),clip.stamp());
         if(frame==null){
             if(request.image)text=clip.textContext(text,aside);
@@ -891,6 +895,9 @@ public final class PocketAgent {
         if(!text.startsWith("{")||text.length()>2048||text.contains(SILENT)||text.contains("\"refusal\""))return false;
         try{
             JSONObject result=new JSONObject(text);
+            // Some completions echo only the requested response format.
+            // Keep the existing per-turn budget and never replay a refusal or a tool call.
+            if(!reading&&result.length()==1&&"json_object".equals(result.opt("type")))return true;
             if(reading||!result.has("mood")||result.has("error")||result.has("seen"))return false;
             Object line=result.opt("line");
             return line==null||line instanceof String&&((String)line).trim().isEmpty();

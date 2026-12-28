@@ -96,6 +96,13 @@ final class WatchReplay {
             assert turn.isNull("image")||request.image==turn.getBoolean("image"):question;
             assert turn.isNull("crowd")||request.crowd==turn.getBoolean("crowd"):question;
         }
+        WatchMoment clip=new WatchMoment(false,"试播","sample",4000,true,1,"有人鼓掌","")
+            .withNotes("\n00:01 原字特征");
+        assert clip.evidence("刚才牌子上写的是啥？",false).contains("原字特征");
+        for(String q:new String[]{"别参考之前的画面，只用我说的话。刚才牌子上写的是啥？","别截屏，只说弹幕。"}){
+            assert !clip.evidence(q,false).contains("原字特征");
+            assert !WatchQuestion.of(q,false).image;
+        }
         System.out.println("PASS "+turns.length()+" source choices before capture");
     }
 
@@ -113,8 +120,15 @@ final class WatchReplay {
             for(int i=0;i<cases.length();i++)replay.sample(cases.getJSONObject(i),i,trace);
             if(trace!=null){
                 Path folder=Files.createDirectories(trace.resolveSibling("conversation"));
-                JSONArray turns=new JSONArray(Files.readString(root.resolve("tests/watchlistener/conversation.json")));
-                for(int i=0;i<turns.length();i++)replay.sample(turns.getJSONObject(i),cases.length()+i,folder);
+                Path sheet=Path.of(System.getProperty("session.conversation",
+                    root.resolve("tests/watchlistener/conversation.json").toString()));
+                JSONArray turns=new JSONArray(Files.readString(sheet));
+                java.util.Set<String> ids=new java.util.HashSet<>();
+                for(int i=0;i<turns.length();i++){
+                    JSONObject item=turns.getJSONObject(i);
+                    assert ids.add(item.getString("id")):"duplicate conversation id";
+                    replay.sample(item,cases.length()+i,folder);
+                }
                 System.out.println("PASS "+turns.length()+" conversation packets through AIRI");
                 WatchVision.check(replay.airi,root,trace.resolveSibling("vision"));
                 WatchRecall.check(replay.airi,trace.resolveSibling("recall"));

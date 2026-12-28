@@ -307,7 +307,7 @@ final class ProviderCheck extends Context {
         }
         assert Performance.parse(hints.put("intensity",true),speech,"开心")==Performance.AUTO;
         String line=answer("{\"mood\":\"关心\",\"line\":\"陪你坐会儿。\"}");
-        for(String mode:List.of("ok","empty","twice","wrong-model","refusal","old-key","filtered","quiet","quiet-draft","replace","resubmit","empty-busy")){
+        for(String mode:List.of("ok","empty","format-echo","twice","wrong-model","refusal","old-key","filtered","quiet","quiet-draft","replace","resubmit","empty-busy")){
             ProviderCheck host=new ProviderCheck();
             PocketAgent agent=new PocketAgent(host);
             boolean quiet=mode.startsWith("quiet");
@@ -316,6 +316,7 @@ final class ProviderCheck extends Context {
             switch(mode){
                 case "replace","resubmit","empty-busy" -> replies.add(answer("{}"));
                 case "empty" -> {replies.add(answer("{ }"));replies.add(line);}
+                case "format-echo" -> {replies.add(answer("{\"type\":\"json_object\"}"));replies.add(line);}
                 case "twice" -> {replies.add(answer("{}"));replies.add(answer(""));}
                 case "wrong-model" -> replies.add(line.replace(ReplyTransport.MODEL,"unexpected"));
                 case "old-key" -> host.credential="rc-offline-test-value";
@@ -335,10 +336,11 @@ final class ProviderCheck extends Context {
                 if(limited)assert !PocketAgent.publicMessage(expected).startsWith("CMD_429:");
             }
             assert replies.size()==(revoke?1:0):mode;
-            assert sent.size()==(mode.equals("old-key")?0:mode.equals("empty")||mode.equals("twice")||limited?2:1):mode;
+            boolean repaired=mode.equals("empty")||mode.equals("format-echo");
+            assert sent.size()==(mode.equals("old-key")?0:repaired||mode.equals("twice")||limited?2:1):mode;
             if(sent.size()==2)assert Arrays.equals(sent.get(0).data.toByteArray(),sent.get(1).data.toByteArray());
             if(quiet)assert turn.spoken.equals("安静")&&turn.seen.equals("暂停");
-            else if(mode.equals("ok")||mode.equals("empty"))assert turn.spoken.equals("关心|陪你坐会儿。");
+            else if(mode.equals("ok")||repaired)assert turn.spoken.equals("关心|陪你坐会儿。");
             else assert turn==null:mode;
             for(Fake post:sent){
                 JSONObject packet=post.packet();

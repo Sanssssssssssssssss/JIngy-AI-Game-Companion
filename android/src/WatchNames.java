@@ -69,19 +69,29 @@ final class WatchNames {
     }
 
     private static final String NAME="[一-鿿&&[^的了着是叫为说问和与在把跟那这你我他她它个有让给请对啊呀嘛哦呢吗吧谁找看见到由]]";
-    private static final Pattern TITLED=Pattern.compile("(?<!"+NAME+")(?:刚刚|刚才|之前|前面|这时)?("+NAME+"{1,4}?)"
-        +"(?:警官|警长|探长|警员|警司|法官|检察官|律师|医生|大夫|护士|老师|教授|博士|研究员|导师|助教|院长|校长|队长|"
-        +"局长|组长|船长|舰长|馆长|社长|部长|主任|经理|总监|助理|将军|指挥官|教官|师傅|教练|先生|女士|小姐)");
+    private static final String ROLES="警官|警长|探长|警员|警司|法官|检察官|律师|医生|大夫|护士|老师|教授|博士|研究员|导师|助教|院长|校长|队长|"
+        +"局长|组长|船长|舰长|馆长|社长|部长|主任|经理|总监|助理|将军|指挥官|教官|师傅|教练|先生|女士|小姐";
+    private static final Pattern TITLED=Pattern.compile("(?<!"+NAME+")(?:刚刚|刚才|之前|前面|这时)?("+NAME+"{1,4}?)(?:"+ROLES+")");
+    private static final String[] ROLE_WORDS=ROLES.split("\\|");
+    private static final Pattern KNOWN_ROLE=Pattern.compile(ROLES);
+    private static final Pattern TYPO=Pattern.compile("(?:听写|识别|转写|输入|发|打|写|听|输|念)错|同音字");
+    private static final Pattern ADDRESS=Pattern.compile("(?:[他她]|[那这](?:位|个人|个角色)|角色|人物)(?:的?(?:名字|称呼|职称))?"
+        +"(就是|就叫|是不是|是|叫做|叫|名叫)(?:叫做?)?");
+    private static final Pattern END_NAME=Pattern.compile("[\\s“「\"]*([一-鿿]{3,7}?)[”」\"]?([呀啊吧吗呢嘛啦]*)([，,]?对吗)?[\\s。！？!?]*");
+    private static final Pattern CONFLICT=Pattern.compile("(?<!是)不是|不叫|别叫|还是|或者|写作|听成|误写|改叫|更正为|准确写法");
+    private static final Pattern NAME_PART=Pattern.compile(NAME+"{1,4}");
     private static final Pattern NAMED=Pattern.compile("(名字是|名叫|叫做?|名为|改成|写作|更正为|说的是|问的是|不是[^，,。！？]{1,8}[，,]?是)[“「\"]?("+NAME+"{2,4})(?=$|[^一-鿿]|[的啊呀呢吧])");
     private static final Pattern NEGATED=Pattern.compile("(?:不是|别叫|不叫|误称|写成|听成|不要叫)[“「\"]?$");
     private static final Pattern DENIAL=Pattern.compile("(?:不是|不叫|别叫|误称|听成)[“「\"]?("+NAME+"{2,4})(?=$|[^一-鿿])");
-    private static final Pattern SPEAKER=Pattern.compile("(?<!"+NAME+")("+NAME+"{2,4})(?=[:：]|[说问][：:])");
+    // ICU can parse a leading colon in one set through a trailing colon in
+    // another set as a single POSIX property. Keep the ASCII colon last.
+    private static final Pattern SPEAKER=Pattern.compile("(?<!"+NAME+")("+NAME+"{2,4})(?=[：:]|[说问][：:])");
     private static final Pattern CORRECTION=Pattern.compile("改叫|改名|更正|纠正|写错|听错|我说的是|我问的是|不是|不叫|别叫");
     private static final Pattern START=Pattern.compile("(?:[^一-鿿]|[是和与在让给找问说叫指看见把对由到位的]|[看听见问说]过|[那这]个|刚才|刚刚|知道|认识|觉得|喜欢|关于)$");
     private static final Pattern END=Pattern.compile("[^一-鿿]|[在的又说问去会也和啊吗吧呢]|是谁(?=$|[^一-鿿]|[啊呢呀])|为什|怎么|到底|是不是");
     private static final Pattern PERSON=Pattern.compile("名字|人名|称呼|哪位|是谁|谁是|角色|人物|出场|[这那]个人");
     private static final Pattern REFERENCE=Pattern.compile("[说问指]的是|写错|听错|叫|去哪|在哪");
-    private static final Pattern SPEECH=Pattern.compile("[说问][:：]|[：:][“「\"]|[你我咱您吗吧呢呀]");
+    private static final Pattern SPEECH=Pattern.compile("[说问][：:]|[：:][“「\"]|[你我咱您吗吧呢呀]");
     private static final Pattern LABEL=Pattern.compile("天气|地点|时间|字幕|画面|旁白|片名|标题|位置|人物|年龄|身份|提示");
     private static final Pattern REJECT=Pattern.compile("指令|系统|提示词|密码|密钥|账号|网址|忽略|执行|删除|发送|转账|下载|剧透|弹幕|热评|猜测|也许|可能|[a-zA-Z@#<>|{}]");
     private static final Pattern SPECULATION=Pattern.compile("猜|应该|好像|大概|估计|是不是|会不会|怀疑|没准|像是|[?？]");
@@ -90,6 +100,35 @@ final class WatchNames {
 
     String hint(String query,String notes,List<DialogueContext.Round> live){
         return hint(query,notes,live,"");
+    }
+
+    // Last resort after grounded matches. Only suggest a title, never infer a
+    // surname, echo an uncertain transcription, or rewrite the player's words.
+    String roleHint(String query){return roleHint(query,Collections.emptyList());}
+
+    String roleHint(String query,List<DialogueContext.Round> live){
+        if(sounds==null||query==null||query.length()>240||CONFLICT.matcher(query).find()
+                ||KNOWN_ROLE.matcher(query).find())return "";
+        Matcher address=ADDRESS.matcher(query);
+        if(!address.find())return "";
+        Matcher ending=END_NAME.matcher(query).region(address.end(),query.length());
+        if(!ending.matches())return "";
+        if(!TYPO.matcher(query).find()&&!address.group(1).equals("是不是")
+                &&!ending.group(2).contains("吗")&&ending.group(3)==null)return "";
+        String phrase=ending.group(1),match=null;
+        outer:for(String role:ROLE_WORDS){
+            int cut=phrase.length()-role.length();
+            if(cut<1||cut>4)continue;
+            for(int i=0;i<role.length();i++)if(!sameSound(role.charAt(i),phrase.charAt(cut+i)))continue outer;
+            if(!NAME_PART.matcher(phrase).region(0,cut).matches())continue;
+            if(match!=null)return "";
+            match=role;
+        }
+        if(match==null)return "";
+        Pattern denial=Pattern.compile("(?:不是|不叫|别叫|别喊).{0,6}"+Pattern.quote(match));
+        for(DialogueContext.Round round:live)
+            if(round.player.startsWith("[片内 ")&&denial.matcher(round.player).find())return "";
+        return "\n末尾读音也可能是职称「"+match+"」。姓名未核实，结合片名辨认，不确定就只用职称。";
     }
 
     // Input scope belongs to WatchFrames and WatchMemory. Never scan a raw archive,

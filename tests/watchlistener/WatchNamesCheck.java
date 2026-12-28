@@ -9,8 +9,32 @@ public final class WatchNamesCheck {
         return new DialogueContext.Round(0,"[片内 00:06] "+player,"","");
     }
 
+    private static void roles(WatchNames names){
+        String hint=names.roleHint("听写错了，那位就是岚桐景观呀。");
+        assert names.roleHint("听写错了，那位就是岚桐景观呀。",Collections.singletonList(prior("他不是警官"))).isEmpty();
+        assert hint.contains("「警官」")&&!hint.contains("岚")&&!hint.contains("景观")&&hint.contains("未核实");
+        assert names.roleHint("她是不是叫小陆老是？").contains("「老师」");
+        assert names.roleHint("他叫丁一声吗？").contains("「医生」");
+        assert names.roleHint("字发错了，他是千帆对账。").contains("「队长」");
+        assert names.roleHint("他叫小陆老是，对吗？").contains("「老师」");
+        for(String q:Arrays.asList("上屏这个景观挺美的","我打错了，是家乡景观。","它是山水景观吗？",
+                "她就是小陆老是","我听错了，他就是岚桐警官。","他是不是叫岚桐警官？",
+                "打错了，他不是岚桐景观","他叫丁一声还是丁对账？","听写错了，他是丁景观，她是于一声。",
+                "他是不是叫景观？","他是不是叫岚桐景色？","听写错了，他就是那位老师的学生。",
+                "这行字写错了，他是一声不吭。","她是不是叫小陆老是来迟？","他名字写作岚桐景观。")){
+            assert names.roleHint(q).isEmpty():q;
+        }
+    }
+
     public static void main(String[] args) throws Exception {
-        WatchNames names=WatchNames.load(new FileInputStream(args[0]));
+        boolean enabled=false;
+        assert enabled=true;
+        if(!enabled)throw new AssertionError("Assertions disabled");
+        InputStream dictionary=args.length==0?WatchNamesCheck.class.getResourceAsStream("/pinyin.js")
+            :new FileInputStream(args[0]);
+        if(dictionary==null)throw new AssertionError("Missing dictionary");
+        WatchNames names=WatchNames.load(dictionary);
+        roles(names);
         String q="蓝同景观怎么了？", note="\n00:07 \"岚桐警官推开了门\"";
         List<DialogueContext.Round> none=Collections.emptyList();
         assert names.hint(q,note,none).contains("岚桐警官");

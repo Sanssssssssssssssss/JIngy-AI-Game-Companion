@@ -1163,7 +1163,7 @@ public final class Companion {
         WatchFrames cache=filmFrames;
         cache.ready(start,version);
         PageHistory history=cache.snapshot();
-        WatchMoment evidence=picture||request==WatchQuestion.EARLIER||request==WatchQuestion.CORRECTION
+        WatchMoment evidence=version>=0&&request.includeNotes()
             ?cache.context(clip,version,start):clip;
         if(aside){
             releaseRow("切到旁观");row=log.begin("旁观","视频");row.question(clip.title,"");
