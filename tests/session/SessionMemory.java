@@ -81,6 +81,21 @@ public final class SessionMemory extends Context {
         }
         for(String q:List.of("他说我输了你就替他跑一圈。","我赢了就直接到下一关了。","这把我赢了就行。"))
             assert !DialogueContext.proposal(q):q;
+        // A turn in the conversation is not always an instruction to play
+        // our part yet. Retain the original trigger and relevant changes.
+        PocketAgent partner=open("城门长跑");
+        partner.remember("城门长跑","说好我跑完全程你就喊我追风大王。","开心|等你到终点。");
+        partner.remember("城门长跑","改叫闪电侠吧。","吐槽|先跑完再说。");
+        partner.remember("城门长跑","给封面换成绿底了。","倾听|挺亮。");
+        partner.remember("城门长跑","还剩一圈。","倾听|我看着呢。");
+        JSONArray turns=new JSONArray(packet(partner,"城门长跑","过线了！",false,frame));
+        String ready=turns.getJSONObject(turns.length()-1).toString();
+        assert ready.contains("跑完全程")&&ready.contains("改叫闪电侠")&&!ready.contains("换成绿底"):ready;
+        for(String q:List.of("我才学会漂移，一转弯就飞走了","你给我鼓个掌嘛","海报写着我赢了你就喊万岁。","片尾那句「等灯亮了再唱」听着好酸。")){
+            assert !DialogueContext.proposal(q)&&!DialogueContext.withheld(q):q;
+        }
+        assert DialogueContext.withheld("暗号是：小鹿归队，等我进城再喊。");
+        assert !DialogueContext.nameRecall("谁踩线谁才改名，先别喊出来。");
         System.out.println("PASS setup, sides and speaker reasoning across ordinary short follow-ups");
     }
     private void emphasizedSubjects()throws Exception{
@@ -448,6 +463,20 @@ public final class SessionMemory extends Context {
         assert own.contains("朋友「如果飞过塔尖，我就鼓掌三下。」")&&!own.contains("讲个笑话"):own;
         String unknown=lastPrompt(game,"小鲸，该你了吧？");
         assert !unknown.contains("鼓掌三下")&&!unknown.contains("讲个笑话"):unknown;
+        String run="旧车站";
+        PocketAgent partner=open(run);
+        partner.remember(run,"说好了，绕完三圈你就封我为弯道车神。","开心|一圈都不能少哦。");
+        partner.remember(run,"改叫秋名山的风吧。","开心|行，我记下了。");
+        partner.remember(run,"路边那只猫改叫麻团。","倾听|像刚炸好的。");
+        Backlog.barrier();
+        String restored=lastPrompt(run,"这趟我手都开酸了，该你兑现了吧？");
+        assert restored.contains("绕完三圈")&&restored.contains("后来更正「改叫秋名山的风")
+                &&!restored.contains("后来更正「路边那只猫"):restored;
+        assert !lastPrompt("另一个存档","该你兑现了吧？").contains("秋名山的风");
+        for(String q:List.of("这关应该怎么过？","上面这行写的什么？","哎，有点烦，不想玩了。")){
+            String request=packet(partner,run,q,false,new byte[]{1,2});
+            assert !new JSONArray(request).getJSONObject(0).getString("content").contains("现行约定"):q;
+        }
         System.out.println("PASS implicit_promises_and_scope cases=3");
         System.out.println("PASS corrected_and_cancelled_promises cases=3");
         System.out.println("PASS speaker_and_ambiguous_promises cases=2");

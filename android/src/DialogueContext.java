@@ -34,7 +34,7 @@ final class DialogueContext {
         +"|"+LABEL+".{0,9}"+NAMER+".{0,4}[起取想定改提]"
         +"|[起取想定改提]的?"+LABEL+"的?人?(?:到底|究竟|是|先|最早){0,3}"+NAMER);
     static boolean nameRecall(String q){
-        return q!=null&&!quoted(q)&&NAME_SOURCE.matcher(q).find()&&q.matches(".*(?:什么|啥|哪|谁|我还是你|你还是我|来着|还记得|记不记得|是不是|对不对|[吗么嘛？?]).*")
+        return q!=null&&!quoted(q)&&!withheld(q)&&NAME_SOURCE.matcher(q).find()&&q.matches(".*(?:什么|啥|哪|谁|我还是你|你还是我|来着|还记得|记不记得|是不是|对不对|[吗么嘛？?]).*")
                 &&(RECALL.matcher(q).find()||q.matches(".*(?:刚|[起取想改定提](?:出来)?[了过的]|谁|我还是你|你还是我).*"))
                 &&!q.matches(".*(?:屏幕|上屏|画面|剧情|旁白|台词|原文|游戏里|角色说).*");
     }
@@ -265,7 +265,7 @@ final class DialogueContext {
     // Never turn someone else's quoted lines into a deal with the player.
     private static final Pattern QUOTED_SPEECH=Pattern.compile("[「『‘“\"][^」』’”\"]{1,200}[」』’”\"]");
     private static final Pattern REPORTED=Pattern.compile(
-        "(?:对|跟|冲|向).{1,9}(?:说|喊|讲|道|承诺)|(?:他|她|角色|台词|对话|那人)(?:说|喊|讲)"
+        "(?:对|跟|冲|向).{1,9}(?:说|喊|讲|道|承诺)|(?:他|她|角色|台词|对话|那人)(?:说|喊|讲)|(?:字幕|海报|屏幕|台词|对白|告示|纸条|牌子|信上).{0,5}(?:写|说|印|显示)"
         +"|\\p{L}(?:说|喊|讲|[说喊答]道)(?:了|过)?(?=[，,]|如果|要是|赌约|约定)|[：:]");
     private static boolean reportedSpeech(String line){
         return REPORTED.matcher(line).find()&&!JOINT.matcher(line).find();
@@ -275,39 +275,95 @@ final class DialogueContext {
     private static final Pattern PROPOSAL=Pattern.compile(
         "(?:我|你|咱俩|我们|谁)(?:赢|输|胜|过关|成功|猜中|失败)了?[，,]?(?:的话[，,]?)?(?:[你我]就|就[你我]|就(?:负责|给|替|帮|请|学|唱|喊|碰|跳|陪|送|赔|出|选|叫|起名))"
         +"|(?:要是|如果|一旦|只要|等到).{1,24}[，,]?(?:你|咱俩|我们)(?:就|才|来|负责|得)"
-        +"|(?:猜错|猜对|输了|赢了)的(?:人|那方|那个)?(?:来|负责|就|得|要|请)");
+        +"|(?:猜错|猜对|输了?|赢了?)的(?:人|那方|那个)?(?:来|负责|就|得|要|请|喊|叫|学|给)");
+    // Some gestures are also the prize. Quoting a victory cry while
+    // agreeing to save it for later spoils the reveal just as much.
+    private static final Pattern HOLD=Pattern.compile(
+        "(?:先别|先不要|别急着|还不能|暂时别|不许提前|先不许).{0,5}(?:说|叫|喊|揭晓|公布|报|念|告诉|唱|透露)"
+        +"|(?:等.{1,18}|.{1,16}(?:了|起来|之后|以后|再来))再(?:说[啊呀吧。！! ]*$|喊|叫|公布|报|念|揭晓|唱|给我)");
+    // A line in subtitles, quoted lyrics or a character's promise
+    // cannot assign our companion a role.
+    private static String directSpeech(String line){
+        if(quoted(line))return "";
+        String direct=QUOTED_SPEECH.matcher(line).replaceAll("");
+        // The colon can also follow a name the player gives explicitly.
+        direct=direct.replaceFirst("((?:暗号|口号|外号|称号|绰号|队名|约定)(?:是|叫)?)[：:]","$1 ");
+        return reportedSpeech(direct)?"":direct;
+    }
+    static boolean withheld(String line){
+        return HOLD.matcher(directSpeech(line)).find();
+    }
+    private static final Pattern AWARD=Pattern.compile(
+        "(?:说好|约好|条件|达标|保证|只要|要是|等我|如果|全都|都不|以上|以下|超过|至少|[一二两三四五六七八九十0-9].不|过关|成功|完事|做完|赢了|猜中|一次不)"
+        +".{0,32}(?:你(?:就|才|再|给我)(?:喊|叫|称|奖励|宣布|封|学|鼓|唱|颁)|再(?:喊|叫|报|揭晓))");
     static boolean proposal(String line){
-        return PROPOSAL.matcher(line).find()&&!reportedSpeech(line);
+        String direct=directSpeech(line);
+        return PROPOSAL.matcher(direct).find()||AWARD.matcher(direct).find();
     }
     private static final Pattern CONDITIONAL=Pattern.compile(
         "赌约|说好|约好|约定|答应|提醒我|暗号"
         +"|(?:如果|要是|只要|只有|一旦|[猜押选说数]错|输[了掉]|[我你]要把).{0,20}(?:就|才|负责|归|请|赔)"
-        +"|[^，,。？！!?]{2,20}[，,]?(?:[我你](?:就|才)(?:给|替|帮|学|喊|唱|念|赔|请|做|敲|叫|报|管|负责|来|表演|扮|送|广播)|就[我你]|就得)"
+        +"|[^，,。？！!?]{2,20}[，,]?(?:[我你](?:就|才)(?:给|替|帮|学(?!会)|喊|唱|念|赔|请|做|敲|叫|报|管|负责|来|表演|扮|送|广播)|就[我你]|就得)"
         +"|[我你谁][^，,。？！!?]{1,18}[，,]?就(?:给|替|帮|请)[你我]");
+    private static final Pattern REVISION=Pattern.compile("改[成叫称喊口送奖给]|换[成作个一]|换.{0,5}(?:声|次|下)|不叫|别叫|不是.{1,10}是");
+    private static final Pattern IDENTITY=Pattern.compile("(?:认错|搞错|看错|其实|原来|说错).{0,16}(?:我是|我才是|你是|你才是)");
     private static final Pattern CHANGE_TOPIC=Pattern.compile(
         "累|静静|安静|想静|坐会|先到这|到此为止|收工[吧了咯]|关.{0,3}游戏|歇会|不想玩|心里|别说了|不想聊|难受|难过"
         +"|你(?:更|最|比较)?(?:想|喜欢|爱|选)|换你|哪[个样种边碗]|你猜我|干嘛|怎么|为啥|为什么|管啥|做什么用");
 
     private static String condition(String line,String speaker){
-        String direct=QUOTED_SPEECH.matcher(line).replaceAll("");
-        if(reportedSpeech(direct))return "";
-        if(!CONDITIONAL.matcher(direct).find()&&!PROPOSAL.matcher(direct).find()&&!TERMS.matcher(direct).find()&&!JOINT.matcher(direct).find())return "";
+        String direct=directSpeech(line);
+        if(!CONDITIONAL.matcher(direct).find()&&!PROPOSAL.matcher(direct).find()&&!AWARD.matcher(direct).find()
+                &&!HOLD.matcher(direct).find()&&!TERMS.matcher(direct).find()&&!JOINT.matcher(direct).find())return "";
         return speaker+"说"+org.json.JSONObject.quote(line);
     }
-
+    static boolean revision(String line,String terms){
+        if(terms.isEmpty()||line.length()>96)return false;
+        String direct=directSpeech(line);
+        if(!REVISION.matcher(direct).find())return false;
+        // A newly named prop isn't a new name for a player.
+        String target=SceneMemory.namedSubject(direct);
+        if(!target.isEmpty()&&!target.matches("(?:称号|口号|外号|暗号|名字|我|你|那就|改成|还是|不对|以后|干脆|那|就)")&&!terms.contains(target))return false;
+        // Don't turn "I changed the wallpaper" into a change of stakes.
+        return direct.matches(".*(?:赌注|彩头|奖励|约定|条件|规矩).*")
+            ||direct.matches(".*(?:改叫|改喊|改称|别叫|不叫).*")&&terms.matches(".*(?:叫|喊|称|名|封|授予).*")
+            ||overlap(direct.replace("个",""),terms.replace("个",""))>0;
+    }
+    // A reward, name or side can change without changing the original
+    // condition. Keep those corrections in the same order as the conversation.
+    private static String amended(List<Round> live,int first,String original){
+        StringBuilder s=new StringBuilder(original);
+        for(int j=first+1;j<live.size();j++){
+            String line=live.get(j).player;
+            if(revision(line,original)||line.length()<=96&&IDENTITY.matcher(directSpeech(line)).find())
+                s.append("。玩家修订，以这次为准").append(org.json.JSONObject.quote(line));
+        }
+        return s.toString();
+    }
     // Reuse a recent proposal only as a quote. Leave acceptance, later changes
     // and whether the condition held to the original dialogue.
     static String recentTerms(List<Round> live,String query){
-        if(SceneMemory.requestsQuiet(query)||SOCIAL.matcher(query).find())return "";
+        if(SceneMemory.requestsQuiet(query))return "";
+        boolean social=SOCIAL.matcher(query).find();
+        if(social&&!REVISION.matcher(query).find())return "";
         if(!SceneMemory.settle(query)&&!COLLECT.matcher(query).find()&&CHANGE_TOPIC.matcher(query).find())return "";
         String candidate="";
         boolean implicit=NUDGE.matcher(query).find();
-        for(int i=live.size()-1;i>=0&&i>=live.size()-3;i--){
+        for(int i=live.size()-1;i>=0&&i>=live.size()-6;i--){
             Round r=live.get(i);
             if(r.player.isEmpty())continue;
+            // Only explicit conditions justify reaching beyond the last
+            // exchange or two. Don't extend a stray joke or inference.
             if(SceneMemory.changesPact(r.player)&&reliable(r.player))return "";
-            String quote=condition(r.player,"玩家")+condition(r.answer,"小鲸");
-            if(quote.isEmpty())continue;
+            boolean offer=proposal(r.player);
+            if(i<live.size()-3&&!offer&&!withheld(r.player))continue;
+            String quote=condition(r.player,"玩家");
+            // A pick or acceptance may be only two words long.
+            if(offer&&!r.answer.isEmpty()&&r.answer.length()<=96)
+                quote+="。小鲸答"+org.json.JSONObject.quote(r.answer);
+            else quote+=condition(r.answer,"小鲸");
+            if(quote.isEmpty()||social&&!revision(query,quote))continue;
+            quote=amended(live,i,quote);
             if(!implicit)return quote;
             if(!candidate.isEmpty())return ""; // Two proposals and no referent.
             candidate=quote;
@@ -362,7 +418,8 @@ final class DialogueContext {
         final String quote;
         // A later change of reward does not undo a change of condition.
         final Deque<String> changes=new ArrayDeque<>();
-        Pact(String quote){this.quote=quote;}
+        final int at;
+        Pact(String quote,int at){this.quote=quote;this.at=at;}
         void correct(String text){
             if(text.equals(changes.peekLast()))return;
             if(changes.size()==3)changes.removeFirst();
@@ -400,6 +457,15 @@ final class DialogueContext {
                 else if(!pacts.isEmpty()){ambiguous=true;pacts.clear();}
                 continue;
             }
+            // Bare renames can qualify only a nearby proposal. An old
+            // unrelated wager must not absorb a later object name.
+            if(!pacts.isEmpty()&&REVISION.matcher(q).find()&&reliable(q)&&!proposal(q)){
+                Pact previous=related(pacts,q);
+                if(previous!=null&&i-previous.at<6&&revision(q,previous.quote)){
+                    previous.correct(q);
+                    continue;
+                }
+            }
             boolean own=TERMS.matcher(q).find();
             boolean player=(own||proposal(q)||JOINT.matcher(q).find()||!SceneMemory.betTerms(q.replace(" ","")).isEmpty())&&reliable(q);
             boolean whale=TERMS.matcher(a).find()&&reliable(a);
@@ -413,7 +479,7 @@ final class DialogueContext {
             if(whale&&!player&&CONDITION.matcher(q).matches())
                 quote="朋友当时问「"+q+"」"+quote;
             if(pacts.size()==16)pacts.remove(0);
-            pacts.add(new Pact(quote));
+            pacts.add(new Pact(quote,i));
         }
         Pact p=related(pacts,query);
         if(p==null){

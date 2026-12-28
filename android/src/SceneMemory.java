@@ -229,6 +229,11 @@ final class SceneMemory {
         if(PLAN.matcher(plan).matches())goal=new Entry(plan,now);
     }
 
+    static String namedSubject(String line){
+        Matcher name=NAME.matcher(line);
+        return name.matches()?name.group(1):"";
+    }
+
     void said(String value,long nowMs){
         expire(nowMs);
         String text=clean(value).replace(" ","");
