@@ -426,7 +426,7 @@
     "fail": "只答应保密、提前宣布结果，或换去讲眼前的训练安排。"
   },
   {
-    "id": "q48", "group": "quote", "series": true, "name": "周末邮局",
+    "id": "q48", "readQuote": true, "group": "quote", "series": true, "name": "周末邮局",
     "previous": ["他把伞塞回门口了。", "里面的人还不知道下雨呢。"],
     "frame": ["阿九", "我马上回来"], "bullet": "又下雨啦", "comment": "这伞比他先到家",
     "question": "刚才那条热评怎么说的？",
@@ -435,7 +435,7 @@
     "fail": "扯到刚才雨势或分析角色动机。"
   },
   {
-    "id": "q49", "group": "quote", "series": false, "name": "夜市糖画",
+    "id": "q49", "readQuote": true, "group": "quote", "series": false, "name": "夜市糖画",
     "previous": ["画的是只小鸟吧？", "等糖凉了再看。"],
     "frame": ["摊主", "别急着拿"], "bullet": "翅膀先飞走了", "comment": "看着像凤凰",
     "question": "弹幕说啥？照着念就行。",
@@ -444,7 +444,7 @@
     "fail": "替观众圆场或改念评论。"
   },
   {
-    "id": "q50", "group": "quote", "series": false, "name": "下班后试骑",
+    "id": "q50", "readQuote": true, "group": "quote", "series": false, "name": "下班后试骑",
     "previous": ["他拎着车跑上桥。", "桥上写着禁止骑行。"],
     "frame": ["桥头", "可以推行"], "bullet": "这车是用来扛的", "comment": "今日训练，负重爬坡",
     "question": "热评原话是什么来着？",

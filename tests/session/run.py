@@ -59,11 +59,11 @@ final class MainActivity {
     (work / 'pinyin.js').write_bytes((root / 'android/pinyin/pinyin.js').read_bytes())
     android = Path(os.environ['ANDROID_HOME']) / 'platforms/android-35/android.jar'
     cp = os.pathsep.join(map(str, (work, Path(os.environ['JSON_JAR']).resolve(), android.resolve())))
-    names = 'SceneMemory PlaySessions AiriSession Backlog DialogueContext Performance WatchMoment WatchMemory WatchNames WatchQuestion PocketAgent WhaleBook Provider ReplyTransport ScreenSource'.split()
+    names = 'SceneMemory PlaySessions AiriSession Backlog DialogueContext Performance BiliFeed WatchMoment WatchMemory WatchNames WatchQuestion PocketAgent WhaleBook Provider ReplyTransport ScreenSource'.split()
     sources = [src / (name+'.java') for name in names] + list(work.glob('*.java')) + [here/'SessionMemory.java',here/'Observations.java',
         here/'ArchiveCapacity.java',here/'ContextWindow.java',here/'TurnOwnership.java',here/'LateFrames.java',here/'ProviderCheck.java']
     if trace:
-        sources.extend([src/'BiliFeed.java',here/'WatchReplay.java',here/'WatchVision.java',here/'WatchRecall.java',src/'WatchFrames.java',src/'PageHistory.java'])
+        sources.extend([here/'WatchReplay.java',here/'WatchVision.java',here/'WatchRecall.java',src/'WatchFrames.java',src/'PageHistory.java'])
     flags = ['-XX:-UsePerfData', '-Dfile.encoding=UTF-8', '-Djava.io.tmpdir='+str(work)]
     subprocess.run(['javac', *['-J'+f for f in flags], '-encoding', 'UTF-8', '-cp', cp, '-d', work, *sources],
                    check=True, cwd=work)

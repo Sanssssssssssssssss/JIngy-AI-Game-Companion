@@ -1130,6 +1130,14 @@ public final class PocketAgent {
         }
         long revision=DeviceKey.revision();
         try {
+            if(clip!=null&&!aside){
+                String quote=clip.quote(words);
+                if(!quote.isEmpty()){
+                    net.sceneBound();net.projection="原句直读";
+                    if(active!=net||!allowed.getAsBoolean())return SKIP;
+                    return new Turn("倾听|「"+quote+"」","");
+                }
+            }
             Provider provider;
             try {
                 provider=DeviceKey.provider(app);

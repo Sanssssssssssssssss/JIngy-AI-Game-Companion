@@ -133,6 +133,25 @@ final class WatchMoment {
             return "这句只要答案，答完人名、地点或数字就停，不复述，不附点评。";
         return "";
     }
+    // Only a single explicit request to quote the current audience line.
+    // Opinions, multiple sources and earlier playheads still need context.
+    private static final String READ="(?:再)?(?:照着|逐字|原样)?(?:念|读|朗读|复述)(?:一遍|一下|出来|下)?";
+    private static final String AUDIENCE_LINE="(?:刚才|刚刚|现在|刚)?(?:飘过去|飘过|划过)?的?(?:[这那]一?[条句])?"
+        +"(?:弹幕|热评|评论|高赞回复)(?:[这那]一?[条句])?";
+    private static final java.util.regex.Pattern RECITE=java.util.regex.Pattern.compile(
+        "(?:小鲸|哈{1,6}|请|帮我|给我|把|麻烦你|能不能){0,5}"
+        +"(?:"+READ+AUDIENCE_LINE+"|"+AUDIENCE_LINE+"(?:再?给我|我想抄下来)?"
+        +"(?:"+READ+"|怎么说的|说(?:的|了)?(?:什么|啥)|原[句话文](?:是(?:什么|啥))?))"
+        +"(?:来着|啊|呢|呀|吧|吗|呗)?(?:原话就行|照着念就行|一个字别改|别加点评|就好)?");
+    String quote(String query){
+        if(position<0||query.length()>64||WatchQuestion.of(query,false)!=WatchQuestion.DISCUSSION)return "";
+        String text=query.replaceAll("[\\s，,。！？!?、…]","");
+        if(!RECITE.matcher(text).matches())return "";
+        String line=WatchQuestion.comments(query)?comment:bullet;
+        // Re-check before speaking even if this cue came from another player.
+        return BiliFeed.clean(line,48);
+    }
+
     String evidence(){return evidence("",true);}
     String evidence(String query,boolean aside){
         return evidence(query,aside,WatchQuestion.of(query,aside));
