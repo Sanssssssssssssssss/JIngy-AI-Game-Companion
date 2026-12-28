@@ -72,7 +72,7 @@ A notice ends one turn with empty `spoken` and a `notice` field. Keep it as a mi
 
 ### Compare whole conversations
 
-`stories.json` contains 51 synthetic stories and 264 turns across games, series and videos. Each turn pairs a question with a private grading criterion in `expect`. Optional `frame` strings form a test card. The runner sends only the current input to the app, resets between stories and flushes a local JSONL record on each turn. Use a fresh output file each time.
+`stories.json` contains 57 synthetic stories and 288 turns across games, series and videos. Each turn pairs a question with a private grading criterion in `expect`. Optional `frame` strings form a test card. The runner sends only the current input to the app, resets between stories and flushes a local JSONL record on each turn. Use a fresh output file each time.
 
 ```sh
 python tests/session/stories.py --offline --out build/fixture.jsonl
