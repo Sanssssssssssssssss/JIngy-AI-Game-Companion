@@ -208,7 +208,7 @@ final class ProviderCheck extends Context {
         var cases=List.of("chat","game","film","cancel","seek","key-change","old-frame","large",
             "refusal","unauthorized","denied","rate","film-rate","film-seek","opening-rate","opening-busy","server-rate","malformed-rate","resubmit",
             "ambient","recap","lost","gateway-timeout","server-error","twice","damaged","missing",
-            "truncated","reconnect-then-empty","empty-then-gateway","gateway-then-busy","unsafe","ocr");
+            "truncated","reconnect-then-empty","empty-then-gateway","gateway-then-busy","unsafe","ocr","film-stub","film-stub-seek","film-nested");
         for(String mode:cases){
             sent.clear();replies.clear();codes.clear();
             var host=new ProviderCheck();
@@ -218,7 +218,7 @@ final class ProviderCheck extends Context {
             boolean[] live={true};
             retryAfter=null;
             discarded=()->{};
-            boolean repaired=List.of("chat","game","film","film-rate","opening-rate","damaged","missing").contains(mode);
+            boolean repaired=List.of("chat","game","film","film-rate","opening-rate","damaged","missing","film-stub").contains(mode);
             boolean video=mode.startsWith("film")||mode.equals("seek");
             net.atOpening=mode.startsWith("opening-");
             var clip=video?new WatchMoment(false,"风筝","item",5000,true,1,"",""):null;
@@ -239,6 +239,11 @@ final class ProviderCheck extends Context {
                 case "film" -> retryAfter="1";
                 case "refusal" -> replies.add(answer("").replace("\"content\":","\"refusal\":\"no\",\"content\":"));
                 case "damaged" -> replies.add(answer("{\"mood\":\"开心\",\"line\":\"快"));
+                case "film-stub","film-stub-seek" -> {
+                    replies.add(answer("{\"type\":\"json_object\",\"reply\":\"{\"}"));
+                    if(mode.endsWith("-seek"))discarded=()->live[0]=false;
+                }
+                case "film-nested" -> replies.add(answer("{\"type\":\"json_object\",\"reply\":\"declined\"}"));
                 case "missing" -> replies.add(answer("{\"mood\":\"倾听\"}"));
                 case "truncated" -> replies.add("{\"model\":\""+ReplyTransport.MODEL+"\",");
                 case "unsafe" -> replies.add(answer("{\"mood\":\"讲解\",\"line\":\"https://example.invalid\"}"));

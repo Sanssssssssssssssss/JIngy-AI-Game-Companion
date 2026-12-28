@@ -1035,7 +1035,12 @@ public final class PocketAgent {
             JSONObject result=new JSONObject(text);
             // Some completions echo only the requested response format.
             // Keep the existing per-turn budget and never replay a refusal or a tool call.
-            if(!reading&&result.length()==1&&"json_object".equals(result.opt("type")))return true;
+            if(!reading&&"json_object".equals(result.opt("type"))){
+                if(result.length()==1)return true;
+                // A format echo may include the unfinished opening of a nested reply.
+                Object stub=result.opt("reply");
+                if(result.length()==2&&stub instanceof String&&"{".equals(((String)stub).trim()))return true;
+            }
             if(reading||!result.has("mood")||result.has("error")||result.has("seen"))return false;
             Object line=result.opt("line");
             return line==null||line instanceof String&&((String)line).trim().isEmpty();
