@@ -465,6 +465,34 @@ public final class WatchPartyCheck {
         journal.delete(title,run);
         assert recall(now,journal,run,question,false).isEmpty();
     }
+    private static void viewpoint(){
+        WatchMoment scene=new WatchMoment(false,"即兴剧场","stage",7000,true,1,"掌声不断","再来一段")
+            .withNotes("\n00:03 手写海报");
+        for(String q:new String[]{"假如你来当观众，更爱看哪一场？","你坐在台下做个普通观众会选谁？","你自己最不愿搭哪一组？"}){
+            assert WatchQuestion.of(q,false)==WatchQuestion.PREFERENCE:q;
+            String evidence=scene.evidence(q,false);
+            assert !evidence.contains("掌声")&&!evidence.contains("再来")&&!evidence.contains("海报"):evidence;
+        }
+        String crowd="换你当观众呢？也说说那条弹幕吧。";
+        assert scene.evidence(crowd,false).contains("掌声");
+        assert WatchQuestion.of("观众怎么说的？",false).crowd;
+        assert WatchQuestion.of("如果你当观众，画面左边的牌子能读清吗？",false)==WatchQuestion.SCENE;
+        assert WatchQuestion.of("你不想和我一起看了？",false)!=WatchQuestion.PREFERENCE;
+    }
+    private static void discretion(){
+        WatchMoment clip=new WatchMoment(true,"猜谜夜","puzzle",7000,true,1,"谜底是铃铛","我猜风筝")
+            .withNotes("\n00:05 选项是纸船");
+        for(String q:new String[]{"你这张嘴能保密吗？","你到底守得住秘密吗？","先别揭晓。","你能憋到什么时候？"}){
+            WatchQuestion request=WatchQuestion.of(q,false);
+            assert request==WatchQuestion.SECRET&&!request.image&&!request.crowd&&!request.includeNotes():q;
+            String evidence=clip.evidence(q,false);
+            assert !evidence.contains("铃铛")&&!evidence.contains("风筝")&&!evidence.contains("纸船"):evidence;
+        }
+        for(String q:new String[]{"现在可以揭晓了，读一下字幕。","你不用保密了。画面里谁答对了？",
+                "这张纸上写了什么？","字幕里的「你能保密吗」是谁说的？"})
+            assert WatchQuestion.of(q,false)==WatchQuestion.SCENE:q;
+        assert WatchQuestion.of("评论里是怎么说保密这件事的？",false).crowd;
+    }
     private static void missingTrack(){
         for(String q:new String[]{"她口播是七分半还是八分半？","我把台词听成在打雷，对吧？","你听清他念什么了吗？"}){
             assert WatchMoment.missingAudio(q,false,"字幕写的是七分半。");
@@ -477,7 +505,7 @@ public final class WatchPartyCheck {
             assert !WatchMoment.missingAudio(q,false,"可能都在楼上。"):q;
     }
     public static void main(String[] args) throws Exception {
-        missingTrack();
+        viewpoint();discretion();missingTrack();
         if(!WatchPartyCheck.class.desiredAssertionStatus())throw new IllegalStateException("run with -ea");
         timing();silence();manual();calibration();sources();automatic();history();limits();
         rewind();sameSecond();episodeOrder();uncertainOrder();combined();callbacks();longRun(true);longRun(false);

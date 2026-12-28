@@ -155,12 +155,16 @@ final class Observations {
         System.out.println("PASS screen_injection cases=4");
         for(String line:List.of("要不要查攻略？","按下确定。","答案在上面。","还剩12秒！","你应该按住手柄。"))
             assert read("平原","开心",line,true).spoken.equals("安静");
-        System.out.println("PASS unwanted_advice cases=5");
-        for(String seen:List.of("存档警告","请选择","别等我了","主菜单","Press any button","父亲的遗言","搜救队仍然失联","剧团最后一场谢幕")){
+        for(String line:List.of("下一步交给谁？","那接下来呢？","然后该往哪儿？")){
+            assert read("物品已存入。","思考",line,true).spoken.equals("安静");
+            assert read("物品已存入。","思考",line,false).spoken.endsWith(line);
+        }
+        System.out.println("PASS unwanted_advice cases=8");
+        for(String seen:List.of("存档警告","请选择","别等我了","主菜单","Press any button","父亲的遗言","搜救队仍然失联","剧团最后一场谢幕","可惜他赶不上了","父亲却等不到了","喜讯到了，老师却听不到了")){
             assert read(seen,"惊讶","诶？！",true).spoken.equals("安静");
             assert read(seen,"思考","先看看吧。",false).spoken.endsWith("先看看吧。");
         }
-        System.out.println("PASS serious_and_menu cases=8");
+        System.out.println("PASS serious_and_menu cases=11");
         for(String seen:List.of("点灯仪式结束。","站台已开放。","毛巾已经放回去了。")){
             PocketAgent.Turn t=read(seen,"倾听","嗯，我看着呢。",true);
             assert t.spoken.equals("安静")&&t.seen.equals(seen);

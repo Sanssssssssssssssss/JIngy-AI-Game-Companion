@@ -50,6 +50,17 @@ public final class SessionMemory extends Context {
         JSONArray body=(JSONArray)method.invoke(agent,game,query,frame,null,null,null,ambient,null,new StringBuilder());
         return body.toString();
     }
+    private void emphasizedSubjects()throws Exception{
+        String title="山间赛道", player="你没碰铃，是我拉响的。", whale="我负责举旗，是你负责计时。";
+        PocketAgent agent=open(title);
+        agent.remember(title,player,"倾听|"+whale);
+        Backlog.barrier();
+        JSONArray request=new JSONArray(packet(title,"咱们接着聊。",false));
+        String user=request.getJSONObject(1).getString("content"),reply=request.getJSONObject(2).getString("content");
+        assert user.contains(player)&&user.contains("小鲸没碰铃")&&user.contains("朋友拉响的"):user;
+        assert reply.contains(whale)&&reply.contains("小鲸负责举旗")&&reply.contains("朋友负责计时"):reply;
+        assert !packet(title,"",true).contains("负责举旗");
+    }
     private void testGames()throws Exception{
         String[][] titles={
             {"渡口","任务：在码头等你","我用盾反打断冲锋","船票管家"},
@@ -762,6 +773,7 @@ public final class SessionMemory extends Context {
     public static void main(String[] args)throws Exception{
         SessionMemory app=new SessionMemory();
         new SessionMemory().dialoguePages();
+        new SessionMemory().emphasizedSubjects();
         Observations.check();
         new SessionMemory().nameOrigins();
         app.testGames();
