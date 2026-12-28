@@ -21,6 +21,7 @@ final class Conversation {
     private final WatchFrames notes=new WatchFrames();
     private WatchMoment prior;
     private long version;
+    private boolean waitingForPlayer;
 
     public static void main(String[] args)throws Exception {
         URL.setURLStreamHandlerFactory(protocol->new URLStreamHandler(){
@@ -59,6 +60,9 @@ final class Conversation {
     private JSONObject turn(PocketAgent agent,JSONObject item)throws Exception {
         String question=item.getString("question");
         boolean aside=question.isEmpty();
+        if(!aside)waitingForPlayer=SceneMemory.requestsQuiet(question);
+        if(waitingForPlayer)return new JSONObject().put("spoken","").put("seen","")
+            .put("quiet",true).put("requests",0).put("projection","local");
         WatchMoment clip=item.has("game")?null:new WatchMoment(item.getBoolean("series"),
             item.getString("name"),item.getString("key"),item.getLong("position"),true,1,
             BiliFeed.clean(item.optString("bullet"),48),BiliFeed.clean(item.optString("comment"),48));

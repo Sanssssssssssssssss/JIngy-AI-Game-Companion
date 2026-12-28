@@ -11,7 +11,12 @@ final class SceneMemory {
     // Only a request addressed to the companion should silence her. A quote,
     // a game objective or a question about a quiet scene is still dialogue.
     private static final Pattern QUIET=Pattern.compile(
-        "(?:小鲸[，, ]*)?(?:(?:先)?(?:别|不要)(?:说话|出声|插话|说了|聊了|吐槽了)|"
+        "(?:小鲸[，, ]*)?(?:这(?:一?小?段|一?会儿?|里)[，, ]*)?(?:你)?(?:"
+        +"(?:先)?(?:别|不要)(?:(?:说话|出声|插话|插嘴|打岔|陪我聊|跟我聊)了?|(?:说|聊|吐槽)了)"
+        // A listening request can explain a pause. Keep questions, quotes,
+        // requests for another action and invitations to speak as dialogue.
+        +"(?:[啊呀吧啦哈，,。 ]*(?:让我|我想|我先)(?:先|光|就|只|自己|好好|仔细){0,3}听"
+        +"(?![一-鿿]{0,12}(?:你|小鲸))[一-鿿]{0,12}(?:声(?:音)?|配乐|音乐|台词|对白|歌|旁白|动静))?|"
         +"(?:让我|我想)?(?:先)?(?:自己)?(?:安静|静一静|静静)(?:点|一下|一?会儿?)?|"
         +"(?:先别讲笑话啦?[，, ]*)?我想安静一会儿?|陪我安静(?:地)?(?:坐|待|看)一会儿?)[吧啦啊哈。！! ]*");
     static boolean requestsQuiet(String query){return QUIET.matcher(query.trim()).matches();}
