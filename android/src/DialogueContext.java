@@ -416,6 +416,11 @@ final class DialogueContext {
                 +"\n"+p.quote+latest,true);
     }
 
+    // The journal also contains the original startup text. It is evidence
+    // when asked about a warning or translation, not a beat in the story.
+    private static final Pattern NOTICE_QUERY=Pattern.compile(
+        "(?i)警告|提示|声明|版权|记忆棒|存储卡|存档|自动保存|翻译|原文|英文|日文|什么意思|啥意思|warning|notice|copyright|memory (?:stick|card)|auto[ -]?sav");
+
     static DialogueContext select(Backlog store,String title,String id,String query,
                                   List<Round> live,boolean screen,boolean focused,boolean ambient,StringBuilder claims,long anchor,
                                   java.util.function.BooleanSupplier stopped){
@@ -470,14 +475,15 @@ final class DialogueContext {
         }
         if(rows.isEmpty())return EMPTY;
         if(!pinned)rows=collapseRetries(rows);
+        boolean includeNotices=NOTICE_QUERY.matcher(query).find();
         if(all){
             // A single chronological transcript already includes the most recent delivered turns.
             live.clear();
-            return overview(rows,seenOnly(query),stopped);
+            return overview(rows,seenOnly(query),includeNotices,stopped);
         }
         if(plot){
             List<Backlog.Entry> observations=new ArrayList<>();
-            for(Backlog.Entry r:rows)if(!r.seen.isEmpty()&&(observations.isEmpty()
+            for(Backlog.Entry r:rows)if(!r.seen.isEmpty()&&(includeNotices||!SceneMemory.systemNotice(r.seen))&&(observations.isEmpty()
                     ||!observations.get(observations.size()-1).seen.equals(r.seen)))observations.add(r);
             if(observations.isEmpty())return EMPTY;
             TreeSet<Integer> selected=new TreeSet<>();
@@ -752,7 +758,7 @@ final class DialogueContext {
 
     // Keep chronology and whole turns. When over budget, reserve both ends,
     // plus a bounded share for promises, renames and cancellations (newest first).
-    private static DialogueContext overview(List<Backlog.Entry> rows,boolean onlySeen,
+    private static DialogueContext overview(List<Backlog.Entry> rows,boolean onlySeen,boolean includeNotices,
                                             java.util.function.BooleanSupplier stopped){
         List<String> lines=new ArrayList<>();
         BitSet agreements=new BitSet();
@@ -760,6 +766,7 @@ final class DialogueContext {
         for(Backlog.Entry entry:rows){
             if((scanned++&63)==0&&stopped.getAsBoolean())return EMPTY;
             if(onlySeen&&entry.seen.isEmpty())continue;
+            if(!includeNotices&&(onlySeen||entry.question.isEmpty()&&entry.answer.isEmpty())&&SceneMemory.systemNotice(entry.seen))continue;
             String line=onlySeen?"上屏「"+entry.seen+"」\n":format(entry);
             if(onlySeen&&!lines.isEmpty()&&line.equals(lines.get(lines.size()-1)))continue;
             if(!onlySeen&&!entry.question.isEmpty()&&named(entry.question))agreements.set(lines.size());

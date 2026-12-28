@@ -93,6 +93,7 @@ final class SceneMemory {
         Entry(String text,long at){this.text=text;this.at=at;}
     }
     private final ArrayDeque<Entry> screen = new ArrayDeque<>();
+    private Entry lastPage;
     private final ArrayDeque<String> clues = new ArrayDeque<>();
     // A player's technique is neither story canon nor advice from a guide.
     // Keep two self-reported moves within this run, never a model suggestion.
@@ -112,7 +113,7 @@ final class SceneMemory {
 
     void clear(){
         screen.clear();facts.clear();moves.clear();times.clear();delivered.clear();unanswered.clear();
-        clues.clear();goal=player=correction=null;subject=team=stake="";nameUsed=false;count=units=0;
+        clues.clear();lastPage=goal=player=correction=null;subject=team=stake="";nameUsed=false;count=units=0;
     }
     int folds(){return count;}
 
@@ -162,19 +163,42 @@ final class SceneMemory {
         return "read";
     }
 
+    // Recognise boilerplate only at the start of a page. Old checkpoints may
+    // have a middle ellipsis. Preserve actionable prompts and actual failures.
+    private static final Pattern NOTICE=Pattern.compile(
+        "(?i)^(?:(?:warning|notice|caution|系统提示|警告|注意|ご注意)[:：!！ ]+)?(?:"
+        +"(?:please )?(?:do not|don't|never) (?:use (?:a )?different|remove|eject|change|replace) (?:the |your )?(?:memory (?:sti(?:ck|…)|card)|storage media)"
+        +"|this game (?:loads and )?saves data (?:automatically|au…)"
+        +"|this (?:game|title|software) (?:uses?|features?|supports?|has) (?:an? |the )?auto[ -]?sav"
+        +"|(?:本游戏|本作品?)(?:支持|采用|使用|含有|具有|有|会|将|带有).{0,6}自动(?:保存|存档)"
+        +"|(?:正在)?(?:自动)?(?:保存|存档|写入)(?:数据|游戏)?(?:时|中|期间)[，。… ]*(?:请勿|请不要)(?:关|拔|移除|取出)"
+        +"|(?:このゲーム|本ソフト)(?:で)?は.{0,10}オートセーブ|セーブ中は電源を切らない"
+        +"|this (?:game|story|work) is (?:a work of )?fiction|any resemblance to (?:actual|real)"
+        +"|本(?:作品?|游戏|故事).{0,16}(?:纯属虚构|均(?:为|属)虚构)|(?:本作品?|この(?:作品|ゲーム))はフィクション"
+        +"|(?:©|copyright ).{0,12}[12][0-9]{3}|all rights reserved\\b)");
+    private static final Pattern ACTION=Pattern.compile(
+        "(?i)\\b(?:press|button|slot [\\dA-Z]|checkpoint|save point|failed|error|unable|not enough)\\b|\\d+\\s*[KMG]B|按[下住]|[○×△□]|存档点|存档位|槽位|容量|失败|不足|无法|ボタン|キー|空き容量");
+    static boolean systemNotice(String text){
+        return text!=null&&NOTICE.matcher(text).find()&&!ACTION.matcher(text).find();
+    }
+
     boolean see(String value,long nowMs){
         expire(nowMs);
         String text=clean(value);
         if(text.isEmpty() || text.equals("安静") || text.equals("无"))return false;
+        boolean notice=systemNotice(text);
         // The warning or selected slot often ends an otherwise repetitive system message.
         if(text.codePointCount(0,text.length())>64)
             text=text.substring(0,text.offsetByCodePoints(0,33))+"…"+text.substring(text.offsetByCodePoints(text.length(),-30));
-        if(!screen.isEmpty()&&screen.peekLast().text.equals(text))return false;
+        if(lastPage!=null&&nowMs-lastPage.at<TTL&&lastPage.text.equals(text))return false;
+        lastPage=new Entry(text,nowMs);
+        // Archive this page for explicit questions, without displacing a story beat.
+        if(notice)return true;
         for(java.util.Iterator<Entry> it=screen.iterator();it.hasNext();){
             if(it.next().text.equals(text)){it.remove();break;}
         }
         if(screen.size()==6)screen.removeFirst();
-        screen.addLast(new Entry(text,nowMs));
+        screen.addLast(lastPage);
         clue(text);
         return true;
     }
@@ -200,7 +224,7 @@ final class SceneMemory {
     String goal(){return goal==null?"":goal.text;}
     void restoreStory(String[] lines,String target,int folded,long now){
         count=Math.max(0,folded);
-        for(String line:lines)clue(clean(line));
+        for(String line:lines)if(!systemNotice(line))clue(clean(line));
         String plan=progressText(target);
         if(PLAN.matcher(plan).matches())goal=new Entry(plan,now);
     }

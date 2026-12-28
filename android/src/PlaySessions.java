@@ -96,8 +96,18 @@ final class PlaySessions {
         }
         return out;
     }
+    // Project saved data in memory, including earlier versions that used
+    // system notices as the run label. Keep the original journal intact.
+    private static JSONObject gameplay(JSONObject data){
+        if(data!=null)for(String key:new String[]{"screen","clues"}){
+            JSONArray pages=data.optJSONArray(key);
+            if(pages!=null)for(int i=pages.length()-1;i>=0;i--)
+                if(SceneMemory.systemNotice(pages.optString(i,"")))pages.remove(i);
+        }
+        return data;
+    }
     private static JSONObject snapshot(String raw) throws JSONException {
-        JSONObject input=new JSONObject(raw);
+        JSONObject input=gameplay(new JSONObject(raw));
         JSONArray screen=excerpts(input.optJSONArray("screen"),5,64);
         JSONArray facts=excerpts(input.optJSONArray("facts"),2,36);
         JSONArray clues=excerpts(input.optJSONArray("clues"),2,64);
@@ -203,7 +213,8 @@ final class PlaySessions {
         synchronized(LOCK){
             JSONArray runs=rows(key(title));
             if(active(runs).isEmpty())return "";
-            return runs.optJSONObject(0).optString("summary","");
+            JSONObject summary=gameplay(runs.optJSONObject(0).optJSONObject("summary"));
+            return summary==null?"":summary.toString();
         }
     }
     // Read the selection and its contents under one lock across activity recreation.
@@ -265,9 +276,10 @@ final class PlaySessions {
             try{
                 for(int i=0;i<runs.length();i++){
                     JSONObject row=runs.getJSONObject(i);
+                    JSONObject summary=gameplay(row.optJSONObject("summary"));
                     result.put(new JSONObject().put("id",row.getString("id")).put("time",row.getLong("time"))
-                        .put("label",label(row.optJSONObject("summary"))).put("active",row.optBoolean("active"))
-                        .put("memory",preview(row.optJSONObject("summary"))));
+                        .put("label",label(summary)).put("active",row.optBoolean("active"))
+                        .put("memory",preview(summary)));
                 }
             }catch(JSONException bad){return "[]";}
             return result.toString();

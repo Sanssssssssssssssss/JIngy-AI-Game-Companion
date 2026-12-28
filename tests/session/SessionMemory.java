@@ -281,6 +281,45 @@ public final class SessionMemory extends Context {
         System.out.println("PASS separate_screen_dialogue_expiry cases=3");
     }
 
+    private void startupPages()throws Exception{
+        String title="灯塔值班",page="木船靠在灯塔旁";
+        String warning="Do not use a different Memory Stick during gameplay or autosaving will be disabled.";
+        String clipped="Do not use a different Memory Sti…r autosaving will be disabled.";
+        PlaySessions runs=new PlaySessions(this);
+        PocketAgent a=open(title);
+        String intro="THIS GAME LOADS AND SAVES DATA AUTOMATICALLY AT CERTAIN POINTS AND OVERWRITES THE LAST USED SAVE SLOT DURING AUTO SAVE. X CONTINUE";
+        for(String text:List.of(page,"本作故事纯属虚构，如有雷同纯属巧合。","このゲームはオートセーブに対応しています。",intro,warning,warning))
+            a.observe(title,new PocketAgent.Turn("安静",text),true);
+        Backlog.barrier();
+        List<Backlog.Entry> journal=runs.backlog.recent(title,runs.selected(title),12);
+        assert journal.size()==5&&journal.get(4).seen.equals(warning);
+        JSONArray screen=new JSONObject(runs.read(title)).getJSONArray("screen");
+        assert screen.length()==1&&screen.getString(0).equals(page):screen;
+        String query="刚才一路发生什么了？只说你看到的。";
+        String story=lastPrompt(title,query);
+        assert story.contains(page)&&!story.contains("虚构")&&!story.contains("オートセーブ")&&!story.contains("Memory Stick"):story;
+        String translation=lastPrompt(title,"刚才那句英文警告是什么意思？");
+        assert translation.contains(warning):translation;
+
+        String key="whale.sessions"+PlaySessions.key(title);
+        JSONArray old=new JSONArray(data.get(key));
+        JSONObject stored=old.getJSONObject(0).getJSONObject("summary");
+        stored.getJSONArray("screen").put(clipped).put(intro.substring(0,33)+"…"+intro.substring(intro.length()-30));
+        stored.put("clues",new JSONArray().put("本作品人物均为虚构"));
+        data.put(key,old.toString());
+        JSONObject run=new JSONArray(runs.list(title)).getJSONObject(0);
+        assert run.getString("label").equals(page)&&run.getJSONObject("memory").getJSONArray("上屏").getString(0).equals(page):run;
+        assert !runs.read(title).contains("autosaving")&&!runs.read(title).contains("虚构")&&!runs.read(title).contains("CONTINUE");
+        assert data.get(key).equals(old.toString());
+
+        for(String text:List.of("本游戏会自动保存，请按下○继续","这里有个存档点，别忘了存档。","阿澄：本作纯属虚构？那我算什么？",
+                "This game uses autosave. Not enough memory.","长时间游戏可能引起不适，请及时休息。")){
+            a.observe(title,new PocketAgent.Turn("安静",text),true);
+            assert runs.read(title).contains(text):text;
+        }
+        System.out.println("PASS startup_pages_journal_recap_and_legacy_preview");
+    }
+
     private void declarationOnly()throws Exception{
         for(String name:List.of("树洞","山门","走廊")){
             PocketAgent a=open(name);
@@ -891,6 +930,7 @@ public final class SessionMemory extends Context {
         app.escapedCheckpoint();
         app.delayedJournal();
         app.screenAndDialogueAge();
+        new SessionMemory().startupPages();
         app.declarationOnly();
         app.promises();
         app.sharedMemory();
