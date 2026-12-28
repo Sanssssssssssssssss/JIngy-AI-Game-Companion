@@ -5,7 +5,7 @@ import java.util.regex.Pattern;
 /** Which sources can answer this turn? Decide before the screen request. */
 enum WatchQuestion {
     SCENE(true,false), DISCUSSION(false,true), COMPARE(true,true),
-    FOLLOW_UP(false,false), AUDIO(false,false), PERSONAL(false,false), PREFERENCE(false,false), EXPERIENCE(false,false),
+    FOLLOW_UP(false,false), IMAGINE(false,false), AUDIO(false,false), PERSONAL(false,false), PREFERENCE(false,false), EXPERIENCE(false,false),
     CORRECTION(false,false), EARLIER(false,false), REPUTATION(false,false), SECRET(false,false);
 
     final boolean image,crowd;
@@ -30,6 +30,14 @@ enum WatchQuestion {
         "(?:你|咱俩|我们)(?:自己|只|也|就|要|来|换|改|坐在?[台场]下|坐在?底下){0,4}(?:当|做|作为|成了?|是)(?:一?[个名位])?(?:普通)?观众");
     private static final Pattern SPECIFIC=Pattern.compile("弹幕|热评|评论区?|留言|回复");
     private static final Pattern GENERAL=Pattern.compile("口碑|风评|普遍|评价如何|人气|(?:网上|别人|大家|大伙|观众|网友).{0,16}(?:怎么看|怎么评价|喜欢|觉得|好看).{0,12}(?:番|剧|片|动画|作品|系列|电影)");
+    // A revealed answer can settle a friendly wager even when the last
+    // clause asks only what the two of us should do next.
+    private static final Pattern REVEAL=Pattern.compile(
+        "(?:^|[，,。！! ]|现在|终于|当场|开始|刚刚?|已经|快看)(?:开奖|揭[晓榜]|出分|公布答案|揭开谜底)(?:了|啦|咯|[，,。！! ]|$)"
+        +"|(?:答案|比分|结果|排名|成绩|谜底)(?:终于|刚刚?|都|已经|这回)?(?:公布|出来|揭晓|更新|定下|有)了");
+    static boolean revealed(String q){
+        return REVEAL.matcher(q).find()&&!q.matches(".*(?:还没|如果|假如|要是|等到|等会|别看|万一|什么时候|等.{0,9}(?:揭晓|出来|公布|开奖)).*");
+    }
     private static final Pattern VISIBLE=Pattern.compile("屏幕|画面|字幕|实物|(?:这|那|当前)个?镜头|[这那][一张幅]?(?:幕|行|张|帧)|片尾|对[一下照].{0,5}(?:片头|名单|署名)|[记计]分牌|排行榜|写着|显示|实际|[左右]边|手[上里]|[穿戴]的|长什么样|什么颜色|谁说|谁在说|读一下|现在.{0,6}(?:排|到|是|变|在|做|干|写|说)|这会儿.{0,12}(?:是|有|在|露|戴|穿)|眼前|这[个位]是|对照|改[价名]|变[成化了]|不一样|比起|比刚才"
         +"|这(?:个?人|位|个角色)(?:是谁|是哪位|叫什么|叫啥)");
     private static final Pattern PAIR=Pattern.compile("接[回着上]|继续.{0,4}(?:说|聊|答)|前一个问题|按我|你我|(?:[你我]|我们|咱[俩们])(?:刚[才刚]?|前头|之前|前面|当时|先前|起初|原来|到底|自己|还|都|各|又|最|一起|当初|前天|昨天|上周|上次|那时|一开始|才|说过的){0,4}(?:原话|劝|说|问|聊|提|讲|押|猜的|担心|怕|想|喜欢|选|放弃|约|答应|打赌)|[我你]小时候|咱[俩们].{0,6}(?:谁|哪个|看完|重看)|假想|记不记得|还记得");
@@ -48,6 +56,15 @@ enum WatchQuestion {
     static boolean asViewer(String q){return VIEWER.matcher(q).find();}
 
     private static final Pattern SOUND=Pattern.compile("听(?:得出|出来|清|到|见)|光听|只听|声音|声线|配音|原声|音轨|音色|口播");
+    // The friend can describe a sound or invent an overheard conversation.
+    // Neither requires an audio track. Explicit verification still needs evidence.
+    private static final Pattern MAKE_BELIEVE=Pattern.compile(
+        "(?:听我|按我|根据我|凭我|照我|就我)(?:刚才|刚刚|来|给你|这段|的){0,3}(?:形容|描述|模仿|学的|口述)"
+        +"|(?:要是|假如|如果|万一|假设|要被|被).{0,14}听(?:到|见).{0,16}(?:会|咋|怎么|怎样|怎么办|尴尬|圆|解释|反应|说啥)"
+        +"|(?:给|替).{0,6}(?:配|编|想|来)(?:上|个|一|两|几){0,2}(?:句|段|内心|旁白|心里话|独白|台词)");
+    static boolean imagine(String q){
+        return MAKE_BELIEVE.matcher(q).find()&&!q.matches("(?s).*(?:原声|音轨|配音|核对|确认|字幕|画面|屏幕|你.{0,3}听(?:清|到|见|出)|我听[错漏]).*");
+    }
     // A direct request to keep a confidence can contain a demonstrative
     // which would otherwise look like a request for the current frame.
     private static final Pattern DISCRETION=Pattern.compile(
@@ -100,10 +117,11 @@ enum WatchQuestion {
         if(guarded&&!QUESTION.matcher(q).find())return SECRET;
         boolean exclude=ignoreCrowd(q);
         boolean noScreen=NO_SCREEN.matcher(q).find();
-        boolean visible=!noScreen&&VISIBLE.matcher(q).find();
+        boolean visible=!noScreen&&(VISIBLE.matcher(q).find()||revealed(q));
         String audience=VIEWER.matcher(q).replaceAll("");
         if(!exclude&&FEED.matcher(audience).find()&&(SPECIFIC.matcher(q).find()||!GENERAL.matcher(audience).find()))
             return visible&&!quoteOnly(q)?COMPARE:DISCUSSION;
+        if(imagine(q))return IMAGINE;
         if(noScreen)return SOUND.matcher(q).find()?AUDIO:PERSONAL;
         if(EARLIER_TEXT.matcher(q).find()&&!NOW.matcher(q).find())return EARLIER;
         if(visible)return SCENE;
@@ -118,6 +136,7 @@ enum WatchQuestion {
     String focus(boolean notes){
         switch(this){
             case FOLLOW_UP:return "他在追问你刚刚说的那件事，接着上一句往下聊。问理由就把根据和它能说明什么连起来。别凭空加一幕。";
+            case IMAGINE:return "拿朋友的描述当线索，陪他猜或替人物接一句。续上你刚才的想法，别冒充听到原声。";
             case AUDIO:return "没有原声音轨。坦白听不到，不从画面或别人的话猜。";
             case SECRET:return "朋友在试你能不能守密，没让你揭晓。只回应保密这件事，说出你在等朋友给的确切信号，沿用他的措辞。没约过就不编。别说或暗示人名、线索、猜测和答案。";
             case PERSONAL:return ""; // The conversation itself supplies the subject.

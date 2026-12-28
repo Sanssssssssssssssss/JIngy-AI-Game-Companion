@@ -59,7 +59,7 @@ final class Backlog {
         IO.execute(()->{
             String q=PlaySessions.safe(question,240),line=PlaySessions.safe(answer,240);
             if(line.isEmpty()&&!answer.isEmpty()||q.isEmpty()&&question!=null&&!question.isEmpty()
-                    ||(q+line).matches(".*(?:我叫|我住|账户|联系方式|[<>|]).*"))return;
+                    ||PlaySessions.privateTurn(q,line))return;
             String excerpt=PlaySessions.safe(seen,!q.isEmpty()&&line.isEmpty()?240:100);
             if(line.isEmpty()&&excerpt.isEmpty()&&q.isEmpty())return;
             JSONArray data=new JSONArray().put(time).put(q).put(mood).put(line).put(excerpt);

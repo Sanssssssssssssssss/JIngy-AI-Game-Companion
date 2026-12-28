@@ -527,6 +527,19 @@ public final class WatchPartyCheck {
         assert WatchQuestion.of("评论里是怎么说保密这件事的？",false).crowd;
     }
     private static void missingTrack(){
+        for(String q:new String[]{"出分啦，咱俩谁先上？","答案终于揭晓了，轮到谁？","好，开奖，咱俩谁猜对了？"})
+            assert WatchQuestion.of(q,false).image:q;
+        for(String q:new String[]{"要是公布答案，咱俩谁先说？","等开奖了咱俩谁来？","别看屏幕，现在开奖，咱俩谁先说？"})
+            assert !WatchQuestion.of(q,false).image:q;
+        for(String q:new String[]{"光听我形容，你猜是什么响？","要是被队长听见他会怎么解释？","帮我替窗边的人编句台词"}){
+            assert WatchQuestion.of(q,false)==WatchQuestion.IMAGINE:q;
+            assert !WatchMoment.missingAudio(q,false,"我猜是窗子漏风。"):q;
+            assert WatchMoment.missingAudio(q,false,"我听见了，就是漏风。"):q;
+        }
+        for(String q:new String[]{"听我描述之后你听清她说什么了吗？","根据我的描述，帮我核对原声对不对？","按我形容的，配音到底是谁？"}){
+            assert WatchQuestion.of(q,false)!=WatchQuestion.IMAGINE:q;
+            assert WatchMoment.missingAudio(q,false,"确实是。"):q;
+        }
         for(String q:new String[]{"她口播是七分半还是八分半？","我把台词听成在打雷，对吧？","你听清他念什么了吗？"}){
             assert WatchMoment.missingAudio(q,false,"字幕写的是七分半。");
             assert WatchMoment.missingAudio(q,false,"嗯，你听得对。");

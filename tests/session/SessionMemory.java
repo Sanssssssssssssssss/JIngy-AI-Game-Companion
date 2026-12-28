@@ -43,12 +43,45 @@ public final class SessionMemory extends Context {
         return packet(game,query,ambient,null);
     }
     private String packet(String game,String query,boolean ambient,byte[] frame)throws Exception{
-        PocketAgent agent=open(game);
+        return packet(open(game),game,query,ambient,frame);
+    }
+    private String packet(PocketAgent agent,String game,String query,boolean ambient,byte[] frame)throws Exception{
         Method method=PocketAgent.class.getDeclaredMethod("dialogue",String.class,String.class,byte[].class,
                 byte[].class,String.class,String.class,boolean.class,ReplyTransport.Probe.class,StringBuilder.class);
         method.setAccessible(true);
         JSONArray body=(JSONArray)method.invoke(agent,game,query,frame,null,null,null,ambient,null,new StringBuilder());
         return body.toString();
+    }
+    private void followThrough()throws Exception{
+        String game="云端擂台";
+        PocketAgent a=open(game);
+        a.remember(game,"头顶星星的是我，月亮才是对手。","倾听|好，我在星星这儿。");
+        a.remember(game,"谁赢就让谁选晚饭。","开心|你赢了就吃面。");
+        a.remember(game,"那要是打平呢？","思考|两个人各吃半碗。");
+        a.remember(game,"等等，还在算最后一分。","倾听|筷子先放下。");
+        Backlog.barrier();
+        byte[] frame={-1,-40,3,4};
+        for(String q:List.of("出来了！","行了，轮到哪边？","这下呢？")){
+            String current=packet(a,game,q,false,frame);
+            assert current.contains("头顶星星")&&current.contains("谁赢就让谁选晚饭")&&current.contains("各吃半碗"):q;
+        }
+        assert !packet(a,game,"",true,frame).contains("头顶星星");
+        for(String q:List.of("依你的意思，最后是谁亏了？","照你刚才的猜法，谁先起身啊？","按你的逻辑，到底是哪一方？")){
+            String current=packet(a,game,q,false,null);
+            assert current.contains("各吃半碗")&&current.contains("筷子先放下"):q;
+        }
+        for(String proposal:List.of("我过关了你就送我个绰号。","你猜中我就替你敲鼓。","如果出现彩虹，我们就去划船。")){
+            String title="小码头"+proposal.substring(0,3);
+            PocketAgent crew=open(title);
+            crew.remember(title,proposal,"开心|成交！");
+            for(int i=0;i<5;i++)crew.remember(title,"开第"+i+"只箱子吧。","倾听|好。");
+            Backlog.barrier();
+            String recap=packet(crew,title,"咱们说好的呢？",false,null);
+            assert recap.contains(proposal):proposal;
+        }
+        for(String q:List.of("他说我输了你就替他跑一圈。","我赢了就直接到下一关了。","这把我赢了就行。"))
+            assert !DialogueContext.proposal(q):q;
+        System.out.println("PASS setup, sides and speaker reasoning across ordinary short follow-ups");
     }
     private void emphasizedSubjects()throws Exception{
         String title="山间赛道", player="你没碰铃，是我拉响的。", whale="我负责举旗，是你负责计时。";
@@ -779,6 +812,42 @@ public final class SessionMemory extends Context {
         System.out.println("PASS legacy_titles cases=3");
         System.out.println("PASS private_titles cases=3");
     }
+    private void objectNames()throws Exception{
+        String title="洗衣铺",next="咱俩接着聊。";
+        PocketAgent agent=open(title);
+        PlaySessions sessions=new PlaySessions(this);
+        String run=sessions.selected(title);
+        String line="先别喊……那我叫它“蹦蹦袜”？掉盆里再改。";
+        agent.remember(title,"水盆是蓝的。","倾听|看到了。");
+        agent.remember(title,"这袜子又蹦起来了。","开心|"+line);
+        Backlog.barrier();
+        for(String prompt:List.of(packet(agent,title,next,false,null),packet(title,next,false))){
+            JSONArray turns=new JSONArray(prompt);
+            assert turns.length()==6&&turns.getJSONObject(1).getString("content").contains("水盆是蓝的");
+            assert turns.getJSONObject(4).getString("content").contains(JSONObject.quote(line));
+        }
+        assert sessions.backlog.recent(title,run,1).get(0).answer.equals(line);
+        for(String[] pair:List.of(
+                new String[]{line,"知道啦。"},
+                new String[]{"说吧。","我叫小林。"+line},
+                new String[]{"还有呢？",line+"我住海边。"},
+                new String[]{"就这？",line+"联 系 方 式在这。"},
+                new String[]{"我叫小李。",line},
+                new String[]{"换一个？","我叫它“我叫阿星”。"},
+                new String[]{"再来。","我叫它“密码”。"},
+                new String[]{"咋办？","那我叫它蓝莓。"}))
+            agent.remember(title,pair[0],"开心|"+pair[1]);
+        agent.remember(title,"新的话题。","倾听|接着说。");
+        Backlog.barrier();
+        assert sessions.backlog.recent(title,run,16).size()==3;
+        JSONArray saved=new JSONObject(sessions.read(title)).getJSONArray("turns");
+        assert saved.length()==1&&saved.getJSONArray(0).getString(1).equals("新的话题。");
+        String live=packet(agent,title,next,false,null);
+        assert live.contains("新的话题")&&!live.contains("蹦蹦袜")&&!live.contains("小林");
+        String restored=packet(title,next,false);
+        assert restored.contains("新的话题")&&!restored.contains("小林")&&!restored.contains("海边");
+        System.out.println("PASS quoted object names survive live context, restart and journal with private boundaries");
+    }
     private void nameOrigins()throws Exception{
         // Different nouns in the question and the original line. The answer is
         // in the exchange, not an earlier frame or a generic game-level note.
@@ -944,9 +1013,11 @@ public final class SessionMemory extends Context {
     public static void main(String[] args)throws Exception{
         SessionMemory app=new SessionMemory();
         new SessionMemory().dialoguePages();
+        new SessionMemory().followThrough();
         new SessionMemory().emphasizedSubjects();
         new SessionMemory().boundaries();
         Observations.check();
+        new SessionMemory().objectNames();
         new SessionMemory().nameOrigins();
         app.testGames();
         for(String scope:List.of("云梯","椰岛","纸舟")){

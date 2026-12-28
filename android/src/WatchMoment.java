@@ -54,15 +54,17 @@ final class WatchMoment {
     }
     // The player integration supplies a clock and optional images, never an audio track.
     private static boolean checkAudio(String q){
+        if(WatchQuestion.imagine(q))return false;
         if(q.matches("(?s).*(?:光听|只听|听得出|听不听得出).*(?:声|配音|人|谁|什么).*"))return true;
         if(q.matches("(?s).*(?:署名|片尾|演职|片头|为什么|为啥|心情|你觉得|感觉如何|好笑吗).*"))return false;
         return q.matches("(?s).*(?:音轨|原声|口播|配音|听[到清成见错]|听没听|读音|唱的).*")&&
             q.matches("(?s).*(?:[?？]|对不对|对吧|到底|究竟|确认|核对|复述|还是|是啥|什么|多少|吗|没听清).*");
     }
     static boolean missingAudio(String query,boolean image,String reply){
-        if(!checkAudio(query))return false;
+        boolean verify=checkAudio(query);
+        if(!verify&&!WatchQuestion.imagine(query))return false;
         if(reply.matches("(?s).*(?:我|咱俩?)(?:也|都|刚才|确实|分明|明明)?听(?:清[了的]|见[了的]|到[了的]).*"))return true;
-        if(image)return false;
+        if(!verify||image)return false;
         if(reply.matches("(?s).*(?:字幕|画面|屏幕)(?:上|里|中)?(?:写|说|有|显示|就是|是|可见|明确|能看).*"))return true;
         return !reply.matches("(?s).*(?:不敢|不好说|不确定|不清楚|不一定|听不|听得不|没听|听不到|没法|不能|没收到|没(?:有)?(?:听|音|声音|字幕|原声)|不确认|不肯定|分不|辨不|猜不|说不准|拿不准|无法).*");
     }
@@ -106,6 +108,10 @@ final class WatchMoment {
         if(request==WatchQuestion.PREFERENCE&&WatchQuestion.dislike(query))return request.focus(false);
         if(request==WatchQuestion.PERSONAL&&query.matches(".*(?:外号|绰号|昵称|暗号|约定|说好|说定).*"))
             return "找你俩最后明确说定的原话。分工要说全你和他的两份，再答他问的其他事。听错、玩笑和单方提议都不算，没定就告诉他卡在哪儿。";
+        if(request==WatchQuestion.SCENE&&WatchQuestion.revealed(query)){
+            if(!image)return "结果还没看清，别把自己或朋友的猜测当成揭晓的答案。";
+            return "看清揭晓的结果再说。朋友和你各选了什么，谁猜对谁猜错，按各自原话核对。轮到你学声音就用拟声词直接学、轮到你喊话就喊出来。只说一次，别光说打算做。";
+        }
         if(request==WatchQuestion.SCENE&&query.matches(".*(?:写的|写着|印着|标着|署名|写了).*(?:谁|哪位|名字|叫什么).*"))
             return "只读被问的那几个字。读完就停，不评价，不联系以前聊过的人。";
         if(request==WatchQuestion.PREFERENCE&&SERIES.equals(title)&&query.matches(".*(?:谁|角色|人物|哪[个位]|哪一位).*"))

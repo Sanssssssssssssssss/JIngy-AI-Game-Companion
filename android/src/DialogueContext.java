@@ -78,6 +78,11 @@ final class DialogueContext {
         "开头|开场|第一(?!次)|开局|当初|最早|最初|从前|以前|之前|当时|后来|之后|以后|那时|上次|前面|上回|一开始|上一章|还记得|先前|早先|那会儿");
     private static final Pattern QUESTION=Pattern.compile(
         "什么|哪|谁|怎么|为何|为什么|为啥|多少|干吗|几[位种项个天]|啥|叫|是不是|对吗|对吧|记得|吗|[？?]");
+    // The friend can ask us to follow our own reasoning. A second-person
+    // guess is not a claim that the script ever said it.
+    static boolean ourTake(String query){
+        return query.matches("(?s).*(?:按|依|照|顺着|照着)(?:你|小鲸)(?:刚才|刚刚|先前|之前|自己|原先|一开始)?的?(?:说法|逻辑|意思|猜法|推测|思路|想法|主意|猜想|判断|假设|推理).*");
+    }
     private static final Pattern PERSONAL=Pattern.compile(
         "(?:轮到|该)[你我]|我刚|我把|我们|咱之前|咱刚|咱当时|咱们之前|聊过|聊天|聊到|我用|我靠|我拿|我打|我选|我说|我猜|我的|我俩|我和|我给|我开|你给|你说|你猜|你刚|你我|咱俩|队名|赌|外号|绰号|暗号|梗|约定|说好|承诺|彩头|打法|操作|要不要|应该|建议|攻略|下一步|提示|按键|装备|设置|存档|帮我|打算|计划|目标是要|预测|假如|如果|能不能|想不想|觉得");
     private static final Pattern PAST_SCORE=Pattern.compile(
@@ -90,7 +95,7 @@ final class DialogueContext {
     }
     // A question about an earlier plot point should not turn our speculation into canon.
     static boolean pastEvent(String query){
-        if(query==null||quoted(query)||recap(query)||named(query)||callback(query)||LIVE.matcher(query).find()
+        if(query==null||quoted(query)||recap(query)||named(query)||callback(query)||ourTake(query)||LIVE.matcher(query).find()
                 ||SOCIAL.matcher(query).find())return false;
         return explicitEvent(query)||!HANDOFF.matcher(query).find()&&QUESTION.matcher(query).find()&&
                 (sharedScene(query)||!PERSONAL.matcher(query).find()&&
@@ -265,6 +270,15 @@ final class DialogueContext {
     private static boolean reportedSpeech(String line){
         return REPORTED.matcher(line).find()&&!JOINT.matcher(line).find();
     }
+    // Keep a proposed division of roles as attributed speech. It does
+    // not prove that either person accepted or that play has ended.
+    private static final Pattern PROPOSAL=Pattern.compile(
+        "(?:我|你|咱俩|我们|谁)(?:赢|输|胜|过关|成功|猜中|失败)了?[，,]?(?:的话[，,]?)?(?:[你我]就|就[你我]|就(?:负责|给|替|帮|请|学|唱|喊|碰|跳|陪|送|赔|出|选|叫|起名))"
+        +"|(?:要是|如果|一旦|只要|等到).{1,24}[，,]?(?:你|咱俩|我们)(?:就|才|来|负责|得)"
+        +"|(?:猜错|猜对|输了|赢了)的(?:人|那方|那个)?(?:来|负责|就|得|要|请)");
+    static boolean proposal(String line){
+        return PROPOSAL.matcher(line).find()&&!reportedSpeech(line);
+    }
     private static final Pattern CONDITIONAL=Pattern.compile(
         "赌约|说好|约好|约定|答应|提醒我|暗号"
         +"|(?:如果|要是|只要|只有|一旦|[猜押选说数]错|输[了掉]|[我你]要把).{0,20}(?:就|才|负责|归|请|赔)"
@@ -277,7 +291,7 @@ final class DialogueContext {
     private static String condition(String line,String speaker){
         String direct=QUOTED_SPEECH.matcher(line).replaceAll("");
         if(reportedSpeech(direct))return "";
-        if(!CONDITIONAL.matcher(direct).find()&&!TERMS.matcher(direct).find()&&!JOINT.matcher(direct).find())return "";
+        if(!CONDITIONAL.matcher(direct).find()&&!PROPOSAL.matcher(direct).find()&&!TERMS.matcher(direct).find()&&!JOINT.matcher(direct).find())return "";
         return speaker+"说"+org.json.JSONObject.quote(line);
     }
 
@@ -387,7 +401,7 @@ final class DialogueContext {
                 continue;
             }
             boolean own=TERMS.matcher(q).find();
-            boolean player=(own||JOINT.matcher(q).find()||!SceneMemory.betTerms(q.replace(" ","")).isEmpty())&&reliable(q);
+            boolean player=(own||proposal(q)||JOINT.matcher(q).find()||!SceneMemory.betTerms(q.replace(" ","")).isEmpty())&&reliable(q);
             boolean whale=TERMS.matcher(a).find()&&reliable(a);
             if(!player&&!whale)continue;
             String quote=(player?"朋友「"+q+"」":"")+(whale?"小鲸「"+a+"」":"");

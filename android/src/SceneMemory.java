@@ -426,9 +426,10 @@ final class SceneMemory {
     }
 
     // Aligned with recent after compact(). A short exchange can cross page turns.
-    int nearbyTurns(long nowMs){
+    int nearbyTurns(long nowMs){return nearbyTurns(nowMs,NEARBY);}
+    int nearbyTurns(long nowMs,int limit){
         int n=0;
-        for(java.util.Iterator<Long> it=times.descendingIterator();it.hasNext() && n<NEARBY;){
+        for(java.util.Iterator<Long> it=times.descendingIterator();it.hasNext() && n<limit;){
             if(nowMs-it.next()>=120_000L)break;
             n++;
         }

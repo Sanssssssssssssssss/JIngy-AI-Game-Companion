@@ -658,7 +658,13 @@ public final class PocketAgent {
             personal=!aside && !checking && (!screen||reward||sharedTopic(query)||recall(query)||scene.asksMemory(query)||query.matches(".*(我们|咱俩|我刚|你刚|外号|取名|叫它|叫什么|叫啥|谁起的|取的名|我说过|说错).*"));
             // Preserve who said what. Ambient observations never include private chat.
             // Walk just the candidates the projection can actually take.
-            int take=aside||checking?0:personal&&!team?DialogueContext.limit(false,screen):scene.nearbyTurns(now);
+            int take=0;
+            if(!aside&&!checking){
+                // A setup, a wager and its resolution often span more than
+                // two exchanges. Keep the same short time horizon on screen.
+                int budget=DialogueContext.limit(false,screen);
+                take=personal&&!team?budget:screen?scene.nearbyTurns(now,budget):scene.nearbyTurns(now);
+            }
             java.util.Iterator<Long> times=scene.newestTimes();
             long epoch=System.currentTimeMillis()-now;
             for(java.util.Iterator<String[]> it=recent.descendingIterator();take-->0&&it.hasNext();){
@@ -667,7 +673,7 @@ public final class PocketAgent {
                 if(!lookup&&now-at>=SceneMemory.TTL)break;
                 // A private exchange forms a boundary. Never reach through it.
                 if(PlaySessions.safe(pair[0],240).isEmpty()||PlaySessions.safe(pair[2],240).isEmpty()
-                        ||(pair[0]+pair[2]).matches(".*(?:我叫|我住|账户|联系方式|[<>|]).*")){
+                        ||PlaySessions.privateTurn(pair[0],pair[2])){
                     incomplete=true;
                     break;
                 }
@@ -777,18 +783,26 @@ public final class PocketAgent {
         else if(!aside){
             String focus=roles?"先抄姓名框和原话到 seen。姓名框里的人开口，话里直接叫到的名字连同称呼是听者。line 先说开口者的名字，用一句自然的话讲清两人的关系和动作。没看见姓名框或没听者名字就别猜。":quoted&&screen?"对照朋友引用的旧句和最新画面。分清过去和现在，旧句别抄进 seen。":linking?"朋友在追剧情。别被问题的假设带跑，先看最新画面到底有没有人开口。无姓名框且只描写动作、视线、心情的句子是旁白或内心独白；这种情况就说现在的动作和谁在等谁，不要捏造有人答话。有对白时先说前一句是谁问了什么，再说这句谁怎么接的。两个人分别叫名字，别把提问和回答说反。若原文话说到一半，点出还没说完，别替角色续写。":hud?"只答画面上问到的细节。seen 只抄相关短语，结算只抄本局数字和单位，不抄提示语。line 只把单位译成中文，数值用阿拉伯数字，只去掉开头补位的 0，逐位核对，M 是米。注意区分本局获得、漏掉和钱包余额。若有两幅图就分别看，前后数值要对准各自的标签和单位，别把前一张的数字写进 seen。位置看人物和周围环境，距离不能说明高度。菜单从上往下数，区分当前高亮和朋友想选的项。读不清就说哪处看不清。":checking?"核对这句，只答姓名框和原话里问到的部分。别补地点、原因和背景。若没说过，带出真正说的那半句。":direction(title,query,screen,followUp,reward);
             String who=attribution(query);
-            if(retold)focus="只按玩家转述的剧中原话和动作来答。引号里的我指开口的角色。若有约定，只看许诺人自己有没有触发条件。";
+            if(!checking&&!sourcesOnly&&!past.hasPact&&DialogueContext.proposal(query))
+                focus="朋友在提议玩法。谁做什么、在什么条件下，照原话接。不同结果要有不同回应，只替他补还没定的那一项。还没发生就别提前做。";
+            else if(!checking&&DialogueContext.ourTake(query)&&!live.isEmpty())
+                focus="朋友在顺着你之前的想法问。接自己的推断，把话说圆，别当作原文考据。";
+            else if(retold)focus="只按玩家转述的剧中原话和动作来答。引号里的我指开口的角色。若有约定，只看许诺人自己有没有触发条件。";
             else if(unheard&&(sourcesOnly||history||DialogueContext.archiveOnly(query)||!who.isEmpty())){
                 focus="没有能核对的旧记录。若他在分享当下的感受，直接接这份感受，说眼前的变化。"
                     +"若只是求证过去的事，就坦白没印象。禁止声称记得或编造过去的对白。";
             }else if(!who.isEmpty())focus=who;
             else if(past.hasPact&&past.count==0)focus="先问一句指哪条，别猜谁该兑现。";
-            else if(past.hasPact)focus="问约定就说清谁答应的和约定内容。催兑现时，以本页原文或截图确定结果，旧猜测作废。"
+            else if(past.hasPact)focus="问约定就说清谁答应的和约定内容。催兑现时，看本轮新结果或最新截图，别沿用上局输赢。你是场外搭子，玩家赢了就称‘你赢了’。按玩家所在一方的结果兑现对应那一条。"
                     +"条件不符或已取消就明确拒绝，谁都不欠。已知结果就用陈述句，别用问句开场或收尾。"
                     +"轮到玩家就把话递给他。轮到你喊话或学声音，按说好的次数直接喊完就停。起名就直接给名字，不要再解释自己做了什么。";
             else if(!screen&&!lookup&&!narrow&&!cited.isEmpty()&&recall(query)&&!actAs(query))
                 focus="朋友在翻你俩的原话。line 直接摘出你当时说的答案，保留完整的数字和单位，末尾可以加个语气词。各自说过的分清楚，没说过就坦白。";
             else if(missingChoice)focus="你自己漏听了备选项，零星感想不能当清单。只用一句问话请朋友再说一遍有哪些。不要埋怨他，也别举例或猜。";
+            if(screen&&!checking&&!sourcesOnly&&!past.hasPact&&!quoted&&caption==null&&review==null
+                    &&!DialogueContext.proposal(query)&&!DialogueContext.recentTerms(live,query).isEmpty()){
+                focus+=" 先认清朋友是哪一方，再把画面的结果对上你俩的约定。轮到哪种反应就直接做，没分出结果先别兑现。";
+            }
             if(!screen&&!sourcesOnly&&!past.hasPact&&!quoted&&!missingChoice&&caption==null&&review==null
                     &&!actAs(query)&&!choice(query)&&!upset(query)
                     &&(focus.isEmpty()||focus.equals(TEASE)||focus.equals(who))){

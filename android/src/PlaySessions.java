@@ -27,6 +27,9 @@ final class PlaySessions {
         +"|token|bearer|password|api.?key|(?:sk|rc)-|https?[:：]|@|\\d{6}");
     // Preserve word boundaries when distinguishing English game prompts from long keys.
     private static final Pattern LONG_KEY=Pattern.compile("(?i)[a-z0-9_/-]{20}");
+    private static final Pattern PRIVATE_TURN=Pattern.compile("我叫|我住|账号|账户|微信|联系方式|[<>|]");
+    private static final String NICKNAME="[一-鿿]{1,10}";
+    private static final Pattern NAME_OBJECT=Pattern.compile("我叫(?=它(?:“"+NICKNAME+"”|‘"+NICKNAME+"’|「"+NICKNAME+"」|\""+NICKNAME+"\"))");
     private final SharedPreferences prefs;
     private final java.io.File files;
     final Backlog backlog;
@@ -71,6 +74,12 @@ final class PlaySessions {
         String s=((String)raw).replaceAll("[\\p{Cc}\\p{Cf}\\s]+"," ").trim();
         return PRIVATE.matcher(s.replaceAll("[ .－-]","")).find() || PRIVATE.matcher(s.replace(" ","")).find() || LONG_KEY.matcher(s).find()?"":cut(s,max);
     }
+    // Both sides have already passed safe(). Only exempt the verb in an
+    // assistant's quoted object name. Check the name and surrounding words too.
+    static boolean privateTurn(String question,String reply){
+        if(reply.contains("我叫它"))reply=NAME_OBJECT.matcher(reply).replaceAll("");
+        return PRIVATE_TURN.matcher((question+reply).replaceAll("[\\p{Cc}\\p{Cf}\\s.－-]","")).find();
+    }
     private static JSONArray excerpts(JSONArray input,int limit,int width){
         JSONArray result=new JSONArray();
         if(input!=null)for(int i=Math.max(0,input.length()-limit);i<input.length();i++){
@@ -94,7 +103,7 @@ final class PlaySessions {
             String reply=pair==null?"":safe(pair.opt(3),65);
             if(at<=0||at>now||now-at>=SceneMemory.DIALOGUE_TTL||question.isEmpty()||question.length()>96
                     ||reply.isEmpty()||reply.length()>64||!MOODS.matcher(mood).matches()
-                    ||(question+reply).matches(".*(?:我叫|我住|账号|账户|微信|联系方式|[<>|]).*")){
+                    ||privateTurn(question,reply)){
                 out=new JSONArray();
             }else out.put(new JSONArray().put(at).put(question).put(mood).put(reply));
         }
