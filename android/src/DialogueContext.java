@@ -69,6 +69,11 @@ final class DialogueContext {
     }
     private static final Pattern SOCIAL=Pattern.compile(
         "鼓掌|鼓个掌|好紧张|陪我|陪你|想聊|聊会|聊一|喜欢吗|喜不喜欢|你喜欢|你爱不爱|你怎么看|你想不想|你觉得|夸夸|安慰我|鼓励我|好笑吗");
+    // "That bit" can refer to an agreed performance. An actual question about
+    // an earlier speaker still needs the screen, even if it quotes a handoff.
+    private static final Pattern HANDOFF=Pattern.compile(
+        "^(?:(?:小鲸|现在|接下来|这回|这次)[，, ]*)?(?:轮到你|换你|该你|你来|[^谁哪何说问，,。！？?]{1,6}给你)(?:了|啦)?[，,。！!]"
+        +"[^？?]{0,24}(?:准备好|来一|开始吧|请|上场|轮到|该你)");
     private static final Pattern DISTANT=Pattern.compile(
         "开头|开场|第一(?!次)|开局|当初|最早|最初|从前|以前|之前|当时|后来|之后|以后|那时|上次|前面|上回|一开始|上一章|还记得|先前|早先|那会儿");
     private static final Pattern QUESTION=Pattern.compile(
@@ -87,7 +92,7 @@ final class DialogueContext {
     static boolean pastEvent(String query){
         if(query==null||quoted(query)||recap(query)||named(query)||callback(query)||LIVE.matcher(query).find()
                 ||SOCIAL.matcher(query).find())return false;
-        return explicitEvent(query)||QUESTION.matcher(query).find()&&
+        return explicitEvent(query)||!HANDOFF.matcher(query).find()&&QUESTION.matcher(query).find()&&
                 (sharedScene(query)||!PERSONAL.matcher(query).find()&&
                 (NARRATIVE.matcher(query).find()||RECENT_EVENT.matcher(query).find()));
     }

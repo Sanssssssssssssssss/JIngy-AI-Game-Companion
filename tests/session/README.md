@@ -42,3 +42,16 @@ The writer check blocks the journal queue. It does not measure physical disk rea
 Run `python scripts/check.py` to check slow headers and bodies, failed connections, cancellation and the scope of local companionship. If a player is stuck and explicitly declines hints or only wants company, the normal 5.4 second acknowledgement can still play. A local response becomes eligible after both 7.5 seconds of waiting and two seconds since upload. Repeated lines are suppressed. Mixed questions, factual recall and guide requests still require evidence. The long run records a local reply under `localCompany`. `providerUnanswered` retains the missing provider reply, even when a local line reached the player. `providerRejected` counts HTTP failures separately.
 
 Run `python tests/session/run.py --wait` to test WebView controls with a virtual clock. Short ordinary requests can retry once after an explicit rate limit of up to three seconds. Quick dictation allows up to six seconds. A cancelled turn, new draft, changed window, sensitive message, quotes, stale retry or an ambiguous network failure must not automatically submit the request again.
+
+Run `python tests/session/run.py --watch-only --conversation tests/session/rapport.json --trace-dir build/rapport-01` to create 31 more packets. Keep these cases separate when comparing with the original 54.
+
+| Cases | What to check |
+| --- | --- |
+| q195 with q111 | One physical object changes from 邮箱 to 邮筒. Check which options actually reach the model before grading its preference. |
+| q201–203 | Honor conditions, revisions and the speaker's part in a promise. Carry out the request. |
+| q204–206 | Tell genuine praise, a jab at the companion and self-deprecation apart. |
+| q207–212 | For series and ordinary video, distinguish an explicit reason, a guess and an audience claim. |
+| q221–226 | Check the proposal and the outcome against the same screenshot. Give the right person credit. |
+| q301–312 | Test which participant made the promise, a fulfilled obligation and a change of plans. Each category has three phrasings. |
+
+When grading q111, withhold the dropped pair from the judge as well. For q195 both options reach the model. Report held-out performance only for the first comparison, then label repeat runs as development cases. A packet replay checks the conversation path. It does not establish real speech timing or visual quality.

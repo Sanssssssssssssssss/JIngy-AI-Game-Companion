@@ -387,7 +387,13 @@ public final class SessionMemory extends Context {
             assert !DialogueContext.pastEvent("最开始你给"+test[1]+"起了什么外号？");
             assert !DialogueContext.pastEvent("之前"+test[2]+"和现在有什么不同？");
         }
-        for(String q:new String[]{"刚才发生了什么？","刚刚谁在说话？","你还记得开头发生了什么？"}){
+        for(String q:List.of("轮到你啦，那段配音准备好没？","舞台交给你，来一段刚才说的，好吗？")){
+            List<DialogueContext.Round> live=new ArrayList<>();
+            live.add(new DialogueContext.Round(123,"再下雨你就报幕","那我来演乌云。",""));
+            DialogueContext.select(null,"无档","",q,live,false,false,false,null,0,()->false);
+            assert live.size()==1:q;
+        }
+        for(String q:new String[]{"刚才发生了什么？","刚刚谁在说话？","你还记得开头发生了什么？","刚才谁说舞台给你，请上场？"}){
             List<DialogueContext.Round> live=new ArrayList<>();
             live.add(new DialogueContext.Round(123,"胡乱猜","邻居登基",""));
             DialogueContext.select(null,"无档","",q,live,false,false,false,null,0,()->false);

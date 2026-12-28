@@ -29,6 +29,13 @@ final class WatchReplay {
         }
     }
 
+    // The prompt contains quoted utterances, including escaped punctuation.
+    // Check each projected speaker before serializing the outer HTTP packet.
+    private static String utterance(String text){
+        String quoted=JSONObject.quote(text);
+        return quoted.substring(1,quoted.length()-1);
+    }
+
     // Use the actual game path for the same persona rubric. The expected tone is
     // never put in the prompt. A quiet screen is a valid answer only for an aside.
     private void game(JSONObject item,Path trace)throws Exception{
@@ -57,8 +64,16 @@ final class WatchReplay {
         assert (aside||msg.contains(question))&&msg.contains("image_url")== (image!=null):id;
         int skip=item.optBoolean("privateBoundary")?2:0;
         assert messages.length()==prior.length()-skip+2:id;
-        for(int i=0;i<prior.length();i++)
-            assert msg.contains(prior.getString(i))==(i>=skip):id;
+        for(int i=0;i<prior.length();i++){
+            String expected=utterance(prior.getString(i));
+            if(i<skip){
+                assert !msg.contains(utterance(expected)):id;
+                continue;
+            }
+            JSONObject turn=messages.getJSONObject(i-skip+1);
+            assert turn.getString("role").equals(i%2==0?"user":"assistant"):id;
+            assert turn.getString("content").contains(expected):id+" turn "+i;
+        }
         assert !msg.contains(item.getString("expect"))&&!msg.contains(item.getString("fail")):id;
         Files.writeString(trace.resolve(id+".body.json"),packet.toString());
     }
@@ -98,7 +113,7 @@ final class WatchReplay {
         for(int i=0;i<prev.length();i++){
             JSONObject round=messages.getJSONObject(i+1);
             assert round.getString("role").equals(i%2==0?"user":"assistant"):index;
-            assert round.getString("content").contains(prev.getString(i)):index;
+            assert round.getString("content").contains(utterance(prev.getString(i))):index;
         }
         Object payload=messages.getJSONObject(messages.length()-1).get("content");
         JSONArray parts=payload instanceof JSONArray?(JSONArray)payload:null;
