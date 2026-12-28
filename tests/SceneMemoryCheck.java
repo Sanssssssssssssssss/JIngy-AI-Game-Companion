@@ -94,11 +94,13 @@ public final class SceneMemoryCheck {
         assert SceneMemory.requestsQuiet("先别讲笑话啦，我想安静一会儿。");
         assert SceneMemory.requestsQuiet("小鲸，先别说话。");
         for(String q:new String[]{"这一小段别陪我聊了啊，我想光听听街上的声音。",
-                "小鲸，这段你先别插嘴，让我好好听听配乐。","这里先别打岔我想听台词","先别出声了。"})
+                "小鲸，这段你先别插嘴，让我好好听听配乐。","这里先别打岔我想听台词","先别出声了。",
+                "嘘，这里好像有个铃铛声，让我听听。","小鲸，嘘——我先仔细听一下","嘘，咱先听一会儿。"})
             assert SceneMemory.requestsQuiet(q):q;
         for(String q:new String[]{"他叫我先别出声。","这一段别说话是成就名吗？","别聊了，给我查下这歌。",
                 "先别说话，我想听你配音。","先别聊了，我想听听你的声音。","先别聊了，我想听你唱歌。","这段你别说话吗？",
-                "先别说话，帮我看看这是谁。","别出声，我想听听街上的声音，听见没？"})
+                "嘘，这是什么声音？","他嘘了一声，让我听听。","嘘，放一段给我听听。",
+                "嘘，让我听听你的声音。","嘘，先给我讲讲，我想听。","先别说话，帮我看看这是谁。","别出声，我想听听街上的声音，听见没？"})
             assert !SceneMemory.requestsQuiet(q):q;
         assert !SceneMemory.requestsQuiet("他刚才叫我别说话？");
         assert !SceneMemory.requestsQuiet("先别说答案，给我一点提示。");

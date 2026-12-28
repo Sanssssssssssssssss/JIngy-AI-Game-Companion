@@ -19,7 +19,15 @@ final class SceneMemory {
         +"(?![一-鿿]{0,12}(?:你|小鲸))[一-鿿]{0,12}(?:声(?:音)?|配乐|音乐|台词|对白|歌|旁白|动静))?|"
         +"(?:让我|我想)?(?:先)?(?:自己)?(?:安静|静一静|静静)(?:点|一下|一?会儿?)?|"
         +"(?:先别讲笑话啦?[，, ]*)?我想安静一会儿?|陪我安静(?:地)?(?:坐|待|看)一会儿?)[吧啦啊哈。！! ]*");
-    static boolean requestsQuiet(String query){return QUIET.matcher(query.trim()).matches();}
+    // A hush followed by the player's wish to listen is addressed to us.
+    // Don't try to identify the sound or claim to hear the player's audio.
+    private static final Pattern LISTEN=Pattern.compile(
+        "(?:小鲸[，, ]*)?嘘+[，,、…！!。— ]*(?:[一-鿿]{1,24}[，,。 ]+)?"
+        +"(?:让我|我想|我先|咱俩?先)(?:好好|仔细|再)?听(?:听|一听|一下|一会儿?)[吧啊呀。！! ]*");
+    static boolean requestsQuiet(String query){
+        String q=query.trim();
+        return QUIET.matcher(q).matches()||LISTEN.matcher(q).matches();
+    }
     // Budget for unabridged in-process player exchanges. This is independent
     // of the prompt projection, freshness of screenshots and on-disk journal.
     static final int WINDOW=256*1024;
