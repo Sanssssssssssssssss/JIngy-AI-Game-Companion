@@ -12,7 +12,7 @@ out = root / 'build/session'
 out.mkdir(parents=True, exist_ok=True)
 
 
-def agent(work, trace, watch_only=False, conversation=None):
+def agent(work, trace, watch_only=False, conversation=None, dialogue=False):
     # Stub only the Android process boundary. Test the same session and prompt code as on-device.
     files = {
         'SystemClock': '''package android.os;
@@ -62,11 +62,15 @@ final class MainActivity {
     names = 'SceneMemory PlaySessions AiriSession Backlog DialogueContext Performance BiliFeed WatchMoment WatchMemory WatchNames WatchQuestion PocketAgent WhaleBook Provider ReplyTransport ScreenSource'.split()
     sources = [src / (name+'.java') for name in names] + list(work.glob('*.java')) + [here/'SessionMemory.java',here/'Observations.java',
         here/'ArchiveCapacity.java',here/'ContextWindow.java',here/'TurnOwnership.java',here/'LateFrames.java',here/'ProviderCheck.java']
-    if trace:
-        sources.extend([here/'WatchReplay.java',here/'WatchVision.java',here/'WatchRecall.java',src/'WatchFrames.java',src/'PageHistory.java'])
+    if trace or dialogue:
+        sources.extend([here/'Conversation.java',here/'WatchReplay.java',here/'WatchVision.java',here/'WatchRecall.java',src/'WatchFrames.java',src/'PageHistory.java'])
     flags = ['-XX:-UsePerfData', '-Dfile.encoding=UTF-8', '-Djava.io.tmpdir='+str(work)]
     subprocess.run(['javac', *['-J'+f for f in flags], '-encoding', 'UTF-8', '-cp', cp, '-d', work, *sources],
                    check=True, cwd=work)
+    if dialogue:
+        subprocess.run(['java', *flags, '-Djava.awt.headless=true', '-ea', '-cp', cp,
+                        'cn.xiaojing.duo.Conversation', root, os.environ.get('NODE','node')], check=True, cwd=work)
+        return
     if trace:
         trace = trace.resolve()
         trace.mkdir(parents=True, exist_ok=True)
@@ -95,6 +99,7 @@ if __name__ == '__main__':
     mode.add_argument('--web',action='store_true')
     mode.add_argument('--jvm',action='store_true')
     mode.add_argument('--wait',action='store_true',help='Only the WebView wait, interruption and stale reply checks')
+    mode.add_argument('--dialogue',action='store_true',help='Offline JSONL conversation with replies supplied on stdin')
     mode.add_argument('--watch-only',action='store_true',help='Only build and replay viewing requests')
     parser.add_argument('--trace-dir',type=Path,help='New output folder for the three synthetic campaign traces')
     parser.add_argument('--conversation',type=Path,help='Replay an alternative synthetic viewing suite with --watch-only')
@@ -103,6 +108,6 @@ if __name__ == '__main__':
         parser.error('--conversation requires --watch-only')
     with TemporaryDirectory(dir=out) as temp:
         if not args.web and not args.wait:
-            agent(Path(temp),args.trace_dir or (Path(temp) if args.watch_only else None),args.watch_only,args.conversation)
-        if not args.jvm and not args.watch_only:
+            agent(Path(temp),args.trace_dir or (Path(temp) if args.watch_only else None),args.watch_only,args.conversation,args.dialogue)
+        if not args.jvm and not args.watch_only and not args.dialogue:
             stage(Path(temp),args.wait)

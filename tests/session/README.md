@@ -57,3 +57,13 @@ Run `python tests/session/run.py --watch-only --conversation tests/session/rappo
 | q501–518 | Changes of plan, role attribution, unfulfilled conditions, reported speech, emotional turns and everyday banter. For q515, the second exchange crosses a privacy boundary. Neither prior pair should be sent. |
 
 When grading q111, withhold the dropped pair from the judge as well. For q195 both options reach the model. Report held-out performance only for the first comparison, then label repeat runs as development cases. A packet replay checks the conversation path. It does not establish real speech timing or visual quality.
+
+## Follow a conversation through the renderer
+
+Run `python tests/session/run.py --dialogue` with UTF-8 stdin and stdout. The process blocks network connections and keeps the same AIRI renderer and in-memory game saves until reset. Use synthetic dialogue only.
+
+1. Write one JSON line such as `{"game":"山间旅店","question":"这只狐狸起个啥名？"}`. An optional `frame` contains two short strings for a synthetic title and caption. For a video supply `name`, `key`, `series` and `position` in milliseconds instead of `game`.
+2. Each output with a `request` contains the exact body that the provider would receive. Respond with one line such as `{"reply":"{\"mood\":\"开心\",\"line\":\"叫松球吧！\"}"}`. A local answer needs no reply. A repair attempt may request another one.
+3. Wait for an output with `spoken` before sending the next question. It includes the validated action, intensity and beats. Only the delivered text enters the conversation. Send `{"reset":true}` between unrelated stories. End stdin to exit.
+
+This measures context selection and response parsing. Android permissions, real capture, the UI and speech devices need their own checks.

@@ -1,0 +1,82 @@
+package cn.xiaojing.duo;
+
+import android.os.SystemClock;
+import java.io.*;
+import java.net.*;
+import java.nio.file.Path;
+import org.json.*;
+import static java.nio.charset.StandardCharsets.UTF_8;
+
+/** One offline game or watch session. The next packet includes what actually made it to the stage. */
+final class Conversation {
+    private static final BufferedReader input=new BufferedReader(new InputStreamReader(System.in,UTF_8));
+
+    private static String readReply(JSONObject body)throws Exception {
+        System.out.println(new JSONObject().put("request",body));
+        String line=input.readLine();
+        if(line==null)throw new EOFException("Missing fixture reply");
+        return ProviderCheck.answer(new JSONObject(line).getString("reply"));
+    }
+
+    public static void main(String[] args)throws Exception {
+        URL.setURLStreamHandlerFactory(protocol->new URLStreamHandler(){
+            protected URLConnection openConnection(URL url){throw new AssertionError("unexpected route");}
+            protected URLConnection openConnection(URL url,Proxy proxy){
+                if(proxy!=Proxy.NO_PROXY)throw new AssertionError("unexpected proxy");
+                return new ProviderCheck.Fake(url){
+                    public InputStream getInputStream(){
+                        try{return new ByteArrayInputStream(readReply(packet()).getBytes(UTF_8));}
+                        catch(Exception e){throw new AssertionError(e);}
+                    }
+                };
+            }
+        });
+        Process node=new ProcessBuilder(args[1],Path.of(args[0],"tests/session/airi-stdio.cjs").toString())
+            .redirectError(ProcessBuilder.Redirect.INHERIT).start();
+        try {
+            AiriSession session=new WatchReplay(node).airi;
+            PocketAgent agent=new PocketAgent(new ProviderCheck(),session);
+            for(String line;(line=input.readLine())!=null;){
+                JSONObject item=new JSONObject(line);
+                if(item.optBoolean("reset")){
+                    session.finish(null);
+                    agent=new PocketAgent(new ProviderCheck(),session);
+                    System.out.println("{\"reset\":true}");
+                    continue;
+                }
+                SystemClock.now+=item.optLong("advance",8000);
+                ProviderCheck.sent.clear();
+                System.out.println(turn(agent,item));
+            }
+        } finally {node.destroy();}
+    }
+
+    private static JSONObject turn(PocketAgent agent,JSONObject item)throws Exception {
+        String question=item.getString("question");
+        boolean aside=question.isEmpty();
+        WatchMoment clip=item.has("game")?null:new WatchMoment(item.getBoolean("series"),
+            item.getString("name"),item.getString("key"),item.getLong("position"),true,1,
+            BiliFeed.clean(item.optString("bullet"),48),BiliFeed.clean(item.optString("comment"),48));
+        String title=clip==null?item.getString("game"):clip.title;
+        JSONArray frame=item.optJSONArray("frame");
+        byte[] image=frame==null?null:WatchVision.card(frame.getString(0),frame.getString(1));
+        ReplyTransport net=new ReplyTransport(aside,false);
+        net.atOpening=image!=null&&item.optBoolean("opening");
+        PocketAgent.Turn answer=agent.reply(title,question,image,null,null,null,aside,net,()->true,clip);
+        if(answer!=PocketAgent.SKIP){
+            String asked=aside?null:question;
+            if(clip!=null){
+                if(!answer.spoken.equals("安静"))agent.heardWhileWatching(clip,asked,answer.spoken);
+            }
+            else {
+                if(!net.atOpening)agent.observe(title,answer,aside);
+                if(!answer.spoken.equals("安静"))
+                    agent.remember(title,asked,answer.spoken,net.atOpening?"":answer.seen);
+            }
+        }
+        Performance show=answer.performance;
+        return new JSONObject().put("spoken",answer.spoken).put("seen",answer.excerpt())
+            .put("projection",net.projection).put("requests",ProviderCheck.sent.size())
+            .put("cue",show.cue).put("intensity",show.intensity).put("beats",show.beats);
+    }
+}
