@@ -167,6 +167,60 @@ public final class MainActivity extends Activity {
             });
         },300);
     }
+    // The system chooser pauses this activity. Keep the document here, and
+    // deliver only its short display name once the lower screen has resumed.
+    private static final int PICK_PSP=59;
+    private int pickId;
+    private Uri pickedFile;
+    private String pickEvent;
+    void choosePsp(int id){
+        if(!active()||!lowerDuo()||id<=0||pickId!=0)return;
+        pickId=id;
+        try{startActivityForResult(PspLaunch.picker(),PICK_PSP);}
+        catch(RuntimeException e){picked("pspError","打不开文件选择器。");}
+    }
+    void dropPsp(int id){
+        if(id==pickId){pickId=0;pickedFile=null;pickEvent=null;}
+    }
+    private void picked(String type,String text){
+        pickEvent="window.whaleReceive?.({type:'"+type+"',pick:"+pickId+",text:"+org.json.JSONObject.quote(text)+"})";
+        if(!"pspName".equals(type)&&!"pspSent".equals(type)){pickId=0;pickedFile=null;}
+        deliverPick();
+    }
+    private void deliverPick(){
+        if(pickEvent==null||!active())return;
+        js(pickEvent);pickEvent=null;
+    }
+    private void inspectPsp(Uri uri){
+        int id=pickId;
+        if(id==0)return;
+        if(uri==null){picked("pspCancel","");return;}
+        java.util.concurrent.CompletableFuture.supplyAsync(()->PspLaunch.title(this,uri))
+            .whenComplete((name,error)->runOnUiThread(()->{
+                if(id!=pickId||isFinishing()||isDestroyed())return;
+                if(error!=null||name==null||name.isEmpty()){
+                    picked("pspError","请选择本机的 ISO、CSO 或 PBP 游戏文件。");return;
+                }
+                pickedFile=uri;
+                picked("pspName",name);
+            }));
+    }
+    void playPsp(int id,String name){
+        if(id<=0||id!=pickId||pickedFile==null)return;
+        if(!active()||!lowerDuo()||name==null||name.isEmpty()||!PlaySessions.safe(name,56).equals(name)
+                ||WatchMoment.SERIES.equals(name)||WatchMoment.VIDEO.equals(name)){
+            picked("pspError","没打开游戏，换个简短的游戏名试试。");return;
+        }
+        editorGame=-1;
+        if(!PspLaunch.open(this,pickedFile)){
+            picked("pspError","没能打开 PPSSPP，先看看模拟器装好了没。");return;
+        }
+        // Older PPSSPP builds can just foreground their menu. Never infer
+        // which game loaded from the success of startActivity().
+        pocket.stop();
+        picked("pspSent",name);
+    }
+
     private String exporting;
     void exportPin(String id){
         if(exporting!=null){pocket.diagnosticNotice("先完成上一次导出。");return;}
@@ -179,6 +233,10 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onActivityResult(int code,int result,Intent data){
         super.onActivityResult(code,result,data);
+        if(code==PICK_PSP){
+            inspectPsp(result==RESULT_OK&&data!=null?data.getData():null);
+            return;
+        }
         if(code==58){
             String id=exporting;exporting=null;
             Uri uri=data==null?null:data.getData();
@@ -265,6 +323,7 @@ public final class MainActivity extends Activity {
             return new WebResourceResponse("text/plain","UTF-8",404,"Missing",null,new ByteArrayInputStream(new byte[0]));
         }
         @Override public void onPageStarted(WebView w,String url,android.graphics.Bitmap favicon){
+            dropPsp(pickId);
             if(!HOME.equals(url)){editOnLowerScreen(false);pocket.leave();}
         }
         @Override public void onPageFinished(WebView w,String url){w.clearHistory();}
@@ -281,6 +340,7 @@ public final class MainActivity extends Activity {
     @Override protected void onResume(){
         super.onResume();visible=true;stage.onResume();immersive();
         GameProjection.foreground(this,true);GameReader.resume();pocket.resumeDiagnostics();pocket.resumeViewing();
+        deliverPick();
         suggestPadLock();
         if(controls!=null)stage.post(()->{
             if(visible&&padTarget()==1&&!isFinishing())controls.attach();

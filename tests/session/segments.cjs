@@ -6,6 +6,116 @@ const base = 'https://appassets.androidplatform.net/assets/'
 const folder = path.resolve(process.argv[2] || 'build/session/assets')
 const viewport = [{width:480,height:360},{width:640,height:480},{width:640,height:396}]
 
+// The Android picker owns the URI. The page only gets a ticket and a proposed title.
+async function checkPsp(p,size) {
+  const send=(type,pick,text='')=>p.evaluate(m=>whaleReceive(m),{type,pick,text})
+  const calls=()=>p.evaluate(()=>window.pspCalls)
+  const state=async(title,draft)=>{
+    assert.equal(await p.textContent('#title'),title)
+    assert.equal(await p.inputValue('#words'),draft)
+  }
+  const load=async mode=>{
+    await p.evaluate(n=>{localStorage.clear();sessionStorage.pspReader=n},mode)
+    await p.reload()
+    await p.click('#game')
+  }
+  await load(0)
+  assert(await p.locator('#pickPsp').isHidden())
+  assert(await p.locator('#pickGame').isVisible())
+  await load(size.width===480?1:3)
+  const pick=async()=>{
+    if(!await p.isVisible('#records')){
+      if(await p.isVisible('#sheet'))await p.click('#fold')
+      await p.click('#game')
+    }
+    const before=(await calls()).picks
+    await p.click('#pickPsp')
+    const ids=(await calls()).picks,id=ids.at(-1)
+    assert.equal(ids.length,before.length+1)
+    assert(Number.isInteger(id)&&!before.includes(id))
+    return id
+  }
+  const confirm=async(id,title,validate=false)=>{
+    await send('pspName',id,'山间赛道')
+    assert.equal(await p.inputValue('#gameName'),'山间赛道')
+    if(validate){
+      for(const blocked of ['一起追番','一起看视频','密码示例']){
+        await p.fill('#gameName',blocked)
+        await p.click('#rename .primary')
+        assert(await p.isVisible('#renameNote'))
+        assert.deepEqual((await calls()).plays,[])
+      }
+    }
+    await p.fill('#gameName',title)
+    await p.click('#rename .primary')
+    await p.evaluate(()=>document.querySelector('#rename').requestSubmit())
+    assert.deepEqual((await calls()).plays.at(-1),[id,title])
+  }
+  assert(await p.locator('#sheet').evaluate(s=>s.scrollWidth<=s.clientWidth+1))
+  for(const selector of ['#pickPsp','#pickGame']){
+    const box=await p.locator(selector).boundingBox()
+    assert(box&&box.x>=0&&box.x+box.width<=size.width+1&&box.height>=36,selector)
+  }
+  await p.click('#fold')
+  const old='秋之回忆',draft='她为什么没上车？',next='群岛拉力赛'
+  await p.fill('#words',draft)
+  await p.evaluate(()=>whaleReceive({type:'watch',on:true}))
+  const cancelled=await pick()
+  await send('pspCancel',cancelled)
+  await send('pspName',cancelled,'迟到的文件名')
+  assert(!await p.isVisible('#rename'))
+  await state(old,draft)
+
+  const closed=await pick()
+  await send('pspName',closed,'山间赛道')
+  await p.click('#fold')
+  await p.waitForFunction(id=>pspCalls.cancels.includes(id),closed)
+  await send('pspSent',closed,next)
+  await state(old,draft)
+
+  const failed=await pick()
+  await confirm(failed,next,true)
+  await state(old,draft)
+  await send('pspError',failed,'没能打开游戏。')
+  await state(old,draft)
+  assert.equal(await p.getAttribute('#watch','aria-pressed'),'true')
+  const opened=await pick()
+  await send('pspSent',failed,next)
+  await state(old,draft)
+  await confirm(opened,next)
+  await send('pspError',failed,'迟到的失败')
+  await state(old,draft)
+  // An existing emulator task can show its menu instead of loading the file.
+  await send('pspSent',opened,next)
+  await state(old,draft)
+  assert.equal(await p.textContent('#pspTitle'),next)
+  assert.deepEqual((await calls()).changes,[])
+  assert(!await p.isVisible('#gameName'))
+  await p.click('#againPsp')
+  await send('pspSent',opened,next)
+  await state(old,draft)
+  await p.click('#acceptPsp')
+  await state(next,'')
+  assert.equal(await p.getAttribute('#watch','aria-pressed'),'false')
+
+  await p.fill('#words','弯道前要减速吗？')
+  const same=await pick()
+  await confirm(same,next)
+  await send('pspSent',same,next)
+  await p.click('#acceptPsp')
+  await state(next,'弯道前要减速吗？')
+  assert(!await p.isVisible('#sheet'))
+  assert.deepEqual((await calls()).changes,[next,next])
+  assert.deepEqual((await calls()).plays,[[failed,next],[opened,next],[opened,next],[same,next]])
+  const abandoned=await pick()
+  await confirm(abandoned,old)
+  await send('pspSent',abandoned,old)
+  await p.click('#fold')
+  await p.waitForFunction(id=>pspCalls.cancels.includes(id),abandoned)
+  await state(next,'弯道前要减速吗？')
+  assert.deepEqual((await calls()).changes,[next,next])
+}
+
 async function check(b, size) {
   const p = await b.newPage({viewport:size})
   p.setDefaultTimeout(4000)
@@ -42,6 +152,14 @@ async function check(b, size) {
         whaleReceive({type:'session',title,op,id,text:'已更新'})
       }
     }
+    if(sessionStorage.pspReader!=null){
+      const log=window.pspCalls={picks:[],cancels:[],plays:[],changes:[]}
+      Object.assign(Pocket,{
+        readerState:()=>Number(sessionStorage.pspReader),
+        pickPsp(id){log.picks.push(id)},cancelPsp(id){log.cancels.push(id)},
+        playPsp(id,title){log.plays.push([id,title])},changeGame(title){log.changes.push(title)}
+      })
+    }
   })
   await p.goto(base+'pocket.html')
   const click=s=>p.locator(s).first().click()
@@ -50,6 +168,7 @@ async function check(b, size) {
   const resume=async()=>{await click('#game');await click('#recordList .primary:visible')}
   await words.fill('第一段的草稿')
   await click('#game')
+  assert(await p.locator('#pickPsp').isHidden()) // Older bridges have no picker.
   assert.match(await p.locator('#recordList').innerText(),/末班车队/)
   assert.doesNotMatch(await p.locator('#recordList').innerText(),/手刹|车票/)
   assert(await p.evaluate(()=>document.getElementById('sheet').scrollWidth<=document.getElementById('sheet').clientWidth+1))
@@ -89,10 +208,12 @@ async function check(b, size) {
   await click('#rename .primary')
   assert.equal(await p.textContent('#title'),'新的游戏')
   assert.equal(await words.inputValue(),'')
+  await checkPsp(p,size)
+  console.log('PASS '+size.width+'x'+size.height+' PSP picker visibility, cancellation, stale launches, recovery and reopen')
 
   // Load the real handheld keyboard. A foreground change arrives without a tap
   // on the lower screen, while the last syllables still belong to the old game.
-  await p.evaluate(()=>localStorage.clear())
+  await p.evaluate(()=>{localStorage.clear();sessionStorage.removeItem('pspReader')})
   await p.addInitScript(()=>{window.LowerTouch={editArea(){}}})
   await p.reload()
   const send=(type,data={})=>p.evaluate(m=>whaleReceive(m),{type,...data})

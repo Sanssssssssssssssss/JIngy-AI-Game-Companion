@@ -444,11 +444,14 @@ public final class Companion {
         clearFrames();
         GuideLinks.open(host,guideSource);
     });}
-    @JavascriptInterface public void changeGame(String title){main.post(()->{
-        if(!host.active())return;
+    @JavascriptInterface public void pickPsp(int id){main.post(()->host.choosePsp(id));}
+    @JavascriptInterface public void cancelPsp(int id){main.post(()->host.dropPsp(id));}
+    @JavascriptInterface public void playPsp(int id,String title){main.post(()->host.playPsp(id,title));}
+    @JavascriptInterface public void changeGame(String title){main.post(()->{if(host.active())switchGame(title);});}
+    private void switchGame(String title){
         if(party.linked())link.skipCurrent();
         party.reset();stop();mind.reset();game=title;
-    });}
+    }
     @JavascriptInterface public void editor(boolean active){
         main.post(()->{if(host.active())host.editOnLowerScreen(active);});
     }
@@ -1369,7 +1372,7 @@ public final class Companion {
         watching=false;clearFrames();
         host.js("window.whaleReceive?.({type:'watch',on:false})");
     }
-    private void stop(){endShare();abort();waitingForPlayer=false;guideSource=null;}
+    void stop(){endShare();abort();waitingForPlayer=false;guideSource=null;}
     void pause(boolean requestingMic){
         turn++;answering=false;
         endListening();link.pause();

@@ -218,7 +218,9 @@ body:has(#sheet[open]:not([data-returning]) #logbook:not([hidden])) :is(#stage >
 #sheet #gameList{display:flex;gap:1.3cqw;overflow:auto;touch-action:pan-x;scrollbar-width:thin}
 #sheet #gameList button{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:none;max-width:46cqw}
 #sheet #gameList [aria-pressed=true]{background:#38476c;color:#fff9eb}
-#sheet #gameBar #pickGame{flex:none;min-width:17cqw}
+#sheet #gameBar>button{flex:none;min-width:17cqw;padding-inline:1.5cqw}
+#sheet #renameNote{font-size:max(14px,2.8cqw);line-height:1.5;text-wrap:pretty}
+#sheet #pspTitle{font-size:max(18px,4cqw);text-align:center;color:#38476c;overflow-wrap:anywhere;margin:1.5cqw 0 2cqw}
 #sheet #records .summary{min-width:0;flex:1;text-align:left;padding:.8cqw;color:#3c3452;background:transparent}
 #sheet #records .summary small{display:block;margin:0 0 .3cqw}
 #sheet #records .summary[aria-expanded=true] small:after{content:" ﹀"}
@@ -458,7 +460,7 @@ body:has(#sheet[open]:not([data-returning]) #logbook:not([hidden])) :is(#stage >
   </div>
  </section>
  <section id="records" hidden>
-  <div id="gameBar" class="row"><div id="gameList" aria-label="最近玩的游戏" role="group"></div><button id="pickGame">换游戏</button></div>
+  <div id="gameBar" class="row"><div id="gameList" aria-label="最近玩的游戏" role="group"></div><button id="pickGame">换游戏</button><button id="pickPsp" hidden>开 PSP</button></div>
   <small id="recordNote" role="status"></small>
   <div id="recordActions" class="row"><button class="primary" id="newRun">另开一局</button><button id="recordLog">对话记录</button><button id="longJokes">跨局小本子</button></div>
   <div id="recordList"></div>
@@ -478,7 +480,11 @@ body:has(#sheet[open]:not([data-returning]) #logbook:not([hidden])) :is(#stage >
   <small id="voiceNote" role="status"></small>
  </section>
  <form id="rename" hidden>
-  <div class="row"><input id="gameName" aria-label="游戏名" maxlength="56" required autocomplete="off" placeholder="填游戏名"><button class="primary">就玩这个</button></div>
+  <div class="row" id="gameEditor"><input id="gameName" aria-label="游戏名" maxlength="56" required autocomplete="off" placeholder="填游戏名"><button class="primary">就玩这个</button></div>
+  <div id="verifyPsp" hidden>
+   <p id="pspTitle"></p>
+   <div class="row"><button id="acceptPsp" type="button" class="primary">接着聊这局</button><button id="againPsp" type="button">再打开</button></div>
+  </div>
   <small id="renameNote" hidden>换游戏会停止看屏。</small>
  </form>
  <section id="consent" hidden>
@@ -927,6 +933,7 @@ function confirmDelivery(audible=false){
 }
 for(const dialog of [sheet,closet])dialog.addEventListener("close",()=>requestAnimationFrame(()=>confirmDelivery()));
 window.whaleReceive=m=>{
+  if(m.pick!=null){pspResult(m);return}
   if(m.type==="duoPlayer"){
     duoReady=!!m.on;
     if(!duoReady&&sheet.open&&!el("viewing").hidden&&!el("duoNote").hidden)sheet.close();
@@ -991,7 +998,7 @@ window.whaleReceive=m=>{
         guardReply(Number(m.text)+1500);
       }
       break;
-    case "matchedGame":switchContext(m.text,false,true);write("换到"+current+"啦。");break;
+    case "matchedGame":switchContext(m.text,false,{matched:true});write("换到"+current+"啦。");break;
     case "suggestGame":
       if(waiting)fail("上屏换游戏了，刚才那句先留着。");
       suggestedGame=m.text;
@@ -1147,6 +1154,7 @@ function readLine(text){
 el("readNow").onclick=()=>readLine("念一下这句");
 el("readPrevious").onclick=()=>readLine("念一下上一句");
 function openSheet(id,title){
+  if(id!=="rename"&&(id!=="records"||!el("rename").hidden))dropPick();
   if(id!=="diagnostics")turns.leave();
   if(id!=="logbook")dialogueLog.leave();
   if(id==="more"){
@@ -1638,6 +1646,7 @@ function showRuns(){
   openSheet("records","游玩记忆");
   el("confirmRun").hidden=true;
   el("gameBar").hidden=el("recordActions").hidden=runList.hidden=false;
+  el("pickPsp").hidden=!(readerState()&&bridge?.pickPsp&&bridge.playPsp&&bridge.cancelPsp);
   el("clearRuns").hidden=true;
   const games=el("gameList");
   games.replaceChildren();
@@ -1717,7 +1726,7 @@ el("openVoice").onclick=()=>{
 el("backVoice").onclick=()=>{if(!el("viewing").hidden&&!el("filmNotice").hidden){el("backFilm").click();return}if(!turns.back()){endSample();openSheet("more","一起玩")}};
 sheet.addEventListener("close",()=>{
   if(sheet.open)return;
-  turns.leave();
+  dropPick();turns.leave();
   dialogueLog.leave();
   endSample();el("dialogue").append(readLines);syncQuickReads();
 });
@@ -1768,18 +1777,86 @@ for(const b of el("sizes").querySelectorAll("button"))b.onclick=()=>{
   resizeText(b.dataset.size);preference("type",b.dataset.size);
 };
 el("game").onclick=showRuns;
-el("pickGame").onclick=()=>{
-  el("gameName").value=current;
-  el("renameNote").hidden=!watching;
-  openSheet("rename","切换游戏");
-  el("gameName").focus();el("gameName").select();
+// Android keeps the selected file. A title and an expiring ticket are all the page sees.
+let pickSerial=0,pick=0,launching=false;
+function resetPick(){
+  pick=0;launching=false;
+  el("records").inert=el("rename").inert=false;
+}
+function dropPick(){
+  if(!pick)return;
+  try{bridge.cancelPsp(pick)}catch{}
+  resetPick();
+}
+function editGame(title,psp=false){
+  el("verifyPsp").hidden=true;
+  el("gameEditor").hidden=false;
+  el("gameName").value=title;
+  el("renameNote").hidden=!(watching||psp);
+  el("renameNote").textContent=psp?"先存好上屏进度。填原来的游戏名能接着聊。"+(watching?"打开会停止看屏。":""):"换游戏会停止看屏。";
+  el("rename").querySelector("button").textContent=psp?"上屏打开":"就玩这个";
+  openSheet("rename",psp?"这局叫什么？":"切换游戏");
+  if(!psp){el("gameName").focus();el("gameName").select()}
+}
+function pspResult(m){
+  if(!pick||m.pick!==pick)return;
+  if(m.type==="pspName"){
+    if(launching||!el("rename").hidden)return;
+    if(!sheet.open||el("records").hidden){dropPick();return}
+    editGame(m.text,true);return;
+  }
+  if(m.type==="pspSent"){
+    if(!launching)return;
+    if(watching)window.whaleReceive({type:"watch",on:false});
+    if(!sheet.open||el("rename").hidden){dropPick();return}
+    launching=el("rename").inert=false;
+    el("gameEditor").hidden=true;
+    el("verifyPsp").hidden=false;
+    el("sTitle").textContent="上屏打开了吗？";
+    el("pspTitle").textContent=m.text;
+    el("renameNote").textContent="还在菜单的话，先从上屏退出模拟器，再点「再打开」。";
+    el("againPsp").disabled=true;
+    setTimeout(()=>{if(m.pick===pick)el("againPsp").disabled=false},1400);
+    sheet.scrollTop=0;
+    return;
+  }
+  resetPick();
+  if(m.type==="pspError"){
+    if(sheet.open){showRuns();runNote.textContent=m.text}else hint(m.text);
+  }
+}
+el("pickPsp").onclick=()=>{
+  if(pick||changingRun)return;
+  if(waiting||speaking||capturing||micOpening||tryingVoice){runNote.textContent="等这句说完再开吧。";return}
+  pick=++pickSerial;
+  el("records").inert=true;
+  try{bridge.pickPsp(pick)}catch{resetPick();runNote.textContent="没能打开文件选择器。"}
+};
+el("pickGame").onclick=()=>{dropPick();editGame(current)};
+el("acceptPsp").onclick=()=>{
+  if(!pick||launching||el("verifyPsp").hidden)return;
+  const title=el("pspTitle").textContent;
+  dropPick();switchContext(title,false,{reopen:true});
+};
+el("againPsp").onclick=()=>{
+  if(pick&&!launching&&!el("verifyPsp").hidden)launchPsp(el("pspTitle").textContent);
 };
 el("rename").onsubmit=e=>{
   e.preventDefault();
   const name=el("gameName").value.trim();
-  if(!name)return;
-  selectGame(name);
+  if(!name||launching||el("gameEditor").hidden)return;
+  if(!pick){selectGame(name);return}
+  if(name.length>56||!safeEdit(name)||name==="一起追番"||name==="一起看视频"){
+    el("renameNote").textContent="换个简短的游戏名吧，别带个人信息。";return;
+  }
+  el("gameName").blur();
+  launchPsp(name);
 };
+function launchPsp(name){
+  el("rename").inert=launching=true;
+  try{bridge.playPsp(pick,name)}
+  catch{dropPick();showRuns();runNote.textContent="没能打开模拟器。"}
+}
 function chooseShelf(mode){
   shelf=mode;
   for(const b of el("shelves").children)b.setAttribute("aria-pressed",b.dataset.shelf===mode);
@@ -1973,9 +2050,9 @@ function selectGame(name){
   if(name==="一起追番"||name==="一起看视频"){if(film?.internal){linkSettings();return}openFilm();chooseShelf(name==="一起追番"?"series":"video");return}
   switchContext(name,false);
 }
-function switchContext(name,media,matched=false){
+function switchContext(name,media,{matched=false,reopen=false}={}){
   suggestedGame="";sheet.close();
-  if(name===current&&!media)return;
+  if(name===current&&!media&&!reopen)return;
   // An automatic game or episode change has no tap to commit the outgoing IME.
   words.blur();
   try{parked(localStorage.getItem(editKey))}catch{}
