@@ -8,7 +8,10 @@ import java.util.regex.Pattern;
 /** Select delivered turns in the current viewing category and save. */
 final class WatchMemory {
     private static final Pattern STAMP=Pattern.compile("[A-Za-z]{12}·(?:([0-9]{2,5}):([0-5][0-9])(?:\\.([0-9]{3}))?|[?]) ·(.+)");
-    private static final Pattern LAST=Pattern.compile("(?:上|前)一?(?:[集话]|部(?!分)|[个条支段]?(?:视频|番剧?|动画|片子|短片))");
+    private static final Pattern LAST_EPISODE=Pattern.compile("[上前]一?[集话]");
+    private static final Pattern LAST=Pattern.compile(LAST_EPISODE.pattern()
+        +"|[上前]一?(?:部(?!分)|[个条支段]?(?:视频|番剧?|动画|片子|短片))"
+        +"|上[次回](?:一起)?[看追]过?的那?(?:[集话部]|[个条]?视频|片子?)");
     private static final Pattern OTHER=Pattern.compile("(?:之前|以前|上次|上回|那次|原来)(?:一起)?(?:看(?!见|到)|追)|那[部集话]|那[个条]视频");
     private static final Pattern JOKE=Pattern.compile("梗|笑话|外号|绰号|暗号|代号|昵称|[起取]的名|改叫|约定|叫(?:什么|啥)");
     private static final Pattern PAST=Pattern.compile("上次|上回|那次|以前|之前|老梗|旧梗");
@@ -24,32 +27,34 @@ final class WatchMemory {
     private static final Pattern PREDICT=Pattern.compile("押|赌|猜|预测");
     private static final Pattern PROMISE=Pattern.compile("说好|说定|约好|约定|约在|商量|答应|承诺|共识");
     private static final Pattern BET_RECALL=Pattern.compile("(?:押|赌|猜|预测)(?:过|了|的|中|对|错)|打的赌|赌约");
-    private static final Pattern EPISODE=Pattern.compile("(?i)^(.*?)(?:第\\s*([0-9]{1,4}|[一二三四五六七八九]?十[一二三四五六七八九]?|[一二三四五六七八九])\\s*[集话]"
-        +"|(?<=[^a-z])ep(?:isode)?[.：:#_\\s-]*([0-9]{1,4})(?![0-9]))");
+    private static final Pattern EPISODE=Pattern.compile("(?i)第\\s*([0-9]{1,4}|[一二三四五六七八九]?十[一二三四五六七八九]?|[一二三四五六七八九])\\s*[集话]"
+        +"|(?<![a-z])ep(?:isode)?[.：:#_\\s-]*([0-9]{1,4})(?![a-z0-9]|\\s*[.~～-]\\s*[0-9])");
+    private static final Pattern WORK=Pattern.compile("\\p{L}");
 
     private final WatchMoment clip;
-    private final boolean aside,previous,cross,compare,joke,recall,prediction,promise;
+    private final boolean aside,previous,adjacent,cross,compare,joke,recall,prediction,promise;
     private final String here;
-    private final Matcher episode;
+    private final Episode episode;
     private final Set<String> terms=new LinkedHashSet<>();
 
     WatchMemory(WatchMoment clip,boolean aside,String query){
         this.clip=clip;this.aside=aside;here=clip.key+"·";
         String q=aside||query==null||STOP.matcher(query).find()?"":query;
         previous=LAST.matcher(q).find();
+        adjacent=LAST_EPISODE.matcher(q).find();
         boolean other=OTHER.matcher(q).find();
         joke=JOKE.matcher(q).find()&&(previous||other||PAST.matcher(q).find()||DialogueContext.callback(q));
-        cross=clip.position>=0&&(previous||other||joke&&PAST.matcher(q).find()&&!CURRENT.matcher(q).find());
+        boolean history=clip.position>=0&&(previous||other||joke&&PAST.matcher(q).find()&&!CURRENT.matcher(q).find());
+        episode=history&&(adjacent||WatchMoment.SERIES.equals(clip.title))?Episode.parse(clip.name):null;
+        cross=history&&(!adjacent||episode!=null);
         compare=cross&&CURRENT.matcher(q).find();
-        Matcher m=EPISODE.matcher(clip.name);
-        episode=cross&&WatchMoment.SERIES.equals(clip.title)&&m.find()?m:null;
         prediction=PREDICT.matcher(q).find();
         promise=PROMISE.matcher(q).find();
         recall=!cross&&!joke&&!q.isEmpty()&&(DialogueContext.playerRecall(q)
             ||(BET_RECALL.matcher(q).find()||promise||CHANGE.matcher(q).find()||REVISIT.matcher(q).find())
                 &&q.matches(".*(?:谁|哪|什么|怎么|多少|记得|来着|[？?呢吗]).*"));
         if(!cross&&!joke&&!recall)return;
-        String subject=LAST.matcher(OTHER.matcher(q).replaceAll(" ")).replaceAll(" ");
+        String subject=OTHER.matcher(LAST.matcher(q).replaceAll(" ")).replaceAll(" ");
         if(recall||compare)subject=REVISIT.matcher(CURRENT.matcher(subject).replaceAll(" ")).replaceAll(" ");
         if(prediction)
             Collections.addAll(terms,"猜","赌","押");
@@ -240,19 +245,27 @@ final class WatchMemory {
         if(ten<0)return digits.indexOf(text);
         return (ten==0?1:digits.indexOf(text.charAt(0)))*10+(text.endsWith("十")?0:digits.indexOf(text.charAt(ten+1)));
     }
-    private static int episodeNumber(Matcher episode){
-        return number(episode.group(2)==null?episode.group(3):episode.group(2));
+    private static final class Episode {
+        final String work;
+        final int index;
+        Episode(String work,int index){this.work=work;this.index=index;}
+        static Episode parse(String title){
+            Matcher m=EPISODE.matcher(title);
+            if(!m.find())return null;
+            String work=title.substring(0,m.start()).trim();
+            // A bare ep ID, an isolated ordinal and a compilation cannot prove adjacency.
+            if(!WORK.matcher(work).find())return null;
+            int index=number(m.group(1)==null?m.group(2):m.group(1));
+            return index>0&&!m.find()?new Episode(work,index):null;
+        }
     }
-    // Watch order is not episode order. An explicit title can disqualify a later episode,
-    // but a public ep ID by itself cannot establish adjacency.
+    // “上一集” needs a verified predecessor. “上次看过的” can recall a different work.
     private boolean earlier(String title){
-        if(episode==null)return true;
-        Matcher old=EPISODE.matcher(title);
-        // An unnumbered interlude cannot displace an identified predecessor.
-        if(!old.find())return !previous;
-        if(!old.group(1).trim().equals(episode.group(1).trim()))return !previous;
-        int gap=episodeNumber(episode)-episodeNumber(old);
-        return previous?gap==1:gap>0;
+        if(episode==null)return !adjacent;
+        Episode old=Episode.parse(title);
+        if(old==null||!old.work.equalsIgnoreCase(episode.work))return !adjacent;
+        int gap=episode.index-old.index;
+        return adjacent?gap==1:gap>0;
     }
 
     boolean atPlayhead(String stamp){

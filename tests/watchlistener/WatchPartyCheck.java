@@ -311,8 +311,8 @@ public final class WatchPartyCheck {
     }
     private static void rewind(){
         Backlog journal=new Backlog(new File("."));
-        WatchMoment a=moment("ep317","雨天",5000),b=moment("ep318","雪天",6000);
-        WatchMoment later=moment("ep317","雨天",32000),unknown=moment("ep318","雪天",-1);
+        WatchMoment a=moment("ep317","伞铺 第1集 雨天",5000),b=moment("ep318","伞铺 第2集 雪天",6000);
+        WatchMoment later=moment("ep317",a.name,32000),unknown=moment("ep318",b.name,-1);
         journal.append(a.title,"loop","看见雨伞了","倾听","还没撑开",a.stamp());
         assert recall(b,journal,"loop","上一集的雨伞呢",false).contains("还没撑开");
         journal.append(a.title,"loop","雨伞改叫星船","倾听","后面的梗",later.stamp());
@@ -347,6 +347,28 @@ public final class WatchPartyCheck {
         assert aside.size()==1&&aside.get(0).answer.equals("瞧这架势");
         assert !aside.get(0).observation.contains(now.key);
         assert !recall(now,journal,"order","之前看到那人了吗",true).contains("另一次观看");
+        assert recall(now,journal,"order","前一话的船长叫什么",true).contains("钓鱼王");
+    }
+    private static void uncertainOrder(){
+        Backlog journal=new Backlog(new File("."));
+        // A recently watched episode can be ahead of the playhead in the story.
+        String[][] titles={
+            {"ep890","ep160"},{"灯街","灯街"},{"灯街 第三话","灯街"},{"灯街","灯街 第三话"},
+            {"第2集","第3集"},{"【第2话】","【第3话】"},{"灯街 第1集","灯街 第3集"},
+            {"灯街 第二季 第2集","灯街 第一季 第3集"},{"灯街 EP2.5","灯街 EP3"},
+            {"灯街 第2集至第5集","灯街 第3集"},{"候鸟 第2集","灯街 第3集"}
+        };
+        for(int i=0;i<titles.length;i++){
+            String run="uncertain"+i;
+            WatchMoment old=moment("ep890",titles[i][0],9000),now=moment("ep160",titles[i][1],3200);
+            journal.append(now.title,run,"纸船改叫岛主","倾听","结局",old.stamp());
+            journal.append(now.title,run,"看这儿","倾听","刚开门",now.stamp());
+            for(String q:new String[]{"上一集呢","上话纸船的梗呢","前一集和这一集有什么区别"}){
+                String hit=recall(now,journal,run,q,true);
+                assert hit.contains("刚开门")&&!hit.contains("结局"):old.name+" -> "+now.name+" "+q+" "+hit;
+            }
+            if(i<2)assert recall(now,journal,run,"上次看的那集呢",false).contains("结局");
+        }
     }
     private static void sameSecond(){
         Backlog journal=new Backlog(new File("."));
@@ -382,9 +404,10 @@ public final class WatchPartyCheck {
         assert recall(future,journal,id,"上一集守塔人是谁",false).contains("后集");
         WatchMoment later=moment("ep848","灯街 episode 03",4500);
         assert recall(later,journal,id,"上一集守塔人是谁",false).contains("橙叶");
-        // A bare ep number identifies an item, not its episode order.
-        journal.append(first.title,"id_only","给我听听","倾听","旧曲",moment("ep890","ep890",9000).stamp());
-        assert recall(moment("ep160","ep160",3200),journal,"id_only","上一集呢",false).contains("旧曲");
+        WatchMoment unnamed=moment("ep160","ep160",3200);
+        assert !recall(unnamed,journal,id,"上一集守塔人是谁",false).contains("另一次观看");
+        String watched=recall(unnamed,journal,id,"上次看的那集守塔人是谁",false);
+        assert watched.contains("橙叶")&&!watched.contains("后集"):watched;
     }
     private static void callbacks(){
         Backlog journal=new Backlog(new File("."));
@@ -398,7 +421,7 @@ public final class WatchPartyCheck {
         String hit=recall(now,journal,"callback","上次纸船那个梗你还记得吗",true);
         assert hit.contains("漏斗")&&hit.contains("饭碗")&&!hit.contains("扶梯"):hit;
         assert recall(now,journal,"callback","这集上次纸船的梗呢",true).isEmpty();
-        String bet=recall(now,journal,"callback","上一集咱们各猜了什么",true);
+        String bet=recall(now,journal,"callback","上次看的那集咱们各猜了什么",true);
         assert bet.contains("我赌她走楼梯")&&bet.contains("我押电梯"):bet;
         WatchMoment back=moment("ep319","走廊",2000);
         assert recall(back,journal,"callback","上次纸船那个梗",true).isEmpty();
@@ -406,8 +429,8 @@ public final class WatchPartyCheck {
     private static void longRun(boolean series){
         Backlog journal=new Backlog(new File("."));
         WatchMoment older=new WatchMoment(series,"山谷","oak",85000,true,1,"","");
-        WatchMoment prev=new WatchMoment(series,"远航","boat",45000,true,1,"","");
-        WatchMoment now=new WatchMoment(series,"日落","dusk",16000,true,1,"","");
+        WatchMoment prev=new WatchMoment(series,series?"海上 第1集 远航":"远航","boat",45000,true,1,"","");
+        WatchMoment now=new WatchMoment(series,series?"海上 第2集 日落":"日落","dusk",16000,true,1,"","");
         String title=now.title,run=series?"longShow":"longVideo",question=series?"上一集":"上个视频";
         journal.append(title,run,"纸船就叫大鲸鱼","开心","山谷的船",older.stamp());
         journal.append(title,run,"这只纸船就叫漏斗","倾听","漏不漏呀",prev.stamp());
@@ -457,7 +480,7 @@ public final class WatchPartyCheck {
         missingTrack();
         if(!WatchPartyCheck.class.desiredAssertionStatus())throw new IllegalStateException("run with -ea");
         timing();silence();manual();calibration();sources();automatic();history();limits();
-        rewind();sameSecond();episodeOrder();combined();callbacks();longRun(true);longRun(false);
+        rewind();sameSecond();episodeOrder();uncertainOrder();combined();callbacks();longRun(true);longRun(false);
         System.out.println("PASS episode/video callbacks, corrections, private rows, run isolation, rewind, cancellation and erasure");
         System.out.println("PASS manual sync, automatic sessions, wall/media clocks, seek, stale answers, disk recall and spoiler isolation");
     }
