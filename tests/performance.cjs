@@ -296,10 +296,19 @@ group('followupWait',[
   {question:'我选了靠窗那张桌子',want:'chat-0'},
   {question:'桌上摆着一盆薄荷',want:'chat-1'},
   {question:'我刚才挑的哪张桌子来着？',want:'chat-1',reset:true},
+  // The chin pose is still cooling down. A reason merits thought but
+  // a conversational handoff can listen, even with the same punctuation.
+  {question:'薄荷为什么不能一直晒着？',want:'思考',avoid:'chat-0'},
+  {question:'那你也来坐一会儿吗？',want:'chat-0',avoid:'思考'},
+  {question:'小鲸，在不在呀？',want:'倾听',avoid:'think'},
+  // A fast reply preempts the waiting gesture. The next question can
+  // still use it if it never appeared.
+  {question:'可以借我支笔吗？',reset:true,delay:90,avoid:'chat-1'},
+  {question:'咱们一人画一半好不好？',want:'chat-1'},
   {question:'我过了过了！',want:'chat-5',reset:true},
   {question:'在吗？',want:'chat-0',reset:true,avoid:'思考'},
   {question:'你是不是又在偷笑啊',want:'chat-3',reset:true}
-].map(c=>({...c,line:'嗯。',mood:'倾听',skin:'fox',sequence:'same-seat',delay:1130,ms:350})))
+].map(c=>({delay:1130,...c,line:'嗯。',mood:'倾听',skin:'fox',sequence:'same-seat',ms:350})))
 group('conversation',[
   {line:'我猜是他，窗子好像开了。',mood:'思考',want:'chat-1',skin:'fox'},
   {line:'开头画的是海，后面画的是岛。',mood:'讲解',want:'chat-2',skin:'echo'},

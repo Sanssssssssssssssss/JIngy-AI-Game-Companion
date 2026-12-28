@@ -805,11 +805,17 @@ window.stageAct=(()=>{
     const caring=face==="关心", happy=face==="开心";
     if((happy||caring)&&portrait.dataset.pose!==face)acting.start("",face);
     const topic=exploration(query);
-    const contact=/^(?:小鲸|在吗|在不在|听得见吗|听见了吗|能听到吗)[，。！？,!?.…]*$|(?:应|回|答应)我?(?:一声|一下|一句)(?:就|嘛|吧|呀)/.test(unquoted(query));
+    const player=unquoted(query).trim();
+    const contact=/^(?:小鲸[，,\s]*)?(?:小鲸|在吗|在不在|听得见吗|听见了吗|能听到吗|你好|早安|晚安|嗨|哈喽)[呀啊呢嘛～~，。！？,!?.…]*$|(?:应|回|答应)我?(?:一声|一下|一句)(?:就|嘛|吧|呀)/.test(player);
     const tease=!caring&&!happy&&!guide&&!read&&!correction&&!recall&&
-      (face==="吐槽"||ribbing.test(query)||/你(?:是?不是|怎么|又|还|在|偷偷|想|想要|也|可|敢){0,4}(?:憋笑|偷笑|憋得住|笑我|嘴硬)/.test(unquoted(query)));
+      (face==="吐槽"||ribbing.test(query)||/你(?:是?不是|怎么|又|还|在|偷偷|想|想要|也|可|敢){0,4}(?:憋笑|偷笑|憋得住|笑我|嘴硬)/.test(player));
     const watching=el("watch")?.getAttribute("aria-pressed")==="true"&&
       /屏幕|上屏|画面|看[一看下到见]|写的|这[里儿边张]|哪[里儿个]|什么[字意思]|谁|干嘛/.test(question);
+    // A question mark can be a conversational handoff. After a visible
+    // thinking pose, listen to it unless there's something to work out.
+    const last=Math.max(...lastChat), recent=performance.now()-last<60000;
+    const pondering=!contact&&(topic||watching||face==="思考"&&
+      (!recent||last!==lastChat[1]||asksForFact.test(player)||/怎么(?!样)|如何|猜|推理|算算/.test(player)));
     const active=()=>touch.getAttribute("aria-busy")==="true"&&!document.hidden&&!reduced.matches;
     function blinkTogether(){
       tryBlink(portrait);
@@ -847,13 +853,12 @@ window.stageAct=(()=>{
     if(!study&&!caring&&!happy&&watching)lookUp();
     else if(happy)move(touch,{translate:["0","0 -1.45%","0 .2%","0"]},580);
     else if(caring||study)move(touch,{transform:["none","translateY(1.1%) rotate(1.1deg)","none"]},860);
-    else if(face==="思考"||topic)move(touch,{rotate:["0","-1.9deg","-1.2deg","0"]},1010);
+    else if(pondering)move(touch,{rotate:["0","-1.9deg","-1.2deg","0"]},1010);
     else move(touch,{translate:["0","0 1.06%","0 -.19%","0"]},570);
     const chat=!guide&&!read&&!spaceRequested(query)&&!boundary(query);
     if(chat){
       // A neutral follow-up can hold a thought instead of cupping her ear again.
-      const pondering=face==="思考"||topic||watching;
-      const recentEar=lastChat[0]>lastChat[1]&&performance.now()-lastChat[0]<60000;
+      const recentEar=recent&&last===lastChat[0]&&!/(?:别|不用|不要|不必)/.test(player);
       const i=caring?4:happy?5:correction||recall?1:contact?0:tease?3:pondering||recentEar?1:0;
       // Cover the base pose before the study timer fires at 410 ms.
       // On a cold atlas the base pose is the only one that will be seen.
@@ -865,7 +870,7 @@ window.stageAct=(()=>{
       if(!active())return;
       if(study)acting.start("","讲解");
       else if(tease&&chat)acting.start("","吐槽");
-      else if(face==="思考"||topic||watching)acting.start("","思考");
+      else if(pondering)acting.start("","思考");
     });
     later(2250,()=>{
       if(!active())return;
