@@ -1135,6 +1135,12 @@ window.whaleReceive=m=>{
         animateLine(m.track);
       }
       break;
+    case "voiceTurn":{
+      if(m.rid!==rid||!speaking||pressed(mute)||audio.paused)break;
+      const mark=/^([1-9]\d?)\|([1-9]\d{0,4})$/.exec(m.text);
+      if(mark)stageAct.markTurn(last.line,+mark[1],+mark[2]);
+      break;
+    }
     case "cadence":{
       if(!speaking||pressed(mute)||audio.paused)break;
       const match=/^(\d{1,5})\|([01]{1,500})$/.exec(m.text);

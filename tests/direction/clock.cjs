@@ -8,7 +8,7 @@ const app=execFileSync(process.env.PYTHON||'python',['-B','-c',
   {cwd:path.join(root,'android')})
 const keys=['pinyin','compose','keys'].map(k=>fs.readFileSync(path.join(root,'android/pinyin',k+'.js'),'utf8')).join('\n')
 
-async function measure({first,gap,calibrate,silent,intro,tail=10}){
+async function measure({first,gap,calibrate,silent,intro,tail=10,mark,late}){
   interrupt();fill('')
   ask('外面在响什么？')
   const send=(type,fields={})=>whaleReceive({type,rid,...fields})
@@ -19,9 +19,20 @@ async function measure({first,gap,calibrate,silent,intro,tail=10}){
   const track=silent?'0000000':(intro||'1'.repeat(first))+'0'.repeat(gap)+'1'.repeat(tail)
   send('pcm',{track:calibrate===undefined?track:''})
   const start=performance.now(),now=()=>Math.round(performance.now()-start)
-  const second=silent?null:((intro?.length||first)+gap)*80
+  const second=silent?null:mark??((intro?.length||first)+gap)*80
+  const cut=line.indexOf('居然')
+  if(mark){
+    const before=stageAct.timeFor(cut)
+    send('voiceTurn',{rid:rid-1,text:cut+'|577'})
+    send('voiceTurn',{text:(cut+1)+'|711'})
+    send('voiceTurn',{text:cut+'|7x'})
+    send('voiceTurn',{text:cut+'|99999'})
+    if(stageAct.timeFor(cut)!==before)throw Error('accepted stale or malformed mark')
+    send('voiceTurn',{text:cut+'|'+mark})
+    send('voiceTurn',{text:cut+'|730'})
+  }
   const seen=new Set()
-  let change,previous,aligned=false
+  let change,previous,aligned=false,expired=false,played=false
   function sample(){
     const pose=portrait.dataset.gesture||portrait.dataset.pose
     seen.add(pose)
@@ -35,11 +46,19 @@ async function measure({first,gap,calibrate,silent,intro,tail=10}){
     }
     const shape=track[Math.floor(t/80)]==='1'?'2':'0'
     if(shape!==previous)send('mouth',{shape})
+    if(mark&&stageAct.timeFor(cut)!==mark/1000)throw Error('lost measured turn')
     previous=shape
     sample()
+    if(late&&t>240&&(!expired||change!=null&&!played)){
+      const before=stageAct.timeFor(cut)
+      send('voiceTurn',{text:cut+'|'+(expired?t+290:100)})
+      if(stageAct.timeFor(cut)!==before)throw Error('a late mark moved the clock')
+      played=expired;expired=true
+    }
     await new Promise(r=>setTimeout(r,20))
   }
   send('end')
+  if(mark)send('voiceTurn',{text:cut+'|1550'})
   sample()
   await new Promise(r=>setTimeout(r,280))
   sample()
@@ -51,7 +70,7 @@ async function run(){
   const browser=await chromium.launch()
   const origin='https://appassets.androidplatform.net/assets/',errors=[]
   const rows=[
-    {name:'known',first:22,gap:6},
+    {name:'known',first:22,gap:6,late:true},
     {name:'early',first:22,gap:6,calibrate:390},
     {name:'late',first:22,gap:6,calibrate:1700},
     {name:'edges only',first:22,gap:6,calibrate:null},
@@ -61,6 +80,11 @@ async function run(){
     {name:'silent surprise',silent:{line:'啊？！怎么又回来了？',mood:'惊讶',cue:7}},
     {name:'silent comfort',silent:{line:'别着急，我在这儿呢。',mood:'关心',cue:5}},
     {name:'first breath has no turn',intro:'111111111100001111111111',gap:5,calibrate:null},
+    // The only visible dip in the coarse envelope belongs to an earlier
+    // syllable. A later native turn can arrive before the sentence is ready.
+    {name:'measured turn',first:8,gap:2,tail:11,mark:1230},
+    {name:'measured during stream',first:10,gap:1,tail:13,mark:1220,calibrate:510},
+    {name:'measured before late cadence',first:8,gap:1,tail:14,mark:990,calibrate:1410},
     // No pause, no final track. Only bound the fallback, since there is no observable onset.
     {name:'continuous',first:14,gap:0,tail:16,calibrate:null}
   ]
@@ -80,7 +104,7 @@ async function run(){
         return route.fulfill({path:path.join(root,'duo',f)})
       })
       await page.addInitScript(()=>{window.Pocket={readerState:()=>3,currentVoice:()=>104,currentVolume:()=>55,
-        sessions:()=>'[]',projected(){},sessionReady(){},ask(){},speak(){},cancel(){}}})
+        sessions:()=>'[]',projected(){},sessionReady(){},ask(){},speak(){},speakTurn(){},cancel(){}}})
       await page.goto(origin+'pocket.html?outfit='+skin)
       assert.equal(await page.getAttribute('#portrait','data-skin'),skin)
       await page.evaluate(()=>mute.setAttribute('aria-pressed','false'))
@@ -90,7 +114,7 @@ async function run(){
         if(!result.closed)errors.push(c.name+' did not close')
         if(c.silent){
           if(result.poses.join()!=='倾听')errors.push(c.name+' acted without an onset')
-        }else if(result.lag==null||result.lag< -230||result.lag>(c.gap===0?950:230)||!result.poses.includes('思考'))
+        }else if(result.lag==null||result.lag< (c.mark?-80:-230)||result.lag>(c.mark?110:c.gap===0?950:230)||!result.poses.includes('思考'))
           errors.push(c.name+' mistimed face')
       }
     }))

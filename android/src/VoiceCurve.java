@@ -8,6 +8,7 @@ final class VoiceCurve {
     private final boolean close, flat;
     private boolean listen, soft, thinking, tease, nasal;
     private int waitForPause, first=-1, voicedUntil, earliest, latest;
+    private volatile int turnFrame=-1;
     private double energy;
     private String tail;
     private int breaths, priorRest;
@@ -120,9 +121,11 @@ final class VoiceCurve {
         step=1+(start+(end-start)*t*t*(3-2*t))*fade*emphasis;
     }
 
+    int turnFrame(){return turnFrame;}
+
     // Follow the mouth's energy threshold in 10 ms windows, across decoder
     // chunks. Judge the breath at re-entry without holding back any samples.
-    private void listenForTurn(float sample){
+    private void listenForTurn(float sample,int offset){
         energy+=sample*sample;
         int window=block*2;
         if((count+1)%window!=0)return;
@@ -142,6 +145,9 @@ final class VoiceCurve {
         }else if(pause){
             float prior=gain*level;
             shape(tail,"");
+            // The interpolator changes the output length. The playback
+            // clock follows its write offset, not the decoder's sample count.
+            turnFrame=offset;
             // A small pickup distinguishes two otherwise level deliveries.
             // Keep the entire first clause and solo neutral lines untouched.
             if(quietTurn){
@@ -176,7 +182,7 @@ final class VoiceCurve {
             return offset;
         }
         for(float v:samples){
-            if(tail!=null)listenForTurn(v);
+            if(tail!=null)listenForTurn(v,offset);
             if(Math.abs(v)>.012f){
                 if(elapsed<0&&(waitForPause==0||count>=waitForPause&&silence>=rate/11))elapsed=0;
                 // The first breath can be short. Later clauses need a longer

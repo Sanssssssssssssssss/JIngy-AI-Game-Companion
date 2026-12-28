@@ -5,11 +5,11 @@ function clauseStarts(line){
   return Array.from(line.matchAll(/[，。？！…、,!?；;]+/gu),m=>m.index+m[0].length)
     .filter(i=>spokenLength(line.slice(0,i))&&spokenLength(line.slice(i)));
 }
-function speechTimes({line,track="",marks=[]}){
+function speechTimes({line,track="",marks=[],turn}){
   const first=track.search(/[123]/), voiced=[];
   for(let i=0;i<track.length;i++)if(+track[i])voiced.push(i*80);
   const start=first<0?0:first*80, end=(voiced.at(-1)??0)+80;
-  const points=[[0,start]];
+  let points=[[0,start]];
   for(const [i,t] of marks){
     if(i<0||i>=line.length||t<0||t>end+100||i<points.at(-1)[0])continue;
     if(i===0)points[0][1]=t;
@@ -35,6 +35,12 @@ function speechTimes({line,track="",marks=[]}){
       }
       if(voiced[best]>points.at(-1)[1])points.push([i,voiced[best]]);
     }
+  }
+  // A native pitch turn identifies one phrase. Keep the other measured
+  // breaths wherever their order is consistent with that anchor.
+  if(turn&&turn[1]>start){
+    const [cut,ms]=turn;
+    points=[...points.filter(([i,t])=>i<cut&&t<ms),turn,...points.filter(([i,t])=>i>cut&&t>ms)];
   }
   points.push([line.length,Math.max(end,points.at(-1)[1])]);
   return offset=>{
@@ -1173,14 +1179,14 @@ window.stageAct=(()=>{
     // A short middle beat may have collapsed. Keep the moving mouth visible
     // instead of replaying that word as an independent full-frame gesture.
     const cue=canAct&&!score.hinted&&!score.mid&&!action&&!startled&&portrait.dataset.skin==="base"?interjection(line,final,at):null;
-    const events=[],waitVoice=live&&audio.native;
+    const events=[],waitVoice=live&&audio.native,faceLead=score.hinted?0:85;
     if(startled&&canAct)events.push([surprise.t,()=>accent({id:"startle"})]);
     if(portrait.dataset.gesture?.startsWith("chat-"))events.push([0,hideGesture]);
     if(waitVoice&&portrait.dataset.pose!==head)events.push([0,()=>acting.start(line,head)]);
     for(const [i,{pose,t}] of parts.entries()){
       const last=i===parts.length-1;
       if(i&&pose!==parts[i-1].pose)
-        events.push([Math.max(0,t-(score.hinted?0:85)),()=>acting.start(line,pose)]);
+        events.push([Math.max(0,t-faceLead),()=>acting.start(line,pose)]);
       if(reading||effect?.id==="whiteFlag"||cue&&!last)continue;
       const span=last?Math.max(340,at(line.length)-t):parts[i+1].t-t-110;
       inflect(events,pose,t,span,(lead?i===0:last)?action:0,level);
@@ -1224,7 +1230,7 @@ window.stageAct=(()=>{
     const boundaries=estimated?clauseStarts(line).map(at):[];
     const earliest=turns.map(t=>(t+Math.max(0,...boundaries.filter(b=>b<t)))/2);
     take={level,at,events,shapes,next:0,cue,still,live,turns,final,startled,pickup:after,start:performance.now(),played:-1,waitVoice,onset,
-      estimated,earliest,blinks,nextTurn:0};
+      estimated,earliest,blinks,nextTurn:0,track,cut,faceLead};
     if(waitVoice&&!/[123]/.test(track))take.quiet=take.start;
     if(reduced.matches)return;
     resetLids();
@@ -1238,7 +1244,25 @@ window.stageAct=(()=>{
   // active mouth and already played events. Move future cues with their word.
   function align(line,track,position){
     if(!take?.live||audio.paused||position>=track.length*80||!/[123]/.test(track))return false;
-    const at=speechTimes({line,track}), before=take.at;
+    take.track=track;
+    take.estimated=false;
+    take.start=performance.now()-position;
+    retime(line);
+    return true;
+  }
+  function markTurn(line,cut,ms){
+    if(!take?.live||audio.paused||take.turn||cut!==take.cut||!take.turns.length||
+       ms<=performance.now()-take.start||ms>=35000||!take.estimated&&ms>=take.track.length*80)return;
+    // Never replay a face that started before its word. Remove only the
+    // final turn from mouth-edge guesses, preserving an earlier beat.
+    if(take.played>=take.turns.at(-1)-take.faceLead)return;
+    take.turn=[cut,ms];
+    take.turns.pop();
+    retime(line);
+  }
+  function retime(line){
+    const {track,turn}=take;
+    const at=speechTimes({line,track,turn}), before=take.at;
     function remap(ms){
       let i=0;
       while(i<line.length&&before(i)<ms)i++;
@@ -1248,14 +1272,11 @@ window.stageAct=(()=>{
     }
     for(let i=take.next;i<take.events.length;i++)take.events[i][0]=remap(take.events[i][0]);
     take.turns=take.turns.map(remap);
-    take.estimated=false;
     take.at=at;
     take.onset=at(0);
-    take.start=performance.now()-position;
-    take.blinks=blinkWindows(take.events,track);
+    take.blinks=take.estimated?[]:blinkWindows(take.events,track,turn?[turn]:[]);
     breath();
     tick();
-    return true;
   }
   function tick(){
     clearTimeout(alarm);
@@ -1314,7 +1335,7 @@ window.stageAct=(()=>{
     if(document.hidden){if(take)freeze();else cancel()}
     else if(take)resume();else if(available())standby();
   });
-  return {beat,play,plan,glance,watch,mouth,align,daydream,get speaking(){return !!take},timeFor:offset=>take?take.at(offset)/1000:null};
+  return {beat,play,plan,glance,watch,mouth,align,markTurn,daydream,get speaking(){return !!take},timeFor:offset=>take?take.at(offset)/1000:null};
 })();
 
 function direct(beat,m={}){

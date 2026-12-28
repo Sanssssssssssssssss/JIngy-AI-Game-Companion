@@ -26,12 +26,21 @@ public final class VoiceCurveCheck {
         for(int i=0;i<input.length;i++)
             if(i<rate||i>=rate+gap)input[i]=.42f*(float)Math.cos(.064*i);
         float[] plain=render(new VoiceCurve(rate,1,"讲解",line,near),input,input.length);
-        float[] next=render(new VoiceCurve(rate,1,"讲解",line,near,2,cut,"惊讶"),input,input.length);
+        VoiceCurve marked=new VoiceCurve(rate,1,"讲解",line,near,2,cut,"惊讶");
+        float[] next=render(marked,input,input.length);
         // A neutral first phrase stays byte-for-byte intact, through the pause.
         int change=Arrays.mismatch(plain,next);
         assert change>=rate+gap&&change<=rate+gap+rate/100+2:change;
+        assert Math.abs(change-marked.turnFrame())<=2;
         assert next.length<plain.length;
+        // A pitched opening shortens the PCM before the second phrase.
+        // Its output frame must still locate the first changed sample.
+        float[] high=render(new VoiceCurve(rate,1,"惊讶",line,near),input,input.length);
         for(int size:new int[]{97,rate,rate+gap/2,rate+gap}){
+            VoiceCurve shifted=new VoiceCurve(rate,1,"惊讶",line,near,2,cut,"关心");
+            float[] settle=render(shifted,input,size);
+            assert Math.abs(Arrays.mismatch(high,settle)-shifted.turnFrame())<=2;
+            assert shifted.turnFrame()<marked.turnFrame();
             assert Arrays.equals(next,render(new VoiceCurve(rate,1,"讲解",line,near,2,cut,"惊讶"),input,size));
             assert Arrays.equals(plain,render(new VoiceCurve(rate,1,"讲解",line,near,3,cut-1,"惊讶"),input,size));
         }
@@ -40,7 +49,9 @@ public final class VoiceCurveCheck {
         Arrays.fill(input,.3f);
         Arrays.fill(input,rate/15,rate/4,0f);
         Arrays.fill(input,rate,rate+rate*6/100,0f);
-        assert Arrays.equals(input,render(new VoiceCurve(rate,1,"讲解",line,near,2,cut,"惊讶"),input,rate));
+        VoiceCurve continuous=new VoiceCurve(rate,1,"讲解",line,near,2,cut,"惊讶");
+        assert Arrays.equals(input,render(continuous,input,rate));
+        assert continuous.turnFrame()==-1;
         assert Arrays.equals(input,render(new VoiceCurve(rate,1,"讲解",line,near),input,rate));
         Arrays.fill(input,rate,rate+gap,0f);
         // A single quiet pop can split a real pause into two short stops.

@@ -58,7 +58,7 @@ final class Speech {
                 if(curve==null)sample.frames=frames;
                 else sample.append(pcm);
                 sample.finish();
-                play(id,sample,rate,false);
+                play(id,sample,rate,false,0);
             }catch(java.io.IOException e){owner.post(id,()->owner.send("error","试听没播出来。"));}
         });
     }
@@ -147,7 +147,7 @@ final class Speech {
             }
             finally{line.finish();}
         });
-        player.execute(()->play(id,line,rate,expressive&&text.length()>=27));
+        player.execute(()->play(id,line,rate,expressive&&text.length()>=27,cut));
     }
     private void failMetric(int id,String phase,Throwable e,long since){
         StackTraceElement[] trace=e.getStackTrace();
@@ -155,7 +155,7 @@ final class Speech {
         String code=e.getClass().getSimpleName().replaceAll("[^A-Za-z0-9_]","");
         owner.post(id,()->owner.speechMetric(phase+"_"+code+"_"+location,since));
     }
-    private void play(int id,Utterance line,int rate,boolean longLine){
+    private void play(int id,Utterance line,int rate,boolean longLine,int cut){
         AudioTrack track=null;
         try{
             // Wait for the first contiguous block.
@@ -184,8 +184,8 @@ final class Speech {
             if(android.os.Build.VERSION.SDK_INT>=31)track.setStartThresholdInFrames(Math.min(rate/10,line.available()-first));
             output=track;
             setVolume(owner.currentVolume());
-            int written=first,last=-1,dropouts=0,pendingFrom=-1;
-            boolean playing=false;
+            int written=first,last=-1,dropouts=0,origin=-1;
+            boolean playing=false,pending=false;
             while(owner.current(id)){
                 if(line.failed||SystemClock.elapsedRealtime()-line.requested>32500)throw new IllegalStateException();
                 int available=line.available();
@@ -208,15 +208,27 @@ final class Speech {
                 }
                 if(!line.done||written<line.available())dropouts=track.getUnderrunCount();
                 if(last<0&&id>=0){
+                    origin=pos;
                     String cadence=line.done?VoiceCurve.cadence(line.pcm,pos,line.available(),rate):"";
-                    if(cadence.isEmpty())pendingFrom=pos;
+                    pending=cadence.isEmpty();
                     owner.post(id,()->{owner.speechMetric("tts",line.requested);owner.started(cadence);});
-                }else if(pendingFrom>=0&&line.done){
+                }
+                // Share one measured turn as soon as its block is ready. A
+                // long sentence can still be synthesizing when the face moves.
+                if(cut>0&&origin>=0){
+                    int frame=line.curve.turnFrame();
+                    if(frame>pos&&frame<line.available()){
+                        String mark=cut+"|"+(frame-origin)*1000L/rate;
+                        owner.post(id,()->owner.send("voiceTurn",mark));
+                        cut=0;
+                    }
+                }
+                if(pending&&line.done){
                     // Streaming starts before the last clause is synthesized. Send
                     // its timing once, relative to the original playback head.
-                    String sync=(pos-pendingFrom)*1000L/rate+"|"+VoiceCurve.cadence(line.pcm,pendingFrom,line.available(),rate);
+                    String sync=(pos-origin)*1000L/rate+"|"+VoiceCurve.cadence(line.pcm,origin,line.available(),rate);
                     owner.post(id,()->owner.send("cadence",sync));
-                    pendingFrom=-1;
+                    pending=false;
                 }
                 double energy=0;
                 int end=Math.min(available,pos+rate/18);
