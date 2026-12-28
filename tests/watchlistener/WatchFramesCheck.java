@@ -95,6 +95,28 @@ public final class WatchFramesCheck {
         assert f.atOpening(later,8,2710)==null;
         System.out.println("PASS voice opening: video frame, playhead, audience and prior notes");
     }
+    private static void delayedCapture(){
+        // Both examples finish decoding at 4000. Only the second request
+        // started recently enough to use the resulting image.
+        WatchMoment at=scene("west",9000);
+        assert !WatchFrames.timely(at,at,2200,4000);
+        assert WatchFrames.timely(at,at,2201,4000);
+        assert !WatchFrames.timely(at,at,4001,4000);
+        assert WatchFrames.timely(at,scene("west",9900),3800,4000);
+        // A small jump can stay in the same player generation.
+        assert !WatchFrames.timely(at,scene("west",9901),3800,4000);
+        assert !WatchFrames.timely(at,scene("west",8999),3800,4000);
+        assert !WatchFrames.timely(at,scene("east",9000),3800,4000);
+        assert !WatchFrames.timely(at,scene("west",-1),3800,4000);
+        WatchMoment paused=new WatchMoment(true,"花房","west",9200,false,2,"","");
+        assert WatchFrames.timely(at,paused,3800,4000);
+        WatchFrames cache=new WatchFrames();
+        cache.ready(2300,7);
+        cache.retain(new byte[]{9},key(300),7,2300,at);
+        // Within the capture deadline, but too old for a speech opening.
+        assert cache.atOpening(at,7,4000)==null;
+        System.out.println("PASS queued capture deadline, clock drift, pause and speech age");
+    }
     private static void spoken(){
         Object visit=new Object();
         byte[] tap={11},later={22};
@@ -143,6 +165,7 @@ public final class WatchFramesCheck {
         System.out.println("PASS spoken reference across cuts, scope, expiry and comparison");
     }
     public static void main(String[] args) {
+        delayedCapture();
         spoken();
         opening();
         quietObservation();

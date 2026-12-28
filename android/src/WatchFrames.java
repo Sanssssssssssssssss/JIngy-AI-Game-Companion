@@ -75,16 +75,24 @@ final class WatchFrames {
     synchronized WatchMoment atOpening(WatchMoment live,long version,long now){
         return openingFrame(live,version,now)==null?null:sampled;
     }
+    // Count queue time as well as capture. The JPEG becomes available after
+    // acquisition and compression, but its playhead was chosen before both.
+    // The owner checks scene generation separately: a manual question may
+    // survive a pause, while a passive sample may not.
+    static boolean timely(WatchMoment sample,WatchMoment live,long requested,long now){
+        long age=now-requested;
+        if(age<0||age>=1800||sample==null||live==null
+                ||!sample.key.equals(live.key)||!sample.title.equals(live.title))return false;
+        if(sample.position<0||live.position<0)return sample.position==live.position;
+        // Allow up to 2x playback and one clock update of skew.
+        long advance=live.position-sample.position;
+        return advance>=0&&advance<=Math.min(2*OPENING_MS,2*age+500);
+    }
     synchronized PageHistory.Page openingFrame(WatchMoment live,long version,long now){
         if(sampled==null||live==null||version!=window||sampled.generation!=live.generation
-                ||!sampled.key.equals(live.key)||!sampled.title.equals(live.title)
-                ||sampled.position<0||live.position<sampled.position)return null;
+                ||sampled.position<0)return null;
         PageHistory.Page page=pages.latestBefore(version,now,OPENING_MS);
-        if(page==null||page.at!=latest)return null;
-        // Allow up to 2x playback and one clock update of skew. The full
-        // window still represents at most 3.2 seconds of media.
-        long allowed=Math.min(2*OPENING_MS,2*(now-page.at)+500);
-        return live.position-sampled.position<=allowed?page:null;
+        return page!=null&&page.at==latest&&timely(sampled,live,page.at,now)?page:null;
     }
     PageHistory snapshot(){return pages;}
 
