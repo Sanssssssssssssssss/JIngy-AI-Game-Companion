@@ -121,13 +121,16 @@ final class Speech {
         }
     }
     void say(int id,String text,String mood){
+        say(id,text,mood,2,0,"");
+    }
+    void say(int id,String text,String mood,int level,int cut,String tail){
         final int tone=owner.currentVoice();
         final int preset=tone==NEAR?104:tone;
         final boolean hojoVoice=preset==104||preset==105;
         final boolean expressive=hojoVoice && text.length()<=90;
         final int speaker=hojoVoice&&!expressive?102:preset;
         final int rate=VoiceCurve.playbackRate(expressive?HojoVoice.RATE:voice.sampleRate(speaker),expressive,mood);
-        VoiceCurve curve=new VoiceCurve(rate,gain(speaker),mood,text,tone==NEAR&&expressive);
+        VoiceCurve curve=new VoiceCurve(rate,gain(speaker),mood,text,tone==NEAR&&expressive,level,cut,tail);
         Utterance line=new Utterance(curve,24000*22);
         line.rate=rate;
         worker.execute(()->{

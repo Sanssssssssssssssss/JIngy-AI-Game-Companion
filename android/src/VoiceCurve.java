@@ -2,10 +2,14 @@ package cn.xiaojing.duo;
 
 /** The audio thread reads the resulting PCM for both the clock and the mouth. */
 final class VoiceCurve {
-    private final float gain, lift, settle;
-    private final int rate, waitForPause, block;
-    private final boolean close;
-    private final boolean listen, soft, thinking, tease, nasal;
+    private final float baseGain, emphasis;
+    private float gain, lift, settle;
+    private final int rate, block;
+    private final boolean close, flat;
+    private boolean listen, soft, thinking, tease, nasal;
+    private int waitForPause, first=-1, voicedUntil, earliest, latest;
+    private double energy;
+    private String tail;
     private int breaths;
     private float level=1, slope;
     private int elapsed=-1, silence, count;
@@ -25,13 +29,35 @@ final class VoiceCurve {
     }
 
     VoiceCurve(int rate,float gain,String mood,String text,boolean near){
+        this(rate,gain,mood,text,near,2,0,"");
+    }
+    VoiceCurve(int rate,float gain,String mood,String text,boolean near,int intensity,int cut,String next){
         if(mood==null||(!near&&text.length()>52))mood="";
         this.rate=rate;
-        this.gain=gain*("关心".equals(mood) ? .91f : 1f);
+        baseGain=gain;
+        emphasis=intensity==1?.64f:intensity==3?1.22f:1f;
         block=Math.max(1,rate/200);
         // Preserve one-word interjections and spoken instructions. A new
         // speaker choice can be switched off without changing the original PCM.
         close=near&&text.codePoints().filter(Character::isLetter).limit(4).count()>=4;
+        if(!mood.isEmpty()&&cut>0&&cut<text.length()&&text.length()<=52&&
+                "，。！？…；,!?;".indexOf(text.charAt(cut-1))>=0&&Character.isLetterOrDigit(text.codePointAt(cut))&&
+                next!=null&&next.length()==2&&!mood.equals(next)&&next.matches("倾听|思考|讲解|吐槽|关心|开心|惊讶")){
+            // Reject a little catch in the first word or a much later pause.
+            int chars=(int)text.substring(0,cut).codePoints().filter(Character::isLetterOrDigit).count();
+            if(chars>0){
+                earliest=rate*chars*70/1000;
+                latest=rate*(420*chars+350)/1000;
+                tail=next;
+            }
+        }
+        shape(mood,text);
+        // Keep one interpolator across the turn, even if one side is neutral.
+        flat=lift==0&&tail==null;
+    }
+
+    private void shape(String mood,String text){
+        gain=baseGain*("关心".equals(mood) ? .91f : 1f);
         listen=close&&"倾听".equals(mood);
         soft=close&&"关心".equals(mood);
         thinking=close&&"思考".equals(mood);
@@ -44,7 +70,7 @@ final class VoiceCurve {
                 lift=close?.081f:.068f;settle=-.015f;
                 // Save a late exclamation for the voice after the ellipsis.
                 int pause=text.indexOf('…');
-                if(pause>=3)delay=Math.min(1100,pause*100);
+                if(tail==null&&pause>=3)delay=Math.min(1100,pause*100);
                 break;
             case "吐槽": lift=close?.041f:-.028f;settle=close?-.019f:.017f;break;
             case "开心": lift=close?.063f:.034f;settle=close?-.016f:-.005f;break;
@@ -59,6 +85,8 @@ final class VoiceCurve {
     // Update at 200 Hz. A short attack and a quieter landing follow the
     // phrase, not the number of characters or the decoder's chunk size.
     private void contour(){
+        slope=(1-level)/block;
+        if(lift==0)return;
         float ms=elapsed*1000f/rate;
         float t=Math.max(0,Math.min(1,(ms-95)/410));
         float fade=Math.max(0,Math.min(1,(1100-ms)/480));
@@ -80,7 +108,33 @@ final class VoiceCurve {
             float target=floor+(peak-floor)*fade*(1-t*.7f);
             slope=(target-level)/block;
         }
-        step=1+(start+(end-start)*t*t*(3-2*t))*fade;
+        step=1+(start+(end-start)*t*t*(3-2*t))*fade*emphasis;
+    }
+
+    // Follow the mouth's energy threshold in 10 ms windows, across decoder
+    // chunks. Judge the breath at re-entry without holding back any samples.
+    private void listenForTurn(float sample){
+        energy+=sample*sample;
+        int window=block*2;
+        if((count+1)%window!=0)return;
+        boolean audible=energy>=.007*.007*window;
+        energy=0;
+        if(!audible)return;
+        int from=count+1-window;
+        if(first<0)first=from;
+        int before=voicedUntil-first;
+        if(before>latest)tail=null;
+        else if(before>=earliest&&from-voicedUntil>=rate*128/1000){
+            float prior=gain*level;
+            shape(tail,"");
+            tail=null;
+            elapsed=breaths=silence=0;
+            // Ease into the new level. Keep the interpolator's phase and
+            // previous sample so the pitch change cannot splice the sound.
+            level=gain==0?1:prior/gain;
+            step=1;
+        }
+        voicedUntil=count+1;
     }
 
     // This voice often reads an ellipsis straight through. Give the
@@ -95,12 +149,13 @@ final class VoiceCurve {
     // A streaming linear interpolator. Keep the fractional source position
     // across ONNX chunks, including a chunk ending inside a quiet interval.
     int append(float[] samples,float[] out,int offset){
-        if(lift==0){
+        if(flat){
             if(samples.length>out.length-offset)throw new IllegalArgumentException();
             for(float v:samples)out[offset++]=limit(v);
             return offset;
         }
         for(float v:samples){
+            if(tail!=null)listenForTurn(v);
             if(Math.abs(v)>.012f){
                 if(elapsed<0&&(waitForPause==0||count>=waitForPause&&silence>=rate/11))elapsed=0;
                 // The first breath can be short. Later clauses need a longer

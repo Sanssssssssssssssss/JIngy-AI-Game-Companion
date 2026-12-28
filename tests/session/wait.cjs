@@ -463,6 +463,49 @@ async function exercise(p){
     }
     if(close!=='reply')assert.equal(s.tickets.length,0)
   })
+  await test('voice-turn-live-aside',async()=>{
+    // A local setup and punchline can have different voices even if the
+    // original reply suggested only a single mood and gesture.
+    await send('watch',{on:true})
+    await tick(2100)
+    await p.evaluate(()=>{Pocket.speakTurn=(...args)=>calls.push({method:'speakTurn',args})})
+    const line='说好只玩一局。你把日历都翻篇了。'
+    await send('reply',{line,mood:'吐槽',cue:4,intensity:2,beats:[]})
+    const s=await read()
+    assert.deepEqual(s.calls.filter(c=>c.method==='speakTurn').map(c=>c.args),
+      [[line,'倾听',s.rid,2,line.indexOf('你'),'吐槽']])
+    assert.equal(s.spoken.length,0)
+  })
+  for(const variant of ['beat','plain','guard','read','ambiguous'])await test('voice-turn-'+variant,async()=>{
+    await p.evaluate(()=>{
+      Pocket.speakTurn=(...args)=>calls.push({method:'speakTurn',args})
+    })
+    const id=await submit(variant==='guard'?'今天好难受，你先别逗我。':'接着呢？')
+    const line=variant==='ambiguous'?'我看见门了，先等等，什么东西飞过去了？！':
+      variant==='plain'?'门外面有一座山。':'我看见门了，什么东西飞过去了？！'
+    const at=line.indexOf('什么')
+    await send('reply',{rid:id,line,mood:'讲解',intensity:variant==='plain'?2:3,
+      reading:variant==='read',beats:variant==='plain'?[]:[{at,mood:'惊讶'}]})
+    const calls=(await read()).calls.filter(c=>['speak','speakTurn'].includes(c.method))
+    assert.equal(calls.length,1)
+    const {method,args}=calls[0]
+    assert.equal(args[0],line)
+    assert.equal(args[2],id)
+    if(variant==='beat')assert.deepEqual(args,[line,'讲解',id,3,at,'惊讶'])
+    if(variant==='plain'||variant==='read')assert.equal(method,'speak')
+    if(variant==='guard'){
+      assert.equal(args[1],'关心')
+      assert(!args.includes('惊讶'))
+    }
+    if(variant==='ambiguous')assert.deepEqual(args,[line,'讲解',id,3,0,''])
+    await send('pcm',{track:'111100011111'})
+    await send('mouth',{shape:'2'})
+    await click('talk')
+    await tick(1500)
+    const after=await read()
+    assert(!after.speaking)
+    assert.equal(after.calls.filter(c=>['speak','speakTurn'].includes(c.method)).length,1)
+  })
   for(const size of [viewport,{width:640,height:480}]){
     await p.setViewportSize(size)
     for(const playing of [true,false])await test('video-idle-'+playing+'-'+size.width,async()=>{

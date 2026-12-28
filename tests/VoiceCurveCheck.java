@@ -6,7 +6,9 @@ public final class VoiceCurveCheck {
         return render(mood,line,input,chunk,false);
     }
     static float[] render(String mood,String line,float[] input,int chunk,boolean near) {
-        VoiceCurve curve=new VoiceCurve(24000,1f,mood,line,near);
+        return render(new VoiceCurve(24000,1f,mood,line,near),input,chunk);
+    }
+    static float[] render(VoiceCurve curve,float[] input,int chunk) {
         float[] out=new float[input.length+2400];
         int n=0;
         for(int i=0;i<input.length;i+=chunk)
@@ -16,8 +18,48 @@ public final class VoiceCurveCheck {
         return Arrays.copyOf(out,n);
     }
 
+    private static void turn(boolean near,int rate){
+        String line="邮箱已经空了，原来信长腿了！";
+        int cut=line.indexOf("原来");
+        int gap=rate/5;
+        float[] input=new float[rate*2+gap];
+        for(int i=0;i<input.length;i++)
+            if(i<rate||i>=rate+gap)input[i]=.42f*(float)Math.cos(.064*i);
+        float[] plain=render(new VoiceCurve(rate,1,"讲解",line,near),input,input.length);
+        float[] next=render(new VoiceCurve(rate,1,"讲解",line,near,2,cut,"惊讶"),input,input.length);
+        // A neutral first phrase stays byte-for-byte intact, through the pause.
+        int change=Arrays.mismatch(plain,next);
+        assert change>=rate+gap&&change<=rate+gap+rate/100+2:change;
+        assert next.length<plain.length;
+        for(int size:new int[]{97,rate,rate+gap/2,rate+gap}){
+            assert Arrays.equals(next,render(new VoiceCurve(rate,1,"讲解",line,near,2,cut,"惊讶"),input,size));
+            assert Arrays.equals(plain,render(new VoiceCurve(rate,1,"讲解",line,near,3,cut-1,"惊讶"),input,size));
+        }
+        // Decoder boundaries, a 60 ms stop, and a pause in the first syllable
+        // cannot create a turn. A second utterance has no inherited state.
+        Arrays.fill(input,.3f);
+        Arrays.fill(input,rate/15,rate/4,0f);
+        Arrays.fill(input,rate,rate+rate*6/100,0f);
+        assert Arrays.equals(input,render(new VoiceCurve(rate,1,"讲解",line,near,2,cut,"惊讶"),input,rate));
+        assert Arrays.equals(input,render(new VoiceCurve(rate,1,"讲解",line,near),input,rate));
+        Arrays.fill(input,rate,rate+gap,0f);
+        // A single quiet pop can split a real pause into two short stops.
+        input[rate+gap/2]=.02f;
+        assert !Arrays.equals(input,render(new VoiceCurve(rate,1,"讲解",line,near,2,cut,"惊讶"),input,rate));
+        float[] quiet=render(new VoiceCurve(rate,1,"吐槽",line,near,2,cut,"关心"),input,rate+gap/2);
+        assert Arrays.equals(quiet,render(new VoiceCurve(rate,1,"吐槽",line,near,2,cut,"关心"),input,97));
+        assert quiet[quiet.length-1]<.28f;
+        // An ellipsis sometimes gets read straight through. Ignore a gap
+        // before the very last word instead of moving the reveal there.
+        Arrays.fill(input,.3f);
+        Arrays.fill(input,rate*3/2,rate*3/2+gap,0f);
+        assert Arrays.equals(input,render(new VoiceCurve(rate,1,"讲解","等等……它真的飞起来了！",near,2,4,"惊讶"),input,97));
+    }
+
     public static void main(String[] args) {
         for(int rate:new int[]{16000,23424,24000,24600,48000}){
+            turn(true,rate);
+            turn(false,rate);
             // A stream can start part-way into the first block. Preserve a
             // late re-entry and a partial final window without its padding.
             float[] streamed=new float[rate];
@@ -42,6 +84,17 @@ public final class VoiceCurveCheck {
             assert VoiceCurve.end(phrase,phrase.length,rate)==phrase.length;
         }
         String line="钥匙找着了……门呢？！";
+        // Stronger surprise moves the pitch farther without turning up volume.
+        float[] tone=new float[24000];
+        for(int i=0;i<tone.length;i++)tone[i]=.3f*(float)Math.cos(.09*i);
+        int prior=tone.length;
+        for(int intensity:new int[]{1,2,3}){
+            float[] heard=render(new VoiceCurve(24000,1,"惊讶","它会动！",false,intensity,0,""),tone,97);
+            assert heard.length<prior;
+            assert heard[0]==tone[0];
+            prior=heard.length;
+            if(intensity==2)assert Arrays.equals(heard,render("惊讶","它会动！",tone,97));
+        }
         float[] speech=new float[60000];
         for(int i=0;i<speech.length;i++)
             if(i>=2400&&(i<26000||i>=34000))speech[i]=.5f*(float)Math.sin(.08*i);
@@ -102,6 +155,6 @@ public final class VoiceCurveCheck {
         render("开心","过了！",loud,192);
         try { c.append(loud,new float[10],0);throw new AssertionError("overflow accepted"); }
         catch(IllegalArgumentException expected){}
-        System.out.println("Voice: chunk continuity, late emphasis, gain and neutral PCM passed");
+        System.out.println("Voice: chunk continuity, measured turns, intensity, late emphasis, gain and neutral PCM passed");
     }
 }

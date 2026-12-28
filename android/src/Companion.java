@@ -464,7 +464,13 @@ public final class Companion {
         });
     }
     @JavascriptInterface public void speak(String line,String mood,int request){
-        main.post(()->{if(host.active() && request==client && line!=null && line.length()<=240)speech.say(turn,line,mood);});
+        speakTurn(line,mood,request,2,0,"");
+    }
+    @JavascriptInterface public void speakTurn(String line,String mood,int request,int level,int cut,String tail){
+        main.post(()->{
+            if(host.active()&&request==client&&line!=null&&line.length()<=240)
+                speech.say(turn,line,mood,level,cut,tail);
+        });
     }
     @JavascriptInterface public void hold(boolean held){main.post(()->speech.hold(held));}
     private volatile CompletableFuture<Long> micPart;

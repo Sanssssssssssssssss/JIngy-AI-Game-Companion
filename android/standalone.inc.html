@@ -809,7 +809,14 @@ function play(m){
   }else{
     el("choice").textContent="先别说";
     deadline=setTimeout(()=>{bridge?.cancel(++rid);finish()},35000);
-    bridge?.speak(m.line,m.score.voice,rid);
+    // The decoder has no word timestamps. Only an unambiguous two-part
+    // line can place the second inflection on a measured breath.
+    const score=m.score;
+    const breaks=score.cut&&m.line.length<=52?clauseStarts(m.line):[];
+    const cut=breaks.length===1&&breaks[0]===score.cut&&score.head!==score.final?score.cut:0;
+    if(bridge?.speakTurn&&!reduced.matches&&!m.reading&&!m.used&&!m.via&&(cut||score.level!==2))
+      bridge.speakTurn(m.line,cut?score.head:score.voice,rid,score.level,cut,cut?score.final:"");
+    else bridge?.speak(m.line,score.voice,rid);
   }
 }
 function guardReply(ms){
