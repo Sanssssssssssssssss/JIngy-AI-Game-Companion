@@ -67,3 +67,19 @@ Run `python tests/session/run.py --dialogue` with UTF-8 stdin and stdout. The pr
 3. Wait for an output with `spoken` before sending the next question. It includes the validated action, intensity and beats. Only the delivered text enters the conversation. Send `{"reset":true}` between unrelated stories. End stdin to exit.
 
 This measures context selection and response parsing. Android permissions, real capture, the UI and speech devices need their own checks.
+
+A notice ends one turn with empty `spoken` and a `notice` field. Keep it as a miss. A late reply must never become the next turn's history.
+
+### Compare whole conversations
+
+`stories.json` contains 33 synthetic stories and 174 turns across games, series and videos. Each turn pairs a question with a private grading criterion in `expect`. Optional `frame` strings form a test card. The runner sends only the current input to the app, resets between stories and flushes a local JSONL record on each turn. Use a fresh output file each time.
+
+```sh
+python tests/session/stories.py --offline --out build/fixture.jsonl
+python tests/session/stories.py --stdio --only g1,h1,i1 --out build/take-a.jsonl
+python tests/session/stories.py --compare build/take-a.jsonl build/take-b.jsonl --only g1,h1,i1 --out build/review.jsonl
+```
+
+Offline lines only check the wiring. For model runs, connect the same JSON request and reply stream described above to `--stdio`. The runner emits a delivery record after each turn. Keep both takes on the same set of stories in the same order. Raw logs contain requests, generated images when applicable, raw replies and the text actually delivered. Keep them local.
+
+Comparison shuffles sides per story to preserve each answer's own history. Share just the review file with evaluators. Judge content from the current evidence and earlier lines on that side, then grade how natural the reply sounds independently. Count an empty answer as a miss on both axes. Use the adjacent `.key` file to map left and right back to the inputs, indexed from zero. Repeated sampling is needed to distinguish small changes from variation.

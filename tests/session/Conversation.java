@@ -77,7 +77,15 @@ final class Conversation {
         prior=clip;
         ReplyTransport net=new ReplyTransport(aside,false);
         net.atOpening=image!=null&&item.optBoolean("opening");
-        PocketAgent.Turn answer=agent.reply(title,question,image,null,null,null,aside,net,()->true,clip);
+        PocketAgent.Turn answer;
+        try {
+            answer=agent.reply(title,question,image,null,null,null,aside,net,()->true,clip);
+        }catch(PocketAgent.Notice failure){
+            // A failed turn is a benchmark result. Don't replay a late
+            // answer as if it had been delivered or lose the next question.
+            return new JSONObject().put("notice",failure.getMessage()).put("spoken","")
+                .put("projection",net.projection).put("requests",ProviderCheck.sent.size());
+        }
         if(answer!=PocketAgent.SKIP){
             String asked=aside?null:question;
             if(clip!=null){
