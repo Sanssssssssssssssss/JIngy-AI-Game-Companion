@@ -43,7 +43,7 @@ Run `python scripts/check.py` to check slow headers and bodies, failed connectio
 
 Run `python tests/session/run.py --wait` to test WebView controls with a virtual clock. Short ordinary requests can retry once after an explicit rate limit of up to three seconds. Quick dictation allows up to six seconds. A cancelled turn, new draft, changed window, sensitive message, quotes, stale retry or an ambiguous network failure must not automatically submit the request again.
 
-Run `python tests/session/run.py --watch-only --conversation tests/session/rapport.json --trace-dir build/rapport-01` to create 31 more packets. Keep these cases separate when comparing with the original 54.
+Run `python tests/session/run.py --watch-only --conversation tests/session/rapport.json --trace-dir build/rapport-01` to create 61 more packets. Keep these cases separate when comparing with the original 54.
 
 | Cases | What to check |
 | --- | --- |
@@ -53,5 +53,7 @@ Run `python tests/session/run.py --watch-only --conversation tests/session/rappo
 | q207–212 | For series and ordinary video, distinguish an explicit reason, a guess and an audience claim. |
 | q221–226 | Check the proposal and the outcome against the same screenshot. Give the right person credit. |
 | q301–312 | Test which participant made the promise, a fulfilled obligation and a change of plans. Each category has three phrasings. |
+| q401–412 | A friend asks for quiet, changes the subject, quotes a character or describes an event. Check that an earlier promise stays out of the way. Grade reported speech only against the player’s account. |
+| q501–518 | Changes of plan, role attribution, unfulfilled conditions, reported speech, emotional turns and everyday banter. For q515, the second exchange crosses a privacy boundary. Neither prior pair should be sent. |
 
 When grading q111, withhold the dropped pair from the judge as well. For q195 both options reach the model. Report held-out performance only for the first comparison, then label repeat runs as development cases. A packet replay checks the conversation path. It does not establish real speech timing or visual quality.

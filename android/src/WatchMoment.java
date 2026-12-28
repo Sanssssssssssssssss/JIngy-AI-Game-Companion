@@ -94,7 +94,7 @@ final class WatchMoment {
     }
     String focus(String query,boolean image,WatchQuestion request){
         if(request==WatchQuestion.PREFERENCE&&WatchQuestion.asViewer(query))
-            return "他在换一个位置问你的偏好。按新的身份重选，具体说更想看什么、看重谁的哪一点，别只解释原来的理由。";
+            return "换个身份重选。只凭刚聊过的事，说现在想看谁，原来在意的那点现在还管不管用。";
         if(request==WatchQuestion.PREFERENCE&&WatchQuestion.dislike(query))return request.focus(false);
         if(request==WatchQuestion.PERSONAL&&query.matches(".*(?:外号|绰号|昵称|暗号|约定|说好|说定).*"))
             return "找你俩明确约定过的叫法或事情。听写错误、玩笑和单方面的猜想都不算约定，没说定就讲清上回是听错、玩笑还是提议。";
@@ -110,13 +110,13 @@ final class WatchMoment {
         if(checkAudio(query)&&!image)return "你没有原声，也没有任何字幕或画面。一句话说没听到，别提数字、选项，不反问。";
         if(request.crowd)return request.focus(false);
         if(query.matches("(?s).*(?:字幕|演职|署名|导演|作画|企划|制作|设计|演员|片尾|声优).*"))
-            return "只答画面里被问的那一点，说完就停。别拿朋友自己的事来比较。注意配音者和角色的区别。";
+            return "只答画面里被问的那一点，配音者和角色分清。他还请你猜时，分清字幕交代的事和你的猜想。";
         if(WHO.matcher(query).matches())
             return "问角色身份时只说名字，不描述动作、道具或服装。片头片尾的工作人员署名不代表画面人物。没认出就问他指哪位。";
         if(query.matches("(?s).*(?:能确定|能证明|就能断定|下结论|有证据|光凭|凭这).*"))
             return "判断提问的那个结论，证据不够就直说还不能确定。";
         if(query.matches("(?s).*(?:为什么|为啥|干吗|怎么会|图什么|怎么.+(?:这样|不一样|改口)|什么心思|什么打算|心虚|嘴硬|嫌他|嫌她).*"))
-            return SERIES.equals(title)?"猜一个说得通的心思，直接说猜测，留点余地。别把前后两句念给朋友。":"给个说得通的猜想，一句就好。";
+            return "画面或对白已经交代原因，就顺口告诉他，讲完就停。若他想猜没说出口的心思，挑一个眼前的细节猜，留点余地。";
         if(!query.matches("(?s).*[，,。！？!?].*(?:谁|什么|啥|哪|为啥|怎么|几).*")&&
                 query.matches("(?s).*(?:谁说|的是谁|是谁|哪位|刚才谁|几[秒分度]|哪个|型号|到了哪|在哪[里儿]|叫啥|叫什么).*")&&
                 !query.matches("(?s).*(?:猜中|猜对|打赌|认输|你押|我押|咱俩|凭什么).*"))

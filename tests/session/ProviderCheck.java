@@ -293,6 +293,13 @@ final class ProviderCheck extends Context {
             var response=agent.reply("渡口","我有点累",null,null,null,null,false,new ReplyTransport(false,false),()->true);
             assert response.spoken.equals("关心|缓缓。")&&response.performance.cue==(cue.equals("5")?5:cue.equals("8")?8:0):cue;
         }
+        {
+            var agent=new PocketAgent(new ProviderCheck());
+            replies.add(answer("{\"旧约\":\"停在山顶\",\"现在\":\"小鲸留在山腰\","
+                    +"\"轮到\":\"都不用\",\"mood\":\"吐槽\",\"line\":\"哪儿就到顶啦。\",\"cue\":4}"));
+            var response=agent.reply("山路","该学猫叫了吧？",null,null,null,null,false,new ReplyTransport(false,false),()->true);
+            assert response.spoken.equals("吐槽|哪儿就到顶啦。")&&response.performance.cue==4;
+        }
         String speech="前面有条小路，绕个弯，居然回来了！";
         var hints=new JSONObject().put("cue",11).put("intensity",3)
             .put("beats",new JSONArray().put(new JSONObject().put("word","绕个").put("mood","倾听"))

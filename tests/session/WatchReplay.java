@@ -61,13 +61,21 @@ final class WatchReplay {
         JSONObject packet=ProviderCheck.sent.get(0).packet();
         JSONArray messages=packet.getJSONArray("messages");
         String msg=messages.toString();
-        assert (aside||msg.contains(question))&&msg.contains("image_url")== (image!=null):id;
-        int skip=item.optBoolean("privateBoundary")?2:0;
-        assert messages.length()==prior.length()-skip+2:id;
+        String request=messages.getJSONObject(messages.length()-1).get("content").toString();
+        assert (aside||request.contains(utterance(question))||request.contains(utterance(utterance(question))))
+                &&msg.contains("image_url")== (image!=null):id;
+        int skip=item.optBoolean("privateBoundary")?2*item.optInt("privateTurn",1):0;
+        assert skip>=0&&skip<=prior.length():id;
+        boolean retold=item.optBoolean("reported");
+        assert messages.length()==(retold?2:prior.length()-skip+2):id;
         for(int i=0;i<prior.length();i++){
             String expected=utterance(prior.getString(i));
             if(i<skip){
                 assert !msg.contains(utterance(expected)):id;
+                continue;
+            }
+            if(retold){
+                assert messages.getJSONObject(1).getString("content").contains(expected)==(i%2==0):id;
                 continue;
             }
             JSONObject turn=messages.getJSONObject(i-skip+1);

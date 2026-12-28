@@ -61,6 +61,46 @@ public final class SessionMemory extends Context {
         assert reply.contains(whale)&&reply.contains("小鲸负责举旗")&&reply.contains("朋友负责计时"):reply;
         assert !packet(title,"",true).contains("负责举旗");
     }
+    private void boundaries()throws Exception{
+        String title="山谷茶座";
+        PocketAgent agent=open(title);
+        agent.remember(title,"我一进洞就迷路了。","倾听|路牌都长得一样。");
+        Backlog.barrier();
+        String quiet=packet(title,"陪我坐会儿吧。",false);
+        assert quiet.contains("轻声")&&quiet.contains("路牌")&&!quiet.contains("旧约"):quiet;
+        agent.remember(title,"如果天黑了，我就替你点灯。","开心|灯油给你备好啦。");
+        Backlog.barrier();
+        quiet=packet(title,"突然有点累，陪我坐会儿吧。",false);
+        assert quiet.contains("轻声")&&!quiet.contains("旧约"):quiet;
+
+        String gate="集市南门";
+        agent=open(gate);
+        agent.remember(gate,"卫兵对商人说，如果我回来晚了，你就锁门。","思考|卫兵还没回来。");
+        Backlog.barrier();
+        String story=packet(gate,"天黑了，该上锁了吗？",false);
+        assert story.contains("卫兵对商人说")&&!story.contains("小鲸就锁门")&&!story.contains("旧约"):story;
+        agent.remember(gate,"我哥明天要做手术，这事先别提。","关心|我在。");
+        agent.remember(gate,"守门人说「小猫先走」。","开心|我猜后面是河马。");
+        Backlog.barrier();
+        String quote=packet(gate,"按刚才守门人说的话，谁先走？",false);
+        assert quote.contains("小猫先走")&&!quote.contains("手术")&&!quote.contains("河马"):quote;
+        agent.remember(gate,"我哥明天要做手术，这事先别提。","关心|好。");
+        Backlog.barrier();
+        quote=packet(gate,"按刚才守门人说的话，谁先走？",false);
+        assert quote.contains("小猫先走")&&!quote.contains("手术")&&!quote.contains("河马"):quote;
+        agent.remember(gate,"守门人说「小猫先走」。","开心|我猜后面是河马。","菜单：开始新旅程");
+        agent.remember(gate,"我哥说「明天做手术」，这事先别提。","关心|我在。");
+        Backlog.barrier();
+        quote=packet(gate,"按刚才守门人说的话，谁先走？",false);
+        assert quote.contains("小猫先走")&&!quote.contains("手术")&&!quote.contains("河马")&&!quote.contains("新旅程"):quote;
+        PocketAgent walk=open("雨天的桥");
+        walk.remember("雨天的桥","走到桥头我就掉下去了。","倾听|桥断了一半。");
+        Backlog.barrier();
+        String next=packet("雨天的桥","给这幅画配个标题吧。",false);
+        assert next.contains("桥头")&&!next.contains("旧约"):next;
+        System.out.println("PASS comfort, third parties and reported speech isolation");
+    }
+
     private void testGames()throws Exception{
         String[][] titles={
             {"渡口","任务：在码头等你","我用盾反打断冲锋","船票管家"},
@@ -780,6 +820,7 @@ public final class SessionMemory extends Context {
         SessionMemory app=new SessionMemory();
         new SessionMemory().dialoguePages();
         new SessionMemory().emphasizedSubjects();
+        new SessionMemory().boundaries();
         Observations.check();
         new SessionMemory().nameOrigins();
         app.testGames();

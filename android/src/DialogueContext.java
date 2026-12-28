@@ -79,7 +79,7 @@ final class DialogueContext {
     private static final Pattern QUESTION=Pattern.compile(
         "什么|哪|谁|怎么|为何|为什么|为啥|多少|干吗|几[位种项个天]|啥|叫|是不是|对吗|对吧|记得|吗|[？?]");
     private static final Pattern PERSONAL=Pattern.compile(
-        "我刚|我把|我们|咱之前|咱刚|咱当时|咱们之前|聊过|聊天|聊到|我用|我靠|我拿|我打|我选|我说|我猜|我的|我俩|我和|我给|我开|你给|你说|你猜|你刚|你我|咱俩|队名|赌|外号|绰号|暗号|梗|约定|说好|承诺|彩头|打法|操作|要不要|应该|建议|攻略|下一步|提示|按键|装备|设置|存档|帮我|打算|计划|目标是要|预测|假如|如果|能不能|想不想|觉得");
+        "(?:轮到|该)[你我]|我刚|我把|我们|咱之前|咱刚|咱当时|咱们之前|聊过|聊天|聊到|我用|我靠|我拿|我打|我选|我说|我猜|我的|我俩|我和|我给|我开|你给|你说|你猜|你刚|你我|咱俩|队名|赌|外号|绰号|暗号|梗|约定|说好|承诺|彩头|打法|操作|要不要|应该|建议|攻略|下一步|提示|按键|装备|设置|存档|帮我|打算|计划|目标是要|预测|假如|如果|能不能|想不想|觉得");
     private static final Pattern PAST_SCORE=Pattern.compile(
         "(?:几分|多少分|总分|得了?分|分数|成绩|第几名|多少点|多少米|跑了多远|纪录|记录是)");
     private static final Pattern SCORE_ROW=Pattern.compile(
@@ -257,6 +257,82 @@ final class DialogueContext {
         boolean friend=split.group(1).equals("我")==player;
         return "（这句原话换成人名读："+(friend?"朋友":"小鲸")+split.group(2)
                 +"，"+(friend?"小鲸":"朋友")+split.group(4)+"。仅作引文）";
+    }
+
+    // Never turn someone else's quoted lines into a deal with the player.
+    private static final Pattern QUOTED_SPEECH=Pattern.compile("[「『‘“\"][^」』’”\"]{1,200}[」』’”\"]");
+    private static final Pattern REPORTED=Pattern.compile(
+        "(?:对|跟|冲|向).{1,9}(?:说|喊|讲|道|承诺)|(?:他|她|角色|台词|对话|那人)(?:说|喊|讲)|[：:]");
+    private static final Pattern CONDITIONAL=Pattern.compile(
+        "赌约|说好|约好|约定|答应|提醒我|暗号"
+        +"|(?:如果|要是|只要|只有|一旦|[猜押选说数]错|输[了掉]|[我你]要把).{0,20}(?:就|才|负责|归|请|赔)"
+        +"|[^，,。？！!?]{2,20}[，,]?(?:[我你](?:就|才)(?:给|替|帮|学|喊|唱|念|赔|请|做|敲|叫|报|管|负责|来|表演|扮|送|广播)|就[我你]|就得)"
+        +"|[我你谁][^，,。？！!?]{1,18}[，,]?就(?:给|替|帮|请)[你我]");
+    private static final Pattern CHANGE_TOPIC=Pattern.compile(
+        "累|静静|安静|想静|坐会|先到这|到此为止|收工[吧了咯]|关.{0,3}游戏|歇会|不想玩|心里|别说了|不想聊|难受|难过"
+        +"|你(?:更|最|比较)?(?:想|喜欢|爱|选)|换你|哪[个样种边碗]|你猜我|干嘛|怎么|为啥|为什么|管啥|做什么用");
+
+    private static String condition(String line,String speaker){
+        String direct=QUOTED_SPEECH.matcher(line).replaceAll("");
+        if(REPORTED.matcher(direct).find())return "";
+        if(!CONDITIONAL.matcher(direct).find()&&!TERMS.matcher(direct).find()&&!JOINT.matcher(direct).find())return "";
+        return speaker+"说"+org.json.JSONObject.quote(line);
+    }
+
+    // Reuse a recent proposal only as a quote. Leave acceptance, later changes
+    // and whether the condition held to the original dialogue.
+    static String recentTerms(List<Round> live,String query){
+        if(SceneMemory.requestsQuiet(query)||SOCIAL.matcher(query).find())return "";
+        if(!SceneMemory.settle(query)&&!COLLECT.matcher(query).find()&&CHANGE_TOPIC.matcher(query).find())return "";
+        String candidate="";
+        boolean implicit=NUDGE.matcher(query).find();
+        for(int i=live.size()-1;i>=0&&i>=live.size()-3;i--){
+            Round r=live.get(i);
+            if(r.player.isEmpty())continue;
+            if(CHANGE.matcher(r.player).find())return "";
+            String quote=condition(r.player,"玩家")+condition(r.answer,"小鲸");
+            if(quote.isEmpty())continue;
+            if(!implicit)return quote;
+            if(!candidate.isEmpty())return ""; // Two proposals and no referent.
+            candidate=quote;
+        }
+        return candidate;
+    }
+
+    private static final Pattern PAIR_OF_VOICES=Pattern.compile(
+        "(?:分别|各自|各指|两个|那俩|这俩).{0,10}(?:谁|哪位|哪个)|(?:谁|哪位).{0,10}(?:分别|各自)");
+    private static int overlap(String a,String b){
+        Set<String> terms=keywords(words(a));
+        terms.retainAll(keywords(words(b)));
+        return terms.size();
+    }
+    private static boolean refersTo(String query,String line){
+        if(overlap(line,query)>0)return true;
+        // A quoted single pronoun has no bigram. Check it inside the dialogue.
+        Matcher subject=QUOTED_SPEECH.matcher(query),speech=QUOTED_SPEECH.matcher(line);
+        if(!subject.find()||subject.group().length()!=3||!speech.find())return false;
+        char c=subject.group().charAt(1);
+        return "我你他她".indexOf(c)>=0&&speech.group().indexOf(c)>=0;
+    }
+
+    private static String report(String line){
+        return "\n玩家转述："+org.json.JSONObject.quote(line);
+    }
+    // The player may have read out a scene. Use only a relevant quote and its
+    // outcome (or two quoted speakers). An assistant's guess is not evidence.
+    static String reported(List<Round> live,String query){
+        if(live.isEmpty())return "";
+        boolean pair=PAIR_OF_VOICES.matcher(query).find();
+        if(!pair&&!query.matches("(?s).*(?:按|照|根据|这么听).{0,16}(?:话|说法|约定|规矩|规则|台词).*"))return "";
+        String last=live.get(live.size()-1).player;
+        String prior=live.size()>1?live.get(live.size()-2).player:"";
+        boolean now=QUOTED_SPEECH.matcher(last).find(),before=QUOTED_SPEECH.matcher(prior).find();
+        if(pair&&now&&before&&REPORTED.matcher(prior).find()&&REPORTED.matcher(last).find()
+                &&refersTo(query,prior)&&refersTo(query,last))return report(prior)+report(last);
+        int older=before?overlap(prior,query):0;
+        if(now&&overlap(last,query)>=Math.max(1,older))return report(last);
+        if(older==0)return "";
+        return report(prior)+(!now&&overlap(prior,last)>=2?"\n玩家接着说："+org.json.JSONObject.quote(last):"");
     }
 
     // Preserve a first-person conditional as a claim by its speaker. A question,
