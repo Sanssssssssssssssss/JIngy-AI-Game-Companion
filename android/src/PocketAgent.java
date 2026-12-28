@@ -892,7 +892,10 @@ public final class PocketAgent {
                 parts.put(image(previous));
                 text+="\n第一张稍早，第二张是现在。不要推断中间过程。";
             }else text+=net.atOpening?"\n这是朋友开口时的画面，时间和弹幕以这一刻为准。":"\n这是当前画面。";
-            text+=(aside?"可以引用看清的字幕，不要谈拍摄和识别过程。":"只在问题相关时参考。")+focus;
+            text+=(aside?"可以引用看清的字幕，不要谈拍摄和识别过程。":"只在问题相关时参考。");
+            if(!aside&&previous==null&&request==WatchQuestion.SCENE)
+                text+="\nseen 只记本帧能确认的一个动作或原字，24字以内。猜测、聊天、观众发言、身份信息都不记。没看清就填空。";
+            text+=focus;
             if(aside)text+="\n先填 seen，摘一句能确认的事实，含说话人，24 字以内。别猜，别记弹幕。没看清填空串。\n默认安静，line 为空，照常记 seen。普通消息、步骤、读数默默记下。要是这句话自己就前后打架，或刚好打了前面一句的脸，抓住矛盾接一句。不添没发生的事，不改数字的意思。有人难过或怀念时安静。没有原声，不声称听见。";
             messages.put(message("user",parts.put(image(frame))
                 .put(new JSONObject().put("type","text").put("text",text))));
@@ -1018,7 +1021,7 @@ public final class PocketAgent {
         JSONObject result = new JSONObject((String)content);
         boolean reading=vision&&!aside&&readAloud(query);
         Object excerpt=result.opt("seen");
-        String seen=(vision||aside&&input==Input.VIDEO) && excerpt instanceof String ? ((String)excerpt).trim() : "";
+        String seen=(vision||input==Input.VIDEO) && excerpt instanceof String ? ((String)excerpt).trim() : "";
         // Join wrapped captions before validation so a split URL or instruction stays blocked.
         if(reading)seen=seen.replaceAll("(?<=[A-Za-z,.!?])[\\r\\n\\u2028\\u2029]+(?=[A-Za-z])"," ")
             .replaceAll("[\\r\\n\\u2028\\u2029]+","");

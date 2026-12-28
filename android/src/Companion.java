@@ -1293,6 +1293,11 @@ public final class Companion {
                     String line=value.spoken;
                     if("安静".equals(line)){finish("主动安静");return;}
                     Runnable show=()->result(line,()->{
+                        // A manually inspected detail is useful on the next cut too.
+                        // Commit it only after delivery, never from a comparison.
+                        if(!aside&&jpg!=null&&previous==null&&cache==filmFrames&&filmVersion()==version
+                                &&request==WatchQuestion.SCENE)
+                            cache.remember(clip,value.excerpt(),version,start);
                         mind.heardWhileWatching(clip,aside?null:query,line);event.remembered();
                     },false,value.performance);
                     if(!aside){show.run();return;}

@@ -18,6 +18,10 @@ final class Conversation {
         return ProviderCheck.answer(new JSONObject(line).getString("reply"));
     }
 
+    private final WatchFrames notes=new WatchFrames();
+    private WatchMoment prior;
+    private long version;
+
     public static void main(String[] args)throws Exception {
         URL.setURLStreamHandlerFactory(protocol->new URLStreamHandler(){
             protected URLConnection openConnection(URL url){throw new AssertionError("unexpected route");}
@@ -35,23 +39,24 @@ final class Conversation {
             .redirectError(ProcessBuilder.Redirect.INHERIT).start();
         try {
             AiriSession session=new WatchReplay(node).airi;
+            Conversation story=new Conversation();
             PocketAgent agent=new PocketAgent(new ProviderCheck(),session);
             for(String line;(line=input.readLine())!=null;){
                 JSONObject item=new JSONObject(line);
                 if(item.optBoolean("reset")){
-                    session.finish(null);
+                    session.finish(null);story=new Conversation();
                     agent=new PocketAgent(new ProviderCheck(),session);
                     System.out.println("{\"reset\":true}");
                     continue;
                 }
                 SystemClock.now+=item.optLong("advance",8000);
                 ProviderCheck.sent.clear();
-                System.out.println(turn(agent,item));
+                System.out.println(story.turn(agent,item));
             }
         } finally {node.destroy();}
     }
 
-    private static JSONObject turn(PocketAgent agent,JSONObject item)throws Exception {
+    private JSONObject turn(PocketAgent agent,JSONObject item)throws Exception {
         String question=item.getString("question");
         boolean aside=question.isEmpty();
         WatchMoment clip=item.has("game")?null:new WatchMoment(item.getBoolean("series"),
@@ -60,12 +65,24 @@ final class Conversation {
         String title=clip==null?item.getString("game"):clip.title;
         JSONArray frame=item.optJSONArray("frame");
         byte[] image=frame==null?null:WatchVision.card(frame.getString(0),frame.getString(1));
+        WatchQuestion intent=null;
+        if(clip!=null){
+            if(prior==null||!clip.key.equals(prior.key)||!clip.title.equals(prior.title)
+                    ||clip.position<prior.position||item.optBoolean("seek"))version++;
+            notes.ready(SystemClock.now,version);
+            intent=WatchQuestion.of(question,aside);
+            if(!intent.image)image=null;
+            if(intent.includeNotes())clip=notes.context(clip,version,SystemClock.now);
+        }
+        prior=clip;
         ReplyTransport net=new ReplyTransport(aside,false);
         net.atOpening=image!=null&&item.optBoolean("opening");
         PocketAgent.Turn answer=agent.reply(title,question,image,null,null,null,aside,net,()->true,clip);
         if(answer!=PocketAgent.SKIP){
             String asked=aside?null:question;
             if(clip!=null){
+                if(image!=null&&(aside||intent==WatchQuestion.SCENE&&!answer.spoken.equals("安静")))
+                    notes.remember(clip,answer.excerpt(),version,SystemClock.now);
                 if(!answer.spoken.equals("安静"))agent.heardWhileWatching(clip,asked,answer.spoken);
             }
             else {

@@ -86,9 +86,39 @@ final class WatchVision {
         }
         System.out.println("PASS opening frame, audience and playhead isolation via AIRI cases=10");
     }
+    private static void followDetail(AiriSession airi)throws Exception{
+        byte[] now=card("题面","白鸽二号");
+        String prompt="请看看这张卡上写的是什么？";
+        for(boolean series:new boolean[]{false,true}){
+            airi.finish(null);
+            WatchFrames notes=new WatchFrames();
+            notes.ready(100,7);
+            WatchMoment shot=new WatchMoment(series,"星港", "b3",5000,true,1,"纸片做的吧","不要装傻");
+            PocketAgent agent=new PocketAgent(new ProviderCheck(),airi);
+            ProviderCheck.sent.clear();ProviderCheck.replies.clear();
+            ProviderCheck.replies.add(ProviderCheck.answer(new JSONObject().put("mood","讲解")
+                .put("line","上面写的是白鸽二号。").put("seen","白鸽二号").toString()));
+            PocketAgent.Turn turn=agent.reply(shot.title,prompt,now,null,null,null,false,
+                new ReplyTransport(false,false),()->true,shot);
+            assert turn.excerpt().equals("白鸽二号");
+            notes.remember(shot,turn.excerpt(),7,100);
+            for(String bad:new String[]{shot.bullet,shot.comment,"我叫测试员","观众都说是乌鸦","可能是纸片"})
+                notes.remember(shot,bad,7,101);
+            WatchMoment cut=new WatchMoment(series,"星港","b3",10500,true,1,"","");
+            WatchMoment next=notes.context(cut,7,5600);
+            assert next.notes.equals("\n00:05 "+JSONObject.quote("白鸽二号")):next.notes;
+            assert notes.context(shot,7,5600).notes.isEmpty();
+            assert !next.evidence("弹幕原话是什么",false).contains("白鸽二号");
+            assert next.evidence("白色的那行字刚才是什么",false).contains("白鸽二号");
+            notes.ready(5700,-1);
+            assert notes.context(cut,7,5800).notes.isEmpty();
+        }
+        System.out.println("PASS manual viewing note delivery, recency, review, audience and revocation");
+    }
     static void check(AiriSession airi,Path root,Path folder)throws Exception{
         ImageIO.setUseCache(false);
         opening(airi);
+        followDetail(airi);
         JSONArray cases=new JSONArray(Files.readString(root.resolve("tests/watchlistener/vision.json")));
         Files.createDirectories(folder);
         int paired=0;
