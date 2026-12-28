@@ -48,6 +48,30 @@ final class Performance {
         while(m.find())for(int i=m.start();i<m.end();i++)text.setCharAt(i,' ');
         return text.toString();
     }
+    // Cast only the part the player explicitly hands over. A line
+    // quoted from the game, a question about a past performance or a
+    // direction to stop acting is not a request to start one.
+    private static final Pattern CAST=Pattern.compile(
+        "(?:^|[。！!，,、]) *(?:请|现在|这回|那|小鲸)?(?:你(?:就|来|先|也)?(?:扮|演[个一两]|当(?:一回|个)|装(?:个|作|成))"
+        +"|(?:该|换|轮到)你(?:来)?(?:演|当|扮)|(?:你)?(?:给|替|帮).{1,7}(?:配个?音|编.{0,2}台词|回.{0,5}一句|开个?麦))");
+    static boolean cast(String query){
+        String player=unquoted(query);
+        return CAST.matcher(player).find()&&!PocketAgent.recall(player)
+            &&!player.matches("(?s).*(?:别演|不用演|别扮|不让你|原声|核实|真实|原话|照读|收工|出戏|演过|扮过|(?:时|那会儿|那次).{0,5}(?:说|讲|叫|干|唱)了).*");
+    }
+    static final String IN_CHARACTER="朋友给你分了角色。按最后的分工，从那家伙嘴里直接说出一句，别抢朋友的角色。line 只放说出口的台词。";
+    private static final Pattern DIRECTION=Pattern.compile("^(?:（[一-鿿]{1,12}）|\\([一-鿿]{1,12}\\)) *");
+    static String dialogue(String query,String line){
+        Matcher lead=DIRECTION.matcher(line);
+        if(line.length()>64||!lead.find()||!cast(query)||!spoken(line,lead.end(),line.length()))return line;
+        // Strip only unambiguous delivery and scene cues. Keep the usual
+        // rejection for any unknown parenthesis, including conditions.
+        String note=lead.group().trim();
+        if(!note.substring(1,note.length()-1).matches("(?:压低|提高|放轻)(?:声音|嗓音)|"
+                +"(?:小声|轻声|大声|笑着|悄悄)(?:地?说)?|站直|清嗓|清清嗓子|"
+                +"(?:[一-鿿]{0,3}车|舱|大|店)?门一[开关]|(?:铃|汽笛|钟)声响起"))return line;
+        return line.substring(lead.end());
+    }
     private static boolean spoken(String text,int start,int end){
         for(int i=start;i<end;i+=Character.charCount(text.codePointAt(i)))
             if(Character.isLetterOrDigit(text.codePointAt(i)))return true;

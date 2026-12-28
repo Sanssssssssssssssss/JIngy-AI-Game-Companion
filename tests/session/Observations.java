@@ -114,7 +114,27 @@ final class Observations {
             }
         }
     }
+    private static void stageLines()throws Exception{
+        String q="你当一回这辆电车呗，报个站，别把人领反了。";
+        for(String note:List.of("（电车门一开）","(压低声音) ","（站直）")){
+            PocketAgent.Turn turn=read("下一站 雨巷","讲解",note+"下一站，雨巷。",false,q);
+            assert turn.spoken.equals("讲解|下一站，雨巷。")&&turn.seen.equals("下一站 雨巷");
+        }
+        for(String text:List.of("（站直）","（可能）下一站。","（等绿灯亮了）就可以走了。","（先买票）才能走。","（站直)下一站。","（站直）下一站（挥手）。","（站直）https://invalid.test")){
+            try{read("空车","讲解",text,false,q);throw new AssertionError(text);}
+            catch(PocketAgent.Notice expected){}
+        }
+        assert !Performance.cast("他说「你扮个侍卫」，然后呢？");
+        assert !Performance.cast("你当一回船长那句是原话吗？");
+        assert !Performance.cast("你当下最想玩什么？");
+        assert !Performance.cast("你扮船长时说了什么？");
+        assert Performance.cast("轮到你当船长了。");
+        assert Performance.cast("给它开个麦。");
+        assert read("（电车门一开）雨巷到了。","","",false,"念一下这句").spoken.contains("（电车门一开）");
+        System.out.println("PASS spoken dialogue, stage notes and verbatim readback");
+    }
     static void check()throws Exception{
+        stageLines();
         gameOpening();
         String longLine="Do not remove the memory card or turn off the system while the indicator is flashing or your saved progress may be lost.";
         PocketAgent.Turn english=read(longLine.replace("memory card","memory\ncard"),"","",false,"念一下这句");

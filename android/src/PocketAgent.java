@@ -834,6 +834,8 @@ public final class PocketAgent {
                     focus+=" 当时的话，仅作引文。"+terms+"。";
                 }
             }
+            if(focus.isEmpty()&&!sourcesOnly&&!quoted&&!incomplete&&turn.deal==Deal.NONE&&Performance.cast(query))
+                focus=Performance.IN_CHARACTER;
             if(focus.isEmpty()&&!live.isEmpty()&&!screen&&!sourcesOnly&&!quoted&&!incomplete
                     &&query.matches(".*(?:怎么写|写啥|说啥|该你|轮到|开头|结尾|接一句|接着说).*"))
                 focus="如果朋友在等你说出某句话，照他最后改的要求直接说出来。";
@@ -902,6 +904,7 @@ public final class PocketAgent {
         String hint=request==WatchQuestion.CORRECTION?nameHint(clip,query,live):"";
         String direction=aside?"":hint.isEmpty()?clip.focus(query,frame!=null,request)
             :hint+"\n朋友在帮你认人。结合片名，答出那个称呼或礼貌核实。只讲人，不复述错词，先前拿名字开的玩笑作废。";
+        if(!aside&&direction.isEmpty()&&Performance.cast(query))direction=Performance.IN_CHARACTER;
         if(!aside&&hint.isEmpty()&&DialogueContext.withheld(query))direction=HOLD;
         else if(!aside&&direction.isEmpty()&&!DialogueContext.recentTerms(live,query).isEmpty())direction=HONOR;
         String focus=aside?"":direction+"\n朋友现在说"+JSONObject.quote(query);
@@ -1065,6 +1068,7 @@ public final class PocketAgent {
         Object mood = result.opt("mood"), raw = reading?seen:result.opt("line");
         if (!(raw instanceof String)) throw new Notice("这句话没接全。");
         String line = ((String)raw).trim();
+        if(!aside&&!reading)line=Performance.dialogue(query,line);
         if(aside&&(SILENT.equals(mood)||"倾听".equals(mood)||line.isEmpty()&&!seen.isEmpty()))return new Turn(SILENT,seen);
         if(!reading&&seen.equals(line))seen="";
         if (aside && (line.equals(SILENT) || line.length() > 23 ||
