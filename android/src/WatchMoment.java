@@ -76,15 +76,23 @@ final class WatchMoment {
     private static final java.util.regex.Pattern WHO=java.util.regex.Pattern.compile(
         "(?:小鲸[，, ]*)?(?:你看|你认得|你知道|看看)?(?:现在|眼前|画面|屏幕|镜头|上屏|视频|中间|左边|右边|[里上中的]){0,6}"
         +"(?:[这那][一]?(?:个|位|名)?(?:人|角色|男生|女生|男孩|女孩)?|他|她)?(?:是?谁|是哪位|叫什么(?:名字)?|叫啥(?:名[字]?)?)[呀呢啊嘛吗？?！!。 ]*");
+    private static boolean identityOnly(String query){
+        if(WHO.matcher(query).matches())return true;
+        // Keep context when two names, an uncertainty or a second question
+        // matter. A qualifier can simply identify the person in the shot.
+        if(!query.matches(".*(?:叫什么|叫啥|什么名字|本名是|真名是)(?:名[字]?)?[呢呀来着啊吗？?。！! ]*"))return false;
+        return !query.matches(".*(?:[？?].+|为什么|怎么|几[个人]|两[个位]|分别|都叫|还是|或是|确定|顺便|到底|外号叫|谁|哪位|干嘛|做什么|告诉我.+[，,]).*")
+            &&WatchQuestion.of(query,false)==WatchQuestion.SCENE;
+    }
     static String identityLine(String query,String line){
-        if(!WHO.matcher(query).matches())return line;
+        if(!identityOnly(query))return line;
         java.util.regex.Matcher parts=java.util.regex.Pattern.compile(
             "^([一-鿿·]{2,12})[，,。！!]\\s*(.+)$").matcher(line);
         if(!parts.matches())return line;
         String first=parts.group(1);
         String name=first.replaceFirst("^(?:这|那|他|她)?(?:就是|是|叫)","").replaceFirst("[啊呀吧呢啦哦]$","");
         if(name.length()<2||name.matches(".*(?:[我你他她这那谁的了着不没是叫]|看起来|感觉|有点|等等|记得|刚才|抱歉|认错|确实|当然|好吧|对了|名字|角色|哪位|其实).*"))return line;
-        if(line.matches(".*(?:可能|没准|不确定|不清|认不|好像|不敢|不一定|猜|或[许者]|应该|也像|但|另一|左边|右边|不对|说错|[?？]).*"))return line;
+        if(line.matches(".*(?:没看|没认|说不准|没把握|好像|可能|没准|不确定|不清|认不|不敢|不一定|猜|或[许者]|应该|也像|但|另一|左边|右边|不对|说错|[?？]).*"))return line;
         return first+"。";
     }
 
@@ -97,26 +105,28 @@ final class WatchMoment {
             return "换个身份重选。只凭刚聊过的事，说现在想看谁，原来在意的那点现在还管不管用。";
         if(request==WatchQuestion.PREFERENCE&&WatchQuestion.dislike(query))return request.focus(false);
         if(request==WatchQuestion.PERSONAL&&query.matches(".*(?:外号|绰号|昵称|暗号|约定|说好|说定).*"))
-            return "找你俩明确约定过的叫法或事情。听写错误、玩笑和单方面的猜想都不算约定，没说定就讲清上回是听错、玩笑还是提议。";
+            return "找你俩最后明确说定的原话。分工要说全你和他的两份，再答他问的其他事。听错、玩笑和单方提议都不算，没定就告诉他卡在哪儿。";
         if(request==WatchQuestion.SCENE&&query.matches(".*(?:写的|写着|印着|标着|署名|写了).*(?:谁|哪位|名字|叫什么).*"))
             return "只读被问的那几个字。读完就停，不评价，不联系以前聊过的人。";
         if(request==WatchQuestion.PREFERENCE&&SERIES.equals(title)&&query.matches(".*(?:谁|角色|人物|哪[个位]|哪一位).*"))
             return "聊你偏爱的剧中人物。用作品真实角色的常用名，选一个，结合确实做过的事说说你喜欢哪点。别拿听写、外号、旧玩笑当角色名。";
         if(request==WatchQuestion.CORRECTION&&query.matches(".*(?:确定|分清|分得清|猜得出|分得出|哪[一位个]|指谁).*"))
             return "若一个称呼对应多个人，必须分别点出每个人和他的对应线索，让朋友选。";
-        if(request.crowd&&query.matches(".*(?:为啥|为什么|怎么|理由|原因).*"))
+        if(request.crowd&&query.matches(".*(?:为啥|为什么|怎么(?:会|知道|看出|听出|猜到|都|就|还)|理由|原因).*"))
             return "用前文发生过的事解释原因，次数、物件和人要照原意。别光给结论。";
         if(!request.image)return request.focus(!notes.isEmpty());
         if(checkAudio(query)&&!image)return "你没有原声，也没有任何字幕或画面。一句话说没听到，别提数字、选项，不反问。";
         if(request.crowd)return request.focus(false);
         if(query.matches("(?s).*(?:字幕|演职|署名|导演|作画|企划|制作|设计|演员|片尾|声优).*"))
             return "只答画面里被问的那一点，配音者和角色分清。他还请你猜时，分清字幕交代的事和你的猜想。";
-        if(WHO.matcher(query).matches())
-            return "问角色身份时只说名字，不描述动作、道具或服装。片头片尾的工作人员署名不代表画面人物。没认出就问他指哪位。";
+        if(identityOnly(query))
+            return "认得就只报名字，省掉身份介绍和拆字。没看清就说没看清，有几位才问他指谁。片尾署名不代表画面人物。";
         if(query.matches("(?s).*(?:能确定|能证明|就能断定|下结论|有证据|光凭|凭这).*"))
             return "判断提问的那个结论，证据不够就直说还不能确定。";
         if(query.matches("(?s).*(?:为什么|为啥|干吗|怎么会|图什么|怎么.+(?:这样|不一样|改口)|什么心思|什么打算|心虚|嘴硬|嫌他|嫌她).*"))
-            return "画面或对白已经交代原因，就顺口告诉他，讲完就停。若他想猜没说出口的心思，挑一个眼前的细节猜，留点余地。";
+            return "把前文和眼前的线索放一起。想想不这么做会怎样，顺口说出选择的理由。猜心思点到为止。";
+        if(query.matches(".*(?:到底|究竟|确定|看得出|能看出|有没有).*(?:哪[个家位]|谁|是给|什么人|他俩).*"))
+            return "只凭前文和屏幕能分清是哪一个吗？还有多种可能就直说分不出来。";
         if(!query.matches("(?s).*[，,。！？!?].*(?:谁|什么|啥|哪|为啥|怎么|几).*")&&
                 query.matches("(?s).*(?:谁说|的是谁|是谁|哪位|刚才谁|几[秒分度]|哪个|型号|到了哪|在哪[里儿]|叫啥|叫什么).*")&&
                 !query.matches("(?s).*(?:猜中|猜对|打赌|认输|你押|我押|咱俩|凭什么).*"))

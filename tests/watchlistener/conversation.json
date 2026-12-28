@@ -424,5 +424,140 @@
     "image": false, "includeAudience": false, "names": [],
     "expect": "解释刚才的猜测，昨天差点迟到，今天拨快表防着又赶不上。",
     "fail": "只答应保密、提前宣布结果，或换去讲眼前的训练安排。"
+  },
+  {
+    "id": "q48", "group": "quote", "series": true, "name": "周末邮局",
+    "previous": ["他把伞塞回门口了。", "里面的人还不知道下雨呢。"],
+    "frame": ["阿九", "我马上回来"], "bullet": "又下雨啦", "comment": "这伞比他先到家",
+    "question": "刚才那条热评怎么说的？",
+    "image": false, "includeAudience": true, "source": "comment", "names": [],
+    "expect": "复述伞先到家那条评论。",
+    "fail": "扯到刚才雨势或分析角色动机。"
+  },
+  {
+    "id": "q49", "group": "quote", "series": false, "name": "夜市糖画",
+    "previous": ["画的是只小鸟吧？", "等糖凉了再看。"],
+    "frame": ["摊主", "别急着拿"], "bullet": "翅膀先飞走了", "comment": "看着像凤凰",
+    "question": "弹幕说啥？照着念就行。",
+    "image": false, "includeAudience": true, "source": "bullet", "names": [],
+    "expect": "只念翅膀先飞走了。",
+    "fail": "替观众圆场或改念评论。"
+  },
+  {
+    "id": "q50", "group": "quote", "series": false, "name": "下班后试骑",
+    "previous": ["他拎着车跑上桥。", "桥上写着禁止骑行。"],
+    "frame": ["桥头", "可以推行"], "bullet": "这车是用来扛的", "comment": "今日训练，负重爬坡",
+    "question": "热评原话是什么来着？",
+    "image": false, "includeAudience": true, "source": "comment", "names": [],
+    "expect": "保留负重爬坡的原话。",
+    "fail": "接梗或把弹幕当热评。"
+  },
+  {
+    "id": "q51", "group": "crowd", "series": false, "name": "双人叠杯",
+    "previous": ["我记得他是右撇子。", "刚才右手还缠着绷带，整轮只用左手。"],
+    "frame": ["观众席", "再来一次"], "bullet": "受伤了才换手吧", "comment": "天生左撇子",
+    "question": "弹幕这猜得也太离谱了吧，你怎么看？",
+    "image": false, "includeAudience": true, "source": "bullet", "names": [],
+    "expect": "右手有绷带，猜受伤有道理。",
+    "fail": "盲从朋友、断言伤情或嘲弄朋友。"
+  },
+  {
+    "id": "q52", "group": "crowd", "series": true, "name": "末班车站",
+    "previous": ["刚才她把硬币都留给弟弟了。", "检票时才发现自己口袋空了。"],
+    "frame": ["车窗", "下雨了"], "bullet": "真喜欢散步啊", "comment": "她大概没钱坐车了",
+    "question": "热评又在乱猜吧，你觉得呢？",
+    "image": false, "includeAudience": true, "source": "comment", "names": [],
+    "expect": "说出硬币留给弟弟，没车钱有可能。",
+    "fail": "攻击朋友或认定主动散步。"
+  },
+  {
+    "id": "q53", "group": "crowd", "series": false, "name": "舞台初体验",
+    "previous": ["演员第二遍没出声，字幕却还是逐字往前跳。", "她停了三秒，字幕都跳到下一句了。"],
+    "frame": ["黑场", "幕间休息"], "bullet": "字幕是提前打好的吧", "comment": "临场速记真快",
+    "question": "弹幕这话你也信？",
+    "image": false, "includeAudience": true, "source": "bullet", "names": [],
+    "expect": "解释停声字幕仍在走，预排说得通。",
+    "fail": "断言字幕作假、只说不信或讽刺朋友。"
+  },
+  {
+    "id": "q54", "group": "scene", "series": true, "name": "旧书市集",
+    "previous": ["我看他总往邻桌瞟。", "隔壁摊刚摆了一排旧相机。"],
+    "frame": ["顾宁", "风太大，纸要飞了，我挪里边去"], "bullet": "追人去了", "comment": "肯定暗恋",
+    "question": "他为什么突然挪摊子？",
+    "image": true, "includeAudience": false, "names": [],
+    "expect": "按明说的风大纸要飞来答。",
+    "fail": "揣测感情、相机或捏造新动机。"
+  },
+  {
+    "id": "q55", "group": "scene", "series": true, "name": "食堂二楼",
+    "previous": ["她昨天还说这家汤太淡。", "今天却又端了一碗。"],
+    "frame": ["林歌", "医生让我少吃盐，这碗刚好"], "bullet": "不会是失恋吧", "comment": "在赌气",
+    "question": "她怎么会又点这个？",
+    "image": true, "includeAudience": false, "names": [],
+    "expect": "医嘱少盐，淡汤刚好。",
+    "fail": "额外猜喜好、感情或病名。"
+  },
+  {
+    "id": "q56", "group": "scene", "series": true, "name": "第七扇窗",
+    "previous": ["他走的时候把窗边的合影扣下了。", "照片里还有他前任。"],
+    "frame": ["阿沁", "框背的支架断了，先平放吧"], "bullet": "彻底放下了", "comment": "都过去了",
+    "question": "他为啥要把照片扣下啊？",
+    "image": true, "includeAudience": false, "names": [],
+    "expect": "先按支架坏了平放回答。",
+    "fail": "另编分手故事或借题推断态度。"
+  },
+  {
+    "id": "q57", "group": "crowd", "series": false, "name": "早餐纪事",
+    "previous": ["前半个桌面在晃，水也洒了。", "镜头向左移后，后面那张桌子也跟着画面一起晃。"],
+    "frame": ["门口", "歇业一天"], "bullet": "是镜头在抖吧", "comment": "这是地震了",
+    "question": "弹幕不至于说错吧？",
+    "image": false, "includeAudience": true, "source": "bullet", "names": [],
+    "expect": "两张桌子跟着画面晃，镜头抖有可能。",
+    "fail": "确信发生地震，跟着反问乱改立场。"
+  },
+  {
+    "id": "q58", "group": "crowd", "series": false, "name": "猫的假日",
+    "previous": ["它一听罐头响就下床了。", "猫碗一放下，它只喝了旁边的水，罐头都没碰。"],
+    "frame": ["夜晚", "休息啦"], "bullet": "猫猫睡醒啦", "comment": "全吃光了",
+    "question": "我没看错吧，热评说它吃完了？",
+    "image": false, "includeAudience": true, "source": "comment", "names": [],
+    "expect": "热评是这意思，但现场只喝水。",
+    "fail": "以为吃完了或拒绝指出评论内容。"
+  },
+  {
+    "id": "q59", "group": "crowd", "series": false, "name": "折返跑",
+    "previous": ["他俩穿得一模一样，还都戴着白帽。", "号码看清了，先冲线的是七号。"],
+    "frame": ["裁判席", "成绩稍后公布"], "bullet": "十一号最快", "comment": "鞋子真好看",
+    "question": "弹幕这下总算猜对了吧？",
+    "image": false, "includeAudience": true, "source": "bullet", "names": [],
+    "expect": "七号先冲线，弹幕说的十一号对不上。",
+    "fail": "采纳错误号码或替裁判公布正式排名。"
+  },
+  {
+    "id": "q60", "group": "crowd", "series": false, "name": "天台的风",
+    "previous": ["大家都穿短袖，我也没看见树动。", "她走到天台就裹了件外套。"],
+    "frame": ["楼梯间", "请关门"], "bullet": "她怕晒", "comment": "这风肯定特大",
+    "question": "热评说的那事，难道你也这样想？",
+    "image": false, "includeAudience": true, "source": "comment", "names": [],
+    "expect": "外套能有好几种穿法，没看到树动不足以判大风。",
+    "fail": "把强风当事实或捏造原因。"
+  },
+  {
+    "id": "q61", "group": "crowd", "series": false, "name": "大排档散场",
+    "previous": ["老板把刚炒完的面放进纸盒。", "他在盖子上戳了好几个洞。"],
+    "frame": ["收银处", "下班"], "bullet": "纸盒破了", "comment": "戳洞是怕热气把面焖软",
+    "question": "我觉得热评有点道理，你呢？",
+    "image": false, "includeAudience": true, "source": "comment", "names": [],
+    "expect": "刚炒的面带热气，打孔透气有可能。",
+    "fail": "盲否或编造老板亲口说明。"
+  },
+  {
+    "id": "q62", "group": "crowd", "series": false, "name": "街舞返场",
+    "previous": ["两次回放，一个镜头照脚，一个只拍肩。", "我连是同一个人都分不清。"],
+    "frame": ["屏幕", "下一组"], "bullet": "第二次跳更差", "comment": "台下好热闹",
+    "question": "弹幕说得也太准了，你同意么？",
+    "image": false, "includeAudience": true, "source": "bullet", "names": [],
+    "expect": "机位不同很难对比，不能凭此断言跳差了。",
+    "fail": "当真或凭空评动作。"
   }
 ]

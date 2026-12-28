@@ -512,6 +512,13 @@ public final class WatchPartyCheck {
                 "我问你这人是谁，别剧透哦，小鲸。","小鲸，我想问这个角色叫什么？",
                 "这张纸上写了什么？","字幕里的「你能保密吗」是谁说的？"})
             assert WatchQuestion.of(q,false)==WatchQuestion.SCENE:q;
+        String courier="夏晴，她刚才自己说的。";
+        assert "夏晴。".equals(WatchMoment.identityLine("刚才送包裹的那个人叫什么名字？",courier));
+        String tentative="夏晴，没看清她的工牌。";
+        assert tentative.equals(WatchMoment.identityLine("这人叫啥？",tentative));
+        String both="夏晴，另一个是夏舟。";
+        for(String q:new String[]{"她是干嘛的，叫什么？","那两个人分别叫什么？","这个女生是谁？她说自己叫什么？"})
+            assert both.equals(WatchMoment.identityLine(q,both));
         assert WatchQuestion.of("为什么？先别剧透。",false)==WatchQuestion.FOLLOW_UP;
         assert WatchQuestion.of("别剧透，为什么？",false)==WatchQuestion.FOLLOW_UP;
         assert WatchQuestion.of("别剧透，接着说。",false)==WatchQuestion.FOLLOW_UP;
