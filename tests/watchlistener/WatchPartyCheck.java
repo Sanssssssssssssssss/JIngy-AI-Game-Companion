@@ -551,32 +551,66 @@ public final class WatchPartyCheck {
         assert !WatchQuestion.of("别看屏幕，谁答对了？别剧透。",false).image;
         assert WatchQuestion.of("评论里是怎么说保密这件事的？",false).crowd;
     }
+    private static void dialogueRecap(){
+        WatchFrames history=new WatchFrames();
+        history.ready(1000,1);
+        WatchMoment last=moment("ep17","门诊",12000);
+        history.remember(last,"小宁：陪你等到天亮",1,1000);
+        WatchMoment current=moment("ep17","门诊",24000);
+        WatchMoment clip=history.context(current,1,13000);
+        for(String q:new String[]{"她说过这句话吗？我没听到后面几个字。","我同学问他俩是不是约好了，我担心刚才漏看了什么。"}){
+            WatchQuestion request=WatchQuestion.of(q,false);
+            assert request.includeNotes()&&!request.image&&!request.crowd:q;
+            String text=clip.evidence(q,false);
+            assert text.contains("陪你等到天亮")&&!text.contains(clip.bullet)&&!text.contains(clip.comment):text;
+            String hint=clip.focus(q,false,request);
+            assert hint.contains("原字")&&!hint.contains("没有任何字幕"):hint;
+            assert clip.missingAudio(q,false,"我听到了，她答应了。");
+        }
+        String question="我刚才没听清这句，她说什么了？",reply="刚才字幕写的是“陪你等到天亮”。";
+        assert !clip.missingAudio(question,false,reply);
+        assert current.missingAudio(question,false,reply);
+        assert clip.missingAudio(question,false,"字幕写的是“陪你等到明天”。");
+        assert clip.missingAudio(question,false,"听到了，"+reply);
+        assert clip.missingAudio(question,false,reply+"原声也听到了。");
+        assert clip.missingAudio(question,false,reply+"我就听到这儿。");
+        assert clip.missingAudio(question,true,"我也只听见那句。");
+        assert !clip.missingAudio(question,false,reply+"我听不到原声。");
+        assert clip.missingAudio("只听原声，这句你听清了吗？",false,reply);
+        assert clip.missingAudio("我没听清这句口播，是七点还是八点？",false,reply);
+        assert current.withNotes("\n00:12 \"小宁：好\"").missingAudio(question,false,"字幕写的是“好”。");
+        assert current.withNotes("\n00:12 \"小宁：好\"").missingAudio(question,false,"字幕写的是“小宁：好”。");
+        assert !clip.evidence("别看字幕，这句我没听清。",false).contains("陪你等到天亮");
+        assert !clip.evidence("你刚才说的那句我没听清。",false).contains("陪你等到天亮");
+        assert WatchQuestion.of("刚才没听清这句，现在字幕又出来了。",false).image;
+    }
     private static void missingTrack(){
+        WatchMoment clip=moment("ep17","门诊",24000);
         for(String q:new String[]{"出分啦，咱俩谁先上？","答案终于揭晓了，轮到谁？","好，开奖，咱俩谁猜对了？"})
             assert WatchQuestion.of(q,false).image:q;
         for(String q:new String[]{"要是公布答案，咱俩谁先说？","等开奖了咱俩谁来？","别看屏幕，现在开奖，咱俩谁先说？"})
             assert !WatchQuestion.of(q,false).image:q;
         for(String q:new String[]{"光听我形容，你猜是什么响？","要是被队长听见他会怎么解释？","帮我替窗边的人编句台词"}){
             assert WatchQuestion.of(q,false)==WatchQuestion.IMAGINE:q;
-            assert !WatchMoment.missingAudio(q,false,"我猜是窗子漏风。"):q;
-            assert WatchMoment.missingAudio(q,false,"我听见了，就是漏风。"):q;
+            assert !clip.missingAudio(q,false,"我猜是窗子漏风。"):q;
+            assert clip.missingAudio(q,false,"我听见了，就是漏风。"):q;
         }
         for(String q:new String[]{"听我描述之后你听清她说什么了吗？","根据我的描述，帮我核对原声对不对？","按我形容的，配音到底是谁？"}){
             assert WatchQuestion.of(q,false)!=WatchQuestion.IMAGINE:q;
-            assert WatchMoment.missingAudio(q,false,"确实是。"):q;
+            assert clip.missingAudio(q,false,"确实是。"):q;
         }
         for(String q:new String[]{"她口播是七分半还是八分半？","我把台词听成在打雷，对吧？","你听清他念什么了吗？"}){
-            assert WatchMoment.missingAudio(q,false,"字幕写的是七分半。");
-            assert WatchMoment.missingAudio(q,false,"嗯，你听得对。");
-            assert WatchMoment.missingAudio(q,true,"我也听到了，肯定没错。");
-            assert !WatchMoment.missingAudio(q,true,"原声没听到，字幕写的是七分半。");
-            assert !WatchMoment.missingAudio(q,false,"我听不着，没法帮你定。");
+            assert clip.missingAudio(q,false,"字幕写的是七分半。");
+            assert clip.missingAudio(q,false,"嗯，你听得对。");
+            assert clip.missingAudio(q,true,"我也听到了，肯定没错。");
+            assert !clip.missingAudio(q,true,"原声没听到，字幕写的是七分半。");
+            assert !clip.missingAudio(q,false,"我听不着，没法帮你定。");
         }
         for(String q:new String[]{"配音太有趣了，哈哈哈","我听见她在喊人，为什么没人答？","这句台词谁说的？"})
-            assert !WatchMoment.missingAudio(q,false,"可能都在楼上。"):q;
+            assert !clip.missingAudio(q,false,"可能都在楼上。"):q;
     }
     public static void main(String[] args) throws Exception {
-        viewpoint();references();discretion();missingTrack();
+        viewpoint();references();discretion();dialogueRecap();missingTrack();
         if(!WatchPartyCheck.class.desiredAssertionStatus())throw new IllegalStateException("run with -ea");
         timing();silence();manual();calibration();sources();automatic();history();limits();
         rewind();sameSecond();episodeOrder();uncertainOrder();combined();callbacks();identity();longRun(true);longRun(false);

@@ -60,13 +60,23 @@ final class WatchMoment {
         return q.matches("(?s).*(?:音轨|原声|口播|配音|听[到清成见错]|听没听|读音|唱的).*")&&
             q.matches("(?s).*(?:[?？]|对不对|对吧|到底|究竟|确认|核对|复述|还是|是啥|什么|多少|吗|没听清).*");
     }
-    static boolean missingAudio(String query,boolean image,String reply){
+    // A timestamp, a speaker label or a one-word acknowledgement is too weak.
+    private static final java.util.regex.Pattern QUOTED=java.util.regex.Pattern.compile(
+        "[“「‘\"]([^“”「」‘’\"：:\\r\\n]{4,24})[”」’\"]");
+    private boolean citesNote(String reply){
+        if(notes.isEmpty()||!reply.matches(".*(?:字幕|画面|看到|看见|写着|写的|记下).*"))return false;
+        java.util.regex.Matcher quote=QUOTED.matcher(reply);
+        return quote.find()&&quote.group(1).matches(".*[一-鿿]{4}.*")&&notes.contains(quote.group(1))&&!quote.find();
+    }
+    boolean missingAudio(String query,boolean image,String reply){
         boolean verify=checkAudio(query);
-        if(!verify&&!WatchQuestion.imagine(query))return false;
-        if(reply.matches("(?s).*(?:我|咱俩?)(?:也|都|刚才|确实|分明|明明)?听(?:清[了的]|见[了的]|到[了的]).*"))return true;
-        if(!verify||image)return false;
+        boolean recap=WatchQuestion.catchingUp(query);
+        if(!verify&&!recap&&!WatchQuestion.imagine(query))return false;
+        if(reply.matches("(?s).*(?:^|[|，,。！？!?]|我|咱俩?|原声|音轨)(?:也|都|刚才|确实|分明|明明|就|只|才){0,3}听(?:清|见|到)(?:[了的这那过]|[，。！]|$).*"))return true;
+        if(image||!verify&&!recap)return false;
+        if(recap&&citesNote(reply))return false;
         if(reply.matches("(?s).*(?:字幕|画面|屏幕)(?:上|里|中)?(?:写|说|有|显示|就是|是|可见|明确|能看).*"))return true;
-        return !reply.matches("(?s).*(?:不敢|不好说|不确定|不清楚|不一定|听不|听得不|没听|听不到|没法|不能|没收到|没(?:有)?(?:听|音|声音|字幕|原声)|不确认|不肯定|分不|辨不|猜不|说不准|拿不准|无法).*");
+        return verify&&!reply.matches("(?s).*(?:不敢|不好说|不确定|不清楚|不一定|听不|听得不|没听|听不到|没法|不能|没收到|没(?:有)?(?:听|音|声音|字幕|原声)|不确认|不肯定|分不|辨不|猜不|说不准|拿不准|无法).*");
     }
     // Announcing that we intend to be quiet is itself an interruption.
     static boolean announcedSilence(String line){
@@ -125,8 +135,12 @@ final class WatchMoment {
             return "拿你自己刚才选的和这位观众的说法逐项对照，再告诉朋友你和谁站一边。原声听不到，只比说法。";
         if(request.crowd&&query.matches(".*(?:为啥|为什么|怎么(?:会|知道|看出|听出|猜到|都|就|还)|理由|原因).*"))
             return "用前文发生过的事解释原因，次数、物件和人要照原意。别光给结论。";
+        if((request==WatchQuestion.EARLIER||request==WatchQuestion.SCENE)&&WatchQuestion.catchingUp(query))
+            return image||!notes.isEmpty()
+                ?"只据看见的内容回答，说明画面出处，用引号引一句相关原字。推测留余地，别把朋友在屏外做的事编进剧情。没看见的别补，原声听不到。"
+                :"这段没有画面记录，也听不到原声。说清哪部分还不能确定。";
         if(!request.image)return request.focus(!notes.isEmpty());
-        if(checkAudio(query)&&!image)return "你没有原声，也没有任何字幕或画面。一句话说没听到，别提数字、选项，不反问。";
+        if(checkAudio(query)&&!image)return "无法核实原声。一句话说没听到，别提数字、选项，不反问。";
         if(request.crowd)return request.focus(false);
         if(query.matches("(?s).*(?:字幕|演职|署名|导演|作画|企划|制作|设计|演员|片尾|声优).*"))
             return "只答画面里被问的那一点，配音者和角色分清。他还请你猜时，分清字幕交代的事和你的猜想。";

@@ -253,10 +253,14 @@ final class DialogueContext {
     // A speaker can suggest a split without the other person ever accepting it.
     private static final Pattern PAIR=Pattern.compile(
         "^(?:下回|下次|这次|这回|等会儿|那就|那)?([你我])(?!们)([一-龥0-9]{1,14})[，,；;]([你我])(?!们)([一-龥0-9]{1,14})[。！!]?$");
+    // Do not assign a third person's actions to either speaker.
+    private static final Pattern OTHER_SUBJECT=Pattern.compile(
+        "^(?:俩|的|家|[哥弟姐妹爸妈]|朋友|队友|搭档|对象|同学|室友|同事|儿子|女儿|老[婆公爸妈])");
     static String perspective(String line,boolean player){
         if(!reliable(line)||line.contains("如果")||line.contains("要是"))return "";
         Matcher split=PAIR.matcher(line);
         if(!split.matches()||split.group(1).equals(split.group(3)))return "";
+        if(OTHER_SUBJECT.matcher(split.group(2)).find()||OTHER_SUBJECT.matcher(split.group(4)).find())return "";
         boolean friend=split.group(1).equals("我")==player;
         return "（这句原话换成人名读："+(friend?"朋友":"小鲸")+split.group(2)
                 +"，"+(friend?"小鲸":"朋友")+split.group(4)+"。仅作引文）";

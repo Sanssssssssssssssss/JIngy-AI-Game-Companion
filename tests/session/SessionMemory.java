@@ -463,6 +463,9 @@ public final class SessionMemory extends Context {
         assert own.contains("朋友「如果飞过塔尖，我就鼓掌三下。」")&&!own.contains("讲个笑话"):own;
         String unknown=lastPrompt(game,"小鲸，该你了吧？");
         assert !unknown.contains("鼓掌三下")&&!unknown.contains("讲个笑话"):unknown;
+        assert DialogueContext.perspective("我守前门，你拿钥匙。",true).contains("小鲸拿钥匙");
+        for(String line:List.of("我姐在笑，你来评评。","我俩不信，你来解释。","你的杯子丢了，我陪你找。"))
+            assert DialogueContext.perspective(line,true).isEmpty():line;
         String run="旧车站";
         PocketAgent partner=open(run);
         partner.remember(run,"说好了，绕完三圈你就封我为弯道车神。","开心|一圈都不能少哦。");

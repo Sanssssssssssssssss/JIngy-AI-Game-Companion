@@ -366,7 +366,7 @@ public final class PocketAgent {
         if(action!=null)
             return "只按前面确实提到的人和事回答，分清传话的人和做决定的人。没讲过就坦白不知道，不能说是玩家做的。";
         if (query.matches("(?s).*(我说的是|我是说|我指的是|你听错|说错了|搞错了|不对[，,]).*"))
-            return "分清改的是数量还是称呼，直接用更正后的说法接话，别辩解或拿更正开玩笑。";
+            return "先收回被纠正的推断，听清他说的是现实还是画面。新线索还定不下来，就让它悬着，别给别人乱分角色。";
         if(choice(query))return WatchQuestion.PREFERENCE.focus(false);
         if(cause(query)||query.matches(".*(?:前后|怎么接|联系|关系|怪不得|原来|居然|竟然|还真|没想到|果然|[！!]).*"))return "";
         if(recall(query) && query.matches(".*(?:来着|谁|哪|几|多久|多少|叫啥|什么|说过吗|记得吗).*"))
@@ -491,7 +491,7 @@ public final class PocketAgent {
         if(question.matches(".*(?:话里|说的|引语|转述).*(?:各指谁|分别指谁|我和你|你和我).*"))
             return "按原话把引号里的代词换成实际说话人和听者，再说谁做了什么。保留地点，区分引号内外。";
         if(question.matches(".*(?:咱俩|我俩|我们|我和你|你和我|双方|两人).{0,16}(?:各|分别|谁).+"))
-            return "按发言人一人一句短语，逐个回答。先用‘你’说玩家的，再用‘我’说小鲸的，另有上屏角色就带名字。"
+            return "先认清是哪两人。朋友提到身边的人时，‘我俩’通常指他们，小鲸是旁观者。没有证据别分配双方身份。按原话和画面逐个回答。"
                 +"若有条件，说明当事人什么时候做什么。单方答应的事只归本人，别扩大成双方的规则。";
         return "";
     }
@@ -548,7 +548,7 @@ public final class PocketAgent {
             return "只根据屏幕写的按键与后果回答。保留键名原文，指定一个键不能说随便按。仔细区分创建存档和无法保存，保留容量、单位和槽位原文。seen 只摘关键短语。";
         if(screen&&q.matches(".*(?:存档|存上|存不了|数据|卡槽|存储|空位|通关了|删了|删掉|坏了|哪张卡|记忆卡|把档).*"))
             return "只按眼前提示回答。槽位编号的字母和数字缺一不可，容量与单位照抄。seen 只摘直接相关的几个原文词组。区分‘现在找不到数据’和‘之前保存失败、被删、损坏’，画面不能证明过去的原因。说完提示就停，别主动建议重开、读档或覆盖。";
-        if(screen&&q.matches(".*(?:是.{1,16}(?:跟|对|向|给)|问好|打招呼|道谢|招呼|谁在说|谁说的).*"))
+        if(screen&&q.matches(".*(?:是[^。！？!?,，]{1,16}(?:跟|对|向|给)|问好|打招呼|道谢|招呼|谁在说|谁说的).*"))
             return "先核姓名框和被叫的名字。直接说谁对谁做了什么。朋友若把人说反了就纠正，开头别附和。没有说话人就说没看出是谁。";
         if(screen&&q.matches(".*(?:要干嘛|该干嘛|要做什么|第一下|往哪.{0,2}瞄|往哪边|怎么操作|怎么移动).*"))
             return "他想动手了，‘别复述’是要你直接给动作。先看能不能操作。结算时先说已打完，重试的建议只参考刚才亲眼见过的布局。游戏中用眼前一处细节带出具体方向。目标在画外就说看不到，别编按键或保证结果。";
@@ -1252,7 +1252,7 @@ public final class PocketAgent {
             if(clip!=null){
                 if(active!=net||!allowed.getAsBoolean())return SKIP;
                 if(aside&&WatchMoment.announcedSilence(answer.spoken))return new Turn(SILENT,answer.seen);
-                if(!aside&&WatchMoment.missingAudio(words,frame!=null,answer.spoken))
+                if(!aside&&clip.missingAudio(words,frame!=null,answer.spoken))
                     return new Turn("倾听|这句原声我这边听不着。","");
                 return answer;
             }

@@ -63,6 +63,13 @@ enum WatchQuestion {
     static boolean asViewer(String q){return VIEWER.matcher(q).find();}
 
     private static final Pattern SOUND=Pattern.compile("听(?:得出|出来|清|到|见)|光听|只听|声音|声线|配音|原声|音轨|音色|口播");
+    // Missing a line while watching is different from asking us to verify the sound.
+    private static final Pattern MISSED=Pattern.compile("(?:我|刚才?|刚刚)"+GAP+"{0,8}(?:没[听看][清到见全]|漏[听看]|[听看]漏)");
+    private static final Pattern DIALOGUE=Pattern.compile("台词|对白|剧情|字幕|[这那前后][一半]?[句段]|[他她][俩们]|[这那](?:俩|两[个位人])");
+    static boolean catchingUp(String q){
+        return MISSED.matcher(q).find()&&DIALOGUE.matcher(q).find()&&!NO_SCREEN.matcher(q).find()
+            &&!q.matches("(?s).*(?:光听|只听|声音|声线|配音|原声|音轨|音色|口播|读音|你.{0,3}听[到见清]|你刚才?[说讲]).*");
+    }
     // The friend can describe a sound or invent an overheard conversation.
     // Neither requires an audio track. Explicit verification still needs evidence.
     private static final Pattern MAKE_BELIEVE=Pattern.compile(
@@ -145,6 +152,7 @@ enum WatchQuestion {
         if(GENERAL.matcher(audience).find())return REPUTATION;
         if(LIFE.matcher(q).find())return EXPERIENCE;
         if(!audience.equals(q)||dislike(q)||TASTE.matcher(q).find())return PREFERENCE;
+        if(catchingUp(q))return NOW.matcher(q).find()?SCENE:EARLIER;
         if(PAIR.matcher(q).find()&&!NOW.matcher(q).find())return PERSONAL;
         if(SOCIAL.matcher(q).find()&&!COMPARISON.matcher(q).find())return PERSONAL;
         return SCENE;
