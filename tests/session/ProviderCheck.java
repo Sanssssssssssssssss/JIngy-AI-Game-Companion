@@ -306,6 +306,18 @@ final class ProviderCheck extends Context {
             assert Performance.parse(hints,speech,"讲解").beats.length()==0;
         }
         assert Performance.parse(hints.put("intensity",true),speech,"开心")==Performance.AUTO;
+        // A name-only video question shouldn't voice a spoiler in the next clause.
+        String who="屏幕上这位是谁呀？", name="顾缘啊", spoiler="后来她会接管工坊";
+        String draft=answer(new JSONObject().put("line",name+"，"+spoiler+"。").put("mood","讲解")
+            .put("beats",new JSONArray().put(new JSONObject().put("word","后来她").put("mood","惊讶"))).toString());
+        var identity=PocketAgent.parse(draft,false,PocketAgent.Input.VIDEO,who);
+        assert identity.spoken.equals("讲解|"+name+"。")&&identity.performance.beats.length()==0;
+        assert PocketAgent.parse(draft,false,PocketAgent.Input.VIDEO,"她是谁，后来做了什么？").spoken.contains(spoiler);
+        assert PocketAgent.parse(draft,false,PocketAgent.Input.TEXT,who).spoken.contains(spoiler);
+        for(String unsure:List.of("顾缘，也可能是她姐姐。","看不清，你说哪一位？","我猜是顾缘，但我不确定。")){
+            String raw=answer(new JSONObject().put("line",unsure).put("mood","思考").toString());
+            assert PocketAgent.parse(raw,false,PocketAgent.Input.VIDEO,who).spoken.endsWith(unsure);
+        }
         String line=answer("{\"mood\":\"关心\",\"line\":\"陪你坐会儿。\"}");
         for(String mode:List.of("ok","empty","format-echo","twice","wrong-model","refusal","old-key","filtered","quiet","quiet-draft","replace","resubmit","empty-busy")){
             ProviderCheck host=new ProviderCheck();

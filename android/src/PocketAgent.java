@@ -964,6 +964,7 @@ public final class PocketAgent {
             if(aside)return new Turn(SILENT,seen);
             return new Turn("思考|主角刚说的那句，我没看清。",seen);
         }
+        if(!aside&&input==Input.VIDEO)line=WatchMoment.identityLine(query,line);
         // Keep the allowed emotion in e.g. “开心中”. Never send raw tag text to the stage.
         Matcher tag = PlaySessions.MOODS.matcher(mood instanceof String ? ((String)mood).trim() : "");
         String emotion=tag.lookingAt()?tag.group():"倾听";

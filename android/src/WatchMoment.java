@@ -72,6 +72,23 @@ final class WatchMoment {
         return line.matches(".*[|](?:嗯[，。]?|好[吧啦呀，。]?|那|我|也|就|先|咱俩?|还是){1,6}"+
             "(?:安静|不说|不吵|不打扰|不出声|闭嘴|别说|静静|不插嘴|不插话|不打岔)(?:[一会儿下点了吧啦啊哦话声，。！.… ]*)");
     }
+    // Narrow, single-person questions only. Keep alternative identifications,
+    // uncertainty and clarification intact; trim unsolicited commentary before TTS.
+    private static final java.util.regex.Pattern WHO=java.util.regex.Pattern.compile(
+        "(?:小鲸[，, ]*)?(?:你看|你认得|你知道|看看)?(?:现在|眼前|画面|屏幕|镜头|上屏|视频|中间|左边|右边|[里上中的]){0,6}"
+        +"(?:[这那][一]?(?:个|位|名)?(?:人|角色|男生|女生|男孩|女孩)?|他|她)?(?:是?谁|是哪位|叫什么(?:名字)?|叫啥(?:名[字]?)?)[呀呢啊嘛吗？?！!。 ]*");
+    static String identityLine(String query,String line){
+        if(!WHO.matcher(query).matches())return line;
+        java.util.regex.Matcher parts=java.util.regex.Pattern.compile(
+            "^([一-鿿·]{2,12})[，,。！!]\\s*(.+)$").matcher(line);
+        if(!parts.matches())return line;
+        String first=parts.group(1),rest=parts.group(2);
+        if(first.matches(".*(?:不清|不知道|不是|不确定|不敢|不太|好像|感觉|等等|那个|这[个人位]|哪位|我看|我想|你说|你问|其实|[他她]呀|[是叫]).?$")
+                ||line.matches(".*(?:可能|没准|不确定|看不清|认不|好像|不敢|不一定|猜|或[许者]|应该|也像|但|还是|另一|左边|右边|[?？]).*"))return line;
+        if(!rest.matches(".*(?:以后|后来|接下来|将来|结局|最后|其实|之后|还没|就会|原来|马上|手[里上]|穿着|拿着|戴着).*"))return line;
+        return first+"。";
+    }
+
     String textContext(String evidence,boolean aside){
         if(aside)return evidence+"\n没人在跟你说话。没有具体内容可接时填安静，什么都别说。";
         return "这轮没有画面和原声，进度只做定位。只有问现场才需要这些。\n"+evidence;
