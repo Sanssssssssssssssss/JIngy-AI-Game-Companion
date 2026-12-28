@@ -42,6 +42,63 @@ def handoff(lines):
             "maxSlipMs": max(int(r["slip_ms"]) for r in rows), "bootMs": int(lines[1]["ready_ms"]),
             "elapsedMs": int(lines[-1]["elapsed_ms"])}
 
+def media(lines):
+    noise = ("STOP", "LONG", "ASK")
+    groups = (*noise, "PAUSE", "ACK", "TURN")
+    cases = [f"{g}-{i}" for i in range(3) for g in groups]
+    if (len(lines) != 2*len(cases)+3 or lines[0].get("pairs") != str(len(cases))
+            or lines[-1].get("done") != str(len(cases))):
+        raise SystemExit("Incomplete media run. Expect 18 pairs.")
+    sides = {"baseline": [], "guarded": []}
+    for n, row in enumerate(lines[2:-1]):
+        # Both sides use EARLY_ACK. Only the guarded side sees the media flag.
+        guarded = (n//2 + n%2) % 2 == 0
+        case = cases[n//2]
+        if (row.get("case") != case or row.get("policy") != "EARLY_ACK"
+                or row.get("guarded") != str(guarded).lower()):
+            raise SystemExit(f"Out-of-order media pair at {case}")
+        if any(row.get(k) not in {"true", "false"} for k in ("ok", "draft", "manual")):
+            raise SystemExit(f"Missing media verdict at {case}")
+        try:
+            for k in ("hold_ms", "cut_ms", "resume_ms", "calls", "slip_ms"):
+                row[k] = int(row[k])
+        except (KeyError, ValueError):
+            raise SystemExit(f"Invalid media counters at {case}") from None
+        group = case.split("-")[0]
+        manual, draft = row["manual"] == "true", row["draft"] == "true"
+        cut = row["cut_ms"] != -1
+        continued = not cut and (row["hold_ms"] == -1 or row["resume_ms"] >= 0)
+        if group in noise:
+            ok = continued and not draft
+        elif group == "TURN":
+            ok = cut and draft
+        elif group == "PAUSE":
+            ok = cut and not draft and not manual
+        else:
+            ok = continued and not manual
+        if (manual and not guarded) or ok != (row["ok"] == "true"):
+            raise SystemExit(f"Inconsistent media verdict at {case}")
+        sides["guarded" if guarded else "baseline"].append(
+            dict(row, group=group, cut=cut, draft=draft, manual=manual, ok=ok))
+    results = {"pairs": len(cases), "bootMs": int(lines[1]["ready_ms"]),
+               "elapsedMs": int(lines[-1]["elapsed_ms"])}
+    for side, rows in sides.items():
+        ok = sum(r["ok"] for r in rows)
+        if str(ok) != lines[-1].get("passed" if side == "guarded" else "baseline"):
+            raise SystemExit("Media summary disagreement")
+        external = [r for r in rows if r["group"] in noise]
+        results[side] = dict(ok=ok, failed=[r["case"] for r in rows if not r["ok"]],
+            mediaFalseCuts=[r["case"] for r in external if r["cut"]],
+            mediaFalseDrafts=[r["case"] for r in external if r["draft"]],
+            missedTurns=[r["case"] for r in rows if r["group"] == "TURN" and not r["ok"]],
+            missedPauses=[r["case"] for r in rows if r["group"] == "PAUSE" and not r["cut"]],
+            pauseDrafts=[r["case"] for r in rows if r["group"] == "PAUSE" and r["draft"]],
+            falseManual=[r["case"] for r in rows if r["group"] in {"ACK", "PAUSE"} and r["manual"]],
+            manual=sum(r["manual"] for r in rows), calls=sum(r["calls"] for r in rows),
+            mediaResumeMs=timing(r["resume_ms"] for r in external if r["resume_ms"] >= 0),
+            maxSlipMs=max(r["slip_ms"] for r in rows))
+    return results
+
 def summarize(path):
     raw = path.read_bytes()
     text = raw.decode("utf-16" if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig")
@@ -49,6 +106,8 @@ def summarize(path):
     suite = lines[0].get("suite") if lines else None
     if suite == "handoff":
         return handoff(lines)
+    if suite == "media":
+        return media(lines)
     busy = suite == "busy"
     groups = busy_groups if busy else controls | commands | {"QUIET"}
     cases = {f"{g}-{i}" for g in groups for i in range(2 if busy else 3)}

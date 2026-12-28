@@ -45,7 +45,6 @@ final class PcmBridge implements AutoCloseable {
         // Only the capture worker calls this. No binder calls under the
         // permission lock or on the thread driving playback.
         boolean interference(long now,BooleanSupplier music){
-            if(now<next)return false;
             boolean playing;
             try{playing=music.getAsBoolean();}
             catch(RuntimeException unavailable){return true;}
@@ -69,10 +68,28 @@ final class PcmBridge implements AutoCloseable {
     private volatile Pause paused;
     private volatile boolean diverted;
     boolean manualOnly(){return diverted;}
+    private boolean checking;
+    private Runnable waitingResult;
     private void checkPlayback(){
         Pause epoch=paused;
-        if(epoch!=null&&action==Action.HOLD&&epoch.interference(millis.getAsLong(),music))
-            access.callback(token,()->{if(epoch==paused&&action==Action.HOLD)divert();});
+        if(epoch==null)return;
+        long now=millis.getAsLong();
+        if(now<epoch.next)return;
+        synchronized(access){
+            if(!accepting()||epoch!=paused||action==Action.PLAY)return;
+            checking=true;
+        }
+        // The decoder can finish during the system query. Its verdict
+        // must not flush the track before the media check has returned.
+        boolean interference=epoch.interference(now,music);
+        synchronized(access){
+            checking=false;
+            Runnable result=waitingResult;
+            waitingResult=null;
+            if(!open||epoch!=paused)return;
+            if(interference)divert();
+            else if(result!=null)result.run();
+        }
     }
     // Resume the interrupted reply, close capture and drop this turn. Do
     // not use close(): that is a revocation which must stop playback too.
@@ -80,7 +97,8 @@ final class PcmBridge implements AutoCloseable {
         diverted=ended=true;
         discardFinal();draft=null;probe=null;
         Arrays.fill(history,(short)0);
-        action=Action.PLAY;
+        // Once the old reply has been flushed there is nothing to resume.
+        if(action!=Action.CUT)action=Action.PLAY;
     }
 
     private final class Input implements DuplexGuard.Sink {
@@ -207,21 +225,26 @@ final class PcmBridge implements AutoCloseable {
         int waitMs=policy.conversational()?650:400;
         if(longer&&policy==Policy.CONFIRM)waitMs=CUT_DECODE_MS;
         deadline=millis.getAsLong()+waitMs;
-        submitFinal(audio,text->access.callback(token,()->{
-            serviceFinal(false);
-            if(ticket!=pending||deferred!=null)return;
-            pending=null;
-            if(longer)draft=text;
-            else{
-                String words=text==null?"":text.replaceAll("[\\p{P}\\s]","");
-                Intent intent=classify(words,review);
-                if(intent!=Intent.RESUME){
-                    if(intent==Intent.TURN)draft=text;
-                    action=Action.CUT;ended=true;
-                    Arrays.fill(history,(short)0);
-                }else action=Action.PLAY;
-            }
-        }));
+        submitFinal(audio,text->access.callback(token,()->finish(ticket,text,longer,review)));
+    }
+    private void finish(Object ticket,String text,boolean longer,boolean review){
+        serviceFinal(false);
+        if(ticket!=pending||deferred!=null)return;
+        if(checking){
+            waitingResult=()->finish(ticket,text,longer,review);
+            return;
+        }
+        pending=null;
+        if(longer)draft=text;
+        else{
+            String words=text==null?"":text.replaceAll("[\\p{P}\\s]","");
+            Intent intent=classify(words,review);
+            if(intent!=Intent.RESUME){
+                if(intent==Intent.TURN)draft=text;
+                action=Action.CUT;ended=true;
+                Arrays.fill(history,(short)0);
+            }else action=Action.PLAY;
+        }
     }
     private void submitFinal(float[] audio,Consumer<String> result){
         if(decoder.submit(audio,result))return;
@@ -301,7 +324,7 @@ final class PcmBridge implements AutoCloseable {
             +"|(你)?(继续|接着)(说|讲|播|播放)?(吧|呀|啊)?|.{0,3}我在听(着|呢)?");
     }
     private void discardFinal(){
-        pending=null;
+        pending=null;waitingResult=null;
         if(deferred!=null){
             Arrays.fill(deferred,0f);
             deferred=null;deferredResult=null;

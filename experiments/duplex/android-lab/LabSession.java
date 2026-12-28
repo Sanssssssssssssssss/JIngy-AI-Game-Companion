@@ -150,7 +150,7 @@ final class LabSession {
         try(AndroidTrial.LocalAsr decoder=new AndroidTrial.LocalAsr(voice)){
             if(!permit.allowed())return "测试已结束";
             // This check precedes playback, including the route priming silence.
-            if(audio.isMusicActive())return "有其他声音在播，先用按住说话吧";
+            if(audio.isMusicActive())return "有其他声音，先点「日常按键」再按住说话";
             prepareTrack();
             AndroidTrial current=AndroidTrial.open(app,true,permit::allowed,listen,decoder,track,playback,PcmBridge.Policy.EARLY_ACK);
             if(current==null)return "未确认耳机输出或本机语音不可用";
@@ -183,16 +183,17 @@ final class LabSession {
                 String text=playback.finishCut(deadline,this::connected,trial::takeCut,()->SystemClock.sleep(10));
                 if(captureFailed)return "话筒不可用，已停止";
                 if(text==null||!permit.allowed())return "测试已停止";
+                if(trial.manualOnly())return "有其他声音，先点「日常按键」再按住说话";
                 return text.isEmpty()?"本轮播放已中断":"本机识别　"+text;
             }
             if(trial.manualOnly()){
-                if(!diverted)status.accept("听到别的声音了，这句先用按住说话吧");
+                if(!diverted)status.accept("这句继续播，话筒已关");
                 diverted=true;
             }else if(!held&&action==PcmBridge.Action.HOLD)status.accept("已暂缓，正在听你说");
             else if(held&&playback.probing())status.accept("正在确认耳机输出，仍在收音");
             else if((held||probing)&&action==PcmBridge.Action.PLAY&&!playback.probing())
                 status.accept("已从暂停处继续播放和收音");
-            if(playback.finished(spoken.length))return diverted?"有其他声音，试试按住说话":"播放完毕，话筒已关闭";
+            if(playback.finished(spoken.length))return diverted?"先点「日常按键」再按住说话":"播放完毕，话筒已关闭";
             SystemClock.sleep(10);
         }
         return "测试已停止";

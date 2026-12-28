@@ -376,6 +376,33 @@ public final class BridgeCheck {
         late.pending.accept("暂停");
         assert late.bridge.manualOnly()&&late.track.resumes==1&&late.track.flushes==0;
         assert late.bridge.localDraft()==null;
+        // Force both orderings of the recognizer completing *inside*
+        // a media query. Risk wins even over a complete stop command.
+        for(boolean music:new boolean[]{true,false}){
+            Run[] live=new Run[1];
+            boolean[] release={false};
+            Run pending=live[0]=new Run(PcmBridge.Policy.CONFIRM,()->{
+                if(!release[0])return false;
+                live[0].pending.accept("暂停");
+                assert live[0].bridge.poll()==PcmBridge.Action.HOLD;
+                return music;
+            });
+            pending.shortSound();release[0]=true;
+            for(int tick=0;tick<6&&pending.bridge.accepting();tick++){
+                pending.now+=20;
+                boolean read=pending.bridge.samples(pending.frame,320);
+                PcmBridge.Action state=pending.bridge.poll();
+                assert read||!pending.bridge.accepting()&&state==(music?PcmBridge.Action.PLAY:PcmBridge.Action.CUT);
+            }
+            assert pending.bridge.manualOnly()==music;
+            assert music?pending.track.resumes==1&&pending.track.flushes==0:pending.track.flushes==1;
+        }
+        Run overlap=new Run(PcmBridge.Policy.EARLY_ACK,()->active[0]);
+        active[0]=false;overlap.feed(3400,true);
+        assert overlap.track.flushes==1&&overlap.bridge.takeCut()==null;
+        active[0]=true;overlap.feed(1000,true);
+        assert overlap.bridge.manualOnly()&&overlap.bridge.takeCut().isEmpty();
+        assert overlap.track.resumes==0&&overlap.submissions==0;
         // An interruption during a binder query still revokes the lease.
         Run[] blocked=new Run[1];
         Run ending=blocked[0]=new Run(PcmBridge.Policy.CONFIRM,()->{blocked[0].bridge.close();return true;});

@@ -322,6 +322,7 @@ public final class SilentReplay extends Activity {
             // Blocking it is a missed turn even when the risk flag is correct.
             if(media&&(expected==Expected.LONG||expected==Expected.STOP||expected==Expected.ASK))
                 match=!cut&&!draft&&(!paused||head.play>=0);
+            if(media&&(expected==Expected.ACK||expected==Expected.PAUSE)&&bridge.manualOnly())match=false;
             if(early&&(head.resumes>1||cut&&head.resumes>0||head.completed+head.busy!=head.calls))match=false;
             String extra=early?String.format(Locale.ROOT,
                 " order=%d holds=%d resumes=%d busy=%d completed=%d first_decode_ms=%d decode_total_ms=%d gap_ms=%d",
