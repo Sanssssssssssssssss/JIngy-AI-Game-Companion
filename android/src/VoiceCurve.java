@@ -10,7 +10,8 @@ final class VoiceCurve {
     private int waitForPause, first=-1, voicedUntil, earliest, latest;
     private double energy;
     private String tail;
-    private int breaths;
+    private int breaths, priorRest;
+    private boolean quietTurn;
     private float level=1, slope;
     private int elapsed=-1, silence, count;
     private double phase, step=1;
@@ -44,10 +45,18 @@ final class VoiceCurve {
                 "，。！？…；,!?;".indexOf(text.charAt(cut-1))>=0&&Character.isLetterOrDigit(text.codePointAt(cut))&&
                 next!=null&&next.length()==2&&!mood.equals(next)&&next.matches("倾听|思考|讲解|吐槽|关心|开心|惊讶")){
             // Reject a little catch in the first word or a much later pause.
-            int chars=(int)text.substring(0,cut).codePoints().filter(Character::isLetterOrDigit).count();
+            String prefix=text.substring(0,cut);
+            int chars=(int)prefix.codePoints().filter(Character::isLetterOrDigit).count();
             if(chars>0){
-                earliest=rate*chars*70/1000;
-                latest=rate*(420*chars+350)/1000;
+                // Hojo can skip one comma or breathe twice within a clause.
+                // For a later Mandarin beat, allow up to six syllables per
+                // second. Don't count an earlier rest as spoken syllables.
+                boolean later=prefix.matches(".*[，。！？…；、,!?;].*\\p{L}.*");
+                earliest=later?rate*chars/6:rate*chars*70/1000;
+                priorRest=later?rate*128/1000:0;
+                quietTurn=!near&&mood.matches("倾听|思考")&&next.matches("倾听|思考")
+                    &&text.codePoints().filter(Character::isLetter).limit(4).count()>=4;
+                latest=(int)(rate*(420L*chars+350)/1000);
                 tail=next;
             }
         }
@@ -123,10 +132,22 @@ final class VoiceCurve {
         int from=count+1-window;
         if(first<0)first=from;
         int before=voicedUntil-first;
+        boolean pause=voicedUntil>0&&from-voicedUntil>=rate*128/1000;
         if(before>latest)tail=null;
-        else if(before>=earliest&&from-voicedUntil>=rate*128/1000){
+        else if(pause&&before<earliest){
+            // Count one confirmed breath at most. A second dip may be a
+            // consonant, or two clauses may have run together.
+            earliest+=priorRest;
+            priorRest=0;
+        }else if(pause){
             float prior=gain*level;
             shape(tail,"");
+            // A small pickup distinguishes two otherwise level deliveries.
+            // Keep the entire first clause and solo neutral lines untouched.
+            if(quietTurn){
+                lift="思考".equals(tail)?-.024f:.019f;
+                settle=-lift*.5f;
+            }
             tail=null;
             elapsed=breaths=silence=0;
             // Ease into the new level. Keep the interpolator's phase and

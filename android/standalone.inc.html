@@ -678,14 +678,19 @@ function saveEdit(){
 // Pair a parked draft with one run, including its original expiry.
 const parkedKey="whale.edit.parked";
 let parkedTimer;
+function readEdit(raw){
+  try{return JSON.parse(raw)}catch{return null}
+}
 function parked(outgoing="",take="",remove=null){
   try{
     clearTimeout(parkedTimer);
     const now=Date.now(), byRun=new Map();
-    const rows=JSON.parse(localStorage.getItem(parkedKey)||"[]");
+    const saved=readEdit(localStorage.getItem(parkedKey));
+    const rows=Array.isArray(saved)?saved:[];
     if(outgoing)rows.push(outgoing);
     for(const raw of rows){
-      const d=JSON.parse(raw);
+      const d=readEdit(raw);
+      if(!d)continue;
       if(remove&&d.game===current&&(remove.op==="clear"||remove.op==="delete"&&remove.id===d.run))continue;
       if(typeof d.run==="string"&&d.at<=now&&now-d.at<editTTL&&safeEdit(d.game)&&(safeEdit(d.text)||safeEdit(d.missed)))
         byRun.set(JSON.stringify([d.game,d.run,d.item||""]),raw);
@@ -703,9 +708,11 @@ function parked(outgoing="",take="",remove=null){
 }
 function restoreEdit(){
   try{
-    const raw=localStorage.getItem(editKey)||parked("",current);
-    if(!raw)return;
+    // At startup the game is known before the video reconnects. Keep the last
+    // episode's draft on the same terms as the drafts already parked.
+    const raw=parked(localStorage.getItem(editKey),current);
     localStorage.removeItem(editKey);
+    if(!raw)return;
     const d=JSON.parse(raw),left=d.at+editTTL-Date.now();
     if(!(left>0&&left<=editTTL)||d.game!==current||(d.item||"")!==editItem||d.run!==(editRun=activeRun())||editRun==null)return;
     const missed=safeEdit(d.missed);
@@ -818,11 +825,8 @@ function play(m){
   }else{
     el("choice").textContent="先别说";
     deadline=setTimeout(()=>{bridge?.cancel(++rid);finish()},35000);
-    // The decoder has no word timestamps. Only an unambiguous two-part
-    // line can place the second inflection on a measured breath.
     const score=m.score;
-    const breaks=score.cut&&m.line.length<=52?clauseStarts(m.line):[];
-    const cut=breaks.length===1&&breaks[0]===score.cut&&score.head!==score.final?score.cut:0;
+    const cut=score.cut?performanceScore.voiceCut(score,m.line,bridge?.currentVoice?.()):0;
     if(bridge?.speakTurn&&!reduced.matches&&!m.reading&&!m.used&&!m.via&&(cut||score.level!==2))
       bridge.speakTurn(m.line,cut?score.head:score.voice,rid,score.level,cut,cut?score.final:"");
     else bridge?.speak(m.line,score.voice,rid);
@@ -1969,6 +1973,8 @@ function selectGame(name){
 function switchContext(name,media,matched=false){
   suggestedGame="";sheet.close();
   if(name===current&&!media)return;
+  // An automatic game or episode change has no tap to commit the outgoing IME.
+  words.blur();
   try{parked(localStorage.getItem(editKey))}catch{}
   interrupt();last=null;pendingQuote=null;saveRetry();
   if(!media){
@@ -2190,5 +2196,5 @@ mute.setAttribute("aria-pressed",preference("silent")==="yes");
 resizeText(preference("type")||"large");
 direct("idle");
 write("给我挪个位置，咱俩一起玩。");
-parked();restoreEdit();micLabel();
+restoreEdit();micLabel();
 </script>

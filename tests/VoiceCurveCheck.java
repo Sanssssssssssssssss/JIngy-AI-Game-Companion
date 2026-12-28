@@ -56,8 +56,39 @@ public final class VoiceCurveCheck {
         assert Arrays.equals(input,render(new VoiceCurve(rate,1,"讲解","等等……它真的飞起来了！",near,2,4,"惊讶"),input,97));
     }
 
+    private static void laterBeat(int rate,boolean near){
+        String line="再等等，灯还亮着。她回来了！";
+        int cut=line.indexOf("她");
+        int first=rate*4/5, second=rate*2, rest=rate/4;
+        float[] samples=new float[rate*3];
+        for(int i=0;i<samples.length;i++)samples[i]=.35f*(float)Math.cos(i*.078);
+        Arrays.fill(samples,first,first+rest,0f);
+        Arrays.fill(samples,second,second+rest,0f);
+        for(boolean merged:new boolean[]{false,true}){
+            if(merged)Arrays.fill(samples,first,first+rest,.33f);
+            float[] plain=render(new VoiceCurve(rate,1,"讲解",line,near),samples,97);
+            float[] acted=render(new VoiceCurve(rate,1,"讲解",line,near,2,cut,"惊讶"),samples,second+rest/2);
+            int start=Arrays.mismatch(plain,acted);
+            assert start>=second+rest&&start<=second+rest+rate/100+2:start;
+            assert Arrays.equals(acted,render(new VoiceCurve(rate,1,"讲解",line,near,2,cut,"惊讶"),samples,97));
+        }
+        // A tentative question and a listening response share a neutral
+        // voice. Only the return from a real break can change that.
+        float[] reply=render(new VoiceCurve(rate,1,"思考",line,near,2,cut,"倾听"),samples,97);
+        float[] held=render(new VoiceCurve(rate,1,"思考",line,near),samples,97);
+        assert Math.abs(Arrays.mismatch(reply,held)-(second+rest))<rate/20;
+        // If the decoder swallows the intended pause, the previous comma
+        // must not steal the reaction even with a long lead-in of silence.
+        Arrays.fill(samples,0,rate/2,0f);
+        Arrays.fill(samples,first,first+rest,0f);
+        Arrays.fill(samples,second,second+rest,.33f);
+        assert Arrays.equals(samples,render(new VoiceCurve(rate,1,"讲解",line,near,2,cut,"惊讶"),samples,97));
+    }
+
     public static void main(String[] args) {
         for(int rate:new int[]{16000,23424,24000,24600,48000}){
+            laterBeat(rate,true);
+            laterBeat(rate,false);
             turn(true,rate);
             turn(false,rate);
             // A stream can start part-way into the first block. Preserve a

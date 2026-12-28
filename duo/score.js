@@ -70,6 +70,17 @@ const performanceScore=(()=>{
     }
     return {...parts,voice,lead,level,action};
   }
+  // Only the measured Hojo pair has a timing model for several pauses.
+  // The decoder must still find a breath before changing inflection.
+  function voiceCut({cut,head,final},line,tone){
+    if(!cut||head===final||line.length>52)return 0;
+    const breaks=clauseStarts(line),prefix=line.slice(0,cut);
+    if(!breaks.includes(cut)||prefix.endsWith("、")||!/^[\p{L}\p{Nd}]/u.test(line.slice(cut)))return 0;
+    const measured=tone===104||tone===109;
+    if(breaks.length>1)return measured&&/^[\p{Script=Han}，。？！…、,!?；;]+$/u.test(prefix)?cut:0;
+    if(!measured&&[head,final].every(m=>m==="倾听"||m==="思考"))return 0;
+    return cut;
+  }
   // A very short interjection shouldn't flash a third face for a few frames.
   // Each change rides a syllable. The final expression can settle after speech.
   function phrases({head,final,mid,cut},at){
@@ -85,5 +96,5 @@ const performanceScore=(()=>{
     if(parts.at(-1).pose!==final)parts.push({pose:final,t:turn});
     return parts;
   }
-  return {plan,phrases,motion,accent:pose=>base[pose][1],slots:moves.length};
+  return {plan,phrases,voiceCut,motion,accent:pose=>base[pose][1],slots:moves.length};
 })();

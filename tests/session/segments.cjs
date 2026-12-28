@@ -89,8 +89,69 @@ async function check(b, size) {
   await click('#rename .primary')
   assert.equal(await p.textContent('#title'),'新的游戏')
   assert.equal(await words.inputValue(),'')
+
+  // Load the real handheld keyboard. A foreground change arrives without a tap
+  // on the lower screen, while the last syllables still belong to the old game.
+  await p.evaluate(()=>localStorage.clear())
+  await p.addInitScript(()=>{window.LowerTouch={editArea(){}}})
+  await p.reload()
+  const send=(type,data={})=>p.evaluate(m=>whaleReceive(m),{type,...data})
+  const typePinyin=async()=>{
+    for(const k of 'nihao')await click('#deck [data-key="'+k+'"]')
+    assert.equal(await p.textContent('#pick b'),'nihao')
+  }
+  await send('watch',{on:true})
+  await words.fill('第一局')
+  await typePinyin()
+  await send('matchedGame',{text:'群岛拉力赛'})
+  assert.equal(await words.inputValue(),'')
+  assert(await p.locator('#deck').isHidden())
+  await words.fill('第二局')
+  await typePinyin()
+  await click('#deck [data-key="done"]')
+  await game('秋之回忆')
+  await click('#fold')
+  assert.equal(await words.inputValue(),'第一局你好')
+  await send('matchedGame',{text:'群岛拉力赛'})
+  assert.equal(await words.inputValue(),'第二局你好')
+
+  // On WebView restart the game comes back before BiliDuo. All three
+  // scopes should still have their own drafts, with the original expiry.
+  const episode=(item,generation,group='一起追番')=>send('media',{state:{
+    item,generation,group,name:'风筝巷',duo:true,internal:true,playing:true,ms:15000
+  }})
+  await episode('rain',1)
+  assert.equal(await words.inputValue(),'')
+  await words.fill('谁送的伞')
+  await send('mediaChange',{seek:false})
+  await episode('sun',2)
+  assert.equal(await words.inputValue(),'')
+  await words.fill('挂在哪棵树')
+  const stamp=()=>p.evaluate(()=>JSON.parse(localStorage.getItem('whale.edit')).at)
+  const saved=await stamp()
+  await p.reload()
+  assert.equal(await words.inputValue(),'第二局你好')
+  await episode('sun',3)
+  assert.equal(await words.inputValue(),'挂在哪棵树')
+  assert.equal(await stamp(),saved)
+  await episode('sun',4,'一起看视频')
+  assert.equal(await words.inputValue(),'')
+  await episode('rain',5)
+  assert.equal(await words.inputValue(),'谁送的伞')
+  await p.evaluate(()=>{
+    const d=JSON.parse(localStorage.getItem('whale.edit'))
+    d.at=Date.now()-16*60*1000
+    localStorage.setItem('whale.edit',JSON.stringify(d))
+  })
+  await p.reload()
+  await episode('rain',6)
+  assert.equal(await words.inputValue(),'')
+  await episode('sun',7)
+  assert.equal(await words.inputValue(),'挂在哪棵树')
+  await send('duoEnd')
+  assert.equal(await words.inputValue(),'第二局你好')
   assert.deepEqual(errors,[])
-  console.log('PASS '+size.width+'x'+size.height+' preview, active draft, stale receipt, game isolation, notebook, deletion, new title')
+  console.log('PASS '+size.width+'x'+size.height+' preview, runs, stale receipt, notebook, deletion, title, IME switch, episode drafts, restart and expiry')
   await p.close()
 }
 ;(async()=>{

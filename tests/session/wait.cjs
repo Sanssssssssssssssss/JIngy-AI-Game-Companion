@@ -476,12 +476,15 @@ async function exercise(p){
       [[line,'倾听',s.rid,2,line.indexOf('你'),'吐槽']])
     assert.equal(s.spoken.length,0)
   })
-  for(const variant of ['beat','plain','guard','read','ambiguous'])await test('voice-turn-'+variant,async()=>{
+  for(const variant of ['beat','plain','guard','read','natural','later','other','mixed'])await test('voice-turn-'+variant,async()=>{
     await p.evaluate(()=>{
       Pocket.speakTurn=(...args)=>calls.push({method:'speakTurn',args})
     })
     const id=await submit(variant==='guard'?'今天好难受，你先别逗我。':'接着呢？')
-    const line=variant==='ambiguous'?'我看见门了，先等等，什么东西飞过去了？！':
+    if(['later','other','mixed'].includes(variant))
+      await p.evaluate(tone=>{Pocket.currentVoice=()=>tone},variant==='other'?105:109)
+    const line=variant==='mixed'?'我看见B12了，先等等，什么东西飞过去了？！':
+      ['natural','later','other'].includes(variant)?'我看见门了，先等等，什么东西飞过去了？！':
       variant==='plain'?'门外面有一座山。':'我看见门了，什么东西飞过去了？！'
     const at=line.indexOf('什么')
     await send('reply',{rid:id,line,mood:'讲解',intensity:variant==='plain'?2:3,
@@ -491,13 +494,13 @@ async function exercise(p){
     const {method,args}=calls[0]
     assert.equal(args[0],line)
     assert.equal(args[2],id)
-    if(variant==='beat')assert.deepEqual(args,[line,'讲解',id,3,at,'惊讶'])
+    if(['beat','natural','later'].includes(variant))assert.deepEqual(args,[line,'讲解',id,3,at,'惊讶'])
     if(variant==='plain'||variant==='read')assert.equal(method,'speak')
     if(variant==='guard'){
       assert.equal(args[1],'关心')
       assert(!args.includes('惊讶'))
     }
-    if(variant==='ambiguous')assert.deepEqual(args,[line,'讲解',id,3,0,''])
+    if(['other','mixed'].includes(variant))assert.deepEqual(args,[line,'讲解',id,3,0,''])
     await send('pcm',{track:'111100011111'})
     await send('mouth',{shape:'2'})
     await click('talk')
