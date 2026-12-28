@@ -53,7 +53,7 @@ final class WatchReplay {
         for(int i=0;i<prior.length();i+=2)
             agent.remember(title,prior.getString(i),"倾听|"+prior.getString(i+1));
         JSONArray frame=item.optJSONArray("frame");
-        byte[] image=frame==null?null:WatchVision.card(frame.getString(0),frame.getString(1));
+        byte[] image=frame==null?null:WatchVision.card(frame);
         ProviderCheck.replies.clear();ProviderCheck.sent.clear();
         ProviderCheck.replies.add(ProviderCheck.answer("{\"mood\":\"倾听\",\"seen\":\"\",\"line\":\"嗯。\"}"));
         ReplyTransport net=new ReplyTransport(aside,false);
@@ -111,8 +111,7 @@ final class WatchReplay {
         ProviderCheck.replies.clear();
         ProviderCheck.sent.clear();
         ProviderCheck.replies.add(ProviderCheck.answer("{\"mood\":\"倾听\",\"line\":\"嗯，我也看到了。\"}"));
-        byte[] image=conversation?WatchVision.card(item.getJSONArray("frame").getString(0),
-            item.getJSONArray("frame").getString(1)):null;
+        byte[] image=conversation?WatchVision.card(item.getJSONArray("frame")):null;
         PocketAgent.Turn answer=agent.reply(moment.title,question,image,null,null,null,aside,net,()->true,moment);
         if(item.optBoolean("readQuote")){
             String target=item.getString("source").equals("bullet")?moment.bullet:moment.comment;
@@ -197,6 +196,13 @@ final class WatchReplay {
             assert WatchQuestion.of(q,false)==WatchQuestion.DISCUSSION:q;
             assert dual.quote(q).equals(q.contains("热评")?"先收下阳台的衣服":"山雨快来了"):q;
         }
+        for(String q:new String[]{"底下果然有人这么问。","下边那条神评你看了没？","下面的老哥回了啥？"}){
+            String context=dual.evidence(q,false);
+            assert WatchQuestion.of(q,false)==WatchQuestion.DISCUSSION:q;
+            assert context.contains(dual.comment)&&!context.contains(dual.bullet):context;
+        }
+        for(String q:new String[]{"楼下有人问路","桥底下有人说话","看看底下那条鱼","别念下面这条神评"})
+            assert !WatchQuestion.of(q,false).crowd:q;
         for(String q:new String[]{"现在的弹幕说什么，画面上真下雨了？","读一下热评，和画面比一比。"}){
             assert WatchQuestion.of(q,false)==WatchQuestion.COMPARE:q;
             assert dual.quote(q).isEmpty():q;

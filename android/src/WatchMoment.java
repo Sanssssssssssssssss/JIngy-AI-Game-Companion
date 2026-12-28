@@ -118,6 +118,8 @@ final class WatchMoment {
             return "聊你偏爱的剧中人物。用作品真实角色的常用名，选一个，结合确实做过的事说说你喜欢哪点。别拿听写、外号、旧玩笑当角色名。";
         if(request==WatchQuestion.CORRECTION&&query.matches(".*(?:确定|分清|分得清|猜得出|分得出|哪[一位个]|指谁).*"))
             return "若一个称呼对应多个人，必须分别点出每个人和他的对应线索，让朋友选。";
+        if(request.crowd&&query.matches(".*(?:你|咱俩).*(?:一样|相同|一致|相反|一边|反了).*|.*(?:一样|一致|相反|一边).*你.*"))
+            return "拿你自己刚才选的和这位观众的说法逐项对照，再告诉朋友你和谁站一边。原声听不到，只比说法。";
         if(request.crowd&&query.matches(".*(?:为啥|为什么|怎么(?:会|知道|看出|听出|猜到|都|就|还)|理由|原因).*"))
             return "用前文发生过的事解释原因，次数、物件和人要照原意。别光给结论。";
         if(!request.image)return request.focus(!notes.isEmpty());

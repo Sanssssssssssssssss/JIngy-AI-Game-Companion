@@ -64,7 +64,7 @@ final class Conversation {
             BiliFeed.clean(item.optString("bullet"),48),BiliFeed.clean(item.optString("comment"),48));
         String title=clip==null?item.getString("game"):clip.title;
         JSONArray frame=item.optJSONArray("frame");
-        byte[] image=frame==null?null:WatchVision.card(frame.getString(0),frame.getString(1));
+        byte[] image=frame==null?null:WatchVision.card(frame);
         WatchQuestion intent=null;
         if(clip!=null){
             if(prior==null||!clip.key.equals(prior.key)||!clip.title.equals(prior.title)

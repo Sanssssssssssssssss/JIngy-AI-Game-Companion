@@ -13,7 +13,11 @@ enum WatchQuestion {
 
     // Negation binds to a source, not the entire turn. "Don't read it all"
     // still needs the screen, whereas "ignore chat" excludes audience data.
-    private static final String PUBLIC="弹幕|热评|评论区?|留言|(?:高赞|热门|楼主的?)回复|楼主|观众|网友|大伙|大家";
+    // "Below" needs a posting cue. A neighbour downstairs or somebody
+    // under a bridge is still part of the scene.
+    private static final String BELOW="(?:底下|下面|下边)(?:(?:肯定|果然|居然|还真|总|一定|也|又)?有人(?:也|会|在)?(?:这么问|这么说|留言|刷屏|回复)"
+        +"|(?:的)?(?:那条|这条)(?:高赞|置顶|神评|神回复)|(?:的)?(?:老哥|网友|楼主).{0,4}(?:说|问|回))";
+    private static final String PUBLIC="弹幕|热评|评论区?|留言|(?:高赞|热门|楼主的?)回复|楼主|观众|网友|大伙|大家|"+BELOW;
     private static final String NO="(?:别|甭|不(?:用|要|必|想)?|没(?:有)?|忽略|跳过|无视)";
     private static final String GAP="[^，,。！？!?；;\\n]";
     private static Pattern excluded(String sources){
@@ -79,7 +83,7 @@ enum WatchQuestion {
         +"[你我]的?原话|[你我]刚才.{0,8}来着|我[^？?]+[，,。！!](?:小鲸|大肥鱼)(?:同学|老师|呀|呢)?[？?！!。]*$");
     private static final Pattern NOW=Pattern.compile("猜中|猜对|猜错|赢了|认输|算数|发生了|紧张|现在|快看|刚刚又|[进出][去来]的|眼下");
 
-    private static final Pattern COMMENTS=Pattern.compile("热评|评论区?|留言|楼主|高赞回复|热门回复");
+    private static final Pattern COMMENTS=Pattern.compile("热评|评论区?|留言|楼主|高赞回复|热门回复|"+BELOW);
     boolean includeNotes(){return image||this==EARLIER||this==CORRECTION;}
     static boolean comments(String q){return COMMENTS.matcher(q).find();}
 
@@ -145,7 +149,7 @@ enum WatchQuestion {
             case CORRECTION:return "朋友在纠正什么就改什么。涉及认人再分清指谁。称呼有歧义，直接把两位各自的身份说出来让他选。指代明确就接着答原问题。人名可结合片名和常识辨同音，不嘲笑错字。问人名却没提过就说还不知道。";
             case EARLIER:return notes?"核对早先画面的原字，照原样写字，不另拆字。":"没有那时画面的记录。朋友的听写、猜想都不能证明原字。说清没看清的部分。";
             case REPUTATION:return "聊作品口碑，用无剧透常识顺口说说大家爱看什么、又嫌什么。名字不熟就只说个例，别把个例当共识。";
-            case DISCUSSION:case COMPARE:return "弹幕、评论只代表发言者。问原话就按来源引用。问看法，直接拿刚才发生的事回答他，说明这猜法哪点靠得住或站不住。不必转述观众的话，别把猜测当成事实。";
+            case DISCUSSION:case COMPARE:return "弹幕和评论只代表发言者。问原话按来源引用，问看法就拿刚才发生的事对一对。朋友在笑就抓住那条里的具体东西接梗，别把猜测当事实。";
             default:return "";
         }
     }

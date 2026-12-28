@@ -10,20 +10,41 @@ import org.json.*;
 
 /** Original test cards for the actual image path. No player screenshots, account or network. */
 final class WatchVision {
-    static byte[] card(String label,String line)throws Exception{
+    static byte[] card(JSONArray frame)throws Exception{
+        if(frame.length()<2)throw new IllegalArgumentException("A test card needs a title and caption");
+        String[] lines=new String[frame.length()-1];
+        for(int i=0;i<lines.length;i++)lines[i]=frame.getString(i+1);
+        return card(frame.getString(0),lines);
+    }
+    static byte[] card(String label,String... lines)throws Exception{
         BufferedImage picture=new BufferedImage(800,450,BufferedImage.TYPE_INT_RGB);
         Graphics2D g=picture.createGraphics();
         try{
             g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING,RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
             g.setPaint(new GradientPaint(0,0,new Color(0x182949),800,450,new Color(0x533455)));
             g.fillRect(0,0,800,450);
+            Font heading=new Font(Font.DIALOG,Font.BOLD,29);
+            int width=Math.max(195,g.getFontMetrics(heading).stringWidth(label)+36);
+            if(width>712)throw new IllegalArgumentException("Test card title too long: "+label);
+            Font caption=new Font(Font.DIALOG,Font.BOLD,38);
+            java.util.List<java.awt.font.TextLayout> rows=new ArrayList<>();
+            for(String line:lines){
+                if(line.isEmpty())continue;
+                java.text.AttributedString text=new java.text.AttributedString(line);
+                text.addAttribute(java.awt.font.TextAttribute.FONT,caption);
+                java.awt.font.LineBreakMeasurer wrap=new java.awt.font.LineBreakMeasurer(
+                    text.getIterator(),java.text.BreakIterator.getLineInstance(Locale.CHINESE),g.getFontRenderContext());
+                while(wrap.getPosition()<line.length())rows.add(wrap.nextLayout(712));
+            }
+            int shift=52*Math.max(0,rows.size()-1);
+            if(shift>225)throw new IllegalArgumentException("Test card caption does not fit: "+label);
             g.setColor(new Color(0xffd38e));
-            g.fillRoundRect(44,242,195,58,22,22);
-            g.setFont(new Font(Font.DIALOG,Font.BOLD,29));
+            g.fillRoundRect(44,242-shift,width,58,22,22);
+            g.setFont(heading);
             g.setColor(new Color(0x222744));
-            g.drawString(label,62,281);
-            g.setColor(Color.WHITE);g.setFont(new Font(Font.DIALOG,Font.BOLD,38));
-            g.drawString(line,44,372);
+            g.drawString(label,62,281-shift);
+            g.setColor(Color.WHITE);
+            for(int i=0;i<rows.size();i++)rows.get(i).draw(g,44,372-shift+52*i);
         }finally{g.dispose();}
         ByteArrayOutputStream out=new ByteArrayOutputStream();
         ImageIO.write(picture,"jpeg",out);
