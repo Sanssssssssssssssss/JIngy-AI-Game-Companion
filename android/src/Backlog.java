@@ -154,8 +154,19 @@ final class Backlog {
         }
         return rows;
     }
+    private static Entry[] receive(Future<Entry[]> next,BooleanSupplier stopped)throws IOException{
+        try{
+            while(!cancelled(stopped)){
+                try{return next.get(20,TimeUnit.MILLISECONDS);}
+                catch(TimeoutException busy){/* Recheck the turn before waiting again. */}
+            }
+        }catch(InterruptedException stop){Thread.currentThread().interrupt();}
+        catch(ExecutionException failed){throw new IOException(failed.getCause());}
+        next.cancel(true);
+        return null;
+    }
     private static List<Entry> read(File dir,long before,int count,BooleanSupplier stopped,
-                                    Predicate<Entry> include)throws IOException{
+                                    Predicate<Entry> include,ExecutorService ahead)throws IOException{
         Tail writing=tail;
         long last=writing!=null&&writing.dir.equals(dir)?writing.last:newest(dir);
         Pages pages=cached;
@@ -167,10 +178,23 @@ final class Backlog {
         long top=before==0?total:Math.min(total,before-1);
         long floor=Math.max(0,total-CAPACITY);
         List<Entry> result=new ArrayList<>((int)Math.min(count,Math.max(0,top-floor)));
-        // Seek directly to the requested page. Never reparse the intervening dialogue.
+        final Pages reader=pages;
+        Future<Entry[]> next=null;
+        // Seek directly to the requested page. Only a large index scan can prefetch
+        // one sealed block. Consume it in ID order and keep the writable tail local.
         for(long b=(top-1)/BLOCK;top>floor&&b*BLOCK+BLOCK>floor&&result.size()<count;b--){
-            if(cancelled(stopped))return Collections.emptyList();
-            Entry[] rows=b==last?decode(latest,last):pages.sealed(b);
+            Entry[] rows;
+            if(next!=null){
+                rows=receive(next,stopped);next=null;
+                if(rows==null)return Collections.emptyList();
+            }else{
+                if(cancelled(stopped))return Collections.emptyList();
+                final long older=b-1;
+                if(ahead!=null&&count>=8*BLOCK&&older>=floor/BLOCK&&count-result.size()>BLOCK)
+                    next=ahead.submit(()->reader.sealed(older));
+                try{rows=b==last?decode(latest,last):pages.sealed(b);}
+                catch(IOException failed){if(next!=null)next.cancel(true);throw failed;}
+            }
             for(int i=rows.length-1;i>=0&&result.size()<count;i--){
                 Entry e=rows[i];
                 if(e!=null&&e.id<=top&&e.id>floor&&(include==null||include.test(e)))result.add(e);
@@ -202,9 +226,12 @@ final class Backlog {
     // model recall cannot hold up page turns, new appends or the recent-turn fast path.
     List<Entry> recent(String title,String id,int limit){return fetch(title,id,0,limit,null);}
     List<Entry> fetch(String title,String id,long before,int limit,BooleanSupplier stopped){
+        return fetch(title,id,before,limit,stopped,null);
+    }
+    List<Entry> fetch(String title,String id,long before,int limit,BooleanSupplier stopped,ExecutorService ahead){
         File dir=directory(title,id);
         if(dir==null||before<0||limit<=0||cancelled(stopped)||!drained(stopped))return Collections.emptyList();
-        try{return read(dir,before,Math.min(CAPACITY,limit),stopped,null);}
+        try{return read(dir,before,Math.min(CAPACITY,limit),stopped,null,ahead);}
         catch(IOException unreadable){return Collections.emptyList();}
     }
     static final String EMPTY_PAGE="{\"rows\":[],\"before\":0,\"more\":false}";
@@ -220,7 +247,7 @@ final class Backlog {
         if(!drained(stopped))return PAGE_ERROR;
         int n=Math.min(80,limit);
         try{
-            List<Entry> data=read(dir,before,n+1,stopped,include);
+            List<Entry> data=read(dir,before,n+1,stopped,include,null);
             if(data.isEmpty())return EMPTY_PAGE;
             boolean more=data.size()>n;
             if(more)data.remove(0);

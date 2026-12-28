@@ -1,6 +1,7 @@
 package cn.xiaojing.duo;
 
 import java.util.*;
+import java.util.concurrent.*;
 import java.util.function.BooleanSupplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -97,6 +98,11 @@ final class WatchMemory {
     // or titles. A hit always goes back through Backlog and the normal filters.
     private static final int PAGE=128;
     private static final long BUILD_NS=1_650_000_000L,SEARCH_NS=2_000_000_000L;
+    // Overlap cold file opens only while building the viewing index. No queued
+    // scans, no shared application workers and no additional resident cache.
+    private static final ExecutorService AHEAD=new ThreadPoolExecutor(0,1,5,TimeUnit.SECONDS,
+        new SynchronousQueue<>(),r->{Thread t=new Thread(r,"whale-watch-index");t.setDaemon(true);return t;},
+        new ThreadPoolExecutor.CallerRunsPolicy());
     private static final class Page {
         final long first,last;
         final Map<String,Long> starts=new HashMap<>();
@@ -177,7 +183,7 @@ final class WatchMemory {
             }
             if(!deep||System.nanoTime()-start>=BUILD_NS)break;
             int count=(int)Math.min(1024,cursor-(old==null?floor:old.end+1));
-            List<Backlog.Entry> batch=log.fetch(clip.title,run,cursor,count,expired);
+            List<Backlog.Entry> batch=log.fetch(clip.title,run,cursor,count,expired,AHEAD);
             if(batch.isEmpty())break;
             for(int end=batch.size();end>0;end-=PAGE){
                 if(stopped.getAsBoolean())return new ArrayList<>();
