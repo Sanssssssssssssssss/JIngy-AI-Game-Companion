@@ -19,7 +19,7 @@ final class PcmBridge implements AutoCloseable {
     enum Action { PLAY, HOLD, CUT }
     // Keep the original 1 s policy as the control. The alternatives share its onset.
     enum Policy {
-        ORIGINAL(1,false), DELAYED(2,false), REVIEW(2,true), CONFIRM(3,true);
+        ORIGINAL(1,false), DELAYED(2,false), REVIEW(2,true), CONFIRM(3,true), CONVERSE(3,true);
         final int limit;
         final boolean review;
         Policy(int seconds,boolean review){limit=seconds*RATE;this.review=review;}
@@ -123,7 +123,7 @@ final class PcmBridge implements AutoCloseable {
         consumed=processed;
         if(longer)Arrays.fill(history,(short)0);
         Object ticket=pending=new Object();
-        deadline=millis.getAsLong()+400;
+        deadline=millis.getAsLong()+(policy==Policy.CONVERSE?650:400);
         if(!decoder.submit(audio,text->access.callback(token,()->{
             expire();
             if(ticket!=pending)return;
@@ -131,9 +131,9 @@ final class PcmBridge implements AutoCloseable {
             if(longer)draft=text;
             else{
                 String words=text==null?"":text.replaceAll("[\\p{P}\\s]","");
-                boolean stop=words.matches("停|暂停|等等|等一下|别说了");
-                if(stop||(review&&!words.isEmpty()&&!keepPlaying(words))){
-                    if(!stop)draft=text;
+                Intent intent=classify(words,review);
+                if(intent!=Intent.RESUME){
+                    if(intent==Intent.TURN)draft=text;
                     action=Action.CUT;ended=true;
                     Arrays.fill(history,(short)0);
                 }else action=Action.PLAY;
@@ -143,10 +143,40 @@ final class PcmBridge implements AutoCloseable {
             if(!longer)action=Action.PLAY;
         }
     }
+    private enum Intent { RESUME, STOP, TURN }
+    private Intent classify(String words,boolean review){
+        if(words.isEmpty())return Intent.RESUME;
+        if(policy!=Policy.CONVERSE){
+            if(words.matches("停|暂停|等等|等一下|别说了"))return Intent.STOP;
+            return review&&!keepPlaying(words)?Intent.TURN:Intent.RESUME;
+        }
+        // A command must stand on its own. Quoting a stop, asking a question
+        // and changing the subject must never discard a potential new turn.
+        if(words.matches("(?:小鲸)?(?:请|你|先){0,3}(?:暂?停(?:下|一下|一会儿?)?|等等|等一下|别(?:再)?(?:说|讲|播)[了啦]?)(?:呀|吧|啊)?"))
+            return Intent.STOP;
+        if(words.matches("嗯{1,4}|哦{1,3}|好(?:的|呀|啊)?|对(?:的|呀|啊)?|行啊?|是的|知道啦")||keepPlaying(words))
+            return Intent.RESUME;
+        boolean request=words.matches("(换|跳|重来|回去|慢|等等|不对|我想|我不|不是|等会|能不能|我有.{0,2}问题|我问).{0,12}")
+            ||words.matches("(?:你?先)?别.{1,5}了|先.{1,4}一下");
+        boolean ask=words.matches("(?:这|那|[他她它你我]|刚才|又|是|在|叫){0,4}(谁|怎么|什么|哪[里儿位个]|为什么|为啥|多久).*")
+            ||words.matches(".{1,6}(?:是|叫|在|有)(?:谁|什么|哪[里儿位个])(?:呀|呢|啊|来着)?");
+        return review||request||ask?Intent.TURN:Intent.RESUME;
+    }
     private boolean keepPlaying(String words){
-        if(policy==Policy.CONFIRM){
+        if(policy==Policy.CONFIRM||policy==Policy.CONVERSE){
             // Keep requests like “不是让你继续说” out of the resumption grammar.
             if(words.matches(".*(为什么|谁|不是|怎么|别再|不要再|不能|不许|吗).*"))return false;
+            if(policy==Policy.CONVERSE){
+                if(words.matches(".*(?:别|不要|不用)(?:说|讲|播).*"))return false;
+                // A homophone alone never means stop. Only resume if the
+                // surrounding clause explicitly confirms continued listening.
+                if(words.matches("我没(?:有)?(?:说|叫|让|要)(?:让|叫|要)?你(?:暂?停|听)(?:下|下来|啊|呀)?"))return true;
+                if(words.matches("(?:你?(?:别|不用|不要)(?!再|讲|说|播).{0,2}|嗯+|好[的啊]?|行啊?)?我还?在听[着呢啊]*"))return true;
+                if(words.matches("(?:请|嗯+|好[的啊]?|行啊?)?你?(?:接着|继续)?(?:说|讲|播)下去[吧啊呀]?"))return true;
+                // An explicit, complete request after a brief interjection.
+                if(!words.matches(".*(?:不|没|别|谁|如果|让|问|以为|为何|叫|说|凭什么|要是).*")&&
+                   words.matches(".{1,2}你(?:继续|接着)(?:说|讲|播|聊)?[吧呀啊]?"))return true;
+            }
             String intro="(嗯{1,3}|哦|好(的)?|行|对|没事|我知道了?|你?(别|不要|不用)停|也?请)?";
             if(words.matches(intro+"你?(继续|接着)(说|讲|播|播放|聊)?(吧|呀|啊)?"))return true;
             if(words.matches(intro+"我还?在听(着|呢)?"))return true;

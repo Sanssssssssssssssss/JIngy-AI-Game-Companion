@@ -64,9 +64,11 @@ def definitions(dex):
         yield dex[off + 1:dex.index(0, off + 1)].decode("ascii", "replace")
 
 
-def build(pack, out):
+def build(pack, out, replay=False):
+    package = "cn.xiaojing.skydive.replay" if replay else PACKAGE
+    activity = "cn.xiaojing.duo.SilentReplay" if replay else ACTIVITY
     out.mkdir(exist_ok=True, parents=True)
-    target = out / "SkyDiveLab-arm64-unsigned.apk"
+    target = out / ("SilentReplay-arm64-unsigned.apk" if replay else "SkyDiveLab-arm64-unsigned.apk")
     if target.exists():
         raise ValueError("Choose a new output directory")
     sdk = Path(os.environ.get("ANDROID_HOME") or os.environ["ANDROID_SDK_ROOT"]).resolve()
@@ -91,9 +93,9 @@ def build(pack, out):
         run(javac, *flags, "-d", "tests", *shared, HERE / "DisconnectCheck.java")
         run(java, *vm, "-ea", "-cp", "tests", "cn.xiaojing.duo.DisconnectCheck")
         jars, files = assets(pack, work)
-        sources = [*shared, BRIDGE / "AndroidTrial.java", HERE / "Recorder.java", HERE / "SkyDiveLab.java",
-                   HERE / "LabSession.java", *[ANDROID / "src" / (k + ".java")
-                                               for k in ("Listen", "VoicePause", "PocketVoice")]]
+        entry = ["SilentReplay.java"] if replay else ["SkyDiveLab.java", "LabSession.java"]
+        sources = [*shared, BRIDGE / "AndroidTrial.java", HERE / "Recorder.java", *[HERE / n for n in entry],
+                   *[ANDROID / "src" / (k + ".java") for k in ("Listen", "VoicePause", "PocketVoice")]]
         run(javac, *flags, "-classpath", os.pathsep.join(map(str, [platform, *jars])), "-d", "classes", *sources)
         with zipfile.ZipFile(work / "lab.jar", "w") as z:
             for f in sorted((work / "classes").rglob("*.class")):
@@ -101,7 +103,7 @@ def build(pack, out):
         run(java, *vm, "-cp", tools / "lib/d8.jar", "com.android.tools.r8.D8", "--min-api", "28",
             "--lib", platform, "--output", work, "lab.jar", *jars)
         run(aapt, "compile", "--dir", HERE / "res", "-o", "res.zip")
-        run(aapt, "link", "-I", platform, "--manifest", HERE / "AndroidManifest.xml",
+        run(aapt, "link", "-I", platform, "--manifest", HERE / ("ReplayManifest.xml" if replay else "AndroidManifest.xml"),
             "-o", "base.apk", "res.zip")
         with zipfile.ZipFile(work / "base.apk") as base, zipfile.ZipFile(work / "raw.apk", "w") as result:
             for item in base.infolist():
@@ -117,8 +119,9 @@ def build(pack, out):
         manifest = run(aapt, "dump", "xmltree", "--file", "AndroidManifest.xml", "verified.apk", capture=True)
         (out / "manifest.txt").write_text(manifest, encoding="utf-8")
         (out / "badging.txt").write_text(details, encoding="utf-8")
-        if (f"package: name='{PACKAGE}'" not in details or f"launchable-activity: name='{ACTIVITY}'" not in details or
-            manifest.count("E: uses-permission") != 1 or "android.permission.RECORD_AUDIO" not in permissions or
+        if (f"package: name='{package}'" not in details or f"launchable-activity: name='{activity}'" not in details or
+            manifest.count("E: uses-permission") != int(not replay) or
+            ("android.permission.RECORD_AUDIO" in permissions) != (not replay) or
             manifest.count("E: activity ") != 1 or any(s in manifest for s in
             ("INTERNET", "E: service", "E: provider", "E: receiver", "E: activity-alias"))):
             raise ValueError("Unexpected manifest, inspect manifest.txt and badging.txt")
@@ -136,7 +139,8 @@ def build(pack, out):
         if app != allowed or not required <= classes:
             raise ValueError(f"Unexpected DEX classes {app ^ allowed}, missing {required - classes}")
         (out / "dex.txt").write_text("\n".join(sorted(classes)), encoding="utf-8")
-        print("PASS Android 35, min API 28, one activity, RECORD_AUDIO only, ZIP integrity and alignment")
+        print("PASS Android 35, min API 28, one activity, ZIP integrity and alignment",
+              "no permissions" if replay else "RECORD_AUDIO only")
         print("PASS DEX", len(classes), "classes. Application sources", sorted(app))
         (work / "verified.apk").replace(target)
     print(target, target.stat().st_size, "bytes")
@@ -146,5 +150,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--voice-pack", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--replay", action="store_true", help="Build the silent, permissionless synthetic benchmark")
     args = parser.parse_args()
-    build(args.voice_pack.resolve(), args.output.resolve())
+    build(args.voice_pack.resolve(), args.output.resolve(), args.replay)

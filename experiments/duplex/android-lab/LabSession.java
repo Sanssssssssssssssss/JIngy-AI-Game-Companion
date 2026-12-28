@@ -10,6 +10,7 @@ import java.util.Arrays;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 /** One worker owns the player. A second worker owns capture during playback only. */
 final class LabSession {
@@ -26,8 +27,7 @@ final class LabSession {
     private volatile AndroidTrial trial;
     private volatile boolean released,captureFailed;
     private AudioTrack track;
-    private PcmBridge.Action action=PcmBridge.Action.PLAY;
-    private int position,primed;
+    private TrialPermit.Playback playback;
 
     LabSession(Context context,AudioDeviceInfo sink,PocketVoice voice,boolean manual,
                BooleanSupplier foreground,Consumer<String> status){
@@ -111,17 +111,27 @@ final class LabSession {
             .setBufferSizeInBytes(Math.max(min,hz/8*4)).setTransferMode(AudioTrack.MODE_STREAM).build();
         synchronized(this){track=player;}
         if(!player.setPreferredDevice(sink))throw new IOException();
-        // Establish the actual route with silence. No speech or capture until it is verified.
+        // Reuse this silence on every restart. AudioTrack.flush resets the playback head.
         float[] silence=new float[player.getBufferSizeInFrames()];
-        if(!permit.use(connected(),()->{
-            primed=player.write(silence,0,silence.length,AudioTrack.WRITE_NON_BLOCKING);
-            if(primed>0)player.play();
-        })||primed<=0)throw new IOException();
-        long deadline=SystemClock.elapsedRealtime()+800;
-        while(permit.allowed()&&SystemClock.elapsedRealtime()<deadline){
-            int actual=routed();
-            if(actual==permit.sink)return;
-            if(actual!=0)break;
+        playback=permit.new Playback(new TrialPermit.Output(){
+            public int startSilence(){
+                // A short write may never reach the platform's start threshold.
+                int n=write(silence,0,silence.length);
+                if(n!=silence.length)return 0;
+                player.play();
+                return n;
+            }
+            public int routed(){return LabSession.this.routed();}
+            public int head(){return player.getPlaybackHeadPosition();}
+            public int write(float[] data,int offset,int n){
+                return player.write(data,offset,n,AudioTrack.WRITE_NON_BLOCKING);
+            }
+            public void pause(){player.pause();}
+            public void flush(){player.flush();}
+        },SystemClock::elapsedRealtime);
+        if(!playback.start(connected()))throw new IOException();
+        while(permit.allowed()){
+            if(playback.ready())return;
             SystemClock.sleep(10);
         }
         throw new IOException();
@@ -140,7 +150,7 @@ final class LabSession {
         try(AndroidTrial.LocalAsr decoder=new AndroidTrial.LocalAsr(voice)){
             if(!permit.allowed())return "测试已结束";
             prepareTrack();
-            AndroidTrial current=AndroidTrial.open(app,true,permit::allowed,listen,decoder,track,PcmBridge.Policy.CONFIRM);
+            AndroidTrial current=AndroidTrial.open(app,true,permit::allowed,listen,decoder,track,playback,PcmBridge.Policy.CONFIRM);
             if(current==null)return "未确认耳机输出或本机语音不可用";
             trial=current;
             // Even an immediately revoked trial runs capture() exactly once to release its VAD.
@@ -156,30 +166,21 @@ final class LabSession {
             }
         }finally{Arrays.fill(spoken,0f);}
     }
-    private void step(float[] spoken){
-        action=trial.poll();
-        if(action!=PcmBridge.Action.PLAY)return;
-        if(routed()!=permit.sink)throw new IllegalStateException();
-        if(position<spoken.length){
-            int n=track.write(spoken,position,Math.min(441,spoken.length-position),AudioTrack.WRITE_NON_BLOCKING);
-            if(n<0)throw new IllegalStateException();
-            position+=n;
-        }
-    }
     private String play(float[] spoken){
         long deadline=SystemClock.elapsedRealtime()+25000;
         status.accept("正在播放和收音，可以说「嗯」或「暂停」");
-        Runnable next=()->step(spoken);
+        Supplier<PcmBridge.Action> poll=trial::poll;
         while(permit.allowed()&&SystemClock.elapsedRealtime()<deadline){
-            boolean held=action==PcmBridge.Action.HOLD;
-            // A paused track reports no route. The removal callback and a fresh
-            // sink enumeration must both allow the old track to resume.
-            if(!permit.playback(!held||connected(),held,held?0:routed(),next))return "耳机输出改变，已停止";
+            boolean held=playback.action()==PcmBridge.Action.HOLD;
+            boolean probing=playback.probing();
+            if(!playback.step(!(held||probing)||connected(),poll,spoken))return "耳机输出改变，已停止";
+            PcmBridge.Action action=playback.action();
             if(action==PcmBridge.Action.CUT)return captureFailed?"话筒不可用，已停止":"本轮播放已中断";
-            if(held!=(action==PcmBridge.Action.HOLD))
-                status.accept(held?"从暂停处继续播放":"已暂缓，正在听你说");
-            if(action==PcmBridge.Action.PLAY&&position==spoken.length&&
-                track.getPlaybackHeadPosition()>=primed+position)return "播放完毕，话筒已关闭";
+            if(!held&&action==PcmBridge.Action.HOLD)status.accept("已暂缓，正在听你说");
+            else if(held&&playback.probing())status.accept("正在确认耳机输出，仍在收音");
+            else if((held||probing)&&action==PcmBridge.Action.PLAY&&!playback.probing())
+                status.accept("已从暂停处继续播放和收音");
+            if(playback.finished(spoken.length))return "播放完毕，话筒已关闭";
             SystemClock.sleep(10);
         }
         return "测试已停止";

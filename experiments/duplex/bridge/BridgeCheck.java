@@ -183,9 +183,40 @@ public final class BridgeCheck {
         assert !f.get(2,TimeUnit.SECONDS)&&b.poll()==PcmBridge.Action.CUT;
         assert track.flushes==1&&track.resumes==0;
     }
+    private static void conversation(){
+        for(String words:new String[]{"请暂停","停一下。","先别说了！","等一下","你先停下吧","别播了"}){
+            Run r=new Run(PcmBridge.Policy.CONVERSE);
+            r.shortSound();r.feed(360,false);r.pending.accept(words);
+            assert r.bridge.poll()==PcmBridge.Action.CUT&&r.bridge.localDraft()==null:words;
+        }
+        for(String words:new String[]{"不要停","别停呀","继续讲吧","嗯嗯","好的","哦","对呀","我还在听呢","请你讲下去","我没让你停","不用听我在听呢","不用挺，我还在听呢。","行呀你继续讲吧"}){
+            Run r=new Run(PcmBridge.Policy.CONVERSE);
+            r.feed(1420,true);r.feed(800,false);r.pending.accept(words);
+            assert r.bridge.poll()==PcmBridge.Action.PLAY&&r.track.flushes==0:words;
+        }
+        for(String words:new String[]{"换一个。","谁？","我不想看了！","不是这个","怎么停了","那是什么","他是哪个","这人是谁","我有两个问题","别跳了","先看一下"}){
+            Run r=new Run(PcmBridge.Policy.CONVERSE);
+            r.shortSound();r.pending.accept(words);
+            assert r.bridge.poll()==PcmBridge.Action.CUT&&words.equals(r.bridge.localDraft()):words;
+        }
+        for(String words:new String[]{"听","别停","我说暂停了吗","刚才他喊停一下","没让你停","等车"}){
+            Run r=new Run(PcmBridge.Policy.CONVERSE);
+            r.shortSound();r.pending.accept(words);
+            assert r.bridge.poll()==PcmBridge.Action.PLAY:words;
+        }
+        for(String words:new String[]{"我没说你接着讲","谁让你继续说","为什么要你继续","不是让你继续说","别再说我在听了"}){
+            Run r=new Run(PcmBridge.Policy.CONVERSE);
+            r.feed(1400,true);r.feed(800,false);r.pending.accept(words);
+            assert r.bridge.poll()==PcmBridge.Action.CUT&&words.equals(r.bridge.localDraft()):words;
+        }
+        Run expired=new Run(PcmBridge.Policy.CONVERSE);
+        expired.shortSound();expired.feed(680,false);expired.pending.accept("暂停");
+        assert expired.bridge.poll()==PcmBridge.Action.PLAY;
+    }
+
     public static void main(String[] args)throws Exception{
         if(!BridgeCheck.class.desiredAssertionStatus())throw new AssertionError("enable assertions");
-        stream();commands();review();longSpeech();revokeDuringDetection();
+        stream();commands();review();conversation();longSpeech();revokeDuringDetection();
         System.out.println("PASS permissions, partial reads, ring wrap, hold, review, confirm, cut, resume, timeout, expiry and stale ASR");
     }
 }

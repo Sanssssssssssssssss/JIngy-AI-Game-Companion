@@ -43,6 +43,17 @@ CONFIRM 在 92 条上的暂缓中位数为 60 毫秒，续播前停顿中位数�
 
 [CommandReplay](CommandReplay.java) 运行真实 Java 桥与 Silero，经匿名管道把每次端点切出的片段交给 [recognize.py](recognize.py)。本机 sherpa-onnx 1.13.8 使用同一语音包中的 SenseVoice int8、中文、逆文本规范化与 3 个 CPU 线程。每条配对复用相同 PCM、识别结果和单次实测耗时，耗时计入 400 毫秒期限。88 条配对的解码中位数为 151 毫秒，P95 为 203 毫秒。首次加载约 1.95 秒，试验使用预热后的模型。合成和跨进程传输时间不计入。合成有随机波动，虚拟播放不包含真机路由、回声、调度或缓冲延迟。
 
+## 插话、附和与新问题
+
+CONVERSE 先让小鲸停住。听完整句后，明确的停止指令结束播放，附和与继续请求恢复播放，短问题、改口和新话题留下本地草稿。单独一个“听”不会被当成“停”。端点等待 704 毫秒，异步识别留 650 毫秒。CONFIRM 的识别期限为 400 毫秒。两者发声达到 3 秒都先清空，因此长附和仍可能被截。
+
+| 配对合成回放 | CONFIRM 接话 | CONVERSE 接话 | CONFIRM 误切 | CONVERSE 误切 |
+| --- | ---: | ---: | ---: | ---: |
+| 短句、请求与否定 120 条 | 25/60 | 55/60 | 14/60 | 0/60 |
+| 复跑历史 92 条 | 34/38 | 37/38 | 10/54 | 4/54 |
+
+每条的两种策略共用音频和识别耗时。这两批曾用于调试，重新合成会有差异。此表只判断有没有切断，保留草稿与直接停止在[掌机回放](../android-lab/README.md)中分开检查。120 条里“别播了”被听成了“也播了”等，92 条里“嗯你接着讲”和“别停你继续说”仍有误切。实验没有判断声音来自玩家还是游戏。
+
 ## 接入前要解决的四件事
 
 1. [Companion.openMic](../../../android/src/Companion.java) 会先调用 `abort()`。[Speech.stop](../../../android/src/Speech.java) 会同时停止录音、取消草稿、暂停并清空播放。短暂缓时必须保留这一轮，让播放线程在写入前调用 `poll()`。HOLD 停止写入、口型推进和完成通知，PLAY 从原播放头继续，CUT 清队列并让旧合成失效。同步处理原生 32.5 秒和[页面](../../../android/standalone.inc.html) 35 秒超时，打断后不得补记完整送达。
@@ -54,7 +65,7 @@ CONFIRM 在 92 条上的暂缓中位数为 60 毫秒，续播前停顿中位数�
 
 Android 的 [AudioTrack.getRoutedDevice()](https://developer.android.com/reference/android/media/AudioTrack#getRoutedDevice()) 仅在音轨正在播放时有效，暂停后会返回空值。首播时应记录实际输出设备 ID。宿主应提前向 [AudioManager](https://developer.android.com/reference/android/media/AudioManager#registerAudioDeviceCallback(android.media.AudioDeviceCallback,%20android.os.Handler)) 注册插拔监听，暂停时继续监听。[onAudioDevicesRemoved](https://developer.android.com/reference/android/media/AudioDeviceCallback#onAudioDevicesRemoved(android.media.AudioDeviceInfo%5B%5D)) 收到原设备移除事件后立即撤销本轮资格并关闭收音，禁止旧回调恢复外放。重新插入需重新确认。退出时注销监听。
 
-插拔事件只能证明设备是否连接。发生其他路由变化、监听失效或输出不确定时也应结束试用，恢复播放后重新核对实际输出。原型的 `allowed` 需要宿主持续提供这些状态，目前没有接入真实系统事件。
+插拔事件只能证明设备是否连接。发生其他路由变化、监听失效或输出不确定时也应结束试用，恢复播放后重新核对实际输出。[独立耳机实验](../android-lab/LabSession.java)已接入系统回调，硬件拔插仍需验证。
 
 ## 离线复现
 
@@ -73,4 +84,5 @@ python -B experiments/duplex/bridge/recognize.py /path/to/pack/speech sustained.
 python -B experiments/duplex/bridge/recognize.py /path/to/pack/speech paired.json --compare
 python -B experiments/duplex/bridge/recognize.py /path/to/pack/speech challenge.json --challenge
 python -B experiments/duplex/bridge/recognize.py /path/to/pack/speech holdout.json --holdout
+python -B experiments/duplex/bridge/recognize.py /path/to/pack/speech conversation.json --conversation
 ```

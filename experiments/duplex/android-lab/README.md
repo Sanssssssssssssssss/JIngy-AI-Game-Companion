@@ -1,6 +1,6 @@
 # SkyDive 离线插话实验
 
-独立应用 `cn.xiaojing.skydive.lab`，支持 ARM64、Android 9 及以上。仅声明麦克风权限。界面和真实路由还需在设备上验收。实验包未签名。
+独立应用 `cn.xiaojing.skydive.lab`，支持 ARM64、Android 9 及以上。仅声明麦克风权限。耳机界面和真实路由还需在设备上验收。实验包未签名。
 
 ## 使用
 
@@ -13,7 +13,7 @@
 
 使用 [AndroidTrial](../bridge/AndroidTrial.java) 和 [PcmBridge](../bridge/PcmBridge.java) 的 CONFIRM 策略。复用 [PocketVoice](../../../android/src/PocketVoice.java)、[Listen](../../../android/src/Listen.java) 及语音包里的 Suxin、Silero 和 SenseVoice。实验版 [Recorder](Recorder.java) 仅使用麦克风。手动结果仅显示在当前页，插话结果仅用于本轮判断。录音和识别结果都不落盘。应用没有联网权限、后台服务或屏幕采集组件。
 
-开始时用静音确认实际输出。[AudioTrack.getRoutedDevice](https://developer.android.com/reference/android/media/AudioTrack#getRoutedDevice()) 只在播放时有效。暂停期间持续监听[设备移除](https://developer.android.com/reference/android/media/AudioDeviceCallback#onAudioDevicesRemoved(android.media.AudioDeviceInfo%5B%5D))和[外放预告](https://developer.android.com/reference/android/media/AudioManager#ACTION_AUDIO_BECOMING_NOISY)，检查原设备 ID 是否仍在。续播后写入新采样前再核对实际输出。系统事件可能延迟，实机需检查拔插瞬间是否有声音漏出。撤销后会丢弃晚到的识别结果，进行中的本地模型计算可能稍后才退出。
+开始时用静音确认实际输出。[AudioTrack.getRoutedDevice](https://developer.android.com/reference/android/media/AudioTrack#getRoutedDevice()) 只在播放时有效。暂停期间持续监听[设备移除](https://developer.android.com/reference/android/media/AudioDeviceCallback#onAudioDevicesRemoved(android.media.AudioDeviceInfo%5B%5D))和[外放预告](https://developer.android.com/reference/android/media/AudioManager#ACTION_AUDIO_BECOMING_NOISY)，检查原设备 ID 是否仍在。暂缓时保存已经听到的位置，清掉尚未播出的音频缓冲。续播先写静音，确认播放头走动且输出仍是原耳机，再从保存的位置继续。800 毫秒内无法确认就退出。系统事件可能延迟，实机需检查拔插瞬间是否有声音漏出。撤销后会丢弃晚到的识别结果，进行中的本地模型计算可能稍后才退出。
 
 [桌面实验](../bridge/README.md)中“不要停”曾被误听成“不要听”。单字“停”、长附和和背景对白仍可能误判。真人响应时间、权限弹窗、音频缓冲、锁屏、功耗和硬件路由没有实测。
 
@@ -26,3 +26,28 @@ python -B experiments/duplex/android-lab/build.py --voice-pack /path/to/pack --o
 ```
 
 构建先运行 [DisconnectCheck](DisconnectCheck.java) 验证播放位置、撤销和过期回调，再检查最终包的清单、DEX 类定义、模型、ZIP 完整性和对齐。输出未签名 APK、`manifest.txt`、`badging.txt` 和 `dex.txt`。
+
+## 无声回放
+
+[SilentReplay](SilentReplay.java) 是独立的无权限应用 `cn.xiaojing.skydive.replay`。它把本地合成语音按 20 毫秒一帧实时送进 Silero、SenseVoice 和 [PcmBridge](../bridge/PcmBridge.java)，用模拟播放头记录暂停、终止、续播和草稿。两套策略共用每条音频，逐条交替先后顺序。没有麦克风、音频输出或网络请求。只保存用例编号、布尔结果、次数和耗时。
+
+```sh
+python -B experiments/duplex/android-lab/build.py --replay --voice-pack /path/to/pack --output /path/to/new-directory
+```
+
+用自己的测试证书签名并安装后，点一下开始，保持页面可见，等到显示“回放结束”。提前退出会取消本轮。再次运行前请取回上一轮结果，核对末行的轮数和耗时。
+
+```sh
+adb exec-out cat /sdcard/Android/data/cn.xiaojing.skydive.replay/files/timing.txt
+```
+
+RP Duo 在 30 组配对合成输入上，CONFIRM 符合预期 21 组，CONVERSE 为 30 组。包含静音 3 组、附和或请继续 9 组、要求停止 6 组、应留下新话的 12 组。草稿只验有无，内容准确度需另测。
+
+| CONVERSE | 样本 | 中位数 | P95 |
+| --- | ---: | ---: | ---: |
+| 起声至暂缓信号 | 27 | 121 ms | 181 ms |
+| 识别提交至返回 | 27 | 124 ms | 240 ms |
+| 暂缓至恢复 | 9 | 1800 ms | 2320 ms |
+| 起声至终止原句 | 18 | 1781 ms | 3141 ms |
+
+起声指首个 RMS 超过 0.01 的音频帧。时长包含实际输入话语，首轮模型准备另用 5255 毫秒。这些样本曾用于调试，复跑合成声音可能不同。真人说话、上屏串音、耳机路由与实际出声都没有经过这套回放。日常模式仍按键收音，CONVERSE 只用于对照。

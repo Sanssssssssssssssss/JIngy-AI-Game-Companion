@@ -24,7 +24,7 @@ OTHER_KEEP = ("不要停", "不用暂停", "别停你继续说", "你说吧我�
 OTHER_TURNS = ("我有个问题", "继续这个关卡要怎么做", "不是让你继续说")
 FINAL_KEEP = ("嗯你接着讲", "行啊你继续", "你别停我在听", "说下去吧", "我还在听", "不要停")
 FINAL_TURNS = ("我不是让你继续", "继续这个游戏怎么操作", "别再继续说了", "谁说我在听", "我有个问题")
-POLICIES = ("ORIGINAL", "DELAYED", "REVIEW", "CONFIRM")
+POLICIES = ("ORIGINAL", "DELAYED", "REVIEW", "CONFIRM", "CONVERSE")
 
 
 def cases(pack, args):
@@ -44,7 +44,14 @@ def cases(pack, args):
                  ("turns", (37, 94, 144), (.65, 1.), OTHER_TURNS))
     holdout = (("controls", (36, 88), (.7, 1.05), FINAL_KEEP),
                ("turns", (36, 88), (.7, 1.05), FINAL_TURNS))
-    if args.holdout:
+    if args.conversation:
+        # A separate vocabulary. Keep the PCM and native recognition result paired.
+        tests = tuple((kind, (14, 78, 135), (.8, 1.08), phrases) for kind, phrases in (
+            ("controls", ("别停", "你说下去吧", "嗯我在听呢", "好的", "行啊", "不用停，我还在听呢",
+                          "你接着说吧", "先不要停下来", "我没说让你停", "请继续讲")),
+            ("turns", ("暂停", "别播了", "等一下", "先停一下", "等会儿", "慢一点", "我不想看了",
+                       "是谁来着", "换一段吧", "这个地方我去过"))))
+    elif args.holdout:
         tests = challenge + holdout
     elif args.challenge:
         tests = challenge
@@ -141,6 +148,7 @@ def main():
     mode.add_argument("--compare", action="store_true", help="Paired thresholds on longer controls and new utterances")
     mode.add_argument("--challenge", action="store_true", help="Unseen wording, speakers and slower speech")
     mode.add_argument("--holdout", action="store_true", help="Challenge plus fresh forms and negated requests")
+    mode.add_argument("--conversation", action="store_true", help="Compare short interjections, requests and negative controls")
     args = parser.parse_args()
     if args.report.exists():
         parser.error("Choose a fresh report path")
@@ -162,6 +170,8 @@ def main():
         with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, cwd=scratch) as java:
             rows = []
             policies = POLICIES if args.holdout else POLICIES[:3] if args.compare or args.challenge else POLICIES[:1]
+            if args.conversation:
+                policies = ("CONFIRM", "CONVERSE")
             for sample in cases(pack, args):
                 cache = {}
                 batch = [replay(java, rec, sample, policy, cache) for policy in policies]

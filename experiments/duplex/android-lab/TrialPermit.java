@@ -1,6 +1,8 @@
 package cn.xiaojing.duo;
 
 import java.util.function.BooleanSupplier;
+import java.util.function.LongSupplier;
+import java.util.function.Supplier;
 
 /** One click, one physical sink, one lifetime. A reconnect never renews it. */
 final class TrialPermit {
@@ -27,7 +29,76 @@ final class TrialPermit {
         step.run();
         return true;
     }
-    synchronized boolean playback(boolean connected,boolean paused,int currentId,Runnable step){
-        return use(connected&&(paused||sink==currentId),step);
+    interface Output {
+        int startSilence();
+        int routed();
+        int head();
+        int write(float[] samples,int offset,int count);
+        void pause();
+        void flush();
+    }
+
+    // One writer. All AudioTrack operations below run under this permit, including
+    // Player callbacks made from poll(). The track head resets to zero on flush.
+    final class Playback implements PcmBridge.Player {
+        private final Output output;
+        private final LongSupplier now;
+        private int base,written,silence;
+        private long deadline;
+        private boolean probing;
+        private PcmBridge.Action action=PcmBridge.Action.HOLD;
+        Playback(Output output,LongSupplier now){this.output=output;this.now=now;}
+        private int heard(){
+            return Math.min(written,base+Math.max(0,output.head()-silence));
+        }
+        @Override public void pause(){
+            output.pause();
+            base=written=heard();
+            // No voice frames may remain queued when play() next selects a route.
+            output.flush();
+            probing=false;
+        }
+        @Override public void flush(){output.flush();}
+        @Override public void resume(){
+            silence=output.startSilence();
+            if(silence<=0)throw new IllegalStateException();
+            deadline=now.getAsLong()+800;
+            probing=true;
+        }
+        boolean start(boolean connected){
+            return use(connected,()->{resume();action=PcmBridge.Action.PLAY;});
+        }
+        private boolean verified(){
+            int id=output.routed();
+            if(probing){
+                if(now.getAsLong()>=deadline){cancel();return false;}
+                if(id==0||(id==sink&&output.head()<=0))return false;
+                probing=false;
+            }
+            if(id!=sink){cancel();return false;}
+            return true;
+        }
+        boolean ready(){
+            synchronized(TrialPermit.this){return allowed()&&verified();}
+        }
+        boolean step(boolean connected,Supplier<PcmBridge.Action> poll,float[] samples){
+            synchronized(TrialPermit.this){
+                if(!connected||!allowed()){cancel();return false;}
+                // Don't let an onset on this tick hide a route change by pausing first.
+                if(action==PcmBridge.Action.PLAY&&!probing&&output.routed()!=sink){
+                    cancel();return false;
+                }
+                action=poll.get();
+                if(action==PcmBridge.Action.PLAY&&verified()&&written<samples.length){
+                    int n=output.write(samples,written,Math.min(441,samples.length-written));
+                    if(n<0)throw new IllegalStateException();
+                    written+=n;
+                }
+                return allowed();
+            }
+        }
+        PcmBridge.Action action(){return action;}
+        boolean probing(){return probing;}
+        boolean finished(int frames){return action==PcmBridge.Action.PLAY&&!probing&&heard()>=frames;}
     }
 }

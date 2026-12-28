@@ -57,31 +57,27 @@ final class AndroidTrial implements AutoCloseable {
         return type==AudioDeviceInfo.TYPE_WIRED_HEADPHONES||type==AudioDeviceInfo.TYPE_WIRED_HEADSET
             ||type==AudioDeviceInfo.TYPE_USB_HEADSET;
     }
-    // Called on the capture worker after the ordinary reply has an isolated route.
-    // The lease is a thread-safe host snapshot. Never query a WebView on this thread.
+    // The owner must discard queued speech on pause and verify the route with
+    // silence on every resume. An AudioTrack.play() alone can expose buffered PCM.
     static AndroidTrial open(Context app,boolean consent,BooleanSupplier allowed,Listen listener,
-                             LocalAsr local,AudioTrack track,PcmBridge.Policy policy){
-        if(policy==null)return null;
+                             LocalAsr local,AudioTrack track,PcmBridge.Player player,PcmBridge.Policy policy){
+        if(policy==null||player==null)return null;
         if(!consent||!allowed.getAsBoolean()||!permitted(app)||!wired(track))return null;
         Vad vad=listener.detector();
         if(vad==null)return null;
-        AndroidTrial trial=new AndroidTrial(app,consent,allowed,local,track,vad,policy);
+        AndroidTrial trial=new AndroidTrial(app,consent,allowed,local,track,player,vad,policy);
         if(!trial.bridge.accepting()){vad.release();return null;}
         return trial;
     }
-    private AndroidTrial(Context app,boolean consent,BooleanSupplier allowed,LocalAsr local,AudioTrack track,Vad vad,
-                         PcmBridge.Policy policy){
+    private AndroidTrial(Context app,boolean consent,BooleanSupplier allowed,LocalAsr local,AudioTrack track,
+                         PcmBridge.Player player,Vad vad,PcmBridge.Policy policy){
         this.app=app;this.allowed=allowed;this.vad=vad;this.track=track;
         bridge=new PcmBridge(permitted(app),consent,allowed.getAsBoolean()&&wired(track),window->{
             vad.acceptWaveform(window);
             boolean voiced=vad.isSpeechDetected();
             while(!vad.empty())vad.pop();
             return voiced;
-        },local,SystemClock::elapsedRealtime,new PcmBridge.Player(){
-            public void pause(){track.pause();}
-            public void resume(){track.play();}
-            public void flush(){track.flush();}
-        },policy);
+        },local,SystemClock::elapsedRealtime,player,policy);
     }
     // Exactly once after open. Only the capture worker owns native release.
     void capture() throws IOException {
