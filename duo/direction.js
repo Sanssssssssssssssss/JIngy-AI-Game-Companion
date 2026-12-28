@@ -11,6 +11,9 @@ function unquoted(text=""){
 }
 const victory=/赢[了啦]|获胜|险胜|打过了|过关了|通关(?:了|啦|成功|[！!。]|$)|拿下了|反杀了|(?:终于|这关)过了|过啦/;
 const loss=/输[了啦]|翻车|失败|又死了|打不过|赢不了|过不去|过不了|[没未](?:有|能|算|真|成功|法)?(?:赢|通关|打过|拿下|反杀|通过|成功|过(?!多久|一会|几天))/;
+// Only adjacent opposites describe one draw. A new subject or round in
+// between (“上局没输，这局没赢”) leaves both results independent.
+const tiedRound=/没(?:有)?([赢输])(?:[，,。；;！!]\s*)?(?:但|却|不过|可)?(?:倒也|也|又)?没(?:有)?(?!\1)[赢输][啊呀呢了。！!，,；;]*$/;
 const goodNews=/抓到了|太好了|好耶|太棒|做到了|录取了|通过了|搞定了|修好了|成功了|好开心|太开心|恭喜|漂亮[！!]/;
 const hypothetical=/如果|假如|要是|万一|等到|等我|能不能|怎么|[吗？?]|[么吧呢][。！!]?$|不一定|下次|还早|说不定|或许|好像|[输赢]了(?:就|的话)/;
 
@@ -89,6 +92,7 @@ function roundResult(text,listening=false){
     }
     // Captions and spectator predictions are not a score change for the player.
     if(/^(?:弹幕|评论|旁白|字幕|观众|剧中|视频里|动画里)/.test(part))continue;
+    if(tiedRound.test((clauses[i-1]||"")+part))return "";
     const other=opponent.exec(part);
     // A deadline can name a loss without announcing one.
     const gap=/差(?:了|半|一|两|点)(?!点?儿?就)/.test(part);
@@ -249,7 +253,8 @@ function suggestedTurns(text,head,beats,line=text){
 // rhetorical question is not a request to read out a fact. In ambiguous
 // cases the model still has the conversation, while we see just this turn.
 const asksForFact=/谁|哪(?!怕|有|能|知道)|多少|几[个次位名秒分米度张段步层页种]|什么|为啥|为什么|干嘛|意思|区别|怎么用/;
-const quantity=/[零一二两三四五六七八九十几半\d.]+(?:秒|分|米|度|克|次|步|层|个|张|页|天|岁|点|段|小时)/;
+const quantity=/[零一二两三四五六七八九十几半\d.]+(?:秒|分|米|度|克|次|步|层|个|张|页|天|岁|点|段|小时|元|块钱|角钱)/;
+const reporting=/说[的过他她]|喊的|台词|对白|字幕|写[的着]|文字|原话/;
 const pendingOutcome=/(?:还没|尚未|没有|等).{0,5}(?:确定|结算|公布|揭晓|宣布|确认|判定)|(?:结算|结果|胜负|比赛|答案).{0,3}(?:还没|未定|待定)/;
 const surpriseVoice=/^(?:诶|欸|啊|咦|哈|哇|什么)[？！!?]|[?？][!！]|[!！][?？]/;
 const delighted=/^(?:太好|好[棒耶]|(?:真|太)棒|太厉害|好厉害|恭喜|漂亮[！!])|(?:终于|总算|成功|破纪录).*[！!啦]/;
@@ -257,6 +262,16 @@ const considering=/^(?:让我|我(?:先|来|再)?)(?:想想|看看|算算|捋捋
 const motive=/[他她它].{0,6}(?:想|怕|以为|觉得|希望|担心|打算|愿意|故意)/;
 const ribbing=/^(?:谁说(?!的)|(?:这|那)(?:也叫|哪[是叫])|你管这|还装|我才[不没]|我可没)|嘴硬|装傻|明明说/;
 const assent=/^(?:嗯+|哦+|好|行|知道|明白|收到|在|我在|我听|听|记住)[啊哦呢呀啦的了着]*(?:[。…，,]+|$)\s*/;
+// “Who goes first?” can invite a volunteer or ask about an earlier turn.
+// Keep the model's playful delivery only when she actually joins in now.
+const choice=/^(?:就|更|想|会|来|先|还是|打算)?(?:押|猜|选|挑|投|站(?!在|着|住|起)|支持)(?!的|了|过|对|错|中|到)/;
+function takingPart(player,text,quoted){
+  if(quoted||reporting.test(player)||quantity.test(text)||/刚才|之前|上次|来着|还记得|多少|价[格钱]|报价|数字|规则|复述|读一下/.test(player))return false;
+  const answer=text.replace(assent,"").replace(/^那/,"");
+  if(!answer.startsWith("我"))return false;
+  if(/谁先/.test(player)&&/^我先(?:来|上|试|说|猜|选)(?:[，,。！!…—]|$)/.test(answer))return true;
+  return choice.test(answer.slice(1))&&player.split("你").slice(1).some(part=>choice.test(part));
+}
 function yieldsFloor(text){
   text=text.trim();
   if(!text)return false;
@@ -284,12 +299,13 @@ function clauseCue(text,tag){
 }
 function replyTone(player,text,tag,quoted){
   const uncertain=/[？?]$|(?:可能|说不准|也许|好像|没看清|不确定|会不会)/.test(text);
-  const report=quoted||/说[的过他她]|喊的|台词|对白|字幕|写[的着]|文字|原话/.test(player);
+  const report=quoted||reporting.test(player);
   const factual=asksForFact.test(player)||report&&/是不是|[吗么][？?]?$/.test(player);
   const inferred=expression(text);
   if(roundResult(text)==="开心")return "开心";
   if(/^(?:让我|我先|我来)(?:想|看|听|找|查|捋)/.test(text))return "思考";
   if(/^哈{2,}|^噗[哈嗤]/.test(text))return "吐槽";
+  if(!uncertain&&["开心","吐槽","思考"].includes(tag)&&takingPart(player,text,quoted))return tag;
   const cue=clauseCue(text,tag);
   if(cue&&cue!=="讲解")return cue;
   if(pendingOutcome.test(text))return "思考";
@@ -348,7 +364,7 @@ function guardExpression(player,text,tag,quoted,lingering){
   const contrast=/没|未|并非|不[是能行许算]|只有|只是|只剩|可惜|反倒|错了|还差|而已|倒是|却|不过|但是|才有/.test(text);
   const good=/好[耶棒呀哇]|真棒|太好|顺利|成了|成功|破纪录|终于|漂亮|太厉害|赚|厉害|恭喜|[！!]/.test(text);
   const progress=/(?:到|齐|成|好|满|亮|开|住|够|通|升|解锁|发现)[了啦喽]/.test(text);
-  if(fact&&(contrast||!(good||progress)||/谁/.test(player)&&!/[！!]/.test(text))&&!sharedName(player,text))
+  if(fact&&(contrast||!(good||progress)||/谁/.test(player)&&!/[！!]/.test(text))&&!sharedName(player,text)&&!takingPart(player,text,quoted))
     return replyTone(player,text,tag,quoted)||"讲解";
   return "";
 }
@@ -407,6 +423,14 @@ function delivery(line,tag,question="",lingering=false,performanceHint){
   if(!risk&&assent.test(text)&&/^(?:原来|所以|就)?是?(?:这|那)(?:样|么一?回事)[啊呀呢哦。…]*$/.test(text.replace(assent,"")))
     return {head:"倾听",final:"倾听",cut:0};
   if(!result&&!ownGuess){
+    // Echo a surprising observation before speculating about its cause.
+    // The repeated words must belong to the player, not a quoted caption.
+    if(tag==="惊讶"&&line===text&&!hypothetical.test(player)&&!reporting.test(player)&&
+       !attribution.test(player)&&!forecast.test(player)&&!tentative.test(player)){
+      const echo=/^([^，,。！？!?；;…]{2,})[？！!?]+\s*(?=\p{L})/u.exec(text);
+      if(echo&&player.includes(echo[1])&&!quantity.test(echo[1])&&clauseCue(text.slice(echo[0].length),tag)==="思考")
+        return {head:tag,final:"思考",cut:echo[0].length};
+    }
     const local=localTurns(text,tag);
     if(local)return local;
   }

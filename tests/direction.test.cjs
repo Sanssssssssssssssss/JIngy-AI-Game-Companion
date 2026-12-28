@@ -254,6 +254,61 @@ test('结尾的开心不改变提问后起头的思考，声音按首段走',()=
   assert.deepEqual([plan.voice,plan.mid?.pose,plan.final,plan.action],['思考','倾听','开心',9])
 })
 
+test('当场站队和自告奋勇能接动作，回忆上次的选择和报数要收住',()=>{
+  const happy=(q,line,extra)=>score.plan({line,mood:'开心',cue:10,intensity:2,...extra},q)
+  for(const [q,line] of [
+    ['你站哪边？','我站扫帚，它是唯一会飞的。'],
+    ['你押谁先跑出迷宫？','我押蜗牛，毕竟它是本地的。'],
+    ['你猜谁会来敲门？','我猜是那串钥匙。'],
+    ['你看，你猜它俩分头走还是一起？','我猜它俩一块儿走。'],
+    ['轮到咱们了，谁先试？','我先试，给你探探风。']
+  ]){
+    const p=happy(q,line)
+    assert.deepEqual([p.voice,p.action],['开心',10],q)
+    assert.equal(happy(q,line,{reading:true}).action,0)
+    assert.equal(happy('我现在很难受。'+q,line).final,'关心')
+  }
+  for(const [q,line] of [
+    ['还记得你上次押谁吗？','我押的是蜗牛。'],
+    ['谁先来的？','我先来的，他还在路上。'],
+    ['你站在哪一层？','我站在通往天台的楼梯口。'],
+    ['你选哪张票，报价多少？','我选的是三十元的。'],
+    ['你猜这车多少钱？','我猜一百二十块。'],
+    ['字幕里你选谁那句原话是什么？','我选的是小鹿。']
+  ])assert.equal(happy(q,line).action,0,q)
+})
+
+test('同一局没赢也没输能接梗，两轮成绩或明确失利仍先照顾玩家',()=>{
+  const tease=(q,line)=>score.plan({line,mood:'吐槽',cue:4,intensity:2},q)
+  for(const result of ['既没赢也没输。','这回没有输，倒也没有赢。','没赢。但也没输！','没输。也没赢，两个铃铛同时响了。']){
+    assert.notEqual(listeningFace(result),'关心',result)
+    assert.equal(tease(result,'这下连奖杯都要从中间锯开。').action,4,result)
+    assert.equal(tease('你看这局。',result).action,4,result)
+    assert.equal(tease(result+'我有点难过。','让我来。').final,'关心')
+  }
+  for(const loss of ['上回没输，这回没赢。','没赢，还是没赢。','开始没输也没赢，后来我输了。','没输也没赢。加时翻车了。']){
+    assert.equal(listeningFace(loss),'关心',loss)
+    assert.equal(tease(loss,'这也叫技术？').action,0,loss)
+  }
+})
+
+test('先惊讶地复述刚见到的动作，再猜原因，不能把猜测、引文和求证当目击',()=>{
+  const react=(q,line)=>score.plan({line,mood:'惊讶',cue:7,intensity:2},q)
+  for(const [actor,event,guess] of [
+    ['船长','倒着划船','他可能在躲灯塔。'],
+    ['猫','自己按门铃','多半是忘带钥匙了。'],
+    ['园丁','给石头浇水','大概是舍不得那盆花。']
+  ]){
+    const line=event+'？'+guess
+    const p=react(actor+event+'了。',line)
+    assert.deepEqual([p.head,p.final,p.cut,p.voice,p.action],['惊讶','思考',line.indexOf(guess),'惊讶',7])
+    for(const q of [actor+event+'了吗？','我猜'+actor+event+'了。','热评说'+actor+event+'了。','字幕写着「'+event+'」。',actor+'走远了。'])
+      assert.equal(react(q,line).action,0,q)
+    assert.equal(react(actor+event+'了，我很难受。',line).final,'关心')
+  }
+  assert.equal(react('车票涨到八十元。','八十元？可能把回程算进去了。').action,0)
+})
+
 test('自己猜输、朋友失利和描述笑点有不同的落点',()=>{
   const tease=(q,line)=>score.plan({line,mood:'吐槽',cue:4,intensity:2},q)
   const guess=tease('昨晚你押哪个来着？','好吧，我认输，明明是我押输了。')
