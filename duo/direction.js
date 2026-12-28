@@ -11,6 +11,7 @@ function unquoted(text=""){
 }
 const victory=/赢[了啦]|获胜|险胜|打过了|过关了|通关(?:了|啦|成功|[！!。]|$)|拿下了|反杀了|(?:终于|这关)过了|过啦/;
 const loss=/输[了啦]|翻车|失败|又死了|打不过|赢不了|过不去|过不了|[没未](?:有|能|算|真|成功|法)?(?:赢|通关|打过|拿下|反杀|通过|成功|过(?!多久|一会|几天))/;
+const goodNews=/抓到了|太好了|好耶|太棒|做到了|录取了|通过了|搞定了|修好了|成功了|好开心|太开心|恭喜|漂亮[！!]/;
 const hypothetical=/如果|假如|要是|万一|等到|等我|能不能|怎么|[吗？?]|[么吧呢][。！!]?$|不一定|下次|还早|说不定|或许|好像|[输赢]了(?:就|的话)/;
 
 // Interpret competitive statements by clause, from the latest result back.
@@ -43,7 +44,8 @@ function needsComfort(player){
   });
 }
 function boundary(text){
-  const speech=unquoted(text);
+  // “要不要一起庆祝” offers a choice. Keep any separate refusal in the clause.
+  const speech=unquoted(text).replace(/([要想用])不\1/g,"$1");
   for(const clause of speech.split(/[，,。！？!?；;]/u).reverse()){
     if(/^(他|她|它|角色|主角|队友)/.test(clause))continue;
     if(/尽管|随便笑|一起笑|逗我|夸我|一起欢呼|开得起|缓过来/.test(clause)&&!sensitive.test(clause))return false;
@@ -53,11 +55,38 @@ function boundary(text){
   }
   return false;
 }
-function roundResult(text){
-  const clauses=unquoted(text).split(/(?<=[，,。；;！？!?])|(?=但|却|其实|后来)/);
+// A partial transcript can trigger a gesture before the reply exists. Scope
+// the speaker and modality to the event, not to an unrelated follow-up.
+const reactionCue=new RegExp([victory,loss,goodNews,/过了(?=[！!。]|$)|夺冠|胜出|拿到第一|反杀|击败|团灭|阵亡/].map(r=>r.source).join("|"));
+const attribution=/(?<!我)说(?!不定|实话|真的)|喊|写[道着]|转述|声称|播报|台词|对白|评[：:]|观众/;
+const forecast=/猜(?!对|错|中|到)|估计|应该|预测|觉得|看样子|几乎/;
+const tentative=/也许|或许|(?<!不)可能(?!性)|大概|好像|似乎|未必|说不定|多半|八成(?=\p{L})|怕是|像是|倒像/u;
+const unfinished=new RegExp("(?:"+[attribution,forecast,tentative].map(r=>r.source).join("|")+")[，,]$","u");
+function waitingClaim(part,previous="",next=""){
+  const at=part.search(reactionCue);
+  if(at<0)return "";
+  // A comma can separate the attribution from the reported words. A new
+  // sentence or a turn in the account gives the floor back to the player.
+  const lead=unfinished.test(previous)&&!correction.test(part)?previous.slice(0,-1).trim():"";
+  const before=part.slice(0,at),scope=lead+before;
+  if(/谁说|难道|怎么会|哪(?:有|能)|是不是|并非|不是|不(?:算|等于|代表|可能)|以为/.test(scope)||
+     pendingOutcome.test(part)||pendingOutcome.test(next))return "思考";
+  const subject=before.replace(/[把替帮和跟与][他她它]|[他她它][和跟与]我/g,"");
+  if(attribution.test(scope)||thirdPerson.test(subject)||/(?:说|喊|写)的[。！？!?]*$/.test(next))return "倾听";
+  const soon=/(?:快|马上|将|要|准备|希望|能|会)(?:就|又|要|打)*$/.test(before)&&!/(?:这么|那么|真|很)快$/.test(before);
+  if(soon||forecast.test(scope)||tentative.test(scope)||considering.test(scope)||hypothetical.test(part)||
+     /才怪|的话|了没[。！!]*$/.test(part)||/猜测|没看清|没看准/.test(next))return "思考";
+  return "";
+}
+function roundResult(text,listening=false){
+  const clauses=unquoted(text).split(/(?<=[，,。；;！？!?])|(?=但|却|其实|后来|而是|不(?:代表|等于))/);
   for(let i=clauses.length-1;i>=0;i--){
     const part=clauses[i].trim();
     if(!part)continue;
+    if(listening){
+      const stance=waitingClaim(part,clauses[i-1],clauses[i+1]);
+      if(stance)return stance;
+    }
     // Captions and spectator predictions are not a score change for the player.
     if(/^(?:弹幕|评论|旁白|字幕|观众|剧中|视频里|动画里)/.test(part))continue;
     const other=opponent.exec(part);
@@ -97,13 +126,13 @@ function outcome(text){
 function expression(line,tag="",listening=false){
   if(emotions.includes(tag))return tag;
   if(Object.hasOwn(aliases,tag))return aliases[tag];
-  const result=roundResult(line);
+  const result=roundResult(line,listening);
   if(result)return result;
   const text=unquoted(line).trim().split(/但是|不过[，,]|结果却|其实|后来/).at(-1).trim();
   if(/^(?:要是|如果|假如|等我|要怎么|怎么才|能不能)|(?:了吗|了没|了么|了嘛)[。？?]?$/.test(text))return "思考";
   if(/没(?:有)?(?:抓到|考过|修好|搞定|做到)|不开心|可惜|难受|委屈|好累|累死|心烦|烦死|崩溃|好疼|歇会|别急|没关系|不想打了/.test(text))return "关心";
   if(!listening&&/^(?:诶|欸|啊|咦|哈)[?？!！]|[?？][!！]$/.test(text))return "惊讶";
-  if(/抓到了|太好了|好耶|太棒|做到了|录取了|通过了|搞定了|修好了|成功了|好开心|太开心|恭喜|漂亮[！!]/.test(text))return "开心";
+  if(goodNews.test(text))return "开心";
   if(/差一点|还差点/.test(text))return "关心";
   if(!listening&&/^(?:好吧|说好|我没笑|又来这套|噗|嘿嘿|瞧你|你猜|我可没)|我才没|我就知道|明明说|谁说|嘴硬|你管这|不是说好|才不|还装|装傻|这谁顶得住/.test(text))return "吐槽";
   if(!listening&&(realization.test(text)||/^(?:原来|怪不得|难怪|所以|你看这)/.test(text))&&!/[?？]$/.test(text))return "讲解";
@@ -225,7 +254,6 @@ const pendingOutcome=/(?:还没|尚未|没有|等).{0,5}(?:确定|结算|公布|
 const surpriseVoice=/^(?:诶|欸|啊|咦|哈|哇|什么)[？！!?]|[?？][!！]|[!！][?？]/;
 const delighted=/^(?:太好|好[棒耶]|(?:真|太)棒|太厉害|好厉害|恭喜|漂亮[！!])|(?:终于|总算|成功|破纪录).*[！!啦]/;
 const considering=/^(?:让我|我(?:先|来|再)?)(?:想想|看看|算算|捋捋|想一想|琢磨|猜(?!对|错|中|到))|会不会|说不准|不一定|不确定|没看清/;
-const tentative=/也许|或许|(?<!不)可能(?!性)|大概|好像|似乎|未必|说不定|多半|八成(?=\p{L})|怕是|像是|倒像/u;
 const motive=/[他她它].{0,6}(?:想|怕|以为|觉得|希望|担心|打算|愿意|故意)/;
 const ribbing=/^(?:谁说(?!的)|(?:这|那)(?:也叫|哪[是叫])|你管这|还装|我才[不没]|我可没)|嘴硬|装傻|明明说/;
 const assent=/^(?:嗯+|哦+|好|行|知道|明白|收到|在|我在|我听|听|记住)[啊哦呢呀啦的了着]*(?:[。…，,]+|$)\s*/;

@@ -18,6 +18,46 @@ test('报喜时连声喊能接上，转述、否定和经过的时间不能当�
     assert.notEqual(listeningFace(line),'开心',line)
 })
 
+test('等待时，借来的台词不会让小鲸替玩家庆祝或难过',()=>{
+  for(const source of ['热评说','弹幕说','解说员喊，','我听见队友说','她在旁边说：','广播里播报','上一届冠军说'])
+    for(const event of ['我们赢了','已经过关了','我们输了','我们做到了']){
+      const text=source+event
+      assert.equal(listeningFace(text),'倾听',text)
+    }
+  for(const text of ['我们赢了，这是他说的。','我们赢了，是谁说的？','字幕里写着「通关了」','我看见她打赢了！'])
+    assert.equal(listeningFace(text),'倾听',text)
+})
+
+test('等待时，推测和反问留出回答空间，最新更正可以撤回刚才的报喜',()=>{
+  for(const event of ['赢了','通关了','成功了','输了']){
+    for(const text of ['我们快'+event,'我估计这局我们'+event,'我们应该已经'+event,'我猜，我们'+event,
+      '难道是我们'+event,'谁说我们'+event+'？','我们'+event+'，结果还没公布。']){
+      assert.equal(listeningFace(text),'思考',text)
+    }
+  }
+  for(const text of ['我们不是没赢','这次并非没有过关','没输不等于赢了','没有赢不代表我们输了','我以为咱们赢了。','我们赢了，刚才没看清。'])
+    assert.equal(listeningFace(text),'思考',text)
+  for(const text of ['本来以为过关了，但其实没过。','大家都说我们赢了，实际是对面赢了。','不是我们赢了而是对面赢了'])
+    assert.equal(listeningFace(text),'关心',text)
+})
+
+test('亲口确认的好消息和邀请仍能接上开心或惊讶的演出',()=>{
+  for(const text of ['没想到我们居然赢了！','我们这么快赢了！','我和她终于打赢了！',
+    '听我说，我们赢了！','他以为我们输了，但我们赢了！','我猜错了，其实是我们赢了。',
+    '字幕说还没过关，后来我们过关了！','我写的程序修好了！','赢了！要不要庆祝一下？',
+    '昨天说要打赢，今天我们赢了！','不是对面赢了而是我们赢了！']){
+    assert.equal(listeningFace(text),'开心',text)
+    for(const [line,mood,cue] of [['太好了！','开心',6],['诶？！居然真的做到了？！','惊讶',7]]){
+      const p=score.plan({line,mood,cue,intensity:3},text)
+      assert.deepEqual([p.voice,p.action],[mood,cue],text+' → '+line)
+    }
+  }
+  for(const text of ['我们赢了，先不要庆祝。','赢了！我不想庆祝。','要不要先别起哄？']){
+    const p=score.plan({line:'好啊！',mood:'开心',cue:6,intensity:3},text)
+    assert.deepEqual([p.final,p.action],['关心',0],text)
+  }
+})
+
 for(const [source,rows] of Object.entries(cases)){
   test(source+' · 同一段对白遇到错误标签时，三档情绪都要稳住',()=>{
     for(const [question,line,wrong,expected] of rows){
