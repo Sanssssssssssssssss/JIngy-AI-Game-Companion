@@ -1,7 +1,7 @@
 const el=id=>document.getElementById(id);
 const audio=new EventTarget(),mute=el("mute"),closet=el("closet");
 const rooms={den:"小鲸的游戏角",consoles:"掌机收藏室",figures:"手办展示间",retro:"午夜游戏屋",bay:"灯塔海湾",room:"暖灯书房"};
-const skins={base:"潮汐手记",sakura:"花见夜",echo:"街机少女"};
+const skins={base:"潮汐手记",sakura:"花见夜",echo:"街机少女",fox:"白狐夜"};
 const previewOptions=new URLSearchParams(location.search);
 // A shared scene can suggest a look without rewriting the player's preferences.
 function initial(key,choices,fallback){

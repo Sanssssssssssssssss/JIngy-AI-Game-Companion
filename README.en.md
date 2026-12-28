@@ -38,11 +38,11 @@ Click either GIF to replay that scene. The browser demo uses ten scripted Chines
 ## 🪞 Outfits and rooms
 
 <p align="center">
-<a href="https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/?panel=looks"><img src="docs/wardrobe.webp" width="392" alt="The three outfits in the wardrobe"></a>
+<a href="https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/?panel=looks"><img src="docs/wardrobe.webp" width="392" alt="The four outfits in the wardrobe"></a>
 <a href="https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/?panel=rooms"><img src="docs/rooms.webp" width="392" alt="The six backdrops, from a handheld collection to Lighthouse Bay"></a>
 </p>
 
-Open **装扮** at the top right for three outfits, six backdrops and three display modes. [Take a nap in a yukata](https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/?outfit=sakura&room=figures#10) or [try the headphones in the handheld collection](https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/?outfit=echo&room=consoles#5). Outfits change the props and poses while keeping the same personality.
+Open **装扮** at the top right for four outfits, six backdrops and three display modes. [Take a nap in a yukata](https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/?outfit=sakura&room=figures#10) or [try the headphones in the handheld collection](https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/?outfit=echo&room=consoles#5). Outfits change the props and poses while keeping the same personality.
 
 [See the art book](docs/art.md) for the six poses, blink frames and tiny expressions in the thought bubble.
 

@@ -2,21 +2,23 @@
 
 [回到首页](../README.md)　[试衣服](https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/?panel=looks)　[换场景](https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/?panel=rooms)　[切换滤镜](https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/?panel=filters)
 
-## 🪞 三套衣装，同一个小鲸
+## 🪞 四套衣装，同一个小鲸
 
-<a href="https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/?panel=looks"><img src="wardrobe.webp" width="100%" alt="潮汐手记、花见夜和街机少女的衣橱"></a>
+<a href="https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/?panel=looks"><img src="wardrobe.webp" width="100%" alt="衣橱里的潮汐手记、花见夜、街机少女和白狐夜"></a>
 
 小鲸随身带着那本画满鲸鱼的速写簿。换装时，人物设定、游戏和对话都跟着她走。点下面的立绘可以看原图，点名字直接换上。
 
-<a href="../duo/portraits/base.webp"><img src="../duo/portraits/base.webp" width="32%" alt="潮汐手记六格动作"></a>
-<a href="../duo/portraits/sakura.webp"><img src="../duo/portraits/sakura.webp" width="32%" alt="花见夜六格动作"></a>
-<a href="../duo/portraits/echo.webp"><img src="../duo/portraits/echo.webp" width="32%" alt="街机少女六格动作"></a>
+<a href="../duo/portraits/base.webp"><img src="../duo/portraits/base.webp" width="24%" alt="潮汐手记六格动作"></a>
+<a href="../duo/portraits/sakura.webp"><img src="../duo/portraits/sakura.webp" width="24%" alt="花见夜六格动作"></a>
+<a href="../duo/portraits/echo.webp"><img src="../duo/portraits/echo.webp" width="24%" alt="街机少女六格动作"></a>
+<a href="../duo/portraits/fox.webp"><img src="../duo/portraits/fox.webp" width="24%" alt="白狐夜六格动作"></a>
 
-| 衣装 | 可以留意的小动作 | 额外动作原图 |
+| 衣装 | 可以留意的小动作 | 动作原图与慢放 |
 | --- | --- | --- |
 | [潮汐手记](https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/?outfit=base&room=den#2) | 解释线索时，翻过本子给你画一只鲸鱼 | [速记、保密、捂脸偷笑](../duo/collection/extra.webp) |
 | [花见夜](https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/?outfit=sakura&room=bay#6) | 樱花发簪跟着歪头，安慰人时抱起玩偶 | [揉眼、递茶、看戏](../duo/collection/sakura-cozy.webp) |
 | [街机少女](https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/?outfit=echo&room=retro#1) | 薄荷色耳机也会出现在头顶的小云朵里 | [举手柄、找线索、竖拇指](../duo/collection/echo-play.webp) |
+| [白狐夜](https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/?outfit=fox&room=bay#1) | 你喊「我赢了」，云里的小鲸也戴着白狐面具，笑得眯起了眼 | [慢放眨眼](https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/blink.html?outfit=fox&zoom=1&slow=1#5) |
 
 ## 🌃 六个地方，挑一个坐下
 
@@ -42,7 +44,7 @@
 
 说「累了」、看向上屏、想事情和打盹时，云里的小鲸会换表情。五个小表情和衣装配件都画在 [stickers 模板](../duo/index.html)里。画法参考 [CLIP STUDIO 的 Q 版绘制指南](https://www.clipstudio.net/how-to-draw/archives/155423)。
 
-第 11 幕和第 12 幕都用「惊讶」。听到“诶”就睁圆眼睛，接着歪头看箱子。换成“钥匙找着了……门呢”，她会在停顿结束时才往后一缩。潮汐手记用了举手的那张立绘，另两套保留原衣装，换小圆口型。朗读时收起惊叹符号。
+第 11 幕和第 12 幕都用「惊讶」。听到“诶”就睁圆眼睛，接着歪头看箱子。换成“钥匙找着了……门呢”，她会在停顿结束时才往后一缩。潮汐手记用了举手的那张立绘，其他衣装换小圆口型。朗读时收起惊叹符号。
 
 ## 👀 眨眼时，她在看哪儿
 
@@ -52,7 +54,7 @@
 
 ![潮汐手记五个姿势的眨眼帧，从左到右依次是睁眼、微垂、半闭、将闭、闭眼](../duo/portraits/eyes-base.webp)
 
-每一排都从同一张立绘出发。先生成半闭和闭眼，再补两张过渡画，沿着刘海和眼角对齐。看[花见夜](../duo/portraits/eyes-sakura.webp)和[街机少女](../duo/portraits/eyes-echo.webp)时，可以对着发饰找差别。[新动作](../duo/portraits/eyes-extra.webp)最下面一排，小鲸捂着脸偷笑，已经笑弯的那只眼睛一直没动。
+每一排都从同一张立绘出发。先生成半闭和闭眼，再补两张过渡画，沿着刘海和眼角对齐。看[花见夜](../duo/portraits/eyes-sakura.webp)、[街机少女](../duo/portraits/eyes-echo.webp)和[白狐夜](../duo/portraits/eyes-fox.webp)时，可以对着发饰找差别。[新动作](../duo/portraits/eyes-extra.webp)最下面一排，小鲸捂着脸偷笑，已经笑弯的那只眼睛一直没动。
 
 [演出代码](../duo/actor.js)按时间切换整帧。眼皮落得快，睁开稍慢，一次约 236 毫秒。网页和 Android 共用同一套画面和时序。
 
@@ -70,7 +72,7 @@
 
 从仓库根目录运行 `python scripts/preview.py --port 0`，打开终端里的网址，左上角选幕。地址末尾的 `#6` 表示第六幕。试试 `?outfit=sakura&room=bay#6`，分享链接可以临时指定穿搭，手动选择的偏好仍在本机。
 
-本地已有 Playwright 和 Chromium 时，运行 `node tests/stage.cjs` 可以在两种窗口、三套衣服下检查换幕、打断、眨眼帧载入和减少动态效果设置。
+本地已有 Playwright 和 Chromium 时，运行 `node tests/stage.cjs` 可以在两种窗口、四套衣装下检查换装、偏好恢复、换幕、打断、眨眼帧载入和减少动态效果设置。
 
 网页用预写对白模拟发声，Android 的现场回答由模型生成。首页两段 GIF 取自网页第 1 幕和第 6 幕，每段 5.75 秒，每秒 20 帧。聊天和回看截图来自社区文字版打包的 WebView 页面，使用虚构的游戏名、对白和模拟接口。
 

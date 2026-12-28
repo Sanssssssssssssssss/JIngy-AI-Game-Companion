@@ -65,7 +65,8 @@ async function run(){
     {name:'continuous',first:14,gap:0,tail:16,calibrate:null}
   ]
   try{
-    await Promise.all(['base','echo','sakura'].map(async(skin,lane)=>{
+    const outfits=['base','echo','sakura','fox']
+    await Promise.all(outfits.map(async(skin,lane)=>{
       const page=await browser.newPage({offline:true,viewport:lane?{width:640,height:480}:{width:480,height:360}})
       page.on('pageerror',e=>errors.push(e.message))
       await page.route('**/*',route=>{
@@ -81,8 +82,9 @@ async function run(){
       await page.addInitScript(()=>{window.Pocket={readerState:()=>3,currentVoice:()=>104,currentVolume:()=>55,
         sessions:()=>'[]',projected(){},sessionReady(){},ask(){},speak(){},cancel(){}}})
       await page.goto(origin+'pocket.html?outfit='+skin)
+      assert.equal(await page.getAttribute('#portrait','data-skin'),skin)
       await page.evaluate(()=>mute.setAttribute('aria-pressed','false'))
-      for(let i=lane;i<rows.length;i+=3){
+      for(let i=lane;i<rows.length;i+=outfits.length){
         const c=rows[i], result=await page.evaluate(measure,c)
         console.log(skin,c.name,result)
         if(!result.closed)errors.push(c.name+' did not close')

@@ -47,7 +47,7 @@ footer{bottom:3.3%;background:#fff6e7;color:#4a3546;border-radius:3cqw;box-shado
 <script>
 const el=id=>document.getElementById(id), main=document.querySelector("main");
 const skin=el("skin"), play=el("play"), bar=el("bar"), slow=el("slow");
-const skins={base:"潮汐手记",sakura:"花见夜",echo:"街机少女"};
+const skins={base:"潮汐手记",sakura:"花见夜",echo:"街机少女",fox:"白狐夜"};
 const actions=["心虚藏本","埋头速记","突然想通","轻声保密","捧杯歇会","捂脸偷笑"];
 for(const [id,name] of Object.entries(skins))skin.add(new Option(name,id));
 const params=new URLSearchParams(location.search);

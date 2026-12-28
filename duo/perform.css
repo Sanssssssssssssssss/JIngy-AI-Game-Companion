@@ -125,7 +125,7 @@
 #webHint {margin-left:auto;background:#fcdb9b;color:#493044}
 #stage .bar button {min-width:max(36px,6.8cqw);min-height:max(36px,6.8cqw)}
 #stage #tabs button {font-size:2.86cqw}
-#stage #looks button,#stage #rooms button,#stage #filters button {font-size:2.42cqw}
+#stage #rooms button,#stage #filters button {font-size:2.42cqw}
 #stage #looks small {font-size:2.05cqw}
 @container (max-width:520px){
   #stage #ask input{font-size:max(16px,2.65cqw);padding:0 1cqw}
@@ -171,12 +171,12 @@
 #touch[data-focus=compass] .bearings,#touch[data-focus=treasure] .loot {display:inline}
 /* A single thought balloon follows the same tilt as the portrait. */
 #littleWhale,#touch[data-dream] #thought>g:not(#littleWhale),
-#littleWhale :is(.sakuraPin,.earphones,.miniAsk,.miniPeek,.miniHug,.miniJoy,.miniNap,.miniLids),
-#portrait:is([data-skin=sakura],[data-skin=echo])~#thought .frill,
+#littleWhale :is(.sakuraPin,.earphones,.foxMask,.miniAsk,.miniPeek,.miniHug,.miniJoy,.miniNap,.miniLids),
+#portrait:not([data-skin=base])~#thought .frill,
 #touch:is([data-dream=joy],[data-dream=nap]) .miniEyes {display:none}
 #touch[data-dream] #thought {display:block;top:19%;left:77%;width:35%;overflow:visible}
 #touch[data-dream] #littleWhale,#portrait[data-skin=sakura]~#thought .sakuraPin,
-#portrait[data-skin=echo]~#thought .earphones,
+#portrait[data-skin=echo]~#thought .earphones,#portrait[data-skin=fox]~#thought .foxMask,
 #touch[data-dream=think] .miniAsk,#touch[data-dream=peek] .miniPeek,
 #touch[data-dream=hug] .miniHug,#touch[data-dream=joy] .miniJoy,
 #touch[data-dream=nap] :is(.miniNap,.miniLids) {display:inline}

@@ -70,12 +70,15 @@ footer button svg{width:2.45cqw;stroke:currentColor;stroke-width:1.7;stroke-line
 #tabs{display:flex;gap:2.6cqw}
 #tabs button{font-size:2.45cqw;color:#ded5ce;padding:0 .35cqw;width:auto;border-bottom:.28cqw solid transparent}
 #tabs button[aria-pressed=true]{color:#ffdda6;border-color:currentColor}
-#looks,#rooms,#filters{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1.25cqw}
+#looks,#rooms,#filters{display:grid;gap:1.25cqw}
+#looks{grid-auto-flow:column;grid-auto-columns:minmax(0,1fr)}
+#rooms,#filters{grid-template-columns:repeat(3,minmax(0,1fr))}
 #closet :is(#looks,#rooms,#filters) button{position:relative;border:2px solid transparent;overflow:hidden;background:#454054;border-radius:1.8cqw;font-size:max(13px,2.45cqw);padding-bottom:1.35cqw}
 #rooms img{display:block;width:100%;aspect-ratio:4/3;object-fit:cover;margin-bottom:1.35cqw}
 #looks button{--sky:#94b5e1;font-weight:600}
 #looks [data-skin="sakura"]{--sky:#ed9bb5}
 #looks [data-skin="echo"]{--sky:#78cdcd}
+#looks [data-skin="fox"]{--sky:#a699df}
 #looks span{display:block;aspect-ratio:4/5;margin-bottom:1.4cqw;background:var(--art) 5% 0/375% auto no-repeat,linear-gradient(150deg,#fff9e3,var(--sky))}
 #closet :is(#looks,#rooms,#filters) button[aria-pressed=true]{border-color:#ffdda6;color:#ffdda6;background-color:#544653}
 #closet :is(#looks,#rooms) button[aria-pressed=true]::after{content:"✓";position:absolute;top:.7cqw;right:.7cqw;display:grid;place-items:center;background:#ffe0a4;color:#403043;border-radius:50%;font:bold max(12px,2.2cqw)/1 sans-serif;width:max(17px,3.1cqw);aspect-ratio:1}

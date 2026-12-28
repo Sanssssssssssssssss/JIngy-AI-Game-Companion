@@ -4,6 +4,36 @@ const path = require('node:path')
 const { pathToFileURL } = require('node:url')
 const { chromium } = require(process.env.PW || 'playwright')
 const stage = pathToFileURL(path.resolve(__dirname, '../duo/index.html')).href
+const outfits = ['base','sakura','echo','fox']
+
+async function wardrobe(page) {
+  await page.goto(stage+'?panel=looks')
+  const looks=page.locator('#looks button')
+  assert.deepEqual(await looks.evaluateAll(nodes=>nodes.map(n=>n.dataset.skin)),outfits)
+  assert(await looks.evaluateAll(nodes=>nodes.every(n=>{
+    const r=n.getBoundingClientRect()
+    return r.top===nodes[0].getBoundingClientRect().top&&r.bottom<=innerHeight&&
+      r.left>=0&&r.right<=innerWidth&&r.width>=44&&n.scrollWidth<=n.clientWidth
+  })))
+  await page.getByRole('button',{name:'白狐夜'}).click()
+  assert.equal(await page.getAttribute('#portrait','data-skin'),'fox')
+  const accessory=()=>page.locator('#littleWhale :is(.frill,.sakuraPin,.earphones,.foxMask):visible')
+    .evaluateAll(nodes=>nodes.map(n=>n.getAttribute('class')))
+  assert.deepEqual(await accessory(),['foxMask'])
+  // A shared scene can temporarily override a choice without saving it.
+  await page.goto(stage+'?outfit=echo')
+  assert.equal(await page.getAttribute('#portrait','data-skin'),'echo')
+  assert.deepEqual(await accessory(),['earphones'])
+  await page.goto(stage)
+  assert.equal(await page.getAttribute('#portrait','data-skin'),'fox')
+  await page.click('#wardrobe')
+  assert.deepEqual(await page.locator('#looks [aria-pressed=true]').allTextContents(),['白狐夜'])
+  await page.click('#looks [data-skin=base]')
+  assert.deepEqual(await accessory(),['frill'])
+  await page.goto(new URL('blink.html?outfit=fox#5',stage).href)
+  assert.equal(await page.inputValue('#skin'),'fox')
+  await page.waitForFunction(()=>takes.get(portrait)?.ready)
+}
 
 async function check(page, outfit) {
   await page.goto(stage + '?outfit=' + outfit + '#11')
@@ -65,7 +95,8 @@ async function run() {
       const page=await browser.newPage({viewport:{width,height:width*3/4}})
       page.on('pageerror',error=>errors.push(error.message))
       page.setDefaultTimeout(4000)
-      for(const outfit of ['base','sakura','echo'])await check(page,outfit)
+      await wardrobe(page)
+      for(const outfit of outfits)await check(page,outfit)
       const poses=await page.evaluate(()=>[
         delivery('我陪你。','惊讶','我好累'),delivery('过了吗？','开心'),
         stageAct.plan({line:'啊？！',mood:'惊讶',reading:true}),
@@ -100,7 +131,7 @@ async function run() {
       assert.equal(await page.getAttribute('#portrait','data-pose'),'惊讶')
       assert.equal(await page.evaluate(()=>el('startle').getAnimations({subtree:true}).length),0)
       await page.close()
-      console.log('Pass',width,'three outfits, reveal, interruption, rest and reduced motion')
+      console.log('Pass',width,outfits.length,'outfits, wardrobe, reveal, interruption, rest and reduced motion')
     }
     assert.deepEqual(errors,[])
   } finally {

@@ -6,6 +6,9 @@ const {values:args}=require('node:util').parseArgs({options:{
   'replay-only':{type:'boolean'},'direction-only':{type:'boolean'}
 }})
 const root=path.join(__dirname,'..'),origin='https://appassets.androidplatform.net/assets/'
+// Keep comparisons with older packaged stages that predate the fourth outfit.
+const outfits=['base','sakura','echo']
+if(!args.assets||fs.existsSync(path.join(args.assets,'portraits/fox.webp')))outfits.push('fox')
 const app=args.assets?null:execFileSync(process.env.PYTHON||'python',
   ['-B','-c','import assets,sys; sys.stdout.buffer.write(assets.pocket((assets.UI/"index.html").read_text("utf-8"),True).encode("utf-8"))'],
   {cwd:path.join(root,'android')})
@@ -76,10 +79,11 @@ group('streamTiming',[
 group('silentHead',['啊？！又来？','诶？！站起来了！','欸？！真的？'].map(line=>({
   line,mood:'惊讶',auto:true,want:'惊讶 startle',stream:true,quiet:550,cue:7,action:7
 })))
+// Pair different glances on each page. Repeating the same one is suppressed for 18s.
 group('glanceReply',[
   ['win','开心','这局赢了！','shower'],['surprise','惊讶','啊？！又来？！','startle'],
   ['choice','思考','带帽还是带伞？','fork']
-].map(([glance,mood,line,prop])=>({glance,line,mood,auto:true,want:prop+' '+mood,avoidDuringSpeech:prop})))
+].map(([glance,mood,line,prop],i)=>({glance,line,mood,skin:outfits[i],auto:true,want:prop+' '+mood,avoidDuringSpeech:prop})))
 group('setback',[
   ['我又输了。','唉。'],['我看见对面赢了！','嗯。'],['这把没打过。','呜呜……']
 ].map(([question,follow])=>({question,follow,line:'差一点，下一把再来。',mood:'吐槽',
@@ -88,7 +92,7 @@ group('rival',['甩开对手，我赢了！','我把对面打赢了！','打过�
   question,want:'开心 joy',avoid:'hug'
 })))
 group('glance',Object.entries({ask:'question',choice:'fork',tense:'clutch',win:'shower',
-  lost:'shade',find:'eureka',surprise:'startle'}).map(([glance,want])=>({glance,want,ms:1890})))
+  lost:'shade',find:'eureka',surprise:'startle'}).map(([glance,want],i)=>({glance,want,skin:outfits[i%outfits.length],ms:1890})))
 group('mic',['我好累','过关了','怎么办'].map((partial,i)=>({partial,want:'listenMark heard memo checked '+['关心','开心','思考'][i]})))
 group('company',['来陪我一会儿吧。','小鲸，陪陪我。','我想让你陪着我。'].map(question=>({question,want:'hug 关心'})))
 group('context',['不用陪我一会儿。','陪我一起打游戏吧。','他说要陪着我。'].map(question=>({question})))
@@ -124,7 +128,7 @@ group('pact',[
   {line:'上次说好了，今天轮到我。'}, {line:'他说“一言为定”。'},
   {question:'还记得我们当初怎么说的吗？',line:'一言为定。'}
 ].map((c,i)=>({mood:'开心',...c,...(i<3?{want:'teamBells'}:{avoid:'teamBells'})})))
-group('idle',[{skin:'base'},{skin:'sakura',watch:true},{skin:'echo',watch:true}])
+group('idle',outfits.map(skin=>({skin,watch:skin!=='base'})))
 group('waiting',[
   {question:'你觉得他会来吗？',ms:9250,want:'think swimmer'},
   {question:'等一下，她会选夏天吗？',ms:9000,want:'think swimmer'},
@@ -202,7 +206,7 @@ for(const [i,[mood,first,next,id]] of [
 ].entries()){
   group('cooldown'+i,[{line:first,want:id},{line:next,avoid:id,want:mood},
     {line:'车票归你。',mood:'开心',want:'tickets'},{line:next,avoid:id,want:mood},{line:first,want:id,reset:true}]
-    .map(c=>({mood,auto:true,sequence:'group'+i,skin:['base','sakura','echo'][i],ms:1570,...c})))
+    .map(c=>({mood,auto:true,sequence:'group'+i,skin:outfits[i],ms:1570,...c})))
 }
 group('recapWait',[370,750,1340].map(delay=>({question:'从头梳理这局剧情吧。',line:'先是黑夜，后来天亮。',
   mood:'倾听',delay,ms:1750,want:'paperVoyage',avoidDuringSpeech:'paperVoyage'})))
@@ -236,7 +240,7 @@ group('actionRun',[
 const directionStart=fixtures.length
 const takesByMood=directions.map(([mood],i)=>({
   mood,line:['我听着呢。','让我捋捋。','我懂了。','还装呢。','我陪你。','好耶！','它居然会飞！'][i],
-  cue:i+1,skin:['base','sakura','echo'][i%3],want:mood,ms:980,track:'1111111111111'
+  cue:i+1,skin:outfits[i%outfits.length],want:mood,ms:980,track:'1111111111111'
 }))
 group('intensity',takesByMood.flatMap(t=>[1,2,3].map(intensity=>({
   ...t,intensity,action:intensity===1?0:t.cue
@@ -530,6 +534,7 @@ async function pageFor(browser,skin,width,errors,{initialize,...options}={}){
   })
   if(initialize)await initialize(page)
   await page.goto(origin+'pocket.html?outfit='+skin)
+  if(await page.getAttribute('#portrait','data-skin')!==skin)errors.push('outfit '+skin+' unavailable')
   await page.evaluate(()=>whaleReceive({type:'watch',on:true}))
   return page
 }
@@ -543,15 +548,15 @@ async function motion(page,reducedMotion){
 async function run(){
   const browser=await chromium.launch(),errors=[],results=[]
   try{
-    const outfits=['base','sakura','echo']
-    const offset=args['replay-only']?0:3
-    const lanes=Array.from({length:offset+(replays.length?3:0)},()=>[])
-    const pages=await Promise.all(lanes.map((_,i)=>pageFor(browser,outfits[i%3],i%3===1?640:480,errors)))
+    const countOutfits=outfits.length
+    const offset=args['replay-only']?0:countOutfits
+    const lanes=Array.from({length:offset+(replays.length?countOutfits:0)},()=>[])
+    const pages=await Promise.all(lanes.map((_,i)=>pageFor(browser,outfits[i%countOutfits],i%countOutfits===1?640:480,errors)))
     if(args.screens)fs.mkdirSync(args.screens,{recursive:true})
     const inventory=await pages[0].evaluate(()=>[...document.querySelectorAll('#touch .decal,#charm')].map(n=>n.id))
-    if(offset)fixtures.forEach((c,i)=>lanes[c.skin?outfits.indexOf(c.skin):i%3].push(c))
+    if(offset)fixtures.forEach((c,i)=>lanes[c.skin?outfits.indexOf(c.skin):i%countOutfits].push(c))
     // Avoid a prior fixture's timers and emotion hold influencing the trace.
-    replays.forEach((c,i)=>lanes[offset+(c.sequence??i)%3].push(c))
+    replays.forEach((c,i)=>lanes[offset+(c.sequence??i)%countOutfits].push(c))
     await Promise.all(pages.map(async(page,i)=>{
       if(args.screens)await page.exposeFunction('snapshot',async id=>{await page.screenshot({path:path.join(args.screens,id+'.png')})})
       for(const c of lanes[i]){

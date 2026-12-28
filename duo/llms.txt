@@ -5,7 +5,7 @@
 ## Try it
 
 - [Playable stage](https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/): Choose a scene or use the left and right arrow keys.
-- [Wardrobe](https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/?panel=looks) and [rooms](https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/?panel=rooms) let you dress the companion and restage a scene.
+- Pick one of four outfits in the [wardrobe](https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/?panel=looks) and one of six [rooms](https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/?panel=rooms), or try [白狐夜 by the lighthouse](https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/?outfit=fox&room=bay#12).
 - [Source](https://github.com/Sanssssssssssssssss/JIngy-AI-Game-Companion): Chinese README and quick start.
 - [English overview](https://github.com/Sanssssssssssssssss/JIngy-AI-Game-Companion/blob/main/README.en.md): Features and limitations.
 - [Project JSON](https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/project.json): Capabilities, topics and entry points.

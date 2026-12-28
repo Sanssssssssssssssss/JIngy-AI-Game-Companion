@@ -39,11 +39,11 @@
 ## 🪞 小鲸的衣橱和房间
 
 <p align="center">
-<a href="https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/?panel=looks"><img src="docs/wardrobe.webp" width="392" alt="衣橱里的潮汐手记、花见夜和街机少女"></a>
+<a href="https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/?panel=looks"><img src="docs/wardrobe.webp" width="392" alt="衣橱里的潮汐手记、花见夜、街机少女和白狐夜"></a>
 <a href="https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/?panel=rooms"><img src="docs/rooms.webp" width="392" alt="游戏角、掌机收藏室、手办展示间、午夜游戏屋、灯塔海湾和暖灯书房"></a>
 </p>
 
-右上角「装扮」里有 **3 套衣装、6 处场景和 3 种画面效果**。试试[穿浴衣去手办展示间打盹](https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/?outfit=sakura&room=figures#10)，或[戴上耳机去掌机收藏室](https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/?outfit=echo&room=consoles#5)。换衣服会换掉小道具，刚才答应你的事她还记得。
+右上角「装扮」里有 **4 套衣装、6 处场景和 3 种画面效果**。试试[穿浴衣去手办展示间打盹](https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/?outfit=sakura&room=figures#10)，或[戴上耳机去掌机收藏室](https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/?outfit=echo&room=consoles#5)。换衣服会换掉小道具，刚才答应你的事她还记得。
 
 [翻开小鲸的画册](docs/art.md)，看看六格立绘、眨眼帧和思考云怎么接成一段演出。
 

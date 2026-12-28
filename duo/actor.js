@@ -50,6 +50,7 @@ function createActing(display) {
 // Lip registration. Costume art can shift a few pixels relative to the master.
 const faceOffsets = {
   sakura: [[-2,-5],[-8,-5],[-9,-7],[-3,-9],[0,-14],[-3,-10]],
+  fox:    [[-2,-5],[0,-5],[-1,-8],[-2,-9],[10,-14],[0,-10]],
   echo:   [[0,-1],[0,-1],[0,-1],[0,0],[0,0],[0,0]],
   base:   [[0,0],[0,0],[0,0],[0,0],[0,0],[0,0]]
 };
