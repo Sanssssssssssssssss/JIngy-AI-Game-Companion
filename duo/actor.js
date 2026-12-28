@@ -39,7 +39,7 @@ function createActing(display) {
   }
   function finish(hold) {
     cancel();
-    if (current==="倾听") return;
+    if (current==="倾听"&&hold==null) return;
     const delay=hold??(carried ? Math.max(0,holdUntil-performance.now()) : (moodHold[current]||1250));
     holdUntil=moodHold[current] ? performance.now()+delay : 0;
     rest=setTimeout(()=>change("倾听"),delay);
@@ -108,12 +108,19 @@ const articulation = [
   [22,13,-15,26,13], [23,16,-22,27,12], [24,19,-18,29,19],
   [25,17,-26,29,12], [14, 8,-13,15,10], [26,23,-17,35,25]
 ];
-function facial(skin,n,startled=false) {
+// The conversational drawings have closed mouths and their own lip anchors.
+const chatLips={
+  base:[[292,219,-22],[278,212,-23],[272,217,-19],null,[269,222,-18],[272,221,-21]],
+  fox:[[291,215,-22],[274,208,-25],[268,213,-17],null,[268,220,-14],[269,216,-16]],
+  sakura:[[293,215,-22],[276,209,-25],[269,214,-18],null,[269,220,-16],[271,219,-16]],
+  echo:[[293,218,-23],[277,212,-24],[270,216,-20],null,[270,222,-17],[271,221,-19]]
+};
+function facial(skin,n,startled=false,variant) {
   const extra=startled&&skin==="base";
-  const [dx,dy]=faceOffsets[skin][n], [x,y]=extra?[263,218]:lips[n];
-  const [rx,ry,tilt,width,height]=extra?[9,10,-14,14,17]:articulation[n];
+  const [dx,dy]=variant?[0,0]:faceOffsets[skin][n], [x,y]=variant||(extra?[263,218]:lips[n]);
+  const [rx,ry,tilt,width,height]=variant?[20,12,variant[2],n===4?16:23,n===4?11:14]:extra?[9,10,-14,14,17]:articulation[n];
   const unit=v=>(v/5.12)+"cqw";
-  const soft=n===4||startled, gasp=startled&&!extra, smile=!extra&&(n===2||n===5);
+  const soft=n===4||startled, gasp=startled&&!extra, smile=!variant&&!extra&&(n===2||n===5);
   // The corners stay in the face's coordinate system, including at a
   // syllable boundary. No frame samples or stretches the cheek or jaw.
   let result=`<i class="lip${smile||gasp?" smile":""}" aria-hidden="true"
@@ -132,19 +139,65 @@ function facial(skin,n,startled=false) {
       </g>
     </g></svg>
   </i>`;
-  if (n===2&&!extra) result+='<svg class="doodle" viewBox="0 0 80 55" fill="none" stroke="currentColor" stroke-width="2.35" stroke-linecap="round" stroke-linejoin="round"><path pathLength="1" d="M12 37C7 26 17 15 32 18S54 41 64 25Q58 18 61 12Q68 13 69 21Q73 14 78 16Q77 26 68 28C57 56 21 51 12 37M12 35Q19 39 24 34M26 29h1M38 37q4 8 10 2"/><path pathLength="1" d="M25 12Q21 5 16 9M29 12Q29 2 35 5M34 13Q41 7 43 12"/></svg>';
+  if (n===2&&!extra&&!variant) result+='<svg class="doodle" viewBox="0 0 80 55" fill="none" stroke="currentColor" stroke-width="2.35" stroke-linecap="round" stroke-linejoin="round"><path pathLength="1" d="M12 37C7 26 17 15 32 18S54 41 64 25Q58 18 61 12Q68 13 69 21Q73 14 78 16Q77 26 68 28C57 56 21 51 12 37M12 35Q19 39 24 34M26 29h1M38 37q4 8 10 2"/><path pathLength="1" d="M25 12Q21 5 16 9M29 12Q29 2 35 5M34 13Q41 7 43 12"/></svg>';
   return result;
 }
 
 const portrait=document.getElementById("portrait");
 const reduced=matchMedia("(prefers-reduced-motion: reduce)");
 function art(id) {return "portraits/"+id+".webp"}
+// [uniform scale, left, top] in the source cel's 512-unit square.
+// Register against this outfit's resting face. Move the ink and lips together.
+const poseFit={
+  fox:{
+    chat:[[0.97,9,2],[0.947,26,11],[0.938,33,9],[0.951,20,7],[0.944,32,4],[0.935,35,7]],
+    comic:[[0.975,7,0],[0.912,33,21],[0.944,26,5],[0.98,5,4],[0.907,35,6],[0.901,36,22]]
+  },
+  base:{
+    chat:[[0.933,21,11],[0.924,33,16],[0.93,36,12],[0.917,32,14],[0.917,41,11],[0.905,44,14]],
+    comic:[[0.957,13,4],[0.896,39,26],[0.926,32,10],[0.95,15,10],[0.907,36,7],[0.906,36,23]]
+  },
+  sakura:{
+    chat:[[0.969,8,3],[0.949,24,11],[0.942,32,7],[0.95,21,7],[0.942,32,4],[0.927,37,7]],
+    comic:[[0.973,8,0],[0.919,31,20],[0.951,24,4],[0.979,5,4],[0.93,29,1],[0.908,34,21]]
+  },
+  echo:{
+    chat:[[0.934,21,9],[0.918,34,17],[0.923,38,12],[0.927,29,11],[0.914,41,11],[0.901,45,13]],
+    comic:[[0.98,7,-1],[0.905,37,23],[0.935,29,7],[0.978,7,4],[0.916,34,4],[0.933,29,17]]
+  }
+};
+function registerCel(node,skin,sheet,i){
+  const fit=poseFit[skin]?.[sheet]?.[i];
+  if(!fit){
+    node.style.transformOrigin="";
+    node.style.transform="";
+    return;
+  }
+  const [s,x,y]=fit;
+  node.style.transformOrigin="0 0";
+  node.style.transform=`translate(${x/5.12}%,${y/5.12}%) scale(${s})`;
+}
+function conversationPose(still) {
+  const {skin,i,image}=still;
+  const anchor=chatLips[skin]?.[i];
+  if(!anchor||!image.naturalWidth||portrait.dataset.skin!==skin||portrait.hasAttribute("data-gesture"))return false;
+  resetLids();
+  takes.delete(portrait);
+  registerCel(portrait,skin,"chat",i);
+  portrait.dataset.variant="chat-"+i;
+  portrait.style.backgroundImage='url("'+image.src+'")';
+  portrait.style.backgroundPosition=i%3*50+"% "+Math.floor(i/3)*100+"%";
+  portrait.innerHTML=facial(skin,i,false,anchor);
+  return true;
+}
 function showPose(skin,tag) {
   // The pointing cel has its own registered eyelids. Keep the outfit's own
   // open eyes and mouth anchors on costumes without a matching drawing.
   const startled=tag==="惊讶", extra=startled&&skin==="base";
   const n=startled?(extra?2:0):poses.indexOf(tag);
-  if (portrait.dataset.skin===skin && portrait.dataset.pose===tag) return;
+  if (portrait.dataset.skin===skin && portrait.dataset.pose===tag&&!portrait.dataset.variant) return;
+  if(portrait.dataset.variant)registerCel(portrait);
+  delete portrait.dataset.variant;
   resetLids();
   if(portrait.dataset.skin!==skin){
     delete portrait.dataset.gesture;
@@ -222,6 +275,7 @@ setTimeout(blink,2600);
 document.addEventListener("visibilitychange",resetLids);
 reduced.addEventListener("change",()=>{
   resetLids();
+  if(portrait.dataset.variant)showPose(portrait.dataset.skin,portrait.dataset.pose);
   if(!reduced.matches&&portrait.dataset.skin&&!takes.get(portrait)?.ready)loadTake(portrait,portrait.dataset.skin,poses.indexOf(portrait.dataset.pose));
 });
 let mouthTimer;

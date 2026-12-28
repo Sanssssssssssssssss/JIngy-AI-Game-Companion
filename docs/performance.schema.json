@@ -7,7 +7,7 @@
   "properties": {
     "line": {"type": "string", "minLength": 1, "maxLength": 90},
     "mood": {"$ref": "#/$defs/mood"},
-    "cue": {"type": "integer", "minimum": 0, "maximum": 11},
+    "cue": {"type": "integer", "minimum": 0, "maximum": 17},
     "intensity": {"type": "integer", "minimum": 1, "maximum": 3},
     "beats": {
       "type": "array", "maxItems": 2, "uniqueItems": true,
@@ -28,9 +28,9 @@
     {"properties": {"mood": {"const": "倾听"}, "cue": {"enum": [0, 1, 8]}}},
     {"properties": {"mood": {"const": "思考"}, "cue": {"enum": [0, 2, 9, 11]}}},
     {"properties": {"mood": {"const": "讲解"}, "cue": {"enum": [0, 3, 8, 11]}}},
-    {"properties": {"mood": {"const": "吐槽"}, "cue": {"enum": [0, 4, 9, 10]}}},
+    {"properties": {"mood": {"const": "吐槽"}, "cue": {"enum": [0, 4, 9, 10, 12, 13, 14, 15, 16, 17]}}},
     {"properties": {"mood": {"const": "关心"}, "cue": {"enum": [0, 5, 8]}}},
-    {"properties": {"mood": {"const": "开心"}, "cue": {"enum": [0, 6, 10]}}},
+    {"properties": {"mood": {"const": "开心"}, "cue": {"enum": [0, 6, 10, 12, 17]}}},
     {"properties": {"mood": {"const": "惊讶"}, "cue": {"enum": [0, 7, 9, 11]}}}
   ]
 }

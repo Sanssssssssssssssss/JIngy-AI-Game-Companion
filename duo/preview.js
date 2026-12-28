@@ -19,7 +19,13 @@
     ["龙蛋孵化", "你说能养活的龙蛋……孵出了平底锅。", "……那我先练习颠勺。", "惊讶"],
     ["最后一圈", "最后一圈了，给我喊两声！", "冲呀！冲呀！", "开心"],
     ["挪个窝", "小鲸，陪我一会儿吧。", "毯子分你一半，我陪你。", "关心"],
-    ["扳手的小名", "咱那把扳手叫什么来着？", "月饼啊，我刚起的，你忘了？", "吐槽", "", 9]
+    ["扳手的小名", "咱那把扳手叫什么来着？", "月饼啊，我刚起的，你忘了？", "吐槽", "", 9],
+    ["门卫", "门卫是不是睡着了？", "他打个呼噜，把自己吓醒了。", "吐槽", "", 12],
+    ["通行证", "怎么连鹅都有通行证？", "它上班啊。你才是闲杂人等。", "吐槽", "", 13],
+    ["鹅队长", "谁说喂它一口就安静的？", "……它可能在喊同事来吃。", "吐槽", "", 14],
+    ["两袋面包", "赌它只吃一口，赌注呢？", "行，我认栽。明早的面包我买。", "吐槽", "", 15],
+    ["绕远路", "这门，是不是有点眼熟？", "绕回来了。鹅都换班了。", "吐槽", "", 16],
+    ["打卡", "我也弄了张通行证！", "好耶，明天你跟鹅一块儿上班！", "开心", "", 17]
   ];
   document.querySelector("footer").append(el("controls").content);
   const picker=el("examples"), toggle=el("play"), auto=el("auto");
@@ -71,6 +77,8 @@
     el("title").textContent=(index+1)+"/"+scenes.length+"　"+name;
     el("watch").setAttribute("aria-pressed",mode==="watch");
     direct("idle");
+    // Each selected rehearsal is a standalone scene.
+    stageAct.watch(false);
     if(reduced.matches&&!pressed(auto))return answer();
     if(mode==="nap"){
       reader.layout("……");
@@ -125,6 +133,8 @@
       setAuto(false);
       clearTimeout(timer);
       direct("idle");
+    // Each selected rehearsal is a standalone scene.
+    stageAct.watch(false);
       reader.layout(scenes[index][2]);
       label("rest","重播");
     }

@@ -291,6 +291,37 @@ group('scrollTurns',[
 }))
 group('readTurns',scenes.map(c=>({...c,faces:null,want:'讲解',reading:true,cue:6,action:0,quiet:0})))
 group('stillTurns',scenes.map(c=>({...c,faces:null,want:'',reduce:true,cue:7,action:0,quiet:0})))
+// Check the visible costume and the transition back, not just the requested ID.
+group('followupWait',[
+  {question:'我选了靠窗那张桌子',want:'chat-0'},
+  {question:'桌上摆着一盆薄荷',want:'chat-1'},
+  {question:'我刚才挑的哪张桌子来着？',want:'chat-1',reset:true},
+  {question:'我过了过了！',want:'chat-5',reset:true},
+  {question:'在吗？',want:'chat-0',reset:true,avoid:'思考'},
+  {question:'你是不是又在偷笑啊',want:'chat-3',reset:true}
+].map(c=>({...c,line:'嗯。',mood:'倾听',skin:'fox',sequence:'same-seat',delay:1130,ms:350})))
+group('conversation',[
+  {line:'我猜是他，窗子好像开了。',mood:'思考',want:'chat-1',skin:'fox'},
+  {line:'开头画的是海，后面画的是岛。',mood:'讲解',want:'chat-2',skin:'echo'},
+  {line:'这间小屋真漂亮，咱俩也住这儿吧！',mood:'开心',want:'chat-5',skin:'sakura'},
+  {line:'别着急，我在这里陪着你。',mood:'关心',want:'chat-4',skin:'base'}
+])
+group('comic',[
+  {line:'队长把自己的通缉令贴歪了。',cue:12,skin:'fox',auto:true},
+  {line:'本店不卖水，只出售杯底的冰。',cue:13,skin:'echo'},
+  {line:'那个……地图的背面也挺好看的。',cue:14,skin:'sakura'},
+  {line:'行吧，我认栽。',cue:15,skin:'base'},
+  {line:'排半天的队，领了个排队号码。',cue:16,skin:'fox',auto:true},
+  {line:'连裁判也跟着跳起来啦！',cue:17,skin:'echo',mood:'开心'}
+].map(c=>({mood:'吐槽',...c,want:'comic-'+(c.cue-12)})))
+group('noComic',[
+  {line:'我陪你坐一会儿。',question:'我现在想静一静。',cue:17},
+  {line:'「我认栽」是他说的。',cue:15},
+  {line:'假如我认输呢？',cue:15},
+  {line:'又是它啊。',cue:14,intensity:1},
+  {line:'全是空盒。',cue:13,reduce:true},
+  {line:'他先往前走。',cue:12,reading:true}
+].map(c=>({mood:'吐槽',...c})))
 if(args['direction-only'])fixtures.splice(0,directionStart)
 const sessions=new Map()
 const replays=args.turns?fs.readFileSync(args.turns,'utf8').trim().split(/\r?\n/).filter(Boolean).map((raw,i)=>{
@@ -348,8 +379,21 @@ async function drive(c){
     const ms=now(),props=inventory.filter(visible).map(n=>n.id)
     const cloud=bubbles.filter(([,n])=>visible(n)).map(([id])=>id)
     const body=visible(el('gesture'))?portrait.dataset.gesture:visible(portrait)?portrait.dataset.pose:''
+    if(body?.startsWith('comic-')){
+      if(kind==='noComic'||stage.dataset.beat!=='rest')errors.push('untimely gesture')
+      const atlas=(portrait.dataset.skin==='base'?'':portrait.dataset.skin+'-')+'comic.webp'
+      if(!el('gesture').style.backgroundImage.endsWith('/'+atlas+'")'))errors.push('wrong outfit')
+    }
+    if(kind==='followupWait'&&voice==null&&body==='讲解'&&seen['chat-1']==null)
+      errors.push('answer pose flashed before recall')
     const mouth=portrait.dataset.mouth
     const cues=[...props,...cloud,body].filter(Boolean)
+    const variant=portrait.dataset.variant
+    if(variant&&visible(portrait)&&mouth!=='0'){
+      if(c.reduce||c.reading||c.via||!visible(portrait.querySelector('.lip .vowel')))errors.push('invalid speaking variant')
+      if(kind==='conversation'&&ms-voice<500)errors.push('changed before first clause')
+      cues.push(variant)
+    }
     const action=el('touch').getAnimations().find(a=>a.id.startsWith('cue-'))
     if(action){
       if(voice==null||stage.dataset.beat!=='speak')errors.push('action outside speech')
@@ -436,7 +480,7 @@ async function drive(c){
       }
       const frameStart=performance.now()
       voice=now()
-      const duration=['replay','rest','timing','streamTiming','reaction'].includes(kind)?track.length*80:c.ms||1250
+      const duration=['replay','rest','timing','streamTiming','reaction','comic','noComic','conversation'].includes(kind)?track.length*80:c.ms||1250
       let prev=-1,aligned=false
       while(performance.now()-frameStart<duration){
         const i=Math.floor((performance.now()-frameStart)/80)
@@ -459,6 +503,15 @@ async function drive(c){
       }else{
         packet('end');await observe(kind==='rest'||kind==='replay'?400:100)
         if(stageAct.speaking||portrait.dataset.mouth!=='0')errors.push('failed to close')
+        if(kind==='comic'){
+          if(c.auto){
+            interrupt();await observe(150)
+            if(visible(el('gesture')))errors.push('stuck through interruption')
+          }else{
+            await observe(1340)
+            if(visible(el('gesture'))||portrait.dataset.pose!=='倾听')errors.push('old face after gesture')
+          }
+        }
         if(c.follow){
           ask(c.follow);await observe(860)
           if(portrait.dataset.pose!=='关心')errors.push('dropped comfort')

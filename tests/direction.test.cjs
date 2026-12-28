@@ -12,6 +12,12 @@ const schema=require('../docs/performance.schema.json')
 const labels=schema.$defs.mood.enum
 const cases=require('./direction/scenes.json')
 
+test('报喜时连声喊能接上，转述、否定和经过的时间不能当通关',()=>{
+  for(const line of ['过了过了！','我过了 过了！','过了，过了！'])assert.equal(listeningFace(line),'开心',line)
+  for(const line of ['过了过了？','没过了这道门','过了过了，但又翻车了','过了两分钟','字幕写着「过了过了」'])
+    assert.notEqual(listeningFace(line),'开心',line)
+})
+
 for(const [source,rows] of Object.entries(cases)){
   test(source+' · 同一段对白遇到错误标签时，三档情绪都要稳住',()=>{
     for(const [question,line,wrong,expected] of rows){
@@ -40,7 +46,7 @@ test('模型的动作编号在三档强度下都符合公开协议',()=>{
 
 function contractPackets(){
   const rows=[]
-  for(const mood of labels)for(let cue=0;cue<=11;cue++)
+  for(const mood of labels)for(let cue=0;cue<=schema.properties.cue.maximum;cue++)
     rows.push({mood,cue,line:'捡到一张票。',intensity:2,beats:[]})
   const line='这里有🐋，旁边写着「等等，别走」，我看看。'
   const turn={word:'旁边',mood:'倾听'},end={word:'我看看',mood:'思考'}
@@ -55,7 +61,7 @@ function contractPackets(){
   return rows
 }
 test('原文锚点要唯一，忽略引语内部，字数按码点，下标保持 UTF-16',()=>{
-  const plans=contractPackets().slice(84).map(row=>score.plan(row,''))
+  const plans=contractPackets().slice(labels.length*(schema.properties.cue.maximum+1)).map(row=>score.plan(row,''))
   assert.deepEqual(plans.map(p=>!!p.hinted),[true,true,true,false,false,false,false,false,false,false,true,false,false,false,false,false])
   assert.equal(plans[0].mid.at,6)
 })

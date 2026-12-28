@@ -119,6 +119,7 @@ window.stageAct=(()=>{
     if(face===portrait.dataset.pose)return;
     partialTimer=setTimeout(()=>{
       if(beatName==="listen"&&!document.hidden&&!reduced.matches){
+        hideGesture();
         acting.start("",face);
         move(touch,{rotate:["0","-1.15deg","0"]},760);
       }
@@ -325,11 +326,26 @@ window.stageAct=(()=>{
       frame.style.backgroundImage='url("'+sheet.src+'")';
       frame.style.backgroundSize="300% 200%";
       frame.style.backgroundPosition=i%3*50+"% "+Math.floor(i/3)*100+"%";
+      registerCel(frame,portrait.dataset.skin,still?.name,i);
       if(!still)loadTake(frame,"extra",i);
       portrait.dataset.gesture=key;
       move(frame,{translate:[i===2?"0 1.3%":"0 -.5%","0 0"]},210);
     }
     if(still){
+      if(still.name==="chat"){
+        seenChat(i);
+        later(1590,hideGesture);
+        return;
+      }
+      if(still.name==="comic"){
+        // Clear the old hold behind the new cel. Otherwise the previous
+        // speaking face flashes back between the hand pose and listening.
+        acting.cancel(true);
+        recentComic.unshift({i,at:performance.now()});
+        recentComic.length=Math.min(2,recentComic.length);
+        later([1120,1280,1370,1330,1290,1160][i],hideGesture);
+        return;
+      }
       later(still.name==="cozy"?(still.i===3?2440:1620):1360,hideGesture);
       return;
     }
@@ -424,7 +440,10 @@ window.stageAct=(()=>{
       /晚安|拜拜|挥挥?手|再见|明天见|明儿见|下次见|回头见|睡个好觉/
     ]
   };
-  const wardrobes={base:{play:"play",cozy:"cozy"},echo:{play:"echo-play"},sakura:{cozy:"sakura-cozy"}};
+  const wardrobes={
+    base:{play:"play",cozy:"cozy",comic:"comic",chat:"chat"},echo:{play:"echo-play",comic:"echo-comic",chat:"echo-chat"},
+    sakura:{cozy:"sakura-cozy",comic:"sakura-comic",chat:"sakura-chat"},fox:{comic:"fox-comic",chat:"fox-chat"}
+  };
   const sheets=new Map();
   function outfitStill(name,i){
     const skin=portrait.dataset.skin,atlas=wardrobes[skin]?.[name];
@@ -440,6 +459,69 @@ window.stageAct=(()=>{
     }
     return {skin,name,i,image:sheets.get(atlas)};
   }
+  // The same expression can have a second drawing. Record only a drawing
+  // that actually made it on screen. Never retain the words or speaker.
+  const lastChat=new Float64Array(6).fill(-Infinity);
+  function seenChat(i){lastChat[i]=performance.now()}
+  function listeningCel(i,delay,allowed){
+    const still=outfitStill("chat",i);
+    if(!still)return;
+    later(delay,()=>{
+      if(!allowed()||take||portrait.dataset.gesture)return;
+      // Entering the mic is an explicit handoff. Idle business must not
+      // consume the ear gesture intended for the player's first words.
+      if(beatName!=="listen"&&performance.now()-lastChat[i]<8400)return;
+      gesturePose(i,false,still);
+    });
+  }
+  // A hand or gaze can change within the same mood. Use a real phrase
+  // boundary, leaving any explicit acting beats and short replies alone.
+  function converse(events,turns,score,line,at){
+    const {head,final,cut,mid,quiet}=score;
+    if(mid||quiet||line!==unquoted(line)||spokenLength(line)<5)return;
+    const end=at(line.length),start=at(0);
+    const split=cut?undefined:clauseStarts(line).map(at).find(t=>t-start>=620&&end-t>=650);
+    const pose=split?final:head;
+    const idx=({倾听:0,思考:1,讲解:2,关心:4,开心:5,吐槽:score.action===15?1:5})[pose];
+    if(idx==null||pose==="吐槽"&&[14,16].includes(score.action))return;
+    const t=split??start,span=(turns[0]??end)-t;
+    if(span<640||span>2950||performance.now()-lastChat[idx]<7200)return;
+    const still=outfitStill("chat",idx);
+    if(!still)return;
+    if(split)turns.push(split);
+    events.push([t,()=>{
+      if((!take.live||take.voiced)&&portrait.dataset.pose===pose&&conversationPose(still))
+        seenChat(idx);
+    }]);
+  }
+  // One full pose after the punchline. Keep the speaking face visible until
+  // the last PCM sample, even when the cel itself covers the mouth.
+  const recentComic=[];
+  function comicStill(line,score,action,flag){
+    const {final,voice,level,restrained}=score;
+    if(restrained||voice!==final||!["吐槽","开心"].includes(final)||line!==unquoted(line)||
+       /别笑|别闹|没开玩笑|不许笑|不是笑你|不剧透|保密/.test(line))return;
+    const now=performance.now();
+    if(now-recentComic[0]?.at<7500)return;
+    // These are compatible alternatives for a *generic* shoulder cue.
+    // Never turn a glance into a confession or a player's mistake into applause.
+    const own=/(?:我|咱这).{0,4}(?:猜错|嘴快|说早|出糗|丢脸|这张嘴|露馅|穿帮|心虚)/.test(line);
+    let choices;
+    if(flag)choices=[3];
+    else if(action>=12){
+      if(action===15&&(!/我|认栽|认输|认了|算输/.test(line)||/[？?]|要是|如果|没认|不认|别认|他认|她认|你认/.test(line)))return;
+      choices=[action-12];
+    }else if(final==="吐槽"&&action){
+      if(own)choices=[2,4];
+      else if(level===2&&line.length<=8)return;
+      else if(action===10)choices=level===3||/[！!]$/.test(line)?[5,0]:[0,1];
+      else if(action===9)choices=/[？?]|还得|偏偏|反倒|结果|居然/.test(line)?[4,1]:[1,0];
+      else choices=/[？?]$/.test(line)?[1,4]:/还得|反而|偏偏/.test(line)?[4,0]:[0,1];
+    }else return;
+    const i=choices.find(n=>!recentComic.some((shown,j)=>
+      shown.i===n&&now-shown.at<(j===0?150000:96000)));
+    if(i!==undefined)return outfitStill("comic",i);
+  }
   function prepareStill(line,mood){
     const skin=portrait.dataset.skin, atlases=wardrobes[skin];
     if(reduced.matches||!atlases||(skin==="base"&&ending(line,question,mood)!==-1))return;
@@ -449,7 +531,7 @@ window.stageAct=(()=>{
     for(const text of parts){
       if(!text||no.test(text)||/别|不要|不想|没有|没能|没过|没赢|没打过|不是我|不困/.test(text))continue;
       for(const name of Object.keys(atlases)){
-        if(name==="play"&&mood==="关心")continue;
+        if(!closers[name]||name==="play"&&mood==="关心")continue;
         const i=closers[name].findIndex(rule=>rule.test(text));
         if(i<0||i===1&&name==="play"&&(mood!=="开心"||!confirmedWin(line)))continue;
         if(mood==="关心"&&(i===0||i===4))continue;
@@ -502,7 +584,7 @@ window.stageAct=(()=>{
     if(personal){
       const retreat=(mood==="吐槽"&&concession(line)&&concession(tail))||
         /我收回|我认栽|我举白旗|算我说早|当我没说|这锅我背|我改口/.exec(tail);
-      if(retreat)return cue("whiteFlag",retreat);
+      if(retreat&&line===unquoted(line))return cue("whiteFlag",retreat);
       const prize=/颁给你|给你颁|奖归你|奖颁给|我封你为|颁个.{0,8}奖/.exec(tail);
       if(prize&&!/没颁|不颁|没拿到|没得奖|取消|收回|系统/.test(line))return cue("finMedal",prize);
     }
@@ -628,11 +710,11 @@ window.stageAct=(()=>{
   }
   function standby(first=true){
     if(reduced.matches||document.hidden)return;
-    later((first?8600:14500)+Math.random()*(first?3600:10500),()=>{
+    later((first?6400:8100)+Math.random()*(first?2850:4300),()=>{
       if(available()&&!motions.size&&!portrait.hasAttribute("data-gesture")){
         const watch=el("watch");
         const watching=watch?.dataset.video==="playing"||watch?.getAttribute("aria-pressed")==="true";
-        const n=idleIndex++%3;
+        const n=idleIndex++%4;
         if(n===1){
           // A quiet moment to settle in. Decode only the current outfit.
           const still=outfitStill("cozy",watching?4:0)||outfitStill("play",2);
@@ -642,7 +724,10 @@ window.stageAct=(()=>{
             else if(portrait.dataset.skin==="base")gesturePose(1);
             else {acting.start("","思考");acting.finish()}
           });
-        }else if(n===0)daydream(watching);
+        }else if(n===0){
+          daydream(watching);
+          if(watching)listeningCel(1,350,available);
+        }else if(n===2)listeningCel(watching?0:1,220,available);
         else{
           tryBlink(portrait);
           move(touch,{transform:["none","translate(.95%,.7%) rotate(1.8deg)","none"]},2150);
@@ -652,7 +737,7 @@ window.stageAct=(()=>{
     });
   }
   function watch(on){
-    if(!on){recentAccents.length=0;lastAction.fill(-Infinity)}
+    if(!on){recentAccents.length=0;lastAction.fill(-Infinity);recentComic.length=0;lastChat.fill(-Infinity)}
     careUntil=0;
     glanced=-Infinity;glanceKind="";
     if(on)glance("start");
@@ -720,6 +805,9 @@ window.stageAct=(()=>{
     const caring=face==="关心", happy=face==="开心";
     if((happy||caring)&&portrait.dataset.pose!==face)acting.start("",face);
     const topic=exploration(query);
+    const contact=/^(?:小鲸|在吗|在不在|听得见吗|听见了吗|能听到吗)[，。！？,!?.…]*$|(?:应|回|答应)我?(?:一声|一下|一句)(?:就|嘛|吧|呀)/.test(unquoted(query));
+    const tease=!caring&&!happy&&!guide&&!read&&!correction&&!recall&&
+      (face==="吐槽"||ribbing.test(query)||/你(?:是?不是|怎么|又|还|在|偷偷|想|想要|也|可|敢){0,4}(?:憋笑|偷笑|憋得住|笑我|嘴硬)/.test(unquoted(query)));
     const watching=el("watch")?.getAttribute("aria-pressed")==="true"&&
       /屏幕|上屏|画面|看[一看下到见]|写的|这[里儿边张]|哪[里儿个]|什么[字意思]|谁|干嘛/.test(question);
     const active=()=>touch.getAttribute("aria-busy")==="true"&&!document.hidden&&!reduced.matches;
@@ -754,15 +842,30 @@ window.stageAct=(()=>{
       touch.dataset.focus="search";
       pop("finder",0,1020);
       later(1080,()=>{if(active()){delete touch.dataset.focus;touch.dataset.dream="peek"}});
-    }else touch.dataset.dream="think";
+    }else if(!contact)touch.dataset.dream="think";
     const study=guide||read||correction||recall;
     if(!study&&!caring&&!happy&&watching)lookUp();
     else if(happy)move(touch,{translate:["0","0 -1.45%","0 .2%","0"]},580);
     else if(caring||study)move(touch,{transform:["none","translateY(1.1%) rotate(1.1deg)","none"]},860);
     else if(face==="思考"||topic)move(touch,{rotate:["0","-1.9deg","-1.2deg","0"]},1010);
     else move(touch,{translate:["0","0 1.06%","0 -.19%","0"]},570);
-    if(!caring&&!happy)later(study?410:710,()=>{
-      if(active())acting.start("",study?"讲解":"思考");
+    const chat=!guide&&!read&&!spaceRequested(query)&&!boundary(query);
+    if(chat){
+      // A neutral follow-up can hold a thought instead of cupping her ear again.
+      const pondering=face==="思考"||topic||watching;
+      const recentEar=lastChat[0]>lastChat[1]&&performance.now()-lastChat[0]<60000;
+      const i=caring?4:happy?5:correction||recall?1:contact?0:tease?3:pondering||recentEar?1:0;
+      // Cover the base pose before the study timer fires at 410 ms.
+      // On a cold atlas the base pose is the only one that will be seen.
+      listeningCel(i,330,active);
+    }
+    // Keep listening through a conversational pause. A question, search
+    // or screen inspection has a reason to change the underlying face.
+    if(!caring&&!happy&&!contact)later(study?410:710,()=>{
+      if(!active())return;
+      if(study)acting.start("","讲解");
+      else if(tease&&chat)acting.start("","吐槽");
+      else if(face==="思考"||topic||watching)acting.start("","思考");
     });
     later(2250,()=>{
       if(!active())return;
@@ -777,6 +880,7 @@ window.stageAct=(()=>{
     });
     later(4760,()=>{
       if(!active())return;
+      if(chat&&!contact)listeningCel(caring?4:study?1:2,0,active);
       const lean=caring?"translate(.35%,.9%) rotate(.8deg)":study?"rotate(-1.55deg)":"rotate(1.65deg)";
       move(touch,{transform:["none",lean,"none"]},1790);
     });
@@ -801,6 +905,8 @@ window.stageAct=(()=>{
     if(name==="mic")move(touch,{rotate:["0","-1.5deg","0"]},440);
     if(name==="listen"){
       prefix=el("words")?.value.length||0;
+      listeningCel(0,270,()=>beatName==="listen"&&portrait.dataset.pose==="倾听");
+      listeningCel(1,2750,()=>beatName==="listen"&&!firstWord&&heardMood==="倾听");
       const quick=now-interrupted<850;
       const mark=el("listenMark");
       move(mark,{opacity:[0,1,1,0]},1140);
@@ -858,11 +964,14 @@ window.stageAct=(()=>{
     // interruption or an automatic line must not renew this short hold.
     if(name==="rest"||m.auto)
       careUntil=landing?.final==="关心"&&!lingering&&listeningFace(question)==="关心"?performance.now()+4800:0;
-    if(name==="rest"&&landing?.level>1&&!landing.startled&&m.line&&!m.reading&&!m.used&&!m.via&&!reduced.matches&&portrait.dataset.skin==="base"){
+    if(name==="rest"&&still?.name!=="comic"&&landing?.level>1&&!landing.startled&&m.line&&!m.reading&&!m.used&&!m.via&&!reduced.matches&&portrait.dataset.skin==="base"){
       pose=ending(m.line,question,landing?.final||portrait.dataset.pose);
       if(take?.cue?.i===pose&&Number.isFinite(take.cue.end))pose=-1;
     }
-    cancel(pose!==-1&&portrait.dataset.gesture===String(pose));
+    // Carry the wait drawing through native synthesis. Dropping it when
+    // text arrives exposes a stale thinking face before the first sound.
+    const hold=name==="speak"&&m.live&&!m.reading&&portrait.dataset.gesture?.startsWith("chat-");
+    cancel(hold||pose!==-1&&portrait.dataset.gesture===String(pose));
     if(name==="wait"||name==="guide"){
       endThought();
       touch.setAttribute("aria-busy","true");
@@ -878,6 +987,7 @@ window.stageAct=(()=>{
     if(pose!==-1)gesturePose(pose);
     else if(still)gesturePose(still.i,false,still);
     if(landing&&!portrait.hasAttribute("data-gesture"))settle(landing,m);
+    if(landing&&portrait.dataset.variant)acting.finish(740);
   }
   function settle({final,live},{line,reading}){
     // A brisk voice can finish before the estimated last clause. Land on the
@@ -1002,7 +1112,7 @@ window.stageAct=(()=>{
     // Automatic remarks can be tens of seconds apart. Avoid repeating a
     // signature on successive jokes even after the short cooldown elapsed.
     const options=[4,9,10],last=lastAction[id];
-    if(now-last>=18000&&(now-last>=150000||options.some(n=>lastAction[n]>last)))return id;
+    if(now-last>=18000&&(now-last>=150000||[...options,12].some(n=>lastAction[n]>last)))return id;
     const rested=options.filter(n=>n!==id&&now-lastAction[n]>=18000);
     return rested.sort((a,b)=>lastAction[a]-lastAction[b])[0]||0;
   }
@@ -1022,9 +1132,11 @@ window.stageAct=(()=>{
     const specific=canAct&&!startled&&(name||detail(line,final,used,cut));
     let action=canAct&&specific?.id!=="whiteFlag"?score.action:0;
     const playful=action&&score.voice==="吐槽"&&final==="吐槽"&&!score.restrained&&!score.hinted;
-    if(playful)action=playfulMotion(action,performance.now()+at(cut));
+    if(playful&&action<=12)action=playfulMotion(action,performance.now()+at(cut));
     // One mark on the punchline. Leave a short aside to the face alone.
-    const comic=playful&&action&&cut&&({4:"glimmer",9:"doubleTake",10:"snicker"})[action];
+    const comic=playful&&action&&cut&&({
+      4:"glimmer",9:"doubleTake",10:"snicker",12:"snicker",13:"glimmer",14:"bead",16:"doubleTake"
+    })[action];
     const effect=specific||(comic?{id:comic,at:cut}:
       canAct&&!startled&&level===3&&{id:performanceScore.accent(final),at:cut});
     // A short middle beat may have collapsed. Keep the moving mouth visible
@@ -1032,6 +1144,7 @@ window.stageAct=(()=>{
     const cue=canAct&&!score.hinted&&!score.mid&&!action&&!startled&&portrait.dataset.skin==="base"?interjection(line,final,at):null;
     const events=[],waitVoice=live&&audio.native;
     if(startled&&canAct)events.push([surprise.t,()=>accent({id:"startle"})]);
+    if(portrait.dataset.gesture?.startsWith("chat-"))events.push([0,hideGesture]);
     if(waitVoice&&portrait.dataset.pose!==head)events.push([0,()=>acting.start(line,head)]);
     for(const [i,{pose,t}] of parts.entries()){
       const last=i===parts.length-1;
@@ -1041,6 +1154,8 @@ window.stageAct=(()=>{
       const span=last?Math.max(340,at(line.length)-t):parts[i+1].t-t-110;
       inflect(events,pose,t,span,(lead?i===0:last)?action:0,level);
     }
+    if(!m.auto&&!used&&!m.via&&!reading&&!cue&&!startled&&!reduced.matches)
+      converse(events,turns,score,line,at);
     if(cue){
       events.push([cue.start,()=>gesturePose(cue.i,true)]);
       if(Number.isFinite(cue.end))events.push([cue.end,hideGesture]);
@@ -1067,7 +1182,9 @@ window.stageAct=(()=>{
       pauseBlinks(events,track,m.marks);
     }
     events.sort((a,b)=>a[0]-b[0]);
-    const still=canAct&&!startled&&prepareStill(line,final);
+    const still=canAct&&!startled&&(
+      !cue&&comicStill(line,score,action,specific?.id==="whiteFlag")||prepareStill(line,final)
+    );
     const estimated=live&&m.estimated;
     const boundaries=estimated?clauseStarts(line).map(at):[];
     const earliest=turns.map(t=>(t+Math.max(0,...boundaries.filter(b=>b<t)))/2);

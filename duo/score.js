@@ -25,7 +25,14 @@ const performanceScore=(()=>{
     [920,"倾听关心讲解", [-.42,.25,-.65,.8],[-1.25,.55,-1.9,1.7],[-1.19,.51,-1.75,1.47]],
     [890,"思考惊讶吐槽", [.25,.46,.4],[1.35,-.28,2.65],[1.28,-.26,2.55],[.64,.13,.86]],
     [810,"开心吐槽", [0,.56,-.45],[.2,-.72,.86],[0,.42,-.6],[-.21,-.56,.71],[0,.2]],
-    [840,"惊讶讲解思考", [0,-.51],[0,-.51],[-1.3,-.37,-2.35],[-.9,.15,-1.25]]
+    [840,"惊讶讲解思考", [0,-.51],[0,-.51],[-1.3,-.37,-2.35],[-.9,.15,-1.25]],
+    // The speaking cel telegraphs the reaction. Hands arrive after the voice.
+    [760,"吐槽开心", [.27,.35,.75],[-.14,-.53,-.52],[.18,.21,.34],[-.12,-.24,-.21]],
+    [970,"吐槽", [.4,-.6,1.45],[.42,-.58,1.48],[.37,.12,1],[.1,-.19,.22]],
+    [870,"吐槽", [-.24,-.26,-.34],[1.56,.92,2.22],[1.59,1.02,2.14]],
+    [940,"吐槽", [.15,-.55,.55],[-.27,1.54,-1.6],[-.24,.93,-1.25]],
+    [980,"吐槽", [-.28,.1,-.57],[-.7,1.86,-2.13],[-.67,1.74,-2.21],[-.42,1.53,-1.4]],
+    [790,"开心吐槽", [.23,.41,.56],[-.5,-1.24,-1.55],[.21,.45,.3],[-.21,-.63,-.8]]
   ];
   function motion(pose,id=0,level=2){
     const [duration,,...path]=id?moves[id]:base[pose];
@@ -59,7 +66,7 @@ const performanceScore=(()=>{
     // guardrails, quoted dialogue and whispered lines keep their own timing.
     if(action&&level===2&&voice==="吐槽"&&!parts.cut&&!parts.restrained&&line===unquoted(line)){
       const split=/^([^，,。！？!?；;…]{3,})[，,。…；;]+(?=[一-龥A-Za-z0-9]{3})/u.exec(line);
-      if(split)return {...parts,head:action===9?"思考":"倾听",cut:split[0].length,voice,lead:false,level,action};
+      if(split)return {...parts,head:[9,13,16].includes(action)?"思考":"倾听",cut:split[0].length,voice,lead:false,level,action};
     }
     return {...parts,voice,lead,level,action};
   }

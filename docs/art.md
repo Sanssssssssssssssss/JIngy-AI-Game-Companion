@@ -20,6 +20,12 @@
 | [街机少女](https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/?outfit=echo&room=retro#1) | 薄荷色耳机也会出现在头顶的小云朵里 | [举手柄、找线索、竖拇指](../duo/collection/echo-play.webp) |
 | [白狐夜](https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/?outfit=fox&room=bay#1) | 你喊「我赢了」，云里的小鲸也戴着白狐面具，笑得眯起了眼 | [慢放眨眼](https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/blink.html?outfit=fox&zoom=1&slow=1#5) |
 
+### 跟着小鲸去上班
+
+[从第 19 幕开始](https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/?outfit=fox&room=room#19)，门口有只鹅比你先领到了通行证。按「连播」，等小鲸把话说完，看她什么时候把脸藏到本子后面。
+
+四套衣装各有六种接话姿势和六种收尾动作。侧耳听、托腮想、双手一拍，有些小动作在一句话里就能看到。拿扇子掩嘴和举本子挡脸时，小鲸会等你说话，或等自己把话说完。
+
 ## 🌃 六个地方，挑一个坐下
 
 <a href="https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/?outfit=base&amp;room=den#4"><img src="../duo/portraits/den.webp" width="32%" alt="小鲸的游戏角"></a>

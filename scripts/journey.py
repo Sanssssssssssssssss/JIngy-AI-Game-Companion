@@ -104,7 +104,7 @@ def performance(meta):
                 steps=[]
                 break
             steps.append(dict(at=at,mood=mood))
-    return dict(cue=cue if type(cue) is int and 0<=cue<=11 else None,
+    return dict(cue=cue if type(cue) is int and 0<=cue<=17 else None,
                 intensity=level if type(level) is int and 1<=level<=3 else None,beats=steps)
 
 

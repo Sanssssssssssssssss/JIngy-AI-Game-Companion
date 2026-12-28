@@ -53,16 +53,16 @@ with TemporaryDirectory() as folder:
     archive=Path(folder)/"turns.zip"
     heard=Path(folder)/"heard.jsonl"
     report=export([turn,turn,("已取消","对话","A",-1,-1,""),turn,turn,turn],answers=["{}"]*6,
-                  extra=[dict(projection="AIRI",requestedCue=11,retriedEmpty=True,intensity=3,beats=[dict(at=2,mood="开心",extra="EXTRA_MARKER")]),
+                  extra=[dict(projection="AIRI",requestedCue=17,retriedEmpty=True,intensity=3,beats=[dict(at=2,mood="开心",extra="EXTRA_MARKER")]),
                          dict(projection="字幕直读",requestedCue=0),dict(projection="超时",requestedCue=4),
-                         dict(projection="EXTRA_MARKER",requestedCue=True),dict(requestedCue=12,intensity=True,beats=[dict(at=True,mood="EXTRA_MARKER")]),{}],archive=archive)
+                         dict(projection="EXTRA_MARKER",requestedCue=True),dict(requestedCue=18,intensity=True,beats=[dict(at=True,mood="EXTRA_MARKER")]),{}],archive=archive)
     audit=report["traceAudit"]["manual"]
-    assert audit["requestedCue"]=={11:1,0:1} and audit["retriedEmpty"]==1
+    assert audit["requestedCue"]=={17:1,0:1} and audit["retriedEmpty"]==1
     assert audit["projection"]=={"AIRI":1,"字幕直读":1}
     subprocess.run([sys.executable,"-B",str(scripts/"journey.py"),str(archive),"--replay",str(heard)],
                    check=True,stdout=subprocess.DEVNULL)
     events=[json.loads(line) for line in heard.read_text("utf8").splitlines()]
-    assert [r.get("cue") for r in events]==[11,None,None,None,None]
+    assert [r.get("cue") for r in events]==[17,None,None,None,None]
     assert events[0]["beats"]==[dict(at=2,mood="开心")] and events[0]["intensity"]==3
     assert all("intensity" not in r and "beats" not in r for r in events[1:])
     assert [r.get("reading",False) for r in events]==[False,True,False,False,False]

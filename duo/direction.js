@@ -23,7 +23,7 @@ const strong=/庆祝|高兴|欢呼|喝彩|笑|取乐|调侃|逗|起哄|玩笑|�
 // Interpret a request for space independently of its wording or the requested
 // motion. "Don't laugh" and "I can laugh about it now" have different scope.
 const declinesHelp=/(?:不用|别|不需要|不要)(?:再|直接|先)?(?:给|告诉|提供)?(?:我|咱们)?(?:讲|说|教)?(?:答案|提示|提醒|线索|解法|打法|攻略)/;
-const wantsSpace=/太吵|声音太大|别出声|别打断|(?:想|需要|让我|请|先).{0,8}(?:安静|清静|静静|独处|一个人|冷静|听完)|安静[地听点一]|轻声|小声|轻点说|声音.{0,3}小/;
+const wantsSpace=/太吵|声音太大|别出声|别打断|(?:想|需要|让我|请|先).{0,8}(?:安静|清静|静一静|静静|独处|一个人|冷静|听完)|安静[地听点一]|轻声|小声|轻点说|声音.{0,3}小/;
 const discomfort=/不舒服|不适(?!合|用|应)|恶心|想吐|头晕|难过|难受|扎心|心酸|心情不好|委屈|想哭|害怕|吓得我|紧张|心烦|心疼|落泪|掉眼泪|流泪|撑不住|没力气|没劲/;
 // Attribute emotional descriptions to their subject before choosing a reaction.
 const thirdPerson=/[他她它]|人物|主角|配角|旁白|角色|演员|镜头|弹幕|评论|字幕/;
@@ -65,7 +65,7 @@ function roundResult(text){
     const gap=/差(?:了|半|一|两|点)(?!点?儿?就)/.test(part);
     const measurement=/(?:相差|差距|误差)|差了?[零一二两三四五六七八九十半0-9.]+(?:秒|分[钟贝]|小时|米|度|克|厘米|毫米)/.test(part);
     const lost=loss.test(part)||gap&&!measurement||/(?:败北|惜败|落败|战败|出局|阵亡|团灭|归零|清零|躺了|倒下了)(?![之以]?前)/.test(part);
-    const won=victory.test(part)||/夺冠|胜出|获胜|拿到第一|^我?过了[！!。]?$/.test(part);
+    const won=victory.test(part)||/夺冠|胜出|获胜|拿到第一|^我?(?:过了\s*)+[！!。]?$/.test(part);
     const award=/(?:判给|颁给|归属|归了|让给|送给)/.test(part)&&/(?:分|奖|胜利|冠军|名次|第一)/.test(part);
     const passive=/被|让/.test(part)&&/击败|反杀|淘汰|打败|打倒/.test(part);
     if(!lost&&!won&&!award&&!passive&&!/赢|过关|通关|过了|拿下|反杀|通过|成功|过啦/.test(part)){

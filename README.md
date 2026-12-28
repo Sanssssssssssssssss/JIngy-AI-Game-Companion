@@ -14,7 +14,7 @@
   只剩一滴血的时候，她比你还慌。真打赢了，她说自己早就知道。
 </p>
 
-<p align="center"><strong><a href="https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/">▶ 试玩十八幕</a></strong>&ensp;<a href="https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/?panel=looks">衣橱</a>&ensp;<a href="docs/art.md">画册</a>&ensp;<a href="docs/android.md">Android</a>&ensp;<a href="AGENTS.md">Agent</a></p>
+<p align="center"><strong><a href="https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/">▶ 试玩二十四幕</a></strong>&ensp;<a href="https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/?panel=looks">衣橱</a>&ensp;<a href="docs/art.md">画册</a>&ensp;<a href="docs/android.md">Android</a>&ensp;<a href="AGENTS.md">Agent</a></p>
 
 <p align="center">
   在双屏 Android 掌机上，小鲸能看 PPSSPP 的游戏画面，记住你们刚才打的赌。<br>

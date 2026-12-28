@@ -126,6 +126,16 @@ async function run() {
         await page.click('#next')
         assert.equal(await page.evaluate(id=>el(id).getAnimations({subtree:true}).length,id),0)
       }
+      // Real gallery questions can veto the suggested mood. Check the
+      // visible final drawing, including removal on the next scene.
+      await page.goto(stage+'?outfit=fox#19')
+      for(let i=0;i<6;i++){
+        await page.click('#play')
+        await page.waitForFunction(id=>portrait.dataset.gesture===id&&
+          el('gesture').checkVisibility({visibilityProperty:true})&&portrait.dataset.mouth==='0','comic-'+i)
+        await page.click('#next')
+        assert.equal(await page.getAttribute('#portrait','data-gesture'),null)
+      }
       await page.emulateMedia({reducedMotion:'reduce'})
       await page.goto(stage+'#11')
       assert.equal(await page.getAttribute('#portrait','data-pose'),'惊讶')
