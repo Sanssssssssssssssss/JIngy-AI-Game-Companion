@@ -16,7 +16,7 @@ import java.util.regex.Pattern;
 /** Private per-game checkpoints. One preference transaction replaces the run and its index. */
 final class PlaySessions {
     static final Pattern MOODS=Pattern.compile("倾听|思考|讲解|吐槽|关心|开心|惊讶");
-    private static final int GAMES=16, RUNS=5;
+    private static final int RECENT=16, RUNS=5;
     private static final Object LOCK=new Object(); // Activity recreation can briefly leave two agents alive.
     private static final Pattern PRIVATE=Pattern.compile(
         "(?i)密码|口令|密钥|秘钥|手机|电话|住址|地址|身份证|邮箱|微信|账号|验证码|银行卡|真名|我叫[\\p{L}]{2,4}$"
@@ -160,10 +160,12 @@ final class PlaySessions {
         String name=title.trim();
         return name.equals(safe(name,96))?name:"";
     }
-    String games(){
+    String games(){return games(RECENT);}
+    String library(){return games(Integer.MAX_VALUE);}
+    private String games(int limit){
         synchronized(LOCK){
             JSONArray order=rows("order"),names=new JSONArray();
-            for(int i=order.length()-1;i>=0;i--){
+            for(int i=order.length()-1;i>=0&&names.length()<limit;i--){
                 String k=order.optString(i);
                 String name=prefs.getString("title/"+k,"");
                 if(!name.isEmpty()&&k.equals(key(name)))names.put(name);
@@ -188,10 +190,8 @@ final class PlaySessions {
             if(!name.isEmpty())edit.putString("title/"+k,name);
             order.put(k);
         }
-        while(order.length()>GAMES){
-            Object name=order.remove(0);
-            if(name instanceof String){prune((String)name,"");edit.remove((String)name).remove("title/"+name);}
-        }
+        // Recent games are a shortcut. Opening a different game must
+        // never delete another title's journal or a shared viewing session.
         edit.putString("order",order.toString()).apply();
     }
 
@@ -285,27 +285,35 @@ final class PlaySessions {
             return result.toString();
         }
     }
-    void action(String title,String op,String id){
+    boolean action(String title,String op,String id){
         synchronized(LOCK){
             String k=key(title);
-            if(k.isEmpty())return;
-            if("clear".equals(op)){prune(k,"");write(title,new JSONArray());return;}
+            if(k.isEmpty())return false;
+            if("clear".equals(op)){prune(k,"");write(title,new JSONArray());return true;}
             JSONArray runs=rows(k);
             try{
                 JSONObject row;
-                if("new".equals(op))row=new JSONObject().put("id",UUID.randomUUID().toString());
+                if("new".equals(op)){
+                    // Validate the row the player actually saw under the same
+                    // lock as eviction. A queued or repeated tap cannot delete another run.
+                    if(runs.length()>=RUNS){
+                        if(runs.length()!=RUNS||id==null||id.isEmpty()
+                                ||!id.equals(runs.getJSONObject(RUNS-1).getString("id")))return false;
+                    }else if(id!=null&&!id.isEmpty())return false;
+                    row=new JSONObject().put("id",UUID.randomUUID().toString());
+                }
                 else{
-                    if(!"delete".equals(op) && !"resume".equals(op))return;
+                    if(!"delete".equals(op) && !"resume".equals(op))return false;
                     int i=0;
                     while(i<runs.length() && !runs.getJSONObject(i).getString("id").equals(id))i++;
-                    if(i==runs.length())return;
+                    if(i==runs.length())return false;
                     row=(JSONObject)runs.remove(i);
-                    if("delete".equals(op)){prune(k,id);write(title,runs);return;}
+                    if("delete".equals(op)){prune(k,id);write(title,runs);return true;}
                 }
                 JSONArray next=new JSONArray().put(row.put("active",true).put("time",System.currentTimeMillis()));
                 for(int i=0;i<runs.length();i++)next.put(runs.getJSONObject(i).put("active",false));
-                write(title,next);
-            }catch(JSONException bad){ /* Leave unrelated games intact. */ }
+                write(title,next);return true;
+            }catch(JSONException bad){ return false; }
         }
     }
 }

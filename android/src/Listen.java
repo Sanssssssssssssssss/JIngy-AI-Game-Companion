@@ -21,6 +21,8 @@ public final class Listen {
     private volatile Capture current;
     private volatile boolean speechDetected;
     private boolean earlyOnly;
+    private int firstSoundMs = -1;
+    int firstSoundMs(){ return firstSoundMs; }
     // A speaker tail may be decoded as the same short word by both recognizers.
     // Keep all PCM and the draft. Only suppress unattended delivery on linked speakers.
     boolean earlyOnly(){ return earlyOnly; }
@@ -143,6 +145,7 @@ public final class Listen {
             if (current != null) throw new IllegalStateException("话筒还在使用中。");
             speechDetected = false;
             earlyOnly = false;
+            firstSoundMs = -1;
             current = c;
         }
         Recorder mic = null;
@@ -166,6 +169,8 @@ public final class Listen {
                 if (n == 0 && !c.finished) { Thread.sleep(10); continue; }
                 if (n <= 0 || c.cancelled || !active.getAsBoolean()) break;
                 boolean done = gate.add(frame, n);
+                if (firstSoundMs < 0 && gate.firstSound >= 0)
+                    firstSoundMs = gate.firstSound * 1000 / RATE;
                 if (gate.onset >= 0 && !speechDetected) markSpeech(c);
                 // Match the streaming decoder's 40 ms batch so the two queues never stack.
                 if (samples != null && gate.count - sent >= 2 * FRAME && !c.cancelled && active.getAsBoolean()) {
@@ -181,7 +186,7 @@ public final class Listen {
             }
             if (c.cancelled || !active.getAsBoolean()) return EMPTY;
             float[] result = gate.samples();
-            earlyOnly = gate.last > 0 && gate.last <= RATE / 3;
+            earlyOnly = gate.last > 0 && gate.last <= RATE * 2 / 5;
             if (result.length != 0 && !speechDetected) markSpeech(c);
             if (samples != null && gate.count > sent && !c.cancelled && active.getAsBoolean())
                 samples.accept(Arrays.copyOfRange(gate.data, sent, gate.count));
@@ -228,7 +233,7 @@ public final class Listen {
         private final IntConsumer meter;
         private final Vad vad;
         private final float[] window = new float[512];
-        private int processed;
+        private int processed, firstSound = -1;
         private float envelope;
         private double meterPower, pausePower;
         private final VoicePause pause=new VoicePause();
@@ -262,6 +267,9 @@ public final class Listen {
                 data[count++] = high;
                 power += high * high;
             }
+            // Silero confirms speech several frames late. Use the earliest
+            // audible frame for overlap checks, never for discarding speech.
+            if (firstSound < 0 && power > 1e-6 * n) firstSound = count - n;
             if (meter != null) {
                 meterPower += power;
                 meterSamples += n;
@@ -347,6 +355,11 @@ public final class Listen {
 
         private float[] clip() {
             int from = Math.max(0, onset - (vad == null ? 18 : 34) * FRAME);
+            // A short first word and a pause can precede the first positive
+            // Silero window. Recover the audible lead only near the beginning,
+            // never seconds of unrelated room noise from later in a recording.
+            if(vad!=null&&firstSound>=0&&onset<=RATE*3/2)
+                from=Math.min(from,Math.max(0,firstSound-6*FRAME));
             // Keep a quiet trailing word for the more accurate second pass. These frames
             // are already in the buffer, so this does not delay the microphone endpoint.
             int end = Math.min(count, last + 20 * FRAME);

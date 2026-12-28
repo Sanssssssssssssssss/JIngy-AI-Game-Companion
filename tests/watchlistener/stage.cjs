@@ -112,6 +112,62 @@ async function reviewMic(browser){
     assert.deepEqual(fragments,{one:['','用这句',0],recovered:['嗯。',0],
       offline:['','用这句',0],two:['前文','用这句',0],edited:'新草稿',sent:0})
    }
+   // Both final recognizers can lose a first syllable that was already on screen.
+   // A separately decoded video tail is another reading, never a send signal.
+   const dictate=opts=>p.evaluate(({parts,events,final,before=''})=>{
+    interrupt();fill(before);sentMic.length=0;mic.click()
+    const id=rid,packet=(type,text='')=>whaleReceive({rid:id,type,text})
+    packet('listening')
+    for(const text of parts)packet('partial',text)
+    packet('recognizing')
+    for(const [type,text] of events)packet(type,text)
+    packet('draft',final)
+    const drafts=[words.value]
+    if(['去掉它','加回来','换这句'].includes(el('choice').textContent)){
+      el('action').click();drafts.push(words.value)
+      el('action').click();drafts.push(words.value)
+    }
+    return {drafts,sent:sentMic.slice()}
+   },opts)
+   for(const [parts,events,final,chosen,other] of [
+    [['别告诉我答案','告诉我答案'],[['candidate','告诉我答案']],'告诉我答案','别告诉我答案','告诉我答案'],
+    [['不是他，是他姐姐'],[['candidate','是他是他姐姐']],'是他是他姐姐','不是他，是他姐姐','是他是他姐姐'],
+    [['停一下'],[['candidate','别停一下']],'停一下','别停一下','停一下'],
+    [['看到出口了'],[['candidate','看到出口了']],'没看到出口了','没看到出口了','看到出口了'],
+    [['要停','不要停'],[['candidate','不要停']],'不要停','不要停','要停'],
+    [['你听他刚才说什么'],[['separated','他刚才说什么'],['candidate','你听他刚才说什么']],
+      '你听他刚才说什么','你听他刚才说什么','他刚才说什么'],
+    [['别听你接着讲'],[['separated','听你接着讲'],['candidate','别听你接着讲']],
+      '别停，你接着讲。','别停，你接着讲。','别听你接着讲'],
+    [['开局别告诉我答案'],[['afterPause','别告诉我答案'],['candidate','开局别告诉我答案']],
+      '开局，别告诉我答案','别告诉我答案','开局，别告诉我答案'],
+    [['不要剧透'],[['afterPause','剧透'],['candidate','不要剧透']],'不要剧透','不要剧透','剧透'],
+    [['别打岔我在看',...Array.from({length:12},(_,i)=>'打岔我在看'+i)], [['candidate','打岔我在看']],
+      '打岔我在看','别打岔我在看','打岔我在看'],
+    [['别剧透','剧透'],[['candidate','剧透'],['separated','透']],'剧透','别剧透','剧透'],
+    [['告诉我答案'],[['candidate','告诉我答案'],['separated','别告诉我答案']],
+      '告诉我答案','别告诉我答案','告诉我答案']
+   ])assert.deepEqual(await dictate({parts,events,final}),{drafts:[chosen,other,chosen],sent:[]},chosen)
+   const normal='我没看清他刚才是从哪条路走过来的'
+   const clean={parts:['我没看清',normal],events:[['candidate',normal]],final:normal}
+   assert.deepEqual(await dictate({...clean,events:[...clean.events,['separated',normal]]}),
+    {drafts:[normal],sent:[]})
+   assert.deepEqual(await dictate(clean),{drafts:[''],sent:[normal]})
+   for(const stop of ['cancel','error']){
+    const sent=await p.evaluate(stop=>{
+     interrupt();fill('');sentMic.length=0;mic.click()
+     const old=rid,packet=(type,text='',id=rid)=>whaleReceive({rid:id,type,text})
+     packet('listening');packet('partial','别告诉我答案');packet('separated','上一句')
+     if(stop==='cancel')el('action').click()
+     else packet('error','话筒中断了')
+     fill('');mic.click();packet('listening')
+     packet('separated','别告诉我答案',old)
+     packet('partial','告诉我答案');packet('recognizing')
+     packet('candidate','告诉我答案');packet('draft','告诉我答案')
+     return sentMic.slice()
+    },stop)
+    assert.deepEqual(sent,['告诉我答案'],stop)
+   }
    const next=await p.evaluate(()=>{
     interrupt();fill('');sentMic.length=0
     mic.click()

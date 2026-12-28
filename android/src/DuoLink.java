@@ -20,7 +20,7 @@ final class DuoLink extends BroadcastReceiver {
     boolean available(){return connected;}
     // Main thread only. The video app mutes its own player, never the shared media stream.
     private long listeningCid,listeningSince,lastQuiet,quietUntil;
-    // Earliest safe microphone start in the player's monotonic clock. Zero means unconfirmed.
+    // Earliest sound eligible for automatic sending in the player's monotonic clock. Zero means unconfirmed.
     // The mixer can still emit the preceding syllable after the player accepted volume = 0.
     private static final long SPEAKER_TAIL_MS=160;
     private CompletableFuture<Long> quiet;
@@ -40,6 +40,20 @@ final class DuoLink extends BroadcastReceiver {
         listeningCid=cid;listeningSince=SystemClock.elapsedRealtimeNanos();
         renewMic.run();
         return result;
+    }
+    // Mute acknowledgement alone cannot rule out a syllable already queued
+    // in the speaker. Never wait for it or trim the beginning of the question.
+    // Zero means clear, -1 means unconfirmed. Positive values describe
+    // the part of this recording that could still contain player audio.
+    static int overlapMs(CompletableFuture<Long> lease,long opened){
+        if(lease==null)return 0;
+        if(lease.isCompletedExceptionally())return -1;
+        long ready=lease.getNow(0L);
+        if(ready<=0||opened<=0||ready-opened>1000)return -1;
+        return (int)Math.max(0,ready-opened);
+    }
+    static boolean clearStart(int overlap,int firstMs){
+        return overlap==0 || overlap>0 && firstMs>=overlap;
     }
     boolean stopListening(){
         if(quiet==null)return false;

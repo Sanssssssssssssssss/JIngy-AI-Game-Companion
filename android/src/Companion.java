@@ -339,6 +339,7 @@ public final class Companion {
     }
     @JavascriptInterface public void cancel(int request){main.post(()->{abort();client=request;});}
     @JavascriptInterface public String games(){return mind.games();}
+    @JavascriptInterface public String library(){return mind.library();}
     @JavascriptInterface public String sessions(String title){return mind.sessions(title);}
     @JavascriptInterface public void quoteLine(String title,String run,long id,String prefix){
         mind.quoteLine(title,run,id,prefix);
@@ -386,10 +387,10 @@ public final class Companion {
             }else stop();
             game=title;
             waitingForPlayer=false;
-            mind.session(title,op,id);
+            boolean changed=mind.session(title,op,id);
             String status="new".equals(op)?"另开了一局。":"resume".equals(op)?"接着上回玩。":
                 "delete".equals(op)?"这条记录删掉了。":"这款游戏的记录清空了。";
-            host.js("window.whaleReceive?.({type:'session',title:"+JSONObject.quote(title)+",op:"+JSONObject.quote(op)
+            host.js("window.whaleReceive?.({type:'session',changed:"+changed+",title:"+JSONObject.quote(title)+",op:"+JSONObject.quote(op)
                 +",id:"+JSONObject.quote(id==null?"":id)+",text:"+JSONObject.quote(status)+"})");
         });
     }
@@ -490,27 +491,21 @@ public final class Companion {
         try{speech.listen(turn,autoEnd,quickMic&&!micGuard.review());}
         catch(RuntimeException failed){endListening();send("error","话筒没能打开。");}
     }
-    boolean awaitQuiet(){
-        CompletableFuture<Long> request=micPart;
-        if(request==null)return true;
-        try{
-            long ready=request.get(170,TimeUnit.MILLISECONDS);
-            if(ready<=0)return false;
-            long remaining=ready-SystemClock.elapsedRealtime();
-            if(remaining>0)Thread.sleep(remaining);
-            return request==micPart;
-        }catch(InterruptedException e){Thread.currentThread().interrupt();return false;}
-        catch(ExecutionException|TimeoutException e){return false;}
+    boolean fastMic(long opened,int firstMs){
+        return DuoLink.clearStart(DuoLink.overlapMs(micPart,opened),firstMs);
     }
-    void recorded(int id,boolean clean,boolean earlyOnly){
+    int recorded(int id,long opened,int firstMs,boolean earlyOnly){
+        int overlap=DuoLink.overlapMs(micPart,opened);
+        boolean uncertain=!DuoLink.clearStart(overlap,firstMs);
         post(id,()->{
             boolean review=micGuard==null||micGuard.finish();
             micGuard=null;
             boolean tail=micPart!=null&&earlyOnly;
             boolean confirmed=micPart==null||link.stopListening();
             micPart=null;
-            if(review||!clean||!confirmed||tail)send("reviewMic",tail?"tail":"");
+            if(review||uncertain||!confirmed||tail)send("reviewMic",tail?"tail":"");
         });
+        return uncertain&&firstMs>=0&&overlap>0?overlap:0;
     }
     @JavascriptInterface public void ask(String title,String query){askTurn(title,query,false,null,-1);}
     @JavascriptInterface public void retry(String title,String query){askTurn(title,query,true,null,-1);}

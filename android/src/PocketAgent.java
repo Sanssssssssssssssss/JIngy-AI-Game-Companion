@@ -112,6 +112,7 @@ public final class PocketAgent {
     }
 
     String games(){return sessions.games();}
+    String library(){return sessions.library();}
     String sessions(String title){return sessions.list(title);}
     String backlog(String title,long before,int limit){
         String id=sessions.selected(title);
@@ -132,9 +133,9 @@ public final class PocketAgent {
         },stopped);
         return !stopped.getAsBoolean()&&id.equals(sessions.selected(title))?page:Backlog.EMPTY_PAGE;
     }
-    synchronized void session(String title,String op,String id){
+    synchronized boolean session(String title,String op,String id){
         reset();
-        sessions.action(title,op,id);
+        return sessions.action(title,op,id);
     }
     private static String[] entries(JSONArray a,int limit){
         String[] out=new String[a==null?0:Math.min(limit,a.length())];

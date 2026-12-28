@@ -3,6 +3,7 @@ package cn.xiaojing.duo;
 import android.media.*;
 import android.os.SystemClock;
 
+import java.util.Arrays;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ExecutionException;
@@ -280,6 +281,23 @@ final class Speech {
             }
         }
     }
+    // The second pass can fail or contradict the first. Always offer the
+    // complete utterance and make the player choose before sending.
+    private void alternative(int id,float[] audio,int overlap,String full){
+        if(overlap<=0||!owner.current(id)||full.isEmpty())return;
+        int from=VoicePause.afterTail(audio,overlap);
+        if(from==0)return;
+        float[] later=Arrays.copyOfRange(audio,from,audio.length);
+        try{
+            String value=voice.recognize(later);
+            if(!value.isEmpty()&&!value.equals(full)){
+                // Only suggest the later reading first when it starts well
+                // beyond the opening burst (including the 140 ms margin).
+                String event=from>=(140+600)*16?"afterPause":"separated";
+                owner.post(id,()->owner.send(event,value));
+            }
+        }catch(PocketVoice.AsrFailure ignored){}
+    }
     void listen(int id,boolean auto,boolean quick){
 
         capture.execute(()->{
@@ -292,13 +310,15 @@ final class Speech {
                     if(listener.heard())owner.post(id,()->owner.send("partial",part));
                     else soft.update(part);
                 });
-                // Wait only on the capture worker. Even an older player may still leave a draft.
-                boolean quiet=owner.awaitQuiet();
                 if(!owner.current(id))return;
+                // Mute and capture in parallel. Timestamp before opening so device
+                // startup latency can only make the overlap check more cautious.
+                long opened=SystemClock.elapsedRealtime();
                 float[] audio=listener.record(()->owner.current(id),auto,
                     level->owner.post(id,()->owner.send("level",Integer.toString(level))),live::add,
-                    ()->owner.post(id,()->owner.send("listening","")),()->held,soft,correction::start,quick?correction::agrees:null);
-                owner.recorded(id,quiet,listener.earlyOnly());
+                    ()->owner.post(id,()->owner.send("listening","")),()->held,soft,correction::start,
+                    quick?pcm->owner.fastMic(opened,listener.firstSoundMs())&&correction.agrees(pcm):null);
+                int overlap=owner.recorded(id,opened,listener.firstSoundMs(),listener.earlyOnly());
                 restored=true;
                 if(!owner.current(id))return;
                 long start=SystemClock.elapsedRealtime();
@@ -325,6 +345,7 @@ final class Speech {
                     // Zipformer flushes the last syllables in parallel with SenseVoice.
                     // The last on-screen partial often predates that flush.
                     String candidate=live.finish(45);
+                    alternative(id,audio,overlap,finalText);
                     owner.post(id,()->{
                         owner.speechMetric("asr",start);
                         if(!candidate.isEmpty())owner.send("candidate",candidate);
@@ -344,7 +365,7 @@ final class Speech {
                 live.cancel();
                 owner.post(id,()->owner.send("error","话筒中断了，听到的字留在输入框里。"));
             }finally{
-                if(!restored)owner.recorded(id,false,false);
+                if(!restored)owner.recorded(id,0,-1,false);
             }
         });
     }

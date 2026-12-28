@@ -731,7 +731,12 @@ public final class SessionMemory extends Context {
             data.remove(oldName); // A legacy checkpoint with only a digest.
             assert !runs.games().contains(name);
             assert runs.current(name).equals(first)&&runs.games().contains(name);
-            for(int k=0;k<5;k++)runs.action(name,"new","");
+            for(int k=0;k<4;k++)assert runs.action(name,"new","");
+            String snapshot=runs.list(name);
+            assert !runs.action(name,"new","")&&!runs.action(name,"new","stale");
+            assert snapshot.equals(runs.list(name));
+            assert runs.action(name,"new",first);
+            assert !runs.action(name,"new",first);
             JSONArray list=new JSONArray(runs.list(name));
             assert list.length()==5&&!list.toString().contains(first);
             runs.action(name,"clear","");
@@ -741,6 +746,23 @@ public final class SessionMemory extends Context {
             runs.current(name);
             assert !runs.games().contains(name);
         }
+        // Reopen an older title by name after both viewing groups and a
+        // complete row of more recent games have fallen off the shortcuts.
+        String title="潮汐钟楼",episode="一起追番",id=runs.current(title),group=runs.current(episode);
+        runs.append(title,id,"馆长在几楼？","讲解","顶楼。","");
+        runs.save(title,id,new JSONObject().put("goal","到顶楼找馆长").toString());
+        for(int i=0;i<19;i++)runs.current("秋日山谷"+i);
+        PlaySessions reopened=new PlaySessions(this);
+        JSONArray recent=new JSONArray(reopened.games());
+        assert recent.length()==16&&!recent.toString().contains(title);
+        assert reopened.library().contains(title)&&reopened.library().contains(episode);
+        assert !reopened.library().contains("密码 123456");
+        assert reopened.current(title).equals(id)&&reopened.current(episode).equals(group);
+        assert reopened.read(title).contains("顶楼");
+        assert reopened.backlog.recent(title,id,1).get(0).answer.equals("顶楼。");
+        reopened.action(title,"clear","");
+        assert !reopened.library().contains(title)&&reopened.current(episode).equals(group);
+        System.out.println("PASS older games, viewing group and journal survive the recent list");
         System.out.println("PASS legacy_titles cases=3");
         System.out.println("PASS private_titles cases=3");
     }

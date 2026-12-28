@@ -116,6 +116,89 @@ async function checkPsp(p,size) {
   assert.deepEqual((await calls()).changes,[next,next])
 }
 
+// A recent media group opens its own controls. Only the native media event may
+// move the draft, and only a confirmed, still-current fifth row may be evicted.
+async function checkRecordActions(p) {
+  const old=await p.textContent('#title'),draft=await p.inputValue('#words')
+  const recent=name=>p.locator('#gameList button').filter({hasText:name}).click()
+  await p.evaluate(title=>{
+    window.recordsTest={calls:[],runs:['第一站','第二站','第三站','第四站','第五站'].map((label,i)=>({
+      id:'r'+i,active:i===0,label,time:Date.UTC(2026,1,10-i),memory:{}
+    }))}
+    Object.assign(Pocket,{
+      games:()=>JSON.stringify([title,'路过十六个小岛才遇见你的那一天','一起看视频','一起追番']),
+      sessions:t=>JSON.stringify(t===title?recordsTest.runs:[]),
+      session(t,op,id){recordsTest.calls.push([t,op,id]);whaleReceive({type:'session',title:t,op,id})}
+    })
+  },old)
+  const calls=()=>p.evaluate(()=>recordsTest.calls)
+  await p.click('#game')
+  await p.locator('#gameList').evaluate(g=>{g.scrollLeft=g.scrollWidth})
+  assert(await p.locator('#gameList').evaluate(g=>g.scrollLeft>0))
+  assert((await p.textContent('#sTitle')).includes(old))
+  await recent('一起追番')
+  assert(await p.isVisible('#filmEditor'))
+  assert.equal(await p.getAttribute('[data-shelf=series]','aria-pressed'),'true')
+  await p.click('#fold')
+  assert.equal(await p.textContent('#title'),old)
+  assert.equal(await p.inputValue('#words'),draft)
+
+  await p.click('#game')
+  await p.click('#newRun')
+  const warning=await p.textContent('#confirmText')
+  assert(warning.includes(old)&&warning.includes('第五站')&&!warning.includes('第一站'))
+  await p.click('#keepRun')
+  assert.deepEqual(await calls(),[])
+  await p.click('#newRun')
+  await p.evaluate(()=>{recordsTest.runs[4].id='changed'})
+  await p.click('#removeRun')
+  assert.deepEqual(await calls(),[])
+  assert(await p.isVisible('#newRun'))
+  await p.click('#newRun')
+  await p.click('#removeRun')
+  assert.deepEqual(await calls(),[[old,'new','changed']])
+  await p.evaluate(()=>{
+    Pocket.library=()=>JSON.stringify([...Array.from({length:18},(_,i)=>'小岛'+i),'春夜书店'])
+    Pocket.session=(title,op,id)=>whaleReceive({type:'session',title,op,id,changed:false})
+  })
+  await p.click('#game')
+  await p.click('#newRun')
+  await p.click('#removeRun')
+  assert((await p.textContent('#recordNote')).includes('记录变了'))
+  await p.click('#pickGame')
+  assert(await p.isVisible('#moreGames'))
+  assert(!await p.locator('#pastGames button').filter({hasText:'春夜书店'}).count())
+  await p.click('#moreGames')
+  assert(await p.locator('#pastGames button').filter({hasText:'春夜书店'}).count())
+  await p.fill('#gameName','书店')
+  assert.equal(await p.locator('#pastGames button').count(),1)
+  await p.click('#pastGames button')
+  assert.equal(await p.textContent('#title'),'春夜书店')
+  assert(await p.isVisible('#records'))
+  await p.click('#fold')
+
+  await p.evaluate(()=>whaleReceive({type:'media',state:{
+    group:'一起看视频',item:'first',shelf:'video',manual:true,ms:7000,playing:false
+  }}))
+  await p.click('#game')
+  await recent('一起追番')
+  assert(await p.isVisible('#filmEditor'))
+  assert.equal(await p.getAttribute('[data-shelf=series]','aria-pressed'),'true')
+  assert.equal(await p.textContent('#title'),'一起看视频')
+  await p.click('#fold')
+  await p.evaluate(()=>{
+    Pocket.linkOptions=()=>1
+    whaleReceive({type:'media',state:{
+      group:'一起追番',item:'linked',internal:true,duo:true,ms:9000,playing:true
+    }})
+  })
+  await p.click('#game')
+  await recent('一起看视频')
+  assert(await p.isVisible('#duoSettings'))
+  assert.equal(await p.textContent('#title'),'一起追番')
+  await p.click('#fold')
+}
+
 async function check(b, size) {
   const p = await b.newPage({viewport:size})
   p.setDefaultTimeout(4000)
@@ -210,6 +293,8 @@ async function check(b, size) {
   assert.equal(await words.inputValue(),'')
   await checkPsp(p,size)
   console.log('PASS '+size.width+'x'+size.height+' PSP picker visibility, cancellation, stale launches, recovery and reopen')
+  await checkRecordActions(p)
+  console.log('PASS '+size.width+'x'+size.height+' media groups and confirmed replacement of the oldest run')
 
   // Load the real handheld keyboard. A foreground change arrives without a tap
   // on the lower screen, while the last syllables still belong to the old game.

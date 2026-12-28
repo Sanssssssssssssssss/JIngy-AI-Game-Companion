@@ -54,7 +54,22 @@ public class MicLease extends MainActivity {
             assert now<expires : "speaker unmuted after "+(now-firstAck)+" ms without playback ticks";
         }
         assert link.stopListening() && !listening(request);
-        assert (Long)first.join()>=firstAck+150 : "capture started inside speaker tail";
+        assert (Long)first.join()>=firstAck+150 : "automatic send inside speaker tail";
+        noRenewals();
+    }
+    void overlap(){
+        long opened=now;
+        CompletableFuture<Long> lease=link.startListening();
+        assert DuoLink.overlapMs(lease,opened)==-1; // no acknowledgement
+        advance(20);
+        int tail=DuoLink.overlapMs(lease,opened);
+        assert tail>160 && tail<=180; // acknowledged with a short delay
+        assert !DuoLink.clearStart(tail,0)&&!DuoLink.clearStart(tail,160);
+        assert !DuoLink.clearStart(-1,400)&&!DuoLink.clearStart(tail,-1);
+        assert DuoLink.clearStart(tail,380)&&DuoLink.clearStart(0,0);
+        assert DuoLink.overlapMs(lease,opened+380)==0;
+        assert DuoLink.overlapMs(null,opened)==0; // no linked speakers
+        assert link.stopListening();
         noRenewals();
     }
     void quickRelease(){
@@ -99,6 +114,7 @@ public class MicLease extends MainActivity {
         noRenewals();
     }
     public static void main(String[] args){
+        new MicLease().overlap();
         new MicLease().longHold();
         new MicLease().quickRelease();
         new MicLease().staleReply();

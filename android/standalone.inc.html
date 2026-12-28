@@ -210,15 +210,28 @@ body:has(#sheet[open]:not([data-returning]) #logbook:not([hidden])) :is(#stage >
 #sheet #readerNote{border-left:.6cqw solid #dfa36a;padding-left:1.8cqw;color:#514364}
 #sheet #disableReader{color:#88432e;min-height:42px;font:inherit;font-size:max(14px,2.5cqw);text-decoration:underline;text-underline-offset:.2em}
 #sheet #records{overflow-wrap:anywhere}
+#sheet:has(#records:not([hidden])) #sTitle{min-width:0;overflow:hidden;text-overflow:ellipsis;margin-inline:1cqw}
 #sheet #records .row{gap:1cqw;margin:1cqw 0}
 #sheet #records .entry{border-top:1px solid #e5cfb6;padding-top:1cqw}
 #records .entry div{flex:1;min-width:0}
 #records .entry span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #sheet #records .entry button:not(.summary){flex:none;min-width:12cqw;min-height:42px}
-#sheet #gameList{display:flex;gap:1.3cqw;overflow:auto;touch-action:pan-x;scrollbar-width:thin}
-#sheet #gameList button{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:none;max-width:46cqw}
+#sheet #gameList{display:flex;gap:1.3cqw;min-width:0;flex:1;overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;scroll-snap-type:x mandatory;scrollbar-width:none}
+#sheet #gameList::-webkit-scrollbar{display:none}
+#sheet #gameList.left{--gl:transparent}
+#sheet #gameList.right{--gr:transparent}
+#sheet #gameList:is(.left,.right){-webkit-mask-image:linear-gradient(to right,var(--gl,#000),#000 4cqw,#000 calc(100% - 4cqw),var(--gr,#000))}
+#sheet #confirmText{margin:1.8cqw 0;display:grid;gap:1.5cqw;line-height:1.45}
+#confirmText strong{font-size:max(18px,3.5cqw);color:#323e62}
+#confirmText span{padding:1.6cqw 2.2cqw;background:#f7e9d2;border-radius:2cqw;white-space:pre-line}
+#sheet #confirmText small{display:block;margin:0;color:#644f48;text-wrap:pretty}
+#sheet #gameList button{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:none;max-width:min(46cqw,100%);scroll-snap-align:start}
 #sheet #gameList [aria-pressed=true]{background:#38476c;color:#fff9eb}
 #sheet #gameBar>button{flex:none;min-width:17cqw;padding-inline:1.5cqw}
+#sheet #played h3{color:#6a4b41;font-size:max(14px,2.7cqw);font-weight:600;margin:2.4cqw 0 1.3cqw}
+#sheet #pastGames{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1.3cqw}
+#sheet #pastGames button{min-width:0;line-height:1.28;height:auto;padding:1.5cqw 2cqw;overflow-wrap:anywhere;text-wrap:pretty}
+#sheet #moreGames{margin:1.5cqw auto 0;background:transparent;font-weight:normal;text-decoration:underline;text-underline-offset:.26em}
 #sheet #renameNote{font-size:max(14px,2.8cqw);line-height:1.5;text-wrap:pretty}
 #sheet #pspTitle{font-size:max(18px,4cqw);text-align:center;color:#38476c;overflow-wrap:anywhere;margin:1.5cqw 0 2cqw}
 #sheet #records .summary{min-width:0;flex:1;text-align:left;padding:.8cqw;color:#3c3452;background:transparent}
@@ -486,6 +499,11 @@ body:has(#sheet[open]:not([data-returning]) #logbook:not([hidden])) :is(#stage >
    <div class="row"><button id="acceptPsp" type="button" class="primary">接着聊这局</button><button id="againPsp" type="button">再打开</button></div>
   </div>
   <small id="renameNote" hidden>换游戏会停止看屏。</small>
+  <div id="played" hidden>
+   <h3>一起玩过</h3>
+   <div id="pastGames"></div>
+   <button type="button" id="moreGames">更早的记录</button>
+  </div>
  </form>
  <section id="consent" hidden>
   <p id="readerHelp" role="status" hidden></p>
@@ -600,25 +618,65 @@ document.addEventListener("pointerdown",e=>{
 },true);
 for(const type of ["pointerup","pointercancel"])document.addEventListener(type,e=>touching.delete(e.pointerId),true);
 window.addEventListener("blur",()=>{handsFree=false;touching.clear()});
-let preview="",candidate="",alternate=null;
+let preview="",candidate="",separated="",lateStart=false,alternate=null;
 const letters=text=>text.replace(/[^\p{L}\p{N}]/gu,"");
 const appendSpeech=text=>beforeMic+(beforeMic&&text&&!/\s$/.test(beforeMic)?" ":"")+text;
-function otherReading(chosen,other){
+// Keep revisions only for this recording. Growing partials replace each other.
+const micReadings=[];
+function rememberReading(text){
+  const key=letters(text);
+  if(!key)return;
+  if(micReadings.length&&key.startsWith(micReadings.at(-1).key))micReadings.pop();
+  micReadings.push({text,key});
+  if(micReadings.length>64)micReadings.shift();
+}
+const openingNegative=/^[不没别勿甭未]/;
+function oppositeReading(full){
+  // A single lost 不 or 别 can invert a request even when both final passes agree.
+  const negates=(a,b)=>{
+    if(a===b||!openingNegative.test(a))return false;
+    const match=rest=>rest===b||Math.min(rest.length,b.length)>=2&&(rest.startsWith(b)||b.startsWith(rest));
+    return match(a.slice(1))||/^(?:不要|不用|不必|没有|别再)/.test(a)&&match(a.slice(2));
+  };
+  for(const text of [full,candidate,separated]){
+    const key=letters(text);
+    if(!key)continue;
+    let pair;
+    for(let i=micReadings.length-1;i>=0;i--){
+      const prior=micReadings[i];
+      if(negates(prior.key,key))pair=[prior.text,text];
+      else if(negates(key,prior.key))pair=[text,prior.text];
+      else continue;
+      if(Math.abs(prior.key.length-key.length)<=2)return pair;
+    }
+    if(pair)return pair;
+  }
+}
+function readingChoice(chosen,other){
+  // If just the opening differs, show the change instead of clipping both readings.
+  const current=letters(chosen),next=letters(other);
+  const remove=current.length>next.length;
+  const [longer,shorter]=remove?[current,next]:[next,current];
+  if(shorter&&longer.endsWith(shorter)){
+    const head=longer.slice(0,-shorter.length);
+    if(head&&Array.from(head).length<=4)
+      return remove?["开头的「"+head+"」要留吗？","去掉它"]:["要把「"+head+"」加回来吗？","加回来"];
+  }
   // Keep a long candidate's differing words in view on the lower screen.
   const a=Array.from(chosen),b=Array.from(other);
   let i=0;
   while(i<a.length&&i<b.length&&a[i]===b[i])i++;
   const start=Math.max(0,Math.min(i-4,b.length-12));
-  return (start?"…":"")+b.slice(start,start+12).join("")+(start+12<b.length?"…":"");
+  const text=b.slice(start,start+12).join("").replace(/[，。、,.！!？?]+$/,"");
+  return ["还是「"+(start?"…":"")+text+(start+12<b.length?"…":"")+"」？","换这句"];
 }
 function showDictation(chosen,other,original,swap=false){
   fill(appendSpeech(chosen));
   alternate=other?{chosen:other,other:chosen,original:!original}:null;
   direct(swap?"swap":"draft",{uncertain:!!other||original});
-  const label=other?"换这句":"改一下";
-  write(words.value.length>240?"这段超过了 240 字，删短一点再发。":
-    other?"还是「"+otherReading(chosen,other)+"」？":
-    original?"这几个字我拿不准，你瞅瞅。":"是这句吧？",label);
+  const [question,label]=other?readingChoice(chosen,other):
+    [original?"这几个字我拿不准，你瞅瞅。":"是这句吧？","改一下"];
+  write(words.value.length>240?"这段超过了 240 字，删短一点再发。":question,label);
 }
 function clippedDraft(a,b){
   return a.length>=4&&!/[0-9]/.test(b)&&(b.length*2<a.length||
@@ -630,24 +688,43 @@ function completeMic(text,verified){
   const a=letters(raw),b=letters(final);
   if(!a&&!b){fill(beforeMic);fail("没听到完整的话，再说一次？");return}
   // A late endpoint can leave only the last syllable in the second pass.
-  const keep=a&&(!b||clippedDraft(a,b)||(!verified&&a.length>b.length));
-  if(verified&&!keep&&readyToSend(final)){
+  const keep=a&&(!b||(!verified&&a.length>b.length)||(!separated&&clippedDraft(a,b)));
+  let chosen=keep?raw:final;
+  if(final)rememberReading(final);
+  const opposite=oppositeReading(final||chosen);
+  if(!opposite&&verified&&!keep&&readyToSend(final)){
     words.value="";words.dataset.many=false;
     ask(final.trim(),false,false,true);
     return;
   }
-  const other=a&&b&&a!==b?(keep?final:raw):"";
-  const chosen=keep?raw:final;
+  let other=a&&b&&a!==b?(keep?final:raw):"";
+  if(opposite){
+    [chosen,other]=opposite;
+    // A provisional homophone must not displace a complete negative final.
+    if(verified&&openingNegative.test(b)&&letters(chosen)!==b){
+      other=openingNegative.test(letters(other))&&letters(other)!==b?other:chosen;
+      chosen=final;
+    }
+  }else if(separated&&letters(separated)!==letters(chosen)){
+    // Suggest the later phrase only after a long gap and an exact suffix
+    // match. Never hide an opening refusal or splice two recognitions.
+    const whole=letters(chosen),later=letters(separated);
+    const head=whole.slice(0,-later.length);
+    if(lateStart&&later.length>=2&&whole.endsWith(later)&&head.length<=4&&
+       !head.endsWith(later[0])&&
+       !/[不没别勿甭未]/.test(head)&&!needsReview(head))[chosen,other]=[separated,chosen];
+    else other=separated;
+  }
   // Preserve a possible answer without leaving a stray syllable in the next question.
   // A short result that appears only on the second pass can also come from room noise.
   const unconfirmed=verified&&!a&&!preview&&b.length<=6;
-  const fragment=film?.duo&&!other&&(speakerTail||unconfirmed||Math.max(a.length,b.length)===1);
+  const fragment=film?.duo&&(speakerTail||(!other&&(unconfirmed||Math.max(a.length,b.length)===1)));
   clearWait();resetMic();
   if(fragment){
     fill(beforeMic);
     direct("draft",{uncertain:true});
     write("刚才是「"+letters(chosen)+"」吗？","用这句");
-    micFragment=chosen;
+    micFragment={chosen,other};
     return;
   }
   showDictation(chosen,other,!!keep||!verified);
@@ -786,7 +863,7 @@ function resetMic(){
   el("recording").hidden=true;delete stage.dataset.hearing;
   mic.disabled=false;words.readOnly=false;
   el("extra").disabled=false;
-  preview=candidate="";speakerTail=false;
+  preview=candidate=separated="";lateStart=false;micReadings.length=0;speakerTail=false;
   capturing=micOpening=handsFree=false;mic.classList.remove("active");micLabel();
   syncSend();
 }
@@ -970,6 +1047,7 @@ window.whaleReceive=m=>{
     if(!changingRun)return;
     const change=changingRun;
     if(m.title!=null&&(m.title!==current||m.op!==change.op||m.id!==change.id))return;
+    if(m.changed===false){finishRunChange("记录变了，请重新选择。");return}
     finishRunChange();
     last=null;pendingQuote=null;
     const switched=editRun==null||editRun!==activeRun();
@@ -989,6 +1067,7 @@ window.whaleReceive=m=>{
   }
   // An earlier refusal or sensitive fragment still counts if an ASR pass drops it.
   if(handsFree&&(m.type==="partial"||m.type==="candidate")&&m.text&&needsReview(m.text))handsFree=false;
+  if(capturing&&!micOpening&&m.text&&["partial","candidate","separated","afterPause"].includes(m.type))rememberReading(m.text);
   switch(m.type){
     case "waitLimit":
       // Accept one native deadline per submitted question. Leave room for the
@@ -1121,6 +1200,13 @@ window.whaleReceive=m=>{
     case "reviewMic":handsFree=false;speakerTail||=m.text==="tail";break;
     case "candidate":
       if(capturing&&!micOpening&&letters(m.text||""))candidate=m.text;
+      break;
+    case "separated":
+    case "afterPause":
+      if(capturing&&!micOpening){
+        lateStart=m.type==="afterPause";handsFree=false;
+        if(letters(m.text||""))separated=m.text;
+      }
       break;
     case "preview":
     case "draft":
@@ -1632,33 +1718,69 @@ function changeRun(op,id=""){
   changingRun={op,id,timer:setTimeout(()=>finishRunChange("没收到确认，请核对记录。"),8000)};
   try{bridge.session(current,op,id)}catch{finishRunChange("没能更新游玩记录。")}
 }
-function confirmRemoval(run){
+function runTime(run){
+  return new Date(run.time).toLocaleString("zh-CN",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"});
+}
+function requestNewRun(replace){
+  // The native journal evicts the last row, even if all five labels are identical.
+  let last;
+  try{last=JSON.parse(bridge.sessions(current))[4]}
+  catch{runNote.textContent="暂时读不到记录，请稍后再试。";return}
+  if(replace&&last?.id!==replace.id){showRuns();runNote.textContent="记录变了，请重新选择。";return}
+  if(last&&!replace){confirmRemoval(last,true);return}
+  changeRun("new",replace?.id||"");
+}
+function confirmRemoval(run,replace=false){
+  const title=current,scope=film?(run?"这局可能包含多部影片的对话。":"本组包含多部影片时会一起清空。"):"";
   el("gameBar").hidden=el("clearRuns").hidden=el("recordActions").hidden=runList.hidden=true;
   el("confirmRun").hidden=false;
-  el("confirmText").textContent=(run?"删除「"+run.label+"」的对话和摘录？":"清空《"+current+"》的全部对话和摘录？")+
-    "小本子、图文回看和标记会保留。";
-  el("removeRun").textContent=run?"确认删除":"确认清空";
-  el("removeRun").onclick=()=>run?changeRun("delete",run.id):changeRun("clear");
+  runNote.textContent="";
+  const question=el("confirmText"),detail=document.createElement("span");
+  const rule=replace?"要换掉最早这局吗？":run?"删掉这局的对话和摘录？":"清空所有对话和摘录？";
+  const titleLine=document.createElement("strong");
+  titleLine.textContent=rule;
+  detail.textContent="《"+title+"》"+(run?" · "+runTime(run)+"\n"+(run.label||"刚开始"):"");
+  const note=document.createElement("small");
+  note.textContent=(replace?"会删除这局的对话和摘录。":"")+scope+"小本子、图文回看和标记会保留。";
+  question.replaceChildren(titleLine,detail,note);
+  el("removeRun").textContent=replace?"替换并另开":run?"确认删除":"确认清空";
+  el("removeRun").onclick=()=>{
+    if(!sheet.open||el("records").hidden||el("confirmRun").hidden||title!==current)return;
+    if(replace)requestNewRun(run);
+    else if(run)changeRun("delete",run.id);
+    else changeRun("clear");
+  };
   el("keepRun").focus();sheet.scrollTop=0;
 }
 let suggestedGame="";
+const games=el("gameList");
+function gameEdges(){
+  games.classList.toggle("left",games.scrollLeft>2);
+  games.classList.toggle("right",games.scrollWidth-games.clientWidth-games.scrollLeft>2);
+}
+new ResizeObserver(gameEdges).observe(games);
+let lastGameScroll=-Infinity,stopGameFling=false;
+games.addEventListener("scroll",()=>{lastGameScroll=performance.now();gameEdges()},{passive:true});
+games.addEventListener("touchstart",()=>{stopGameFling=performance.now()-lastGameScroll<90},{passive:true});
 function showRuns(){
-  openSheet("records","游玩记忆");
+  openSheet("records","游玩记录 · "+current);
   el("confirmRun").hidden=true;
   el("gameBar").hidden=el("recordActions").hidden=runList.hidden=false;
   el("pickPsp").hidden=!(readerState()&&bridge?.pickPsp&&bridge.playPsp&&bridge.cancelPsp);
   el("clearRuns").hidden=true;
-  const games=el("gameList");
   games.replaceChildren();
   let names=[];
   try{names=JSON.parse(bridge.games())}catch{}
   for(const name of new Set([...(names.includes(suggestedGame)?[suggestedGame]:[]),current,...names])){
     const game=document.createElement("button");
     game.textContent=(name===suggestedGame?"上屏 · ":"")+name;game.setAttribute("aria-pressed",name===current);
-    game.onclick=()=>{if(name!==current){selectGame(name);showRuns()}};
+    game.onclick=e=>{
+      if(stopGameFling&&(e.pointerType==="touch"||e.sourceCapabilities?.firesTouchEvents))return;
+      if(name!==current)selectGame(name,true);
+    };
     games.append(game);
   }
-  games.scrollLeft=0;
+  games.scrollLeft=0;gameEdges();
   runList.replaceChildren();
   let runs;
   try{runs=JSON.parse(bridge.sessions(current)).slice(0,5)}
@@ -1666,13 +1788,13 @@ function showRuns(){
   runNote.textContent=(watching?"换游戏会停止看屏。":"")+
     (runs.length===5?"已满 5 局，另开会替换最早一局。":runs.length?"":"还没一起玩过，开始聊天就会记下这一局。");
   el("clearRuns").hidden=!runs.length;
+  el("clearRuns").textContent=film?"清空本组的记录":"清空本游戏的记录";
   el("recordLog").hidden=el("openLog").hidden||!runs.some(run=>run.active);
   for(const run of runs){
     const row=document.createElement("div");
     row.className="row entry";
     row.innerHTML='<button class="summary"><small></small><span></span></button><button class="primary">继续</button><button class="danger">删除</button>';
-    const time=new Date(run.time).toLocaleString("zh-CN",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"});
-    row.querySelector("small").textContent=(run.active?"当前 · ":"")+time;
+    row.querySelector("small").textContent=(run.active?"当前 · ":"")+runTime(run);
     row.querySelector("span").textContent=run.label||"还没聊过";
     const resume=row.querySelector(".primary");
     if(run.active){row.dataset.active="";resume.hidden=true}
@@ -1695,7 +1817,7 @@ function showRuns(){
 el("recordLog").onclick=()=>el("openLog").click();
 el("longJokes").onclick=()=>el("notebook").click();
 el("historyBtn").onclick=el("keepRun").onclick=showRuns;
-el("newRun").onclick=()=>changeRun("new");
+el("newRun").onclick=()=>requestNewRun();
 el("clearRuns").onclick=()=>confirmRemoval(null);
 const tones=el("tones").querySelectorAll("button"),loudness=el("loudness");
 let tryingVoice=null;
@@ -1788,6 +1910,32 @@ function dropPick(){
   try{bridge.cancelPsp(pick)}catch{}
   resetPick();
 }
+function pastGames(psp){
+  const panel=el("played"),list=el("pastGames"),field=el("gameName"),more=el("moreGames");
+  panel.hidden=true;list.replaceChildren();field.oninput=more.onclick=null;
+  if(psp)return;
+  let names;
+  try{names=JSON.parse(bridge.library()).filter(name=>name!==current)}catch{return}
+  function show(query){
+    list.replaceChildren();
+    const lower=query.trim().toLowerCase();
+    const found=names.filter(name=>name.toLowerCase().includes(lower));
+    panel.hidden=!found.length;
+    function add(){
+      const next=list.childElementCount;
+      for(const name of found.slice(next,next+10)){
+        const button=document.createElement("button");
+        button.type="button";button.textContent=name;
+        button.onclick=()=>{field.blur();selectGame(name,true)};
+        list.append(button);
+      }
+      more.hidden=list.childElementCount>=found.length;
+    }
+    more.onclick=add;add();
+  }
+  field.oninput=()=>show(field.value);
+  show("");
+}
 function editGame(title,psp=false){
   el("verifyPsp").hidden=true;
   el("gameEditor").hidden=false;
@@ -1796,7 +1944,8 @@ function editGame(title,psp=false){
   el("renameNote").textContent=psp?"先存好上屏进度。填原来的游戏名能接着聊。"+(watching?"打开会停止看屏。":""):"换游戏会停止看屏。";
   el("rename").querySelector("button").textContent=psp?"上屏打开":"就玩这个";
   openSheet("rename",psp?"这局叫什么？":"切换游戏");
-  if(!psp){el("gameName").focus();el("gameName").select()}
+  pastGames(psp);
+  if(!psp&&el("played").hidden){el("gameName").focus();el("gameName").select()}
 }
 function pspResult(m){
   if(!pick||m.pick!==pick)return;
@@ -1956,13 +2105,14 @@ for(const id of ["autoLink","linkImages","linkChat"])el(id).onchange=()=>{
 };
 el("classicPlayer").onclick=()=>openFilm();
 el("linkDone").onclick=()=>sheet.close();
-function openFilm(){
+function openFilm(requestedShelf){
   if(!film){
     el("filmTitle").textContent="和小鲸一起看";
     el("filmClock").textContent="先在上屏打开哔哩哔哩。";
   }
-  filmPanel(film?"live":"edit");
-  filmLabel();openSheet("viewing",film?.group||"一起看");
+  filmPanel(film&&!requestedShelf?"live":"edit");
+  if(requestedShelf)chooseShelf(requestedShelf);
+  filmLabel();openSheet("viewing",requestedShelf?"一起看":film?.group||"一起看");
 }
 function mediaState(state){
   const changed=!film||current!==state.group||film.item!==state.item;
@@ -2046,9 +2196,15 @@ el("joinFilm").onclick=()=>{
   }
   followFilm(link,ms);
 };
-function selectGame(name){
-  if(name==="一起追番"||name==="一起看视频"){if(film?.internal){linkSettings();return}openFilm();chooseShelf(name==="一起追番"?"series":"video");return}
+function selectGame(name,fromRecords=false){
+  if(name==="一起追番"||name==="一起看视频"){
+    const requested=name==="一起追番"?"series":"video";
+    if(film?.internal){linkSettings();return}
+    if(duoReady&&(!film||film.duo)){confirmDuo();chooseShelf(requested);return}
+    openFilm(requested);return;
+  }
   switchContext(name,false);
+  if(fromRecords)showRuns();
 }
 function switchContext(name,media,{matched=false,reopen=false}={}){
   suggestedGame="";sheet.close();
@@ -2114,7 +2270,7 @@ el("talk").onclick=el("touch").onclick=e=>{
   if(waiting||capturing||speaking){
     if(action||speaking)cancelCurrent();
   }else if(micFragment&&action){
-    showDictation(micFragment,"",false);
+    showDictation(micFragment.chosen,micFragment.other,false);
   }else if(alternate&&action){
     const swap=alternate;alternate=null;
     showDictation(swap.chosen,swap.other,swap.original,true);
