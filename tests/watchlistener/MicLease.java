@@ -137,5 +137,8 @@ class Companion {
     void endLinkedPlayer(){}
 }
 class GameProjection {
-    static class Frame { Frame(byte[] data,long version){} }
+    static class Frame {
+        Frame(byte[] data,long version){}
+        Frame(byte[] data,long version,long captured,long position){}
+    }
 }

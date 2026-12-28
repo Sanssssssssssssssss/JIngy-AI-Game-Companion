@@ -149,12 +149,18 @@ public final class GameProjection extends Service {
     /** Call from a worker thread. No frame is retained between requests. */
     static final class Frame {
         final byte[] jpeg;
-        final long version;
-        final long captured = android.os.SystemClock.elapsedRealtime();
+        final long version,captured,position;
         final ScreenSource source;
         Frame(byte[] jpeg,long version){this(jpeg,version,ScreenSource.game(null));}
         Frame(byte[] jpeg,long version,ScreenSource source){
+            this(jpeg,version,source,android.os.SystemClock.elapsedRealtime(),-1);
+        }
+        Frame(byte[] jpeg,long version,long captured,long position){
+            this(jpeg,version,ScreenSource.game(null),captured,position);
+        }
+        private Frame(byte[] jpeg,long version,ScreenSource source,long captured,long position){
             this.jpeg=jpeg;this.version=version;this.source=source;
+            this.captured=captured;this.position=position;
         }
     }
     static Frame frame() { return frame(1400); }

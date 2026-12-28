@@ -131,6 +131,18 @@ public final class WatchLinkCheck {
             for(int i=1;i<=5;i++){SystemClock.now+=900;p.sample();}
             assert p.current.bullet.equals("她明明先看了钟")&&p.current.comment.isEmpty();
             assert !p.current.evidence(below,false).contains("看了钟");
+            // A shot can land after a timed comment, before the next
+            // playback event. It must not move the controller's playhead.
+            WatchMoment original=p.current;
+            java.util.function.LongFunction<WatchMoment> clock=p.frameClock(original);
+            WatchMoment copy=clock.apply(10999);
+            assert copy.position==10999&&copy.bullet.equals(original.bullet);
+            WatchMoment opening=p.opening(SystemClock.now+499);
+            assert opening.position==copy.position&&opening.comment.equals(copy.comment);
+            assert p.opening(SystemClock.now)==original;
+            assert copy.comment.equals("他一直握着车票")&&copy.key.equals(original.key);
+            assert p.current==original&&original.comment.isEmpty()&&calls.get()==2;
+            assert clock.apply(120001)==null;
             SystemClock.now+=499;p.sample();
             WatchMoment visible=p.current;
             assert visible.comment.equals("他一直握着车票")&&calls.get()==2;
@@ -145,6 +157,8 @@ public final class WatchLinkCheck {
             assert !p.cue(false).isEmpty()&&new JSONObject(p.status()).getBoolean("pulse");
             p.audience(false);
             assert !p.community()&&!p.matches(visible,true)&&!p.matches(visible,false);
+            WatchMoment revoked=clock.apply(10999);
+            assert revoked==null||revoked.bullet.isEmpty()&&revoked.comment.isEmpty();
             assert p.current.comment.isEmpty()&&p.current.bullet.isEmpty()&&p.cue(false).isEmpty();
             assert !p.current.evidence(scrolling,false).contains("看了钟")&&calls.get()==2;
             assert !new JSONObject(p.status()).getBoolean("pulse")&&feed.at(BV,2,10999).bullet.isEmpty();

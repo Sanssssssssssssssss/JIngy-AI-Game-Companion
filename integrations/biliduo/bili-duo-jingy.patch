@@ -325,10 +325,10 @@ index 2b62643ae5afb5d50102bee2f59bbd100967da47..db4a377743cdaca2a1903a2eaeea71a9
      /**
 diff --git a/app/src/main/java/cn/xfangfang/biliduo/ui/player/WatchPlayback.kt b/app/src/main/java/cn/xfangfang/biliduo/ui/player/WatchPlayback.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..14d4a4d5dd0f9bbc7d67d25f33d2b4035d227dc5
+index 0000000000000000000000000000000000000000..cae0f5a7aaaf9d3ade0854113269e0ee34bd4b4f
 --- /dev/null
 +++ b/app/src/main/java/cn/xfangfang/biliduo/ui/player/WatchPlayback.kt
-@@ -0,0 +1,438 @@
+@@ -0,0 +1,451 @@
 +package cn.xfangfang.biliduo.ui.player
 +
 +import android.app.BroadcastOptions
@@ -713,11 +713,15 @@ index 0000000000000000000000000000000000000000..14d4a4d5dd0f9bbc7d67d25f33d2b403
 +        val seq = msg.arg1
 +        val cid = runCatching { msg.data.getLong("cid") }.getOrDefault(0L)
 +        val token = runCatching { msg.data.getLong("subscription") }.getOrDefault(0L)
-+        fun reply(bytes: ByteArray? = null) {
++        fun reply(bytes: ByteArray? = null, position: Long? = null, stamp: Long = 0L) {
 +            val result = Message.obtain(null, 1, seq, 0)
 +            result.data = Bundle().apply {
 +                putLong("cid", cid)
 +                putByteArray("jpeg", bytes ?: ByteArray(0))
++                if (bytes != null && bytes.isNotEmpty() && position != null && stamp > 0L) {
++                    putLong("framePositionMs", position)
++                    putLong("frameStampMs", stamp)
++                }
 +            }
 +            runCatching { target.send(result) }
 +        }
@@ -736,11 +740,20 @@ index 0000000000000000000000000000000000000000..14d4a4d5dd0f9bbc7d67d25f33d2b403
 +        scope.launch {
 +            var image: Bitmap? = null
 +            try {
++                if (epoch != ticket || !readable(item, frame)) return@launch reply()
++                // copy() starts a fresh PixelCopy. Sample the playhead here,
++                // before waiting for the surface callback or encoding the JPEG.
++                val position = runCatching {
++                    val duration = player.duration
++                    player.currentPosition.takeIf { it in 0L..359_999_000L && (duration <= 0L || it <= duration) }
++                }.getOrNull()
++                val stamp = SystemClock.elapsedRealtime()
 +                val captured = copy() ?: return@launch reply()
 +                image = captured
 +                if (epoch != ticket || !readable(item, frame)) return@launch reply()
 +                val jpeg = withContext(Dispatchers.Default) { encode(captured) }
-+                reply(if (epoch == ticket && readable(item, frame)) jpeg else null)
++                if (epoch != ticket || !readable(item, frame)) return@launch reply()
++                reply(jpeg, position, stamp)
 +            } catch (_: Exception) {
 +                reply()
 +            } finally {

@@ -170,7 +170,7 @@ public final class Companion {
         if(!watching&&!party.on()||game.isEmpty())return;
         long now=SystemClock.elapsedRealtime();
         String run=mind.currentRun(game);
-        atMic=party.on()?SpeechScene.video(filmFrames,party.current,filmVersion(),now,run)
+        atMic=party.on()?SpeechScene.video(filmFrames,party.opening(now),filmVersion(),now,run)
             :SpeechScene.game(pages,Recorder.revision(host),now,cadence,game,run);
         if(atMic!=null)main.postDelayed(releaseMicScene,Math.max(0,atMic.expiresAt()-SystemClock.elapsedRealtime()));
     }
@@ -1217,7 +1217,16 @@ public final class Companion {
             }
         });
     }
+    // Untimed screenshots keep the original playhead. A stamped one
+    // must also fit between the request and the player's new position.
+    private static WatchMoment observed(GameProjection.Frame frame,WatchMoment clip,long requested,
+            java.util.function.LongFunction<WatchMoment> clock){
+        if(frame==null||frame.position<0)return clip;
+        WatchMoment sample=clock.apply(frame.position);
+        return WatchFrames.timely(clip,sample,requested,frame.captured)?sample:null;
+    }
     private void sampleFilm(WatchMoment clip,long version,long requested){
+        java.util.function.LongFunction<WatchMoment> clock=party.frameClock(clip);
         WatchFrames cache=filmFrames;
         cache.started(requested);
         sampling=true;
@@ -1235,9 +1244,11 @@ public final class Companion {
             main.post(()->{
                 sampling=false;
                 if(cache!=filmFrames||!host.active()||!watching||frame==null||!party.matches(clip,true))return;
-                if(frame.version==version&&version==filmVersion()
-                        &&WatchFrames.timely(clip,party.current,requested,SystemClock.elapsedRealtime()))
-                    cache.retain(frame.jpeg,key,version,Math.min(requested,frame.captured),clip);
+                if(frame.version!=version||version!=filmVersion()
+                        ||!WatchFrames.timely(clip,party.current,requested,SystemClock.elapsedRealtime()))return;
+                WatchMoment sample=observed(frame,clip,requested,clock);
+                if(sample!=null)cache.retain(frame.jpeg,key,version,
+                        frame.position<0?Math.min(requested,frame.captured):frame.captured,sample);
             });
         });
     }
@@ -1253,7 +1264,8 @@ public final class Companion {
         WatchFrames cache=filmFrames;
         cache.ready(start,version);
         PageHistory history=cache.snapshot();
-        WatchMoment evidence=version>=0&&request.includeNotes()
+        java.util.function.LongFunction<WatchMoment> clock=party.frameClock(clip);
+        WatchMoment prior=version>=0&&request.includeNotes()
             ?cache.context(clip,version,anchored==null?start:anchored.at):clip;
         if(aside){
             releaseRow("切到旁观");row=log.begin("旁观","视频");row.question(clip.title,"");
@@ -1272,14 +1284,19 @@ public final class Companion {
             try{
                 GameProjection.Frame shot=picture&&anchored==null?filmShot(version,false,clip,start):null;
                 long now=SystemClock.elapsedRealtime();
-                boolean missed=picture&&anchored==null&&!WatchFrames.timely(clip,party.current,start,now);
+                WatchMoment observed=observed(shot,clip,start,clock);
+                boolean missed=picture&&anchored==null&&(observed==null||!WatchFrames.timely(clip,party.current,start,now));
                 int[] key=anchored!=null?anchored.key:shot!=null&&shot.version==version
                     &&!missed&&now>=shot.captured&&now-shot.captured<1800?signature(shot.jpeg):null;
                 byte[] jpg=anchored!=null?anchored.image:WatchFrames.usable(key)?shot.jpeg:null;
-                if(!aside&&picture&&jpg==null&&!missed&&GameReader.biliDuoActive()){
+                // The player can explicitly point to an earlier comment. Keep
+                // their reference, including the frame frozen at speech onset.
+                WatchMoment moment=jpg!=null&&anchored==null&&(aside||!request.crowd)?observed:clip;
+                WatchMoment evidence=moment==clip?prior:moment.withNotes(prior.notes);
+                if(!aside&&picture&&jpg==null&&!missed&&!party.linked()&&GameReader.biliDuoActive()){
                     post(id,()->{answering=false;main.removeCallbacks(watchdog);send("error","请在上屏展开全屏控件，再问一次。");});return;
                 }
-                if(aside&&clip.bullet.isEmpty()&&clip.comment.isEmpty()&&!cache.offer(key)){
+                if(aside&&moment.bullet.isEmpty()&&moment.comment.isEmpty()&&!cache.offer(key)){
                     post(id,()->{answering=false;main.removeCallbacks(watchdog);finish("主动安静");});return;
                 }
                 byte[] previous=aside||jpg==null||anchored!=null?null:WatchFrames.previous(history,query,key,version,shot.captured);
@@ -1293,8 +1310,8 @@ public final class Companion {
                             (jpg!=null||!evidence.notes.isEmpty())&&filmVersion()!=version){
                         finish("错过时机");if(!aside)send("error","这句没跟上，原话留着了。");return;
                     }
-                    if(aside&&jpg!=null&&cache==filmFrames)cache.remember(clip,value.excerpt(),version,start);
-                    event.seen(clip.stamp());timing(net,"视频");
+                    if(aside&&jpg!=null&&cache==filmFrames)cache.remember(moment,value.excerpt(),version,start);
+                    event.seen(moment.stamp());timing(net,"视频");
                     String line=value.spoken;
                     if("安静".equals(line)){finish("主动安静");return;}
                     Runnable show=()->result(line,()->{
@@ -1302,8 +1319,8 @@ public final class Companion {
                         // Commit it only after delivery, never from a comparison.
                         if(!aside&&jpg!=null&&previous==null&&cache==filmFrames&&filmVersion()==version
                                 &&request==WatchQuestion.SCENE)
-                            cache.remember(clip,value.excerpt(),version,start);
-                        mind.heardWhileWatching(clip,aside?null:query,line);event.remembered();
+                            cache.remember(moment,value.excerpt(),version,start);
+                        mind.heardWhileWatching(moment,aside?null:query,line);event.remembered();
                     },false,value.performance);
                     if(!aside){show.run();return;}
                     host.ambientDelivery(mode->{

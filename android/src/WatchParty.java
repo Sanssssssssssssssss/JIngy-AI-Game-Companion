@@ -167,6 +167,33 @@ final class WatchParty implements AutoCloseable {
         bullet=data.bulletMs;comment=data.commentMs;cueQuality=data.cueQuality;
         return jumped||changedSource;
     }
+    // Freeze the approved source on the main thread. The worker may
+    // read the existing public cache but cannot warm a new feed or move
+    // playback. In particular it must not borrow the next episode's CID.
+    java.util.function.LongFunction<WatchMoment> frameClock(WatchMoment sample){
+        if(!linked())return ms->null;
+        WatchSnapshot source=duo;
+        String item=source.mediaId+"/cid"+cid;
+        String feedId=community?source.mediaId:"";
+        if(!sample.key.equals(PlaySessions.watchKey(item)))return ms->null;
+        return ms->{
+            if(ms<0||source.durationMs>0&&ms>source.durationMs)return null;
+            BiliFeed.Snapshot at=feed.at(feedId,source.page,ms);
+            return new WatchMoment(WatchMoment.SERIES.equals(sample.title),sample.name,item,ms,
+                    sample.playing,sample.generation,at.bullet,at.comment);
+        };
+    }
+    // A new frame can predate the next player tick. Read the same
+    // player's clock at mic down without advancing the subscription or
+    // relaxing the no-rewind check on the saved frame.
+    WatchMoment opening(long now){
+        WatchMoment live=current;
+        if(live==null||!linked()||!live.playing)return live;
+        long ms=duo.at(now).positionMs;
+        if(ms<=live.position||live.position<0)return live;
+        WatchMoment projected=frameClock(live).apply(ms);
+        return projected==null?live:projected;
+    }
     String cue(boolean visual){return clock.due(SystemClock.elapsedRealtime(),bullet,comment,visual,cueQuality);}
     // The UI can still show the previous episode after a player callback.
     // A pause advances generation without leaving the scene.

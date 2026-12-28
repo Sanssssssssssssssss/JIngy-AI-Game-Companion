@@ -80,6 +80,10 @@ if ($LASTEXITCODE) { throw '安装失败，请核对设备和原有联动版签�
 
 画面取自播放器的视频表面，不包含整屏、弹幕浮层或音轨。直播不接入，受保护的视频不取帧。小鲸在接话时可能把相关内容和获授权的画面、讨论发给 Command Code。只在可信设备上安装来源明确的两个应用。
 
+取图成功时，播放器可以在 JPEG 回执中附两项 `Long`。发起本次 `PixelCopy` 前，`framePositionMs` 记录播放器的片内进度，`frameStampMs` 记录同一设备的 `SystemClock.elapsedRealtime()`，单位均为毫秒。它们给出采样时的播放头位置，精度受播放器与表面显示的时差影响。不要用回执到达时间推算画面，也不要把采样位置当作解码帧的精确 PTS。
+
+暂停在开头时进度 0 有效。取图失败、进度异常或旧版播放器会省略这两个字段，接收方应兼容原有的 `cid` 和 `jpeg`。取图期间发生跳转、切换分段或撤销授权时，播放器会丢弃旧画面。
+
 ## 上游与许可
 
 补丁基于 [0sour/bili-duo 的 bddd720](https://github.com/0sour/bili-duo/tree/bddd72050830c5c439299b1bd878a42e71a9dd4f)，版本 0.2.0-rc73。上游基座 [bilibili-pure-apk](https://github.com/yearzen1/bilibili-pure-apk) 版权归 2026 yearzen1 所有，采用 MIT，见 [LICENSE](LICENSE) 和 [NOTICE](NOTICE)。上游的 DanmakuFlameMaster 0.9.25 采用 Apache-2.0，见 [许可](danmaku/LICENSE) 和 [声明](danmaku/NOTICE)。

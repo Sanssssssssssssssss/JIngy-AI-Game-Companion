@@ -200,27 +200,41 @@ final class DuoLink extends BroadcastReceiver {
     private final java.util.concurrent.atomic.AtomicInteger ticket=new java.util.concurrent.atomic.AtomicInteger();
     // Called on the same worker pool as MediaProjection. Each reply has a
     // one-shot address and is checked against the current consent and part.
+    private static GameProjection.Frame decode(Bundle data,long version,long sent){
+        byte[] image=data.getByteArray("jpeg");
+        if(image==null||image.length<4||image.length>=200000||image[0]!=-1||image[1]!=-40)return null;
+        // Older players didn't send a playhead. A partial or impossible
+        // timestamp, on the other hand, must not silently borrow another frame.
+        if(!data.containsKey("frameStampMs")&&!data.containsKey("framePositionMs"))
+            return new GameProjection.Frame(image,version);
+        long stamp=data.getLong("frameStampMs",-1),ms=data.getLong("framePositionMs",-1);
+        if(stamp<sent||stamp>SystemClock.elapsedRealtime()||ms<0||ms>359999000L)return null;
+        return new GameProjection.Frame(image,version,stamp,ms);
+    }
     GameProjection.Frame frame(long expected,boolean passive){
         long token=subscription;
         Messenger channel=reader;
         long wanted=cid;
         if(token==0||expected<0||version()!=expected||channel==null||Looper.myLooper()==Looper.getMainLooper())return null;
         int id=ticket.incrementAndGet();
-        CompletableFuture<byte[]> response=new CompletableFuture<>();
+        CompletableFuture<GameProjection.Frame> response=new CompletableFuture<>();
         Message ask=Message.obtain(null,1,id,0);
         ask.getData().putLong("cid",wanted);
         ask.getData().putLong("subscription",token);
+        long sent=SystemClock.elapsedRealtime();
         ask.replyTo=new Messenger(new Handler(Looper.getMainLooper(),reply->{
-            byte[] image=null;
-            if(reply.what==1&&reply.arg1==id&&token==subscription&&version()==expected&&reply.getData().getLong("cid")==wanted)
-                image=reply.getData().getByteArray("jpeg");
-            response.complete(image);return true;
+            GameProjection.Frame frame=null;
+            try{
+                if(reply.what==1&&reply.arg1==id&&token==subscription&&version()==expected
+                        &&reply.getData().getLong("cid")==wanted)
+                    frame=decode(reply.getData(),expected,sent);
+            }catch(BadParcelableException|ClassCastException ignored){}
+            response.complete(frame);return true;
         }));
         try{
             channel.send(ask);
-            byte[] jpeg=response.get(passive?480:1250,TimeUnit.MILLISECONDS);
-            if(jpeg!=null&&jpeg.length>=4&&jpeg.length<200000&&jpeg[0]==-1&&jpeg[1]==-40
-                    &&token==subscription&&wanted==cid&&version()==expected)return new GameProjection.Frame(jpeg,expected);
+            GameProjection.Frame frame=response.get(passive?480:1250,TimeUnit.MILLISECONDS);
+            if(token==subscription&&wanted==cid&&version()==expected)return frame;
         }catch(InterruptedException stop){Thread.currentThread().interrupt();}
         catch(ExecutionException|TimeoutException|RemoteException ignored){}
         finally{response.cancel(false);}
