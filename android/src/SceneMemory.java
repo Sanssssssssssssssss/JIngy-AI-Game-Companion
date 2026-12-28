@@ -269,7 +269,7 @@ final class SceneMemory {
         return set;
     }
     static boolean quietPage(String seen){
-        if(seen.matches("(?is).*(?:auto[ -]?sav|saves? data automatically|memory stick|自动保存|保存数据|存档警告|系统设置|音量设置|请选择|选择一项|选项菜单|永别了|别再?等我了|最后一次见面).*"))return true;
+        if(seen.matches("(?is).*(?:auto[ -]?sav|saves? data automatically|memory stick|自动保存|保存数据|存档警告|系统设置|音量设置|请选择|选择一项|选项菜单|永别了|别再?等我了|最后一次见面|去世|离世|遗言|再也.{0,6}(?:不到|不回来|不在了)|(?:仍然?|依然|一直|至今)失联|(?:停业|告别|离别|离职|退役|闭店|谢幕).{0,6}最后|最后.{0,6}(?:告别|营业|谢幕)).*"))return true;
         return seen.matches("(?is).*(?:press (?:the )?start|press any (?:key|button)|按下开始|按任意键|主菜单|main menu).*")
             && !seen.matches("(?is).*(?:game over|clear(?:ed)?|you (?:ran|flew|win|lose)|victory|失败|通关).*");
     }

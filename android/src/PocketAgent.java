@@ -51,7 +51,7 @@ public final class PocketAgent {
     private static final String ASIDE = "\n身边的人还在玩，没有问你。先看这一幕有没有一件值得他分心的事。"
         + "最有意思的是上一句和这一幕撞在一起。自己刚说的话被推翻就认栽，捡回原话里的一个词。没说过别编。"
         + "六到十八字，半句也行，不等他答。别播报分数、空夸厉害、嘲笑玩家、教操作或预告剧情。"
-        + "菜单、标题、教程、存档警告、选项、话说一半、道别、严肃转折或没有新细节，line 填安静。";
+        + "普通进度、提示、菜单、话说一半、伤感、严肃转折或没有笑点与意外时，mood 填安静，line 留空，照常摘 seen。你没有原声，不声称听见。";
 
     static final class Turn {
         final String spoken,seen,speaker;
@@ -228,6 +228,14 @@ public final class PocketAgent {
         Notice(String publicText) { super(publicText); }
     }
 
+    // One voice across play and viewing. The asset is immutable for this install.
+    private volatile String character;
+    private String persona() throws IOException {
+        String text=character;
+        if(text==null)character=text=read(app.getAssets().open("persona.txt"),32768).split("## 攻略和进度",2)[0].trim();
+        return text;
+    }
+
     private static String read(InputStream input, int limit) throws IOException {
         return read(input,limit,null,null);
     }
@@ -262,6 +270,14 @@ public final class PocketAgent {
 
     private static JSONObject message(String role, Object body) throws JSONException {
         return new JSONObject().put("role", role).put("content", body);
+    }
+
+    private static void conversation(JSONArray messages, DialogueContext.Round pair,
+            String source, String speaker) throws JSONException {
+        if(!pair.player.isEmpty())
+            source=speaker+JSONObject.quote(source)+DialogueContext.perspective(pair.player,true);
+        messages.put(message("user",source)).put(message("assistant","小鲸说："+JSONObject.quote(pair.answer)
+                +DialogueContext.perspective(pair.answer,false)));
     }
 
     // A mention of something is not evidence the player did it. Never count the
@@ -300,17 +316,22 @@ public final class PocketAgent {
         if(query.matches("(?s).*(?:游戏.{0,8}(?:不见|没了|消失|找不|丢了|没找着)|(?:找不到|看不到|没找着|找不着).{0,8}游戏).*")
                 && !query.matches("(?s).*(?:进度|存档|列表|入口|图标|记录|桌面|最近玩).*"))
             return "只追问一句，问清消失的是游戏列表里的游戏，还是游戏里的存档。问题里带上“列表”和“存档”，先别猜故障原因。";
-        if (unconfirmedAction(title,query)!=null)
+        String action=unconfirmedAction(title,query);
+        // A bet or a quote can come from either speaker. Player testimony alone
+        // cannot establish who said it, but the attributed dialogue can.
+        if(action!=null&&action.matches("(?:说|讲|猜|押|赌|答应|提议|保证|许诺).*"))
+            return "先看咱俩的原话，分清是你说过、朋友说过还是他在转述。被翻旧账就接住，没依据别安到人头上。";
+        if(action!=null)
             return "这件事没有记录是谁做的。坦白不知道，可以接回前文里确实发生过的细节。";
         if (query.matches("(?s).*(我说的是|我是说|我指的是|你听错|说错了|搞错了|不对[，,]).*"))
             return "以这次更正为准。分清改的是数量还是称呼，别把两件事混起来。换名字可以顺手逗一句，别上来就道歉或解释。";
         if (query.matches("(?s).*(你选|你来选|你自己选|你挑|你自己挑|你更喜欢|你喜欢谁|换你会)(?!的|了|过).*"))
-            return "先选一个。说句你在那里眼下能干的事，别改动眼前的条件。";
+            return "挑一个，说说哪点戳中你了。就用现有选项，别添新条件。";
         if(cause(query)||query.matches(".*(?:前后|怎么接|联系|关系|怪不得|原来|居然|竟然|还真|没想到|果然|[！!]).*"))return "";
         if(recall(query) && query.matches(".*(?:来着|谁|哪|几|多久|多少|叫啥|什么|说过吗|记得吗).*"))
             return "朋友只想想起那个细节。看游玩摘录和他自己的话，有依据就只说答案，四五个字也行。别挤兑人、反问或加尾巴。找不到就直说没记住。";
         if (query.matches("(?s).*(谁|几次|几回|多久以前|哪一次).*"))
-            return "只答有凭据的事。提到东西，不能推出是谁做的。实在不知道可以直接说不知道。";
+            return "先分清是在查事实还是反话。问事实只答有凭据的事，提到东西不能推出是谁做的。若是拿你之前出的主意打趣，接住你自己的责任。";
         return "";
     }
 
@@ -492,7 +513,7 @@ public final class PocketAgent {
         if(screen&&q.matches(".*(?:控制的|控制着|路长什么样|操作的是|我在哪边).*"))
             return "先看这页能不能看到他控制的东西。如果标题、结算或暂停页已经遮住场景，只答页面状态和看不到什么，到此为止。禁止猜测遮住的场景和难度。游戏里就点出主角和位置。";
         if(screen&&q.matches(".*(?:困了|哄睡|睡着|睡前|才坐下|催眠|好长|念经).*"))
-            return "他在逗你，挑画面上一处好玩的措辞跟着演半句。别分析、别催按键。";
+            return "他真困了就顺着他收尾。拿画面打趣才跟着演半句。别催按键。";
         if(screen&&q.matches(".*(?:吹牛|大话|夸下海口|吹出去|说早了|打脸|毒奶).*"))
             return "他来找你救场。两个人偷偷串个口供，接他刚吹牛的事，像熟人小声说一句。别换算单位、编排名、编操作或报成绩。seen 只抄实际成绩。";
         if(screen&&q.matches(".*(?:什么心情|怎样的心情|什么感受|啥感觉|什么情绪|什么心境|什么感觉).*"))
@@ -508,7 +529,7 @@ public final class PocketAgent {
             return "结合回听的原文。说直觉时顺带一个原话里的细节，让朋友知道你是从哪儿听出来的。";
         if (q.matches(".*(?:他|她|主角|这人|对方).*") && cause(q))
             return "看清因果再说，用人名。只看到表情就别替角色编理由。";
-        return "认准谁干了什么。朋友打趣时，顺着他拿来打趣的东西再想半步。别用“不过”“小心”“记得”转去提醒他。";
+        return "先听出朋友是在认真问、逗你，还是想听你站在他这边。顺着那点意思接一句，别拐去提醒他。";
     }
 
     // Reading a caption is a transcription request. Do not mix in older frames or dialogue.
@@ -582,7 +603,7 @@ public final class PocketAgent {
         boolean lookup=DialogueContext.lookup(query);
         boolean team=chat&&!lookup&&teamTalk(spokenQuery(query));
         String evidence,asideContext,payoff="";
-        boolean personal,history;
+        boolean personal,history,incomplete=false;
         boolean story=lookup&&query.matches(".*(?:剧情|目标|进度|计划|地点|见面|线索|任务|约好|去哪|发生了什么).*");
         java.util.ArrayList<DialogueContext.Round> live=new java.util.ArrayList<>();
         String run;
@@ -607,7 +628,10 @@ public final class PocketAgent {
                 if(!lookup&&now-at>=SceneMemory.TTL)break;
                 // A private exchange forms a boundary. Never reach through it.
                 if(PlaySessions.safe(pair[0],240).isEmpty()||PlaySessions.safe(pair[2],240).isEmpty()
-                        ||(pair[0]+pair[2]).matches(".*(?:我叫|我住|账户|联系方式|[<>|]).*"))break;
+                        ||(pair[0]+pair[2]).matches(".*(?:我叫|我住|账户|联系方式|[<>|]).*")){
+                    incomplete=true;
+                    break;
+                }
                 live.add(new DialogueContext.Round(epoch+at,pair[0],pair[2],""));
             }
             java.util.Collections.reverse(live);
@@ -634,8 +658,7 @@ public final class PocketAgent {
         // Evidence-only prompts presuppose a source. Never tell her she just
         // saw a page if no page was selected from this save.
         boolean fact=(ownWords||!screen&&plot)&&!past.text.isEmpty();
-        String persona=fact?"":read(app.getAssets().open("persona.txt"),32768).split("## 攻略和进度",2)[0];
-        JSONArray messages=new JSONArray().put(message("system",(fact?(ownWords?FRIEND:STORY):persona+RULES+mode+(frame==null?FORMAT:VISION))+Performance.PROMPT));
+        JSONArray messages=new JSONArray().put(message("system",(fact?(ownWords?FRIEND:STORY):persona()+RULES+mode+(frame==null?FORMAT:VISION))+Performance.PROMPT));
         String input=aside?"游戏画面变化":roles?"这里是谁在跟谁说话，说了什么？":query;
         DialogueContext.bound(live,screen,aside);
         int limit=DialogueContext.limit(aside,screen);
@@ -653,8 +676,7 @@ public final class PocketAgent {
             else DialogueContext.testimony(claims,pair.player);
             String source=projected==null?AiriSession.user(pair.time,notice?pair.observation:pair.player,notice,false)
                     :projected.getJSONObject(i*2).getString("content");
-            if(!notice)source="玩家说："+JSONObject.quote(source);
-            messages.put(message("user",source)).put(message("assistant","小鲸说："+JSONObject.quote(pair.answer)));
+            conversation(messages,pair,source,"玩家说：");
         }
         if(!quoted&&!fact)input=projected==null?AiriSession.user(timestamp,input,aside,true)
                 :projected.getJSONObject(projected.length()-1).getString("content");
@@ -680,6 +702,8 @@ public final class PocketAgent {
             text+="\n本轮只听到朋友这句话，没有看见画面，也没有以前的对话可核对。"
                 +"接住他自己讲的事，别自称记得、在场或听过，别补现场细节。";
         }
+        if(incomplete&&!unheard&&!fact)
+            text+="\n更早的对话不完整。朋友让你从前面提过的东西里挑，却看不到那些选项时，就问他有哪些，别自己补。";
         text+=past.priority;
         if(!aside&&!past.hasPact&&!attribution(query).isEmpty()&&query.matches(".*(?:谁|各自|分别).*(?:赢|输|猜|押|答应|承诺).*")){
             for(int i=live.size()-1;i>=0;i--){
@@ -759,12 +783,7 @@ public final class PocketAgent {
         synchronized(this){if(active!=net)throw new InterruptedIOException();run=sessionId;}
         WatchQuestion request=WatchQuestion.of(query,aside);
         if(!request.image)frame=previous=null;
-        String persona=read(app.getAssets().open("persona.txt"),32768).split("##",2)[0];
-        persona=persona.replaceFirst("你和朋友挤在一起打游戏[^。]*。","你和朋友坐一起看视频。");
-        // A fictional backstory can look like a memory when asked about lived experience.
-        if(request==WatchQuestion.EXPERIENCE||request==WatchQuestion.CORRECTION)
-            persona="你是小鲸，和朋友一块看视频的 AI 鲸鱼娘，亲昵，好奇。你只记得和他一起经历过的事。";
-        JSONArray messages=new JSONArray().put(message("system",persona+clip.instruction(aside)+Performance.PROMPT));
+        JSONArray messages=new JSONArray().put(message("system",persona()+clip.instruction(aside)+Performance.PROMPT));
         java.util.List<DialogueContext.Round> live=WatchMemory.read(clip,sessions.backlog,run,aside,query,
             frame!=null,()->active!=net);
         DialogueContext.bound(live,frame!=null,aside);
@@ -778,8 +797,8 @@ public final class PocketAgent {
             boolean notice=pair.player.isEmpty();
             String source=projected==null?AiriSession.user(pair.time,notice?pair.observation:pair.player,notice,false)
                 :projected.getJSONObject(i*2).getString("content");
-            messages.put(message("user",(notice?"上次旁观时刻":"朋友说")+JSONObject.quote(source)))
-                .put(message("assistant","小鲸说"+JSONObject.quote(pair.answer)));
+            if(notice)source="上次旁观时刻"+JSONObject.quote(source);
+            conversation(messages,pair,source,"朋友说：");
         }
         String text=clip.evidence(query,aside,request)+(aside?"\n现在适合插一句吗？":"");
         String hint=request==WatchQuestion.CORRECTION?nameHint(clip,query,live):"";
@@ -798,7 +817,7 @@ public final class PocketAgent {
                 text+="\n第一张稍早，第二张是现在。不要推断中间过程。";
             }else text+="\n这是当前画面。";
             text+=(aside?"可以引用看清的字幕，不要谈拍摄和识别过程。":"只在问题相关时参考。")+focus;
-            if(aside)text+="\n先填 seen，摘一句能确认的事实，含说话人，24 字以内。别猜，别记弹幕。没看清填空串。\n默认安静，line 为空，照常记 seen。普通消息、步骤、读数默默记下。要是这句话自己就前后打架，或刚好打了前面一句的脸，抓住矛盾接一句。不添没发生的事，不改数字的意思。有人难过或怀念时安静。";
+            if(aside)text+="\n先填 seen，摘一句能确认的事实，含说话人，24 字以内。别猜，别记弹幕。没看清填空串。\n默认安静，line 为空，照常记 seen。普通消息、步骤、读数默默记下。要是这句话自己就前后打架，或刚好打了前面一句的脸，抓住矛盾接一句。不添没发生的事，不改数字的意思。有人难过或怀念时安静。没有原声，不声称听见。";
             messages.put(message("user",parts.put(image(frame))
                 .put(new JSONObject().put("type","text").put("text",text))));
         }
@@ -936,7 +955,7 @@ public final class PocketAgent {
         Object mood = result.opt("mood"), raw = reading?seen:result.opt("line");
         if (!(raw instanceof String)) throw new Notice("这句话没接全。");
         String line = ((String)raw).trim();
-        if(aside&&(SILENT.equals(mood)||line.isEmpty()&&!seen.isEmpty()))return new Turn(SILENT,seen);
+        if(aside&&(SILENT.equals(mood)||"倾听".equals(mood)||line.isEmpty()&&!seen.isEmpty()))return new Turn(SILENT,seen);
         if(!reading&&seen.equals(line))seen="";
         if (aside && (line.equals(SILENT) || line.length() > 23 ||
             quietPage(seen) || line.matches(".*(?:[0-9０-９]|[零一二三四五六七八九十两]+(?:点[零一二三四五六七八九]+)?(?:毫秒|秒|分之)).*") ||

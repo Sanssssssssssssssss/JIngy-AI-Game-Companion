@@ -29,7 +29,42 @@ final class WatchReplay {
         }
     }
 
+    // Use the actual game path for the same persona rubric. The expected tone is
+    // never put in the prompt. A quiet screen is a valid answer only for an aside.
+    private void game(JSONObject item,Path trace)throws Exception{
+        String id=item.getString("id"), title=item.getString("game"), question=item.getString("question");
+        boolean aside=item.optBoolean("aside");
+        assert id.matches("q[0-9]+")&&aside==question.isEmpty():id;
+        airi.finish(null);
+        PocketAgent agent=new PocketAgent(new ProviderCheck(),airi);
+        var open=PocketAgent.class.getDeclaredMethod("openSession",String.class);
+        open.setAccessible(true);
+        open.invoke(agent,title);
+        JSONArray prior=item.getJSONArray("previous");
+        assert prior.length()%2==0:id;
+        for(int i=0;i<prior.length();i+=2)
+            agent.remember(title,prior.getString(i),"倾听|"+prior.getString(i+1));
+        JSONArray frame=item.optJSONArray("frame");
+        byte[] image=frame==null?null:WatchVision.card(frame.getString(0),frame.getString(1));
+        ProviderCheck.replies.clear();ProviderCheck.sent.clear();
+        ProviderCheck.replies.add(ProviderCheck.answer("{\"mood\":\"倾听\",\"seen\":\"\",\"line\":\"嗯。\"}"));
+        ReplyTransport net=new ReplyTransport(aside,false);
+        agent.reply(title,question,image,null,null,null,aside,net,()->true);
+        assert net.projection.equals("AIRI")&&ProviderCheck.sent.size()==1:id;
+        JSONObject packet=ProviderCheck.sent.get(0).packet();
+        JSONArray messages=packet.getJSONArray("messages");
+        String msg=messages.toString();
+        assert (aside||msg.contains(question))&&msg.contains("image_url")== (image!=null):id;
+        int skip=item.optBoolean("privateBoundary")?2:0;
+        assert messages.length()==prior.length()-skip+2:id;
+        for(int i=0;i<prior.length();i++)
+            assert msg.contains(prior.getString(i))==(i>=skip):id;
+        assert !msg.contains(item.getString("expect"))&&!msg.contains(item.getString("fail")):id;
+        Files.writeString(trace.resolve(id+".body.json"),packet.toString());
+    }
+
     private void sample(JSONObject item,int index,Path trace)throws Exception{
+        if(item.has("game")){game(item,trace);return;}
         boolean aside=item.optBoolean("aside",false);
         String question=item.getString("question");
         WatchMoment moment=new WatchMoment(item.getBoolean("series"),item.getString("name"),
@@ -78,7 +113,8 @@ final class WatchReplay {
         if(conversation){
             String id=item.getString("id");
             assert id.matches("q[0-9]+");
-            assert last.endsWith(JSONObject.quote(question)):id;
+            if(aside)assert question.isEmpty()&&last.contains("现在适合插一句吗")&&!last.contains("朋友现在说"):id;
+            else assert last.endsWith(JSONObject.quote(question)):id;
             assert item.isNull("image")||(parts!=null)==item.getBoolean("image"):id;
             assert !messages.toString().contains(item.getString("fail")):id;
             if(trace!=null)Files.writeString(trace.resolve(id+".body.json"),packet.toString());
@@ -96,6 +132,16 @@ final class WatchReplay {
             assert turn.isNull("image")||request.image==turn.getBoolean("image"):question;
             assert turn.isNull("crowd")||request.crowd==turn.getBoolean("crowd"):question;
         }
+        for(String quote:new String[]{"我去探路，你守门。","下次你守门，我去探路。"}){
+            for(boolean player:new boolean[]{true,false}){
+                String hint=DialogueContext.perspective(quote,player);
+                assert hint.contains((player?"朋友":"小鲸")+"去探路"):hint;
+                assert hint.contains((player?"小鲸":"朋友")+"守门"):hint;
+                assert DialogueContext.undertaking(quote,player).isEmpty();
+            }
+        }
+        for(String quote:new String[]{"他说‘我去探路，你守门’","你守门，我去探路吗？","你们留守，我殿后。","如果你守门，我先走。"})
+            assert DialogueContext.perspective(quote,false).isEmpty():quote;
         WatchMoment clip=new WatchMoment(false,"试播","sample",4000,true,1,"有人鼓掌","")
             .withNotes("\n00:01 原字特征");
         assert clip.evidence("刚才牌子上写的是啥？",false).contains("原字特征");

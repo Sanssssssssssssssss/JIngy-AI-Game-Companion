@@ -241,6 +241,19 @@ final class DialogueContext {
     private static boolean reliable(String s){
         return !s.isEmpty()&&s.length()<=96&&!UNSURE.matcher(s).find();
     }
+    // Expand the subjects of two parallel clauses beside the original quote.
+    // A speaker can suggest a split without the other person ever accepting it.
+    private static final Pattern PAIR=Pattern.compile(
+        "^(?:下回|下次|这次|这回|等会儿|那就|那)?([你我])(?!们)([一-龥0-9]{1,14})[，,；;]([你我])(?!们)([一-龥0-9]{1,14})[。！!]?$");
+    static String perspective(String line,boolean player){
+        if(!reliable(line)||line.contains("如果")||line.contains("要是"))return "";
+        Matcher split=PAIR.matcher(line);
+        if(!split.matches()||split.group(1).equals(split.group(3)))return "";
+        boolean friend=split.group(1).equals("我")==player;
+        return "（这句原话换成人名读："+(friend?"朋友":"小鲸")+split.group(2)
+                +"，"+(friend?"小鲸":"朋友")+split.group(4)+"。仅作引文）";
+    }
+
     // Preserve a first-person conditional as a claim by its speaker. A question,
     // quote or game observation cannot assign a forfeit to either participant.
     static String undertaking(String line,boolean player){

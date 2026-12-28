@@ -156,11 +156,17 @@ final class Observations {
         for(String line:List.of("要不要查攻略？","按下确定。","答案在上面。","还剩12秒！","你应该按住手柄。"))
             assert read("平原","开心",line,true).spoken.equals("安静");
         System.out.println("PASS unwanted_advice cases=5");
-        for(String seen:List.of("存档警告","请选择","别等我了","主菜单","Press any button")){
+        for(String seen:List.of("存档警告","请选择","别等我了","主菜单","Press any button","父亲的遗言","搜救队仍然失联","剧团最后一场谢幕")){
             assert read(seen,"惊讶","诶？！",true).spoken.equals("安静");
             assert read(seen,"思考","先看看吧。",false).spoken.endsWith("先看看吧。");
         }
-        System.out.println("PASS serious_and_menu cases=5");
+        System.out.println("PASS serious_and_menu cases=8");
+        for(String seen:List.of("点灯仪式结束。","站台已开放。","毛巾已经放回去了。")){
+            PocketAgent.Turn t=read(seen,"倾听","嗯，我看着呢。",true);
+            assert t.spoken.equals("安静")&&t.seen.equals(seen);
+            assert read(seen,"倾听","嗯，知道啦。",false).spoken.contains("知道啦");
+        }
+        System.out.println("PASS passive_observation cases=3");
         for(String s:List.of("老板请客诶。","刷鞋就刷鞋。","那我陪你蹲这儿。")){
             assert read("平原","惊讶",s,true).spoken.equals("惊讶|"+s);
         }

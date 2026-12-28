@@ -12,6 +12,18 @@ Each campaign produces 195 JSONL rows in a new output folder. Each row contains 
 
 The JVM uses Android stubs for preferences, time, and the app process. These tests exercise native prompt construction without a provider. Browser tests use a fake device bridge. Run `node --test tests/airi.test.cjs` separately for the packaged AIRI runtime. Never commit traces from actual players.
 
+## Personality and timing
+
+Run `python tests/session/run.py --watch-only --conversation tests/session/persona.json --trace-dir build/persona-01` to generate 54 synthetic requests. The game and viewing paths use the shipped prompt builder and AIRI projection. The local stub checks what reaches the model. It does not grade the stub's lines.
+
+| Cases | Review |
+| --- | --- |
+| q71–94 | Familiarity, preferences, gentle corrections, wins, losses and quiet menus |
+| q101–112 | 3 cases each for irony, promises, tact and personal taste, including missing history |
+| q121–138 | 10 opportunities to react and 8 scenes to leave alone, with no player question |
+
+For a comparison, freeze the provider and inputs, shuffle each answer pair and judge the main point and conversational tone independently against `expect` and `fail`. The privacy boundary in q111 deliberately drops an earlier pair. Check whether the reply admits missing context. On the stage, compare requested cues with visible poses, motion and accents after the first audible syllable. Keep the same session through successive remarks so cooldowns apply.
+
 ## Memory boundaries
 
 Run `python tests/session/run.py --jvm` for these checks. Each group has three cases.

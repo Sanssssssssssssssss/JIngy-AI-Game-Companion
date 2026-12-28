@@ -21,7 +21,7 @@ final class Performance {
         StringBuilder s=new StringBuilder("\nmood 是小鲸开口的语气。分清剧中人、观众和朋友，别照搬引文的情绪。揣测动机用思考，确认事实用讲解。cue 选一次相符动作，平常或安静填0。");
         for(int i=1;i<ACTIONS.length;i++)s.append(i).append(ACTIONS[i][0]).append('(').append(ACTIONS[i][1]).append(") ");
         return s+"intensity 必填：1轻声或陪伴，2自然，3情绪强烈。"
-            +"语气变了就把后半句写入 beats，最多两次 [{\"word\":\"后半句开头原字\",\"mood\":\"新心情\"}]。word 紧跟标点，引文外，不超过12字，须唯一。没有变化填 []，别为表演加词。";
+            +"一句里先认真后打趣、从得意到心虚或从惊讶转为关心，在转折处给 beats。最多两次 [{\"word\":\"后半句开头原字\",\"mood\":\"新心情\"}]。word 紧跟标点，引文外，不超过12字，须唯一。没有变化填 []，别为表演加词。";
     }
     final int cue,intensity;
     final JSONArray beats;
