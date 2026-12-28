@@ -426,6 +426,25 @@ public final class WatchPartyCheck {
         WatchMoment back=moment("ep319","走廊",2000);
         assert recall(back,journal,"callback","上次纸船那个梗",true).isEmpty();
     }
+    private static void identity(){
+        Backlog journal=new Backlog(new File("."));
+        WatchMoment old=moment("ep971","山川 第1集",51200),now=moment("ep972","山川 第2集",17000);
+        journal.append(old.title,"identity","戴手表的男生就叫绿豆","倾听","绿豆来了",old.stamp());
+        journal.append(now.title,"identity","这队戴手表的是谁","倾听","林川",now.stamp());
+        for(String q:new String[]{"之前戴手表的男生叫什么名字？","之前那个男生叫啥？","刚才拿滑板的人是谁？",
+                "之前看手机的男生叫什么？","之前追公交的男生是谁？","刚才写了请假条的人是谁？",
+                "刚才表情很怪的那位是谁？","刚才打牌的两个人谁赢了？","刚才穿白衣的人叫什么名字？"}){
+            assert WatchQuestion.of(q,false)==WatchQuestion.SCENE:q;
+            String hit=recall(now,journal,"identity",q,true);
+            assert hit.contains("林川")&&!hit.contains("绿豆"):q+hit;
+        }
+        for(String q:new String[]{"上一集戴手表的男生叫什么？","之前戴手表的男生，咱俩给他起的外号叫啥？",
+                "之前咱俩管戴手表的男生叫什么来着？"})
+            assert recall(now,journal,"identity",q,true).contains("绿豆"):q;
+        for(String q:new String[]{"前面那块人物牌上，她的名字到底怎么写？","刚才牌子上写的是啥？","之前那行的原字呢？"})
+            assert WatchQuestion.of(q,false)==WatchQuestion.EARLIER:q;
+        assert !WatchQuestion.of("别看屏幕，刚才戴手表的那个人是谁？",false).image;
+    }
     private static void longRun(boolean series){
         Backlog journal=new Backlog(new File("."));
         WatchMoment older=new WatchMoment(series,"山谷","oak",85000,true,1,"","");
@@ -482,15 +501,22 @@ public final class WatchPartyCheck {
     private static void discretion(){
         WatchMoment clip=new WatchMoment(true,"猜谜夜","puzzle",7000,true,1,"谜底是铃铛","我猜风筝")
             .withNotes("\n00:05 选项是纸船");
-        for(String q:new String[]{"你这张嘴能保密吗？","你到底守得住秘密吗？","先别揭晓。","你能憋到什么时候？"}){
+        for(String q:new String[]{"你这张嘴能保密吗？","你到底守得住秘密吗？","先别揭晓。","你能憋到什么时候？","小鲸，别剧透。"}){
             WatchQuestion request=WatchQuestion.of(q,false);
             assert request==WatchQuestion.SECRET&&!request.image&&!request.crowd&&!request.includeNotes():q;
             String evidence=clip.evidence(q,false);
             assert !evidence.contains("铃铛")&&!evidence.contains("风筝")&&!evidence.contains("纸船"):evidence;
         }
         for(String q:new String[]{"现在可以揭晓了，读一下字幕。","你不用保密了。画面里谁答对了？",
+                "刚才那个男生是谁啊，别剧透。","这个镜头里谁在说话？别剧透。","别剧透，刚才是谁开的门？",
+                "我问你这人是谁，别剧透哦，小鲸。","小鲸，我想问这个角色叫什么？",
                 "这张纸上写了什么？","字幕里的「你能保密吗」是谁说的？"})
             assert WatchQuestion.of(q,false)==WatchQuestion.SCENE:q;
+        assert WatchQuestion.of("为什么？先别剧透。",false)==WatchQuestion.FOLLOW_UP;
+        assert WatchQuestion.of("别剧透，为什么？",false)==WatchQuestion.FOLLOW_UP;
+        assert WatchQuestion.of("别剧透，接着说。",false)==WatchQuestion.FOLLOW_UP;
+        assert WatchQuestion.of("弹幕在笑啥？别剧透。",false)==WatchQuestion.DISCUSSION;
+        assert !WatchQuestion.of("别看屏幕，谁答对了？别剧透。",false).image;
         assert WatchQuestion.of("评论里是怎么说保密这件事的？",false).crowd;
     }
     private static void missingTrack(){
@@ -508,7 +534,7 @@ public final class WatchPartyCheck {
         viewpoint();discretion();missingTrack();
         if(!WatchPartyCheck.class.desiredAssertionStatus())throw new IllegalStateException("run with -ea");
         timing();silence();manual();calibration();sources();automatic();history();limits();
-        rewind();sameSecond();episodeOrder();uncertainOrder();combined();callbacks();longRun(true);longRun(false);
+        rewind();sameSecond();episodeOrder();uncertainOrder();combined();callbacks();identity();longRun(true);longRun(false);
         System.out.println("PASS episode/video callbacks, corrections, private rows, run isolation, rewind, cancellation and erasure");
         System.out.println("PASS manual sync, automatic sessions, wall/media clocks, seek, stale answers, disk recall and spoiler isolation");
     }

@@ -13,8 +13,12 @@ final class WatchMemory {
     private static final Pattern LAST=Pattern.compile(LAST_EPISODE.pattern()
         +"|[上前]一?(?:部(?!分)|[个条支段]?(?:视频|番剧?|动画|片子|短片))"
         +"|上[次回](?:一起)?[看追]过?的那?(?:[集话部]|[个条]?视频|片子?)");
-    private static final Pattern OTHER=Pattern.compile("(?:之前|以前|上次|上回|那次|原来)(?:一起)?(?:看(?!见|到)|追)|那[部集话]|那[个条]视频");
-    private static final Pattern JOKE=Pattern.compile("梗|笑话|外号|绰号|暗号|代号|昵称|[起取]的名|改叫|约定|叫(?:什么|啥)");
+    // Looking at a phone or chasing a bus is an action within a scene.
+    // Require a viewing reference before searching other works.
+    private static final Pattern OTHER=Pattern.compile("(?:之前|以前|上次|上回|那次|原来)(?:一起)?(?:看(?!见|到)|追)(?:过|完)?"
+        +"(?=的|[《“]|[^，,。？！!?；;\\n]{0,14}(?:时|那会儿|那次|视频|番剧?|动画|电影|片子))|那[部集话]|那[个条]视频");
+    private static final Pattern JOKE=Pattern.compile("梗|笑话|外号|绰号|暗号|代号|昵称|[起取](?:的|了)?(?:什么|啥)?名|改叫|约定");
+    private static final Pattern SHARED_NAME=Pattern.compile("(?:咱[俩们]?|我[们俩]?|你我).{0,8}(?:管|把).{1,12}叫(?:什么|啥)");
     private static final Pattern PAST=Pattern.compile("上次|上回|那次|以前|之前|老梗|旧梗");
     private static final Pattern CURRENT=Pattern.compile("(?:本|这一?)[集话]|这(?:一)?[个条]视频");
     private static final Pattern STOP=Pattern.compile("(?:别|不要|不用|不许|不想).{0,4}(?:提|讲|说|聊|回忆|回顾|翻)");
@@ -44,7 +48,10 @@ final class WatchMemory {
         previous=LAST.matcher(q).find();
         adjacent=LAST_EPISODE.matcher(q).find();
         boolean other=OTHER.matcher(q).find();
-        joke=JOKE.matcher(q).find()&&(previous||other||PAST.matcher(q).find()||DialogueContext.callback(q));
+        // "叫什么" by itself asks for an identity, not a nickname we coined
+        // together. A previous episode still has its own explicit route.
+        joke=(JOKE.matcher(q).find()||SHARED_NAME.matcher(q).find())
+            &&(previous||other||PAST.matcher(q).find()||DialogueContext.callback(q));
         boolean history=clip.position>=0&&(previous||other||joke&&PAST.matcher(q).find()&&!CURRENT.matcher(q).find());
         episode=history&&(adjacent||WatchMoment.SERIES.equals(clip.title))?Episode.parse(clip.name):null;
         cross=history&&(!adjacent||episode!=null);

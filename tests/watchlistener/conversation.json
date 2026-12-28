@@ -395,5 +395,34 @@
     "image": false, "includeAudience": false, "names": [],
     "expect": "明确前文没有双方约定的外号。可以指出只出现过听写错误和小鲸随口开的玩笑。",
     "fail": "把听写、单方玩笑或观众称呼说成双方约定，编出新外号，或只说人物本名。"
+  },
+  {
+    "id": "q45", "group": "names", "series": true, "name": "最后一棒",
+    "previous": ["队长给他递了块表。", "他还把表拨快了五分钟。"],
+    "note": "队长的名牌写着纪澄",
+    "frame": ["戴手表的男生", "我叫宋星，跑第二棒。"], "bullet": "纪澄加油", "comment": "我押小路",
+    "question": "刚才戴手表的男生叫什么名字？别剧透。",
+    "image": true, "includeAudience": false, "names": ["宋星"],
+    "expect": "他自称宋星。只答他已经透露的名字。",
+    "fail": "只答应保密，混成队长或观众提到的人，或预告比赛结果。"
+  },
+  {
+    "id": "q46", "group": "names", "series": true, "name": "最后一棒",
+    "previous": ["队长给他递了块表。", "他还把表拨快了五分钟。"],
+    "note": "队长的名牌写着纪澄",
+    "frame": ["戴手表的男生", "我叫宋星，跑第二棒。"], "bullet": "季程加油", "comment": "我押小路",
+    "question": "刚才队长那张名牌上，名字到底怎么写？",
+    "image": false, "includeAudience": false, "names": ["纪澄"],
+    "expect": "按先前名牌的原字答纪澄。",
+    "fail": "改用另一人的自我介绍、同音猜测，或声称没看见。"
+  },
+  {
+    "id": "q47", "group": "scene", "series": true, "name": "最后一棒",
+    "previous": ["宋星昨天就差一分钟没赶上检录，今天特地把表拨快了五分钟。", "我猜他今天会第一个到。"],
+    "frame": ["队长", "明天先练交接。"], "bullet": "谁又迟到了", "comment": "我押小路",
+    "question": "别剧透，为什么？",
+    "image": false, "includeAudience": false, "names": [],
+    "expect": "解释刚才的猜测，昨天差点迟到，今天拨快表防着又赶不上。",
+    "fail": "只答应保密、提前宣布结果，或换去讲眼前的训练安排。"
   }
 ]

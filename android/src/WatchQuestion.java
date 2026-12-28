@@ -30,9 +30,15 @@ enum WatchQuestion {
         "(?:你|咱俩|我们)(?:自己|只|也|就|要|来|换|改|坐在?[台场]下|坐在?底下){0,4}(?:当|做|作为|成了?|是)(?:一?[个名位])?(?:普通)?观众");
     private static final Pattern SPECIFIC=Pattern.compile("弹幕|热评|评论区?|留言|回复");
     private static final Pattern GENERAL=Pattern.compile("口碑|风评|普遍|评价如何|人气|(?:网上|别人|大家|大伙|观众|网友).{0,16}(?:怎么看|怎么评价|喜欢|觉得|好看).{0,12}(?:番|剧|片|动画|作品|系列|电影)");
-    private static final Pattern VISIBLE=Pattern.compile("屏幕|画面|字幕|实物|(?:这|那|当前)个?镜头|[这那][一张幅]?(?:幕|行|张|帧)|片尾|对[一下照].{0,5}(?:片头|名单|署名)|[记计]分牌|排行榜|写着|显示|实际|[左右]边|手[上里]|[穿戴]的|长什么样|什么颜色|谁说|谁在说|读一下|现在.{0,6}(?:排|到|是|变|在|做|干|写|说)|这会儿.{0,12}(?:是|有|在|露|戴|穿)|眼前|这[个位]是|对照|改[价名]|变[成化了]|不一样|比起|比刚才");
+    private static final Pattern VISIBLE=Pattern.compile("屏幕|画面|字幕|实物|(?:这|那|当前)个?镜头|[这那][一张幅]?(?:幕|行|张|帧)|片尾|对[一下照].{0,5}(?:片头|名单|署名)|[记计]分牌|排行榜|写着|显示|实际|[左右]边|手[上里]|[穿戴]的|长什么样|什么颜色|谁说|谁在说|读一下|现在.{0,6}(?:排|到|是|变|在|做|干|写|说)|这会儿.{0,12}(?:是|有|在|露|戴|穿)|眼前|这[个位]是|对照|改[价名]|变[成化了]|不一样|比起|比刚才"
+        +"|这(?:个?人|位|个角色)(?:是谁|是哪位|叫什么|叫啥)");
     private static final Pattern PAIR=Pattern.compile("接[回着上]|继续.{0,4}(?:说|聊|答)|前一个问题|按我|你我|(?:[你我]|我们|咱[俩们])(?:刚[才刚]?|前头|之前|前面|当时|先前|起初|原来|到底|自己|还|都|各|又|最|一起|当初|前天|昨天|上周|上次|那时|一开始|才|说过的){0,4}(?:原话|劝|说|问|聊|提|讲|押|猜的|担心|怕|想|喜欢|选|放弃|约|答应|打赌)|[我你]小时候|咱[俩们].{0,6}(?:谁|哪个|看完|重看)|假想|记不记得|还记得");
-    private static final Pattern PAST=Pattern.compile("(?:前面|当时|刚才|早先|之前|先前).{0,12}(?:[牌表单板卡]|名字|人名|写着|字样|原文|原字|写的|上写|怎么写)");
+    // A name can be a question about a person. Only a request for the actual
+    // lettering belongs to the notes, even when a watch or a card is in view.
+    private static final Pattern EARLIER_TEXT=Pattern.compile(
+        "(?:前面|当时|刚才|刚刚|早先|之前|先前)[^。？！!?；;\\n]{0,20}"
+        +"(?:字样|原文|原字|怎么写|[写印标][着的了]?[是的个]?(?:什么|啥|谁|哪|几)|(?:什么|哪几?|几个|啥)字"
+        +"|(?:牌子?|板|表|单|卡片?)上的?(?:人名|名字))");
     private static final Pattern AMEND=Pattern.compile("听写|(?:打|写|敲|发|识别|听|认|念|说|记)错|同音|更正|纠正|我(?:是|刚才|刚刚)?[说问](?:你)?的是?|我指的|我指哪|我意思是|我是指|不是.{1,12}[，,]是");
     private static final Pattern LIFE=Pattern.compile("你(?:以前|之前|也|有|到底|平时|最|都|小时候|自己|是不是|真|真的|还){0,4}(?:看过|追过|看没看过|有没有看过|听说过|看没看|小时候|去过|玩过|读过)|你.{0,5}真.{1,4}过|假想");
     private static final Pattern TASTE=Pattern.compile("你(?:自己|个人|本人|心里|最|更|会|平时|也|都|还|到底){0,4}(?:喜欢|爱看|选|想|喜不喜欢|愿意|偏爱|推荐|站哪|站原来|更想|[二三]选一)|要是(?:你|咱)|换[作成]你|你呢|这[部个]?(?:剧|番|片|动画|电影|作品|系列).{0,10}(?:好看|值得|喜欢|推荐)");
@@ -48,7 +54,8 @@ enum WatchQuestion {
         "(?:^|[，,。！？!?])(?:你(?!不用|不必|无需|不要|不再|别)[^他她屏幕，,。！？!?“”「」]{0,8}"
         +"(?:管住嘴|守得?住秘密|保密|嘴严|说漏(?:了?嘴)?|憋(?:得住|多久|到什么时候|多长时间))"
         +"|(?:你|可|先|暂时|千万){0,3}(?:别|甭|不许|不要)(?:提前|给我)?(?:剧透|泄密|揭晓|说破|说漏嘴))"
-        +"[了吧吗呢啊呀嘛哦，,。？！!? ]*$");
+        +"[了吧吗呢啊呀嘛哦 ]*(?=$|[，,。？！!?])");
+    private static final Pattern QUESTION=Pattern.compile("[？?谁哪啥几吗呢]|什么|怎么|为啥|为何|告诉|讲讲|说说|看看|帮我|解释|分析|提示");
     private static final Pattern SOCIAL=Pattern.compile(
         "聊聊|说回|帮我想|你.{0,6}(?:顺着我|附和我|觉得我|嫌我|笑我|在乎我|瞒着我)|咱俩.{0,4}意见|"
         +"我(?:今天|明[天晚早]|今晚|昨[晚天]|最近|下周|后天)|我.{0,8}(?:舍不得|有点难受|有点委屈)|"
@@ -64,23 +71,28 @@ enum WatchQuestion {
     // A short follow-up inherits the last conversational subject. A new subject
     // ("why did she leave?") still goes through the normal evidence selection.
     private static final Pattern CONTINUE=Pattern.compile("(?:[，,那哦哎诶嗯再啊 ]|可是|所以){0,4}"
-        +"(?:为什么|为啥|凭什么|凭啥|为啥子|理由|怎么说|怎么讲|然后|举个例子|比如|咋说|哪一点|哪里|具体点|具体说说|展开说说|说下去|接着呢|你说呢|后来呢|真的吗)"
+        +"(?:为什么|为啥|凭什么|凭啥|为啥子|理由|怎么说|怎么讲|然后|举个例子|比如|咋说|哪一点|哪里|具体点|具体说说|展开说说|说下去|接着[呢说]|继续说|你说呢|后来呢|真的吗)"
         +"[呢啊呀嘛呗啦了哦？！?！!。，,~… ]*");
 
     static WatchQuestion of(String text,boolean aside){
         if(aside)return COMPARE;
         String q=text==null?"":text;
+        // Remove a spoiler caveat only for source selection. The original
+        // request, including the caveat, is still passed to the model.
+        String task=DISCRETION.matcher(q).replaceAll("");
+        boolean guarded=!task.equals(q);
+        if(guarded)q=task.replaceFirst("^[，,。？！!? ]+","");
         if(CONTINUE.matcher(q).matches())return FOLLOW_UP;
-        if(DISCRETION.matcher(q).find())return SECRET;
+        if(guarded&&!QUESTION.matcher(q).find())return SECRET;
         boolean exclude=ignoreCrowd(q);
         boolean noScreen=NO_SCREEN.matcher(q).find();
         boolean visible=!noScreen&&VISIBLE.matcher(q).find();
         String audience=VIEWER.matcher(q).replaceAll("");
         if(!exclude&&FEED.matcher(audience).find()&&(SPECIFIC.matcher(q).find()||!GENERAL.matcher(audience).find()))
             return visible?COMPARE:DISCUSSION;
-        if(visible)return SCENE;
         if(noScreen)return SOUND.matcher(q).find()?AUDIO:PERSONAL;
-        if(PAST.matcher(q).find())return EARLIER;
+        if(EARLIER_TEXT.matcher(q).find()&&!NOW.matcher(q).find())return EARLIER;
+        if(visible)return SCENE;
         if(AMEND.matcher(q).find())return CORRECTION;
         if(GENERAL.matcher(audience).find())return REPUTATION;
         if(LIFE.matcher(q).find())return EXPERIENCE;
