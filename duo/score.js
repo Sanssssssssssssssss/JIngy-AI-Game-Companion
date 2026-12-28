@@ -18,7 +18,7 @@ const performanceScore=(()=>{
     [560,"倾听", [0,-.35],[0,1.65],[0,.3]],
     [940,"思考", [0,0,-2.7],[0,0,-3.1],[0,0,-2.2]],
     [690,"讲解", [1,.5,1.5],[.75,-1.15,.7],[.5,.35]],
-    [840,"吐槽", [-1.15,.8,-2.5],[-1.2,-.08,-2.6],[-1,.84,-2.3],[-.66,.1,-1.72]],
+    [920,"吐槽", [.48,-.4,.7],[-1.85,1.4,-3.4],[-1.92,.65,-3.25],[-1.6,1.15,-2.9],[-.72,.32,-1.3]],
     [1200,"关心", [.56,1.1,0,1.6],[.75,1.46,0,2.3],[.52,1,0,1.5]],
     [680,"开心", [0,.58],[0,-1.68],[0,.64],[0,-.25]],
     [650,"惊讶", [-.25,-.85,-1.65],[-.25,-.85,-1.65],[-.25,-.85,-1.65],[0,.34]],
@@ -55,6 +55,12 @@ const performanceScore=(()=>{
     const allowed=Number.isInteger(id)&&moves[id]?.[1].includes(voice)&&voice===m.mood;
     const restrained=outcome(line)==="关心"||listeningFace(question)==="关心";
     const action=level>1&&allowed&&(!restrained||voice==="关心"||voice==="倾听")?id:0;
+    // Let a dry setup land before the smile. Explicit performance beats,
+    // guardrails, quoted dialogue and whispered lines keep their own timing.
+    if(action&&level===2&&voice==="吐槽"&&!parts.cut&&!parts.restrained&&line===unquoted(line)){
+      const split=/^([^，,。！？!?；;…]{3,})[，,。…；;]+(?=[一-龥A-Za-z0-9]{3})/u.exec(line);
+      if(split)return {...parts,head:action===9?"思考":"倾听",cut:split[0].length,voice,lead:false,level,action};
+    }
     return {...parts,voice,lead,level,action};
   }
   // A very short interjection shouldn't flash a third face for a few frames.

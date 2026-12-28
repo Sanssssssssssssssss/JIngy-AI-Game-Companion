@@ -1,6 +1,10 @@
 <style>
 #quiet,#stage footer>button{display:none}
-#title{max-width:39cqw}
+/* Keep game and screen controls together, clear of the character's crown. */
+#stage header{gap:1cqw}
+#stage header nav{display:contents}
+#stage header #watch{margin-right:auto;white-space:nowrap}
+#stage #title{max-width:24cqw}
 #nowPlaying{display:flex;align-items:center;gap:2cqw;background:#e7f2fa;border-radius:3cqw;padding:2cqw;color:#2b4668}
 #nowPlaying div{flex:1;min-width:0}
 #nowPlaying b{display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}

@@ -277,6 +277,11 @@ function replyTone(player,text,tag,quoted){
      !/你(?:先|再|要|得)|试试|按住/.test(text)&&!["关心","开心"].includes(inferred))return "吐槽";
   if(tag==="吐槽"&&!player&&/^(?:原来|怪不得|难怪)/.test(text))return "";
   if(inferred==="讲解"||!playful&&(inferred==="开心"||inferred==="吐槽"))return inferred;
+  // A rhetorical question or a joke at her own expense need not turn into
+  // an explanation. Keep explicit requests for numbers, quotes and rules.
+  if(tag==="吐槽"&&!report&&!quantity.test(text)&&!/(?:数字|规则|真的|怎么用|请问|多少|复述|读一下)/.test(player)&&
+     (/[啊呀呢嘛][，,。…].{2}/.test(player)||/我自己|是小鲸|我这张嘴/.test(text)||
+      /[，。](?:那|这).{0,4}(?:算|也叫|还叫).+[？?]$/.test(text)))return "";
   if(uncertain&&(text.includes("猜")||tag==="吐槽"&&inferred==="思考"&&/怎么|为什么|谁|哪|什么|多少|几|[？?]$/.test(player)))return "思考";
   if(!uncertain&&!/[!！]/.test(text)&&
     /^(?:我|咱们?)?(?:听|看|等|在)[着你呢]|(?:慢慢|接着|继续|尽管).{0,4}(?:说|聊|讲|看|听)|我.{0,3}(?:听|等)着|我在听/.test(text))return "倾听";

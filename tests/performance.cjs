@@ -222,6 +222,13 @@ const directions=[
 group('directed',directions.flatMap(([mood,...lines],i)=>lines.map((line,j)=>({
   mood,line,cue:i+1,action:i+1,ms:690,auto:j===1
 }))))
+// Natural-intensity model replies often carry a cue but no expression beats.
+// Require visible changes on the punchline in the actual Android renderer.
+group('dryHumour',[
+  {line:'机器修好了，师傅被它锁门外了。',cue:4,want:'glimmer',skin:'fox'},
+  {line:'警卫还挺客气，抓人之前先敲门。',cue:9,want:'doubleTake',skin:'echo'},
+  {line:'这趟可省事，连我都给省掉了。',cue:10,want:'snicker',skin:'sakura'},
+].map(c=>({...c,mood:'吐槽',action:c.cue,auto:true,ms:2260})))
 group('blockedCue',[
   {line:'我听着呢。',mood:'倾听',cue:4},
   {line:'我陪你。',question:'我又输了。',mood:'开心',cue:6,voiceMood:'关心'},
@@ -465,6 +472,10 @@ async function drive(c){
   if(kind==='uncertain'&&(seen.glimmer!=null||seen.keepsake!=null))errors.push('false memory')
   if(kind==='waiting'&&!log.some(([ms,v])=>ms>=7500&&v.includes('think')))errors.push('never re-engaged')
   if(c.avoid&&seen[c.avoid]!=null)errors.push('unexpected '+c.avoid)
+  if(kind==='dryHumour'){
+    const first=c.cue===9?'思考':'倾听'
+    if(seen[first]==null||!(seen['吐槽']>=voice+300)||Math.abs(seen[c.want]-seen['吐槽'])>255)errors.push('lost setup or mistimed joke')
+  }
   if(kind==='comparison'&&c.want&&seen['吐槽']-voice<235)errors.push('early punchline')
   if(kind==='stuck'&&c.want&&portrait.dataset.pose!=='关心')errors.push('short comfort')
   if(capture)await capture

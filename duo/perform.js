@@ -172,6 +172,17 @@ window.stageAct=(()=>{
         820-32*i,delay+32*i,1,"ease-out"));
       return;
     }
+    if(id==="snicker"||id==="doubleTake"){
+      const laugh=id==="snicker";
+      move(node,{opacity:[0,1,1,1,0]},laugh?880:1050,delay);
+      [...node.children].forEach((stroke,i)=>move(stroke,[
+        {opacity:0,scale:.32,translate:"6px 4px"},
+        {opacity:1,scale:1.18,translate:"-2px -1px",offset:.22},
+        {opacity:1,scale:.96,translate:"-5px -3px",offset:.64},
+        {opacity:0,scale:.8,translate:"-9px -6px"}
+      ],laugh?342:764,delay+i*71,laugh?2:1));
+      return;
+    }
     if(id==="glimmer"){
       // Two glints catch the light in succession, once, on the punchline.
       move(node,{opacity:[0,1,1,1,0]},960,delay);
@@ -984,6 +995,17 @@ window.stageAct=(()=>{
     return track.replace(/1+/g,run=>run.length<=2?"21".slice(0,run.length):
       rhythm.repeat(Math.ceil(run.length/rhythm.length)).slice(0,run.length-1)+"1");
   }
+  // Keep the tone when a favourite motion is cooling down. Repetition is
+  // measured on performed cues, never on requests or interrupted setups.
+  function playfulMotion(id,now){
+    if(now-lastAction[0]<2400)return 0;
+    // Automatic remarks can be tens of seconds apart. Avoid repeating a
+    // signature on successive jokes even after the short cooldown elapsed.
+    const options=[4,9,10],last=lastAction[id];
+    if(now-last>=18000&&(now-last>=150000||options.some(n=>lastAction[n]>last)))return id;
+    const rested=options.filter(n=>n!==id&&now-lastAction[n]>=18000);
+    return rested.sort((a,b)=>lastAction[a]-lastAction[b])[0]||0;
+  }
   function play(m){
     const {line,used,live=false,reading}=m;
     const track=m.track||Array.from(line,c=>/[。？！…]/.test(c)?"000":/[，、]/.test(c)?"00":"11").join("");
@@ -997,9 +1019,14 @@ window.stageAct=(()=>{
     const canAct=level>1&&!reading&&!used&&!m.via;
     const name=canAct&&!m.auto&&final!=="关心"&&sharedName(question,line);
     if(name?.id==="glimmer")name.at=cut;
-    const effect=canAct&&!startled&&(name||detail(line,final,used,cut)||
-      (level===3&&{id:performanceScore.accent(final),at:cut}));
-    const action=canAct&&effect?.id!=="whiteFlag"?score.action:0;
+    const specific=canAct&&!startled&&(name||detail(line,final,used,cut));
+    let action=canAct&&specific?.id!=="whiteFlag"?score.action:0;
+    const playful=action&&score.voice==="吐槽"&&final==="吐槽"&&!score.restrained&&!score.hinted;
+    if(playful)action=playfulMotion(action,performance.now()+at(cut));
+    // One mark on the punchline. Leave a short aside to the face alone.
+    const comic=playful&&action&&cut&&({4:"glimmer",9:"doubleTake",10:"snicker"})[action];
+    const effect=specific||(comic?{id:comic,at:cut}:
+      canAct&&!startled&&level===3&&{id:performanceScore.accent(final),at:cut});
     // A short middle beat may have collapsed. Keep the moving mouth visible
     // instead of replaying that word as an independent full-frame gesture.
     const cue=canAct&&!score.hinted&&!score.mid&&!action&&!startled&&portrait.dataset.skin==="base"?interjection(line,final,at):null;
