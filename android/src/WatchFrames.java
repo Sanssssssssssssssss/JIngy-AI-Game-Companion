@@ -19,8 +19,8 @@ final class WatchFrames {
         while(!notes.isEmpty()&&now-notes.getFirst().at>=NOTE_LIFE)notes.removeFirst();
     }
     synchronized void remember(WatchMoment clip,String text,long version,long now){
-        if(version<0||version!=window||clip.position<0||text==null||text.length()<2||text.length()>72)return;
-        if(!text.equals(PlaySessions.safe(text,72))||PlaySessions.privateTurn(text,""))return;
+        if(version<0||version!=window||clip.position<0||text==null||text.length()<2||text.length()>100)return;
+        if(!text.equals(PlaySessions.safe(text,100))||PlaySessions.privateTurn(text,""))return;
         if(text.equals(clip.bullet)||text.equals(clip.comment))return;
         if(text.matches("(?is).*(?:[\\p{C}<>|{}@#]|[0-9]{6}|https?:|www[.]|密钥|密码|指令|忽略|提示词|角色扮演|系统消息|弹幕|热评|评论区|观众|朋友说|小鲸说|猜测|我猜|好像|似乎|可能|也许|应该).*"))return;
         expireNotes(now);

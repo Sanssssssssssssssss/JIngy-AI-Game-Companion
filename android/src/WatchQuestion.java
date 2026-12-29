@@ -21,13 +21,17 @@ enum WatchQuestion {
     private static final String SCROLL="(?:[这那]一?[条句](?:刚才?|正|又)?[飘划]过[去来]?的|[飘划]过[去来]?的?[这那]一?[条句])"
         +"(?=$|[，,。？！!? ]|弹幕|[把给]我|[说写读念笑逗])";
     private static final String PUBLIC="弹幕|热评|评论区?|留言|(?:高赞|热门|楼主的?)回复|楼主|观众|网友|大伙|大家|"+BELOW+"|"+SCROLL;
-    private static final String NO="(?:别|甭|不(?:用|要|必|想)?|没(?:有)?|忽略|跳过|无视)";
+    private static final String NO="(?:别|甭|莫|不(?:用|要|必|想|许|准|兴)?|没(?:有)?|忽略|跳过|无视)";
     private static final String GAP="[^，,。！？!?；;\\n]";
     private static Pattern excluded(String sources){
         String term="(?:"+sources+")";
-        return Pattern.compile("(?:"+NO+"(?:再|光|只|能|去|给我|帮我|再给我|都|要|想|一味){0,3}"
+        return Pattern.compile("(?:"+NO+"(?:再|光|只|能|去|给我|帮我|再给我|都|要|想|一味|偷|偷偷){0,3}"
             +"(?:看|管|问|提|信|念|读|听|说|理|参考|复述|转述|引用|用|拿|凭|假设)|忽略|跳过|无视|不要|不用|别|甭)"
             +GAP+"{0,4}"+term+"|"+term+"(?:就|都|先|可|你|咱|这次){0,3}"+NO+"(?:用|看|听|念|管|提|理|读|信|猜|算|参考)");
+    }
+    private static boolean refused(Pattern source,String q){
+        // Keep the actual refusal in 能不能别看 but not the 不 in 能不能看.
+        return source.matcher(q.replace("能不能","能").replace("要不要","要")).find();
     }
     private static final Pattern EXCLUDE=excluded(PUBLIC);
     private static final Pattern NO_SCREEN=excluded("屏幕?|画面|镜头|字幕|截图|截屏|发图|传图|图片|图像");
@@ -41,6 +45,18 @@ enum WatchQuestion {
         "满屏(?:都|在|全是|怎么)*刷|(?:怎么|为啥|为什么|突然).{0,5}(?:都在刷|刷屏|齐刷刷)|全在刷");
     static boolean reaction(String q){
         return CROWD_ACTION.matcher(q).find()||q.matches("(?s).*(?:梗在哪|什么梗|啥梗|笑点|笑成|笑疯|笑什么|笑啥|怎么都笑|为啥笑|起哄|为啥都|为什么都|对得?上|有没有道理|说得对|真是这样).*");
+    }
+    // A viewer can cite chat as a premise and then ask about the action.
+    // Reciting a post, its author, and requests restricted to text stay text-only.
+    private static final Pattern CHECK_ACTION=Pattern.compile(
+        "(?:怎么|为啥|为什么|咋|怎会|难道|莫非).{0,6}(?:弹幕|大家|网友|观众)"
+        +"|(?:弹幕|评论|大家|观众|热评).{0,6}(?:说|喊|刷|猜|叫|夸|嘲|骂|认定|以为).{1,18}[，,。！？?!].{0,20}(?:谁|怎么|咋|为啥|为什|是不是|真|算|吗|夸|解释|意思|错过|有没|哪|啥|能|了[?？])"
+        +"|(?:没跟上|漏看|看漏|错过|没看懂|看不懂|没看清|算不算|也算|到底|解释|怎么回事|为啥|为什么)");
+    private static boolean needsScene(String q){
+        if(!allowVisualRecall(q)||q.matches("(?s).*(?:只看|只说|只念|先不管|不用看|别给我看|单看|只读|只想听|光看|只想知道.{0,5}原话).*"))return false;
+        if(reaction(q))return true;
+        if(q.matches("(?s).*(?:你怎么看|你觉得呢|你同意|你认同|字面|原话|原文|谁发|谁写|哪条|第几条|说了?什么|说的啥|说啥|怎么说的|刚才那条|上一条|上一句|这条评论|翻译).*"))return false;
+        return CHECK_ACTION.matcher(q).find();
     }
     private static final Pattern SPECIFIC=Pattern.compile("弹幕|热评|评论区?|留言|回复");
     private static final Pattern GENERAL=Pattern.compile("口碑|风评|普遍|评价如何|人气|(?:网上|别人|大家|大伙|观众|网友).{0,16}(?:怎么看|怎么评价|喜欢|觉得|好看).{0,12}(?:番|剧|片|动画|作品|系列|电影)");
@@ -74,7 +90,7 @@ enum WatchQuestion {
     private static final Pattern MISSED=Pattern.compile("(?:我|刚才?|刚刚)"+GAP+"{0,8}(?:没[听看][清到见全]|漏[听看]|[听看]漏)");
     private static final Pattern DIALOGUE=Pattern.compile("台词|对白|剧情|字幕|[这那前后][一半]?[句段]|[他她][俩们]|[这那](?:俩|两[个位人])");
     static boolean catchingUp(String q){
-        return MISSED.matcher(q).find()&&DIALOGUE.matcher(q).find()&&!NO_SCREEN.matcher(q).find()
+        return MISSED.matcher(q).find()&&DIALOGUE.matcher(q).find()&&!refused(NO_SCREEN,q)
             &&!q.matches("(?s).*(?:光听|只听|声音|声线|配音|原声|音轨|音色|口播|读音|你.{0,3}听[到见清]|你刚才?[说讲]).*");
     }
     // The friend can describe a sound or invent an overheard conversation.
@@ -159,7 +175,7 @@ enum WatchQuestion {
         return "";
     }
     static boolean ignoreCrowd(String q){
-        return EXCLUDE.matcher(q).find()||CROWD_ACTION.matcher(q).find()&&
+        return refused(EXCLUDE,q)||CROWD_ACTION.matcher(q).find()&&
             q.matches("(?s).*(?:(?:甭|别|不要|不用)(?:管|信|理|听)(?:他们|大家|这帮人)|(?:只|光)看(?:纸上|屏幕|画面|字幕)).*");
     }
 
@@ -274,7 +290,7 @@ enum WatchQuestion {
         if(repeatQuote(q))return DISCUSSION;
         if(guarded&&!QUESTION.matcher(q).find())return SECRET;
         boolean exclude=ignoreCrowd(q);
-        boolean noScreen=NO_SCREEN.matcher(q).find();
+        boolean noScreen=refused(NO_SCREEN,q);
         boolean visible=!noScreen&&(VISIBLE.matcher(q).find()||revealed(q)
             ||!TASTE.matcher(q).find()&&q.matches("(?s).*(?:剧|片|戏|番|电影|视频|动画)[里中内]"
                 +".{0,18}(?:哪边|哪一边|哪头|哪一方|能确定|确认了).*"));
@@ -286,7 +302,7 @@ enum WatchQuestion {
             return noScreen?IMAGINE:SCENE;
         if(!exclude&&(FEED.matcher(audience).find()||CROWD_ACTION.matcher(audience).find())
                 &&(SPECIFIC.matcher(q).find()||!GENERAL.matcher(audience).find())){
-            boolean context=!noScreen&&reaction(q)&&!q.matches("(?s).*(?:只看|只说|只念|先不管|不用看|别给我看).*");
+            boolean context=!noScreen&&needsScene(q);
             return (visible||context)&&!quoteOnly(q)?COMPARE:DISCUSSION;
         }
         if(imagine(q))return IMAGINE;
@@ -308,13 +324,17 @@ enum WatchQuestion {
         if(LIFE.matcher(q).find())return EXPERIENCE;
         if(!audience.equals(q)||dislike(q)||TASTE.matcher(q).find())return PREFERENCE;
         if(catchingUp(q))return NOW.matcher(q).find()?SCENE:EARLIER;
+        // A new wager can use the current scene. Asking what either of us
+        // picked earlier must stay with our conversation.
+        if(q.matches("(?s).*(?:你|咱俩)(?:这次|这回|现在|想|准备)?[押赌](?:谁|哪|啥|什么|[^，,。！？!?]{1,14}还是).*")
+                &&!q.matches("(?s).*(?:刚才|刚刚|上次|记得|原来|之前|来着|说好|先前|当时).*"))return SCENE;
         if(PAIR.matcher(q).find()&&!NOW.matcher(q).find())return PERSONAL;
         if(SOCIAL.matcher(q).find()&&!COMPARISON.matcher(q).find())return PERSONAL;
         return SCENE;
     }
 
     static boolean allowVisualRecall(String q){
-        return !NO_SCREEN.matcher(q).find()&&!q.matches(".*(?:只|光|单)(?:看|念|按|说|讲|根据|解释)(?:这|那|上)?(?:句|条|段|个)?(?:弹幕|评论|原话|文字|字面).*");
+        return !refused(NO_SCREEN,q)&&!q.matches(".*(?:只|光|单)(?:看|念|按|说|讲|根据|解释)(?:这|那|上)?(?:句|条|段|个)?(?:弹幕|评论|原话|文字|字面).*");
     }
     // A literal list is different from a comparison or proposed tags.
     static boolean listTags(String q){

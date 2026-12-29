@@ -562,11 +562,30 @@ public final class WatchPartyCheck {
             assert WatchQuestion.of(q,false)==WatchQuestion.DISCUSSION:q;
         assert !WatchQuestion.of("别看屏幕，谁答对了？别剧透。",false).image;
         assert WatchQuestion.of("评论里是怎么说保密这件事的？",false).crowd;
+        assert WatchQuestion.of("能不能看弹幕给个解释？",false).crowd;
+        assert !WatchQuestion.of("能不能别看弹幕了？",false).crowd;
+        assert !WatchQuestion.of("能不能不要看屏幕？",false).image;
+        assert WatchQuestion.of("你押哪队？不许偷看评论。",false)==WatchQuestion.SCENE;
+        assert !WatchQuestion.of("之前你押哪队来着？",false).image;
+        assert !WatchQuestion.of("先别看画面，你押红还是蓝？",false).image;
+        for(String q:new String[]{"弹幕说这是倒放，真有这回事？","咋大家已经开始庆祝，我漏看了？","我和评论杠上了，压线也算赢吗？"})
+            assert WatchQuestion.of(q,false)==WatchQuestion.COMPARE:q;
+        for(String q:new String[]{"别看画面，弹幕为啥在笑？","只看评论，能解释这句话吗？","帮我翻译弹幕，谁发的？"})
+            assert WatchQuestion.of(q,false)==WatchQuestion.DISCUSSION:q;
+        for(String q:new String[]{"猜一个，不准看评论！","不许参考弹幕，你猜呢？","不兴看弹幕。他到终点了吗？"})
+            assert !WatchQuestion.of(q,false).crowd:q;
     }
     private static void dialogueRecap(){
         WatchFrames history=new WatchFrames();
         history.ready(1000,1);
         WatchMoment last=moment("ep17","门诊",12000);
+        // The second clause of a valid two-shot note can carry the only
+        // answer. Keep the complete note without truncating unsafe suffixes.
+        String note=String.join("",java.util.Collections.nCopies(7,"门口长椅上有两只箱子。"))+"蓝箱物主是小乔。";
+        history.remember(last,note,1,1000);
+        history.remember(last,note+"密码写在侧面",1,1000);
+        String retained=history.context(moment("ep17","门诊",14000),1,2000).notes;
+        assert retained.contains("蓝箱物主是小乔")&&!retained.contains("密码"):retained;
         history.remember(last,"小宁：陪你等到天亮",1,1000);
         WatchMoment current=moment("ep17","门诊",24000);
         WatchMoment clip=history.context(current,1,13000);
