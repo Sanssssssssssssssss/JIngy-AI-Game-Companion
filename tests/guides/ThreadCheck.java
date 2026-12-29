@@ -40,6 +40,8 @@ public final class ThreadCheck {
         for(String screen:new String[]{"",GAME,"另一款游戏"}){
             for(String query:new String[]{
                     "要怎么过啊我靠","真难，这里咋过呀","小鲸，这关怎么打啊",
+                    "这关有两个机关，要分别查哪间屋子？","冰狼停下来蓄力时，哪个技能能打断？",
+                    "《云岛航线》打工提升哪项属性？","《云岛航线》法术消耗跟伤害有什么关系？",
                     "云岛2，商会老板让我按顺序摆个阵，哪个该先放？",
                     "黄金太阳雪岭上那个挡路的家伙要找谁帮忙？"}){
                 GuideThread.Turn turn=new GuideThread().route(screen,query,1);
@@ -47,6 +49,9 @@ public final class ThreadCheck {
             }
             for(String query:new String[]{
                     "哥们，你昨天怎么通关的","你猜我刚拿到了什么装备","我已经知道这关怎么过了",
+                    "这关有隐藏入口吗，先停下来吧","支线任务这部分别查攻略","别查这关的机关了",
+                    "我一早要去哪打工","天气冷，登山装备买哪种","这段演出叫什么来着",
+                    "《云岛航线》这个角色跟船长有什么关系？",
                     GAME+"好玩吗",GAME+"你觉得怎么样",GAME+"刚才这个角色为什么生气",
                     GAME+"主角叫什么名字","我来告诉你这个武器怎么获得","这个任务怎么老出错啊"}){
                 GuideThread thread=new GuideThread();
@@ -54,13 +59,17 @@ public final class ThreadCheck {
                 thread.remember(screen,GAME,TOPIC,LINE,2);
                 check(thread.route(screen,query,3)==null,"chat inherited old guide "+query);
             }
-            for(String query:new String[]{"那栋楼的门从哪儿进","吃下去能持续多久","哪一层有第二个开关"}){
+            for(String query:new String[]{"那栋楼的门从哪儿进","吃下去能持续多久","哪一层有第二个开关",
+                    "下一次要花几枚？","它能把暴击门槛从20降到几？"}){
                 GuideThread thread=new GuideThread();
                 thread.remember(screen,GAME,TOPIC,LINE,2);
                 GuideThread.Turn next=thread.route(screen,query,3);
                 check(next!=null&&next.followUp&&GAME.equals(next.game)&&LINE.equals(next.answer),"detached detail "+query);
             }
         }
+        GuideThread.Turn spoken=answered().route(SCREEN,"魂三河边的桥要先找谁修？",600);
+        check(spoken!=null&&!spoken.manual&&!spoken.followUp&&spoken.game.isEmpty(),
+            "spoken sequel borrowed the old game or guessed an edition");
     }
     private static void context(){
         GuideThread thread=new GuideThread();

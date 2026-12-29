@@ -14,8 +14,12 @@ final class GuideThread {
     // An explicit web verb alone can also introduce weather, news or small talk.
     private static final Pattern GAME_TOPIC=Pattern.compile(
         "游戏|关卡|技能|副本|任务|装备|武器|道具|配方|合成|解锁|通关|打法|打过|怎么打|几层|掉落|加点|(?i:boss)|《.+》");
+    // A player may describe an enemy pausing or checking things separately.
+    // Preserve imperatives such as “停下来” and “这部分别查”.
+    private static final String HALT="(?:(?:^|[ ,。!?请先你])停下|停下(?!来[一-鿿]))";
+    private static final String DONT="(?:(?<!分)别|(?<=部分)别)";
     private static final Pattern DECLINE=Pattern.compile(
-        "算了|等等|等一?下|先别|不用|取消|停下|别[了查找搜]|不要|免了|开玩笑|说着玩|"
+        "算了|等等|等一?下|先别|不用|取消|"+HALT+"|"+DONT+"[了查找搜]|不要|免了|开玩笑|说着玩|"
         +"我自己|读原文|念台词|这句话|这[一二三四五几]个字|什么意思|按钮|功能|是不是|不[查搜找]了|"
         +"攻略(?:会|有|是|能|怎么(?:用|查|搜|打开|收费)|要|好不好|了没|也太|太麻烦)|^(?:过|到|了|的攻略)");
     // Null leaves ordinary game conversation alone. Empty opens the editor without a topic.
@@ -73,9 +77,9 @@ final class GuideThread {
     // A request for spoiler-free help is still a request. A quoted line, an
     // instruction to stay quiet, or frustration by itself isn't one.
     private static final Pattern STOP=Pattern.compile(
-        "算了|取消(?:这次)?(?:查询|检索|搜索|攻略|[吧了啊,。! ]|$)|等等|等一?下|先别|不用了|别了|停下|免了|"
+        "算了|取消(?:这次)?(?:查询|检索|搜索|攻略|[吧了啊,。! ]|$)|等等|等一?下|先别|不用了|别了|"+HALT+"|免了|"
         +"开玩笑|说着玩|我自己(?:来|试|想|找|玩|摸|探|推)|"
-        +"(?:别|不要|不许|不用|不想|不必|不需要|无需|先不|不准)(?:再|任何|给我|帮我|去|看|要|给|网上|上网|联网){0,3}"
+        +"(?:"+DONT+"|不要|不许|不用|不想|不必|不需要|无需|先不|不准)(?:再|任何|给我|帮我|去|看|要|给|网上|上网|联网){0,3}"
         +"(?:查|搜|找|攻略|提示|告诉|教|指导|建议|提醒|说|联网|上网)|不[查搜找]了|"
         +"只想(?:吐槽|抱怨|聊)|陪我聊|想自己|要不要(?:查|看|搜)?攻略|"
         +"读原文|念台词|复述|这句话|这[一二三四五几]个字|攻略(?:按钮|功能|怎么(?:用|查|搜|打开|收费)|会不会)|"
@@ -88,17 +92,26 @@ final class GuideThread {
     // A player can ask for a cost, condition, effect, location or order without
     // saying "guide" or "how". Look for a gameplay cue separately from the ask.
     private static final String[] GAME_WORDS=(
-        "游戏 这关 关卡 开局 开荒 周目 通关 支线 主线 任务 委托 副本 迷宫 隐藏 难度 阶段 机关 陷阱 "
-        +"技能 招式 连招 大招 出招 必杀 属性 法术 魔法 天赋 加点 转职 进化 解锁 成就 奖杯 触发 "
-        +"道具 装备 物品 武器 护甲 饰品 强化 配方 合成 打造 掉落 材料 矿石 钥匙 宝箱 补给 收集 拿不到 "
-        +"主角 角色 职业 队伍 阵容 队友 怪物 小怪 关底 首领 弱点 战斗 讨伐 回合 伤害 血量 回血 掉血 "
-        +"复活 治疗 抗性 加成 攻击 防御 命中 冲刺 硬直 格挡 连击 手柄 按键 键位 二段跳 地图 传送点 存档点 "
-        +"机制 消耗 冷却 数值 充能 奖励 掉的 捡到 持有 解开 装上 入口 地点 位置 部位 开关 状态 模式 选项 "
-        +"目标 版本 经验 等级 概率 想刷 打完 选择 哪一章 怎么才能").split(" ");
+        "游戏 这关 关卡 开局 开荒 周目 支线 主线 任务 委托 副本 迷宫 隐藏 难度 阶段 机关 陷阱 "
+        +"招式 连招 大招 出招 必杀 法术 魔法 天赋 转职 进化 成就 奖杯 "
+        +"物品 武器 护甲 饰品 强化 配方 合成 打造 材料 矿石 钥匙 宝箱 补给 收集 拿不到 "
+        +"主角 角色 队伍 阵容 队友 怪物 小怪 关底 首领 战斗 讨伐 回合 血量 回血 掉血 "
+        +"复活 治疗 抗性 防御 命中 冲刺 硬直 格挡 连击 手柄 按键 键位 二段跳 地图 传送点 存档点 "
+        +"机制 冷却 数值 奖励 掉的 捡到 持有 解开 装上 地点 位置 部位 开关 状态 模式 选项 "
+        +"目标 版本 经验 等级 概率 想刷 打完 选择 哪一章 怎么才能 法师 骑士 头目 副手 暴击 重击 扣血").split(" ");
     private static final Pattern GAME=Pattern.compile(
         "第.{1,5}[关章幕层]|敌[人方]|怪.{0,3}[杀刷掉]|[杀刷打].{0,3}[怪它]|击[败杀]|(?i:boss|npc|dlc)|[a-zA-Z0-9]+版");
+    // Only recognise spoken numerals as editions of a known game series.
+    private static final Pattern SPOKEN_EDITION=Pattern.compile("^([一-鿿]{1,6}?)[一二三四五六七八九]");
+    private static boolean spokenEdition(String q){
+        Matcher m=SPOKEN_EDITION.matcher(q);
+        if(!m.find())return false;
+        // Sibling releases can confirm the series, never the requested version.
+        for(int n=1;n<=9;n++)if(!GuideSearch.statedGame(m.group(1)+n).isEmpty())return true;
+        return false;
+    }
     private static final Pattern EDITION=Pattern.compile(
-        "^(?:[一-鿿]{2,8}[A-Z]{2,4}|[\\p{L}]{1,16}(?<!第) *[1-9][0-9]?+(?![0-9年月日时点分号个次层级的]))");
+        "^(?:[一-鿿]{2,8}[A-Z]{2,4}|[\\p{L}]{1,16}(?<!第) *[1-9][0-9]?+(?![0-9年月日时点分号个次层级的变降血]))");
     // Everyday verbs such as "make" need a subject or another game cue.
     private static final String WAY="(?:怎么|如何|咋|怎样)(?:样|才|可以|能够?|去){0,3}";
     private static final Pattern HOW=Pattern.compile(
@@ -110,8 +123,8 @@ final class GuideThread {
         +"(?:几层|哪层)(?:出|有|刷)|什么(?:怪|条件)(?:出|掉|触发)|(?:在哪|哪里)(?:掉落|接任务)|"
         +"按(?:什么|哪个|哪两个|啥)键|用(?:什么|哪个)键");
     private static final Pattern ASK=Pattern.compile(
-        "怎么|怎样|如何|咋|哪|何处|什么|啥|谁|多少|多[大长远久高快]|(?<![这那好每了])几[\\p{L}]|"
-        +"有没有|能不能|可不可以|是否|(?:必须|需要|能否|可以|也要|还得|还要|算).{0,12}吗$|"
+        "怎么|怎样|如何|咋|哪|何处|什么|啥|谁|多少|多[大长远久高快]|(?<![这那好每了])几[\\p{L}]|[之到是成]几$|"
+        +"有没有|能不能|可不可以|是否|(?:必须|需要|能否|可以|还能|也要|还得|还要|算).{0,12}吗$|"
         +"(?:路线|条件|位置|配方|打法|弱点|攻略|解法|加点)(?:是啥|是什么|呢|吗)?$");
     private static final Pattern FRUSTRATION=Pattern.compile(
         "(?:怎么|咋|怎样)[^,。!?]{0,5}(?:都|也)(?:打不|过不|没|不|找不|拿不)|"
@@ -119,16 +132,21 @@ final class GuideThread {
     // A request for play advice needs a different response from a reaction,
     // an invitation to role-play, or a request to recall a scene.
     private static final String[] COMPANY=(
-        "弹幕 字幕 评论 画面 上屏 屏幕 视频 电影 台词 对白 帮我念 重看 上一集 这一幕 这段 片里 剧情怎么 剧情是 什么关系 啥意思 什么意思 什么梗 结局是什么 "
+        "弹幕 字幕 评论 热评 画外音 原话 镜头 笑点 演出 画面 上屏 屏幕 视频 电影 台词 对白 帮我念 重看 上一集 这一幕 片里 剧情怎么 剧情是 啥意思 什么意思 什么梗 结局是什么 "
         +"刚才 刚刚 上次 昨天 还记得 我记得 我知道 我已经知道 我来告诉 我跟你说 我教你 我发现 猜猜 猜怎么 "
-        +"喜欢 好玩 值得买 工作室 哪年 换游戏 想玩 推荐游戏 游戏推荐 夸我 鼓励我 陪我 咱 "
-        +"新闻 天气 房价 笑话 几点了 生日 周末 下周 帮我记 记下来 打电话 打字 打招呼 打车 打扮 打工").split(" ");
+        +"喜欢 好玩 值得买 工作室 哪年 换游戏 推荐游戏 游戏推荐 夸我 鼓励我 陪我 咱 "
+        +"新闻 房价 笑话 几点了 周末 下周 帮我记 记下来 打电话 打字 打招呼 打车 打扮").split(" ");
+    // A named game and a mechanic can distinguish a practical question from small talk.
+    private static final String[] AMBIGUOUS="这段 什么关系 天气 生日 打工 想玩".split(" ");
+    private static final String[] MECHANIC=(
+        "技能 职业 攻击 装备 伤害 道具 充能 属性 解锁 消耗 触发 加成 加点 弱点 掉落 入口 通关").split(" ");
     // With an active thread, an operation, direction or quantity can identify
     // a follow-up without repeating the object or the game.
     private static final String[] DETAIL=(
         "恢复 流程 找谁 找什么 需要 才能 房间 附近 怎么选 用什么 第几 还要 还缺 然后 之后 以后 接下来 接着 "
         +"对应 反过来 同样 优先 什么怪 哪 多少 几次 几秒 多久 多远 多大 拿到 叫啥 叫什 怎么才 有什么 "
-        +"生命 方法 方向 旁边 怎样 效果 是什么").split(" ");
+        +"生命 方法 方向 旁边 怎样 效果 是什么 交给谁 选谁 换什么 能拿什么 能学什么").split(" ");
+    private static final Pattern QUANTITY=Pattern.compile("几[星层级回枚秒种次件格只环张发]|[之到是成]几$|(?:升|加|降|减|回|花|提到)几点");
     private static boolean contains(String text,String[] words){
         for(String word:words)if(text.contains(word))return true;
         return false;
@@ -204,7 +222,8 @@ final class GuideThread {
         boolean help=legacy!=null||REQUEST_HELP.matcher(q).find();
         boolean chatting=PERSONAL.matcher(q).find()||contains(q,COMPANY);
         boolean everyday=OTHER_TOPIC.matcher(q).find();
-        boolean gameplay=GAME.matcher(q).find()||contains(q,GAME_WORDS);
+        boolean mechanic=contains(q,MECHANIC);
+        boolean gameplay=mechanic||GAME.matcher(q).find()||contains(q,GAME_WORDS);
         if(privateText&&(help||q.contains("攻略")||gameplay&&!chatting)){
             clear();
             return new Turn(current,"","","","",false,true,null,"");
@@ -216,15 +235,17 @@ final class GuideThread {
         Matcher explicit=TITLE.matcher(q);
         boolean named=explicit.find();
         String stated=named?GuideSearch.term(explicit.group(1),56):GuideSearch.statedGame(q);
-        boolean edition=EDITION.matcher(q).find();
+        boolean spoken=!named&&stated.isEmpty()&&spokenEdition(q);
+        boolean edition=EDITION.matcher(q).find()||spoken;
         boolean hasTitle=named||!stated.isEmpty()||edition||!current.isEmpty()&&q.contains(current);
+        if(!help&&contains(q,AMBIGUOUS)&&(!hasTitle||!mechanic)){clear();return null;}
         String inquiry=FRUSTRATION.matcher(q).replaceAll("");
         boolean question=ASK.matcher(inquiry).find();
         boolean how=HOW.matcher(inquiry).find();
         boolean ask=how||question&&(gameplay||hasTitle);
         boolean newGame=named||edition||!stated.isEmpty()&&!stated.equals(GuideSearch.canonical(game));
         boolean follow=!everyday&&!CORRECTION.matcher(q).find()
-            &&follows(inquiry,newGame,question,gameplay||how||contains(q,DETAIL));
+            &&follows(inquiry,newGame,question,gameplay||how||contains(q,DETAIL)||QUANTITY.matcher(q).find());
         if(!help&&!ask&&!follow){clear();return null;}
         if(privateText||everyday||"".equals(legacy)){
             clear();
@@ -239,7 +260,7 @@ final class GuideThread {
         }
         clear();
         selected=current;
-        String suggested=stated.isEmpty()?current:stated;
+        String suggested=stated.isEmpty()&&!spoken?current:stated;
         return new Turn(suggested,"","","",text,false,false,null,"");
     }
 
