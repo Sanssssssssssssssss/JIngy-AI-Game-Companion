@@ -4,12 +4,28 @@ const assert = require('node:assert/strict')
 const { once, EventEmitter } = require('node:events')
 
 const events = new EventEmitter()
+const packets = new Map()
+const context = { model: 'fixture', system: '我是小鲸', scene: '', images: 0, tools: true }
 global.window = global
 global.Pocket = {
-  projected(id, json) { events.emit(String(id), JSON.parse(json)) },
+  agentStep(id, seq, json) {
+    const step = JSON.parse(json)
+    if (step.op === 'model') {
+      packets.set(id, step.packet.messages)
+      global.JIngySession.resume(id, seq, { choices: [{ message: { content: '小鲸回答' } }] })
+    } else if (step.op === 'final') {
+      events.emit(String(id), packets.get(id).filter(row => row.role !== 'system'))
+      packets.delete(id)
+    } else throw Error('unexpected step ' + step.op)
+  },
 }
 require('../android/airi/airi.js')
-const session = global.JIngySession
+const session = {
+  ...global.JIngySession,
+  begin(id, rows, input, ambient, limit, scope, closedThrough, timestamp, config = context) {
+    return global.JIngySession.begin(id, rows, input, ambient, limit, scope, closedThrough, timestamp, config)
+  },
+}
 const now = Date.now()
 const history = [
   [now, '', '这回我带路，走西门。', '渡口，雾已散'],
@@ -76,10 +92,13 @@ test('a background notice cannot replace a player, a new save cancels the old ge
   assert.equal(await other.done, true)
 })
 
-test('only the latest of 128 overlapping requests can project or commit', { timeout: 8000 }, async () => {
+test('only the latest of 128 overlapping requests can request inference or commit', { timeout: 8000 }, async () => {
   const ids = []
-  const projected = global.Pocket.projected
-  global.Pocket.projected = (id, json) => { ids.push(id); projected(id, json) }
+  const send = global.Pocket.agentStep
+  global.Pocket.agentStep = (id, seq, json) => {
+    if (JSON.parse(json).op === 'model') ids.push(id)
+    send(id, seq, json)
+  }
   try {
     const event = once(events, '137')
     const attempts = Array.from({ length: 128 }, (_, n) =>
@@ -90,7 +109,7 @@ test('only the latest of 128 overlapping requests can project or commit', { time
     session.finish(137, '到了。')
     assert.deepEqual((await Promise.all(attempts)).filter(Boolean), [true])
     assert.deepEqual(ids, [137])
-  } finally { global.Pocket.projected = projected }
+  } finally { global.Pocket.agentStep = send }
 })
 
 test('rotating games and saves never reuses another scope’s history', { timeout: 15000 }, async () => {
@@ -142,10 +161,10 @@ test('resume retires a dropped foreground receipt, even when the next turn is an
   assert.equal(await next.done, true)
 })
 
-test('native full windows keep 24, 8 and 2 complete pairs and the captured minute', { timeout: 2000 }, async () => {
+test('native foreground and ambient windows preserve all supplied pairs and the captured minute', { timeout: 2000 }, async () => {
   const at = new Date(2025, 3, 1, 7, 59, 59, 999).getTime()
-  for (const count of [24, 8, 2]) {
-    const ambient = count === 2
+  for (const count of [50, 24, 8, 7, 2]) {
+    const ambient = count <= 7
     const id = 800 - count
     const pairs = Array.from({length:count}, (_, i) => [at - 60000, ambient ? '' : '问' + i, '答' + i, ambient ? '看到' + i : ''])
     const request = once(events, String(id))
@@ -160,5 +179,275 @@ test('native full windows keep 24, 8 and 2 complete pairs and the captured minut
     }
     session.finish(id, '好。')
     assert.equal(await pending, true)
+  }
+})
+
+// Reply as a provider and as the native executor. No mock routing or mock
+// decision loop: every subsequent request comes from the APK's AIRI bundle.
+function driver(t) {
+  const previous = global.Pocket.agentStep
+  const wire = new EventEmitter()
+  const sent = []
+  t.after(() => { global.Pocket.agentStep = previous })
+  global.Pocket.agentStep = (id, seq, raw) => {
+    const step = { id, seq, ...JSON.parse(raw) }
+    sent.push(step)
+    wire.emit('step', step)
+  }
+  async function next(act) {
+    const event = once(wire, 'step')
+    act()
+    return (await event)[0]
+  }
+  const resume = (s, reply) => next(() => session.resume(s.id, s.seq, reply))
+  const model = (s, message, tokens = 70) => resume(s, {
+    choices: [{ message: { role: 'assistant', reasoning_content: 'private-sentinel', ...message } }],
+    usage: { prompt_tokens: tokens - 20, completion_tokens: 20, total_tokens: tokens },
+  })
+  async function start(id, ambient = false, rows = history, scope = 'game') {
+    let done
+    const packet = await next(() => {
+      done = session.begin(id, rows, '上次去的地方？', ambient, 51, scope, 0, now, { ...context, scene: '上屏下起了雨。' })
+    })
+    return { done, packet }
+  }
+  return { resume, model, start, sent }
+}
+const call = (id, name, args) => ({ id, type: 'function', function: { name, arguments: JSON.stringify(args) } })
+
+test('AIRI follows native tool calls, shares verified progress, then speaks the final response', { timeout: 3000 }, async t => {
+  const { start, resume, model, sent } = driver(t)
+  const { done, packet: initial } = await start(1000)
+  assert.equal(initial.op, 'model')
+  assert.equal(initial.packet.reasoning_effort, 'off')
+  assert.ok(initial.packet.messages[0].content.includes('我是小鲸'))
+  assert.match(initial.packet.messages.at(-1).content, /上屏下起了雨。.*上次去的地方？/s)
+  const find = call('s1', 'search', { query: '纸船镇 西门' })
+  const search = await model(initial, { tool_calls: [find] })
+  assert.equal(search.name, 'search')
+  assert.equal(search.args.query, '纸船镇 西门')
+  const second = await resume(search, '桥边人说西门要钥匙，见 https://example.org/key')
+  assert.equal(second.packet.reasoning_effort, 'high')
+  assert.equal(second.packet.max_tokens, 8192)
+  assert.deepEqual(second.packet.messages.at(-2).tool_calls, [find])
+  assert.equal(second.packet.messages.at(-1).tool_call_id, 's1')
+  const report = call('s2', 'progress', { line: '西门有锁，我看看钥匙在哪。' })
+  const read = call('s3', 'read', { url: 'https://example.org/key', find: '门' })
+  const progress = await model(second, { tool_calls: [report, read] })
+  assert.equal(progress.name, 'progress')
+  const page = await resume(progress, '已显示')
+  assert.equal(page.name, 'read')
+  session.resume(page.id, progress.seq, 'stale-sentinel')
+  const third = await resume(page, '进门要带船票。')
+  assert.deepEqual(third.packet.messages.slice(-2).map(m => m.tool_call_id), ['s2', 's3'])
+  assert.equal(third.packet.messages.at(-1).content, '进门要带船票。')
+  const visual = { line: '等等，船票就是钥匙！', mood: '惊讶', beats: [{ word: '船票', mood: '开心' }], intensity: 2 }
+  const final = await model(third, { content: JSON.stringify(visual) })
+  assert.deepEqual(final, { id: 1000, seq: 7, op: 'final', ...visual })
+  assert.doesNotMatch(JSON.stringify(sent), /private-sentinel|stale-sentinel/)
+  session.finish(1000, final.line)
+  assert.equal(await done, true)
+})
+
+test('an observation can use memory and stay silent, then a person can interrupt pending tools', { timeout: 3000 }, async t => {
+  const { start, resume, model, sent } = driver(t)
+  const observer = await start(1001, true)
+  const note = await model(observer.packet, { tool_calls: [call('m1', 'remember', { line: '桥上有只猫' })] })
+  assert.equal(note.name, 'remember')
+  const next = await resume(note, '记住了')
+  const silence = await model(next, { content: '{"line":"","mood":"安静","seen":"猫"}' })
+  assert.equal(silence.line, '')
+  assert.equal(silence.seen, '猫')
+  session.finish(silence.id, null)
+  assert.equal(await observer.done, false)
+
+  const old = await start(1002, true)
+  const memory = await model(old.packet, { tool_calls: [call('m2', 'recall', { query: '猫' }), call('m3', 'observe', {})] })
+  const player = await start(1003)
+  session.resume(memory.id, memory.seq, '旧局的猫')
+  assert.equal(await old.done, false)
+  const reply = await model(player.packet, { content: '还在桥上呢。' })
+  assert.equal(reply.line, '还在桥上呢。')
+  assert.doesNotMatch(JSON.stringify(sent), /旧局的猫/)
+  assert.deepEqual(sent.filter(x => x.id === 1002).map(x => x.op), ['model', 'tool'])
+  session.finish(reply.id, reply.line)
+  assert.equal(await player.done, true)
+})
+
+test('an invalid tool call returns to the model so it can recover without executing it', { timeout: 3000 }, async t => {
+  const { start, model, sent } = driver(t)
+  const { done, packet } = await start(1004)
+  const next = await model(packet, { tool_calls: [call('m4', 'missing_tool', {})] })
+  assert.equal(next.op, 'model')
+  assert.equal(next.packet.messages.at(-1).role, 'tool')
+  assert.equal(next.packet.messages.at(-1).tool_call_id, 'm4')
+  assert.match(next.packet.messages.at(-1).content, /unavailable tool/)
+  const result = await model(next, { content: '<think>secret</think>桥边。' })
+  assert.equal(result.line, '桥边。')
+  assert.doesNotMatch(JSON.stringify(sent), /secret/)
+  session.finish(result.id, result.line)
+  assert.equal(await done, true)
+})
+
+test('only the next matching foreground question can inherit a delivered source', { timeout: 4000 }, async t => {
+  const { start, model, resume } = driver(t)
+  const rows = [[now, '上次去的地方？', '桥边。', '']]
+  let id = 1010
+  async function source(deliver = true) {
+    const { done, packet } = await start(++id)
+    const url = 'https://example.org/bridge'
+    const read = await model(packet, { tool_calls: [call('r', 'read', { url })] })
+    const question = await resume(read, url + '\n地图\n码头在桥北。' + '岸'.repeat(9500) + '超出范围')
+    const reply = await model(question, { content: '桥边。' })
+    session.finish(reply.id, deliver ? reply.line : null)
+    assert.equal(await done, deliver)
+  }
+  async function check(expected, ambient = false, previous = rows, scope = 'game') {
+    const { done, packet } = await start(++id, ambient, previous, scope)
+    const content = packet.packet.messages.at(-1).content
+    assert.equal(content.includes('码头在桥北'), expected)
+    assert.equal(packet.packet.reasoning_effort, expected ? 'high' : 'off')
+    assert.doesNotMatch(content, /超出范围/)
+    assert.doesNotMatch(packet.packet.messages[0].content, /码头在桥北/)
+    const reply = await model(packet, { content: '好。' })
+    session.finish(reply.id, reply.line)
+    assert.equal(await done, true)
+  }
+  await source()
+  await check(false, true)
+  await check(true)
+  await check(false)
+  await source(false)
+  await check(false)
+  await source()
+  await check(false, false, rows, 'game/b')
+  await source()
+  await check(false, false, [[now, '谁啊？', '桥边。', '']])
+  await source()
+  session.clear()
+  await check(false)
+})
+
+test('the model can request more thought without a search, and a repeated observation stays bounded', async t => {
+  const { start, model, resume } = driver(t)
+  const { done, packet } = await start(1100)
+  const pending = await model(packet, { tool_calls: [call('c', 'consider', {})] })
+  assert.equal(pending.name, 'consider')
+  const step = await resume(pending, '已开启高推理预算')
+  assert.equal(step.packet.reasoning_effort, 'high')
+  const scan = await model(step, { tool_calls: [call('o1', 'observe', {}), call('o2', 'observe', {})] })
+  const second = await resume(scan, '桥北有座山')
+  const last = await resume(second, '桥北有座山')
+  assert.equal(last.packet.messages.at(-2).content, '桥北有座山')
+  assert.match(last.packet.messages.at(-1).content, /相同/)
+  const result = await model(last, { content: '桥北。' })
+  session.finish(result.id, result.line)
+  assert.equal(await done, true)
+})
+
+test('a long research turn makes room for a final answer without losing tool pairing', async t => {
+  const { start, model, resume } = driver(t)
+  const { done, packet } = await start(1200)
+  const read = await model(packet, { tool_calls: [call('a', 'read', { url: 'https://example.org/a' })] })
+  const first = await resume(read, 'https://example.org/a\n项目 | 价格\n' + '例'.repeat(4600) + '边注')
+  const latest = await model(first, { tool_calls: [call('b', 'read', { url: 'https://example.org/b' })] }, 57500)
+  const next = await resume(latest, 'https://example.org/b\n钥匙 | 5')
+  const recent = next.packet.messages.filter(m => m.role === 'tool')
+  assert.deepEqual(recent.map(m => m.tool_call_id), ['a', 'b'])
+  assert.match(recent[0].content, /^https:.*项目.*省略.*边注$/s)
+  assert.ok(recent[0].content.length < 1000)
+  assert.equal(recent[1].content, 'https://example.org/b\n钥匙 | 5')
+  assert.ok(next.packet.max_tokens > 1000 && next.packet.max_tokens < 8000)
+  const result = await model(next, { content: '钥匙五块。' })
+  session.finish(result.id, result.line)
+  assert.equal(await done, true)
+})
+
+test('a spoken tool preface survives a quiet ending and the model sees what was said', { timeout: 3000 }, async t => {
+  const { start, model, resume, sent } = driver(t)
+  const { done, packet } = await start(1300)
+  const quiet = call('q1', 'quiet', { request: '先别插话' })
+  const preface = { line: '行，我在旁边看。', mood: '倾听' }
+  const progress = await model(packet, { content: '<think>private-note</think>' + JSON.stringify(preface), tool_calls: [quiet] })
+  assert.equal(progress.name, 'progress')
+  assert.deepEqual(progress.args, preface)
+  const tool = await resume(progress, '已显示')
+  assert.equal(tool.name, 'quiet')
+  const next = await resume(tool, '暂停主动发言')
+  assert.equal(next.packet.messages.at(-2).content, preface.line)
+  assert.deepEqual(next.packet.messages.at(-2).tool_calls, [quiet])
+  assert.equal(next.packet.messages.at(-1).tool_call_id, 'q1')
+  const final = await model(next, { content: '{"line":"","mood":"安静"}' })
+  assert.deepEqual(final, { op: 'final', id: 1300, seq: 5, ...preface })
+  assert.doesNotMatch(JSON.stringify(sent), /private-/)
+  session.finish(final.id, final.line)
+  assert.equal(await done, true)
+})
+
+test('explicit progress takes precedence, repeated prefaces do not replay, and every tool keeps its result', { timeout: 3000 }, async t => {
+  const { start, model, resume, sent } = driver(t)
+  const { done, packet } = await start(1301)
+  const line = '海鸥起飞！'
+  const report = call('p', 'progress', { line })
+  const memory = call('m', 'recall', { query: '' })
+  const progress = await model(packet, { content: '海鸥起飞，就是这句！', tool_calls: [report, memory] })
+  assert.equal(progress.args.line, line)
+  const recall = await resume(progress, '已显示')
+  assert.equal(recall.name, 'recall')
+  const next = await resume(recall, '上次翻车')
+  assert.deepEqual(next.packet.messages.slice(-2).map(m => m.tool_call_id), ['p', 'm'])
+  const observe = await model(next, { content: line, tool_calls: [call('o', 'observe', {})] })
+  assert.equal(observe.name, 'observe')
+  const again = await resume(observe, '没看到新动静')
+  const follow = await model(again, { tool_calls: [call('p2', 'progress', { line })] })
+  assert.equal(follow.packet.messages.at(-1).tool_call_id, 'p2')
+  const result = await model(follow, { content: '咱俩给翻车起的名字。' })
+  assert.equal(result.line, '咱俩给翻车起的名字。')
+  assert.equal(sent.filter(s => s.name === 'progress').length, 1)
+  session.finish(result.id, result.line)
+  assert.equal(await done, true)
+})
+
+test('a hidden thought never becomes a tool preface or carries another turn’s speech', { timeout: 3000 }, async t => {
+  const { start, model, resume, sent } = driver(t)
+  const { done, packet } = await start(1302, true)
+  const note = await model(packet, { content: '<think>private-note', tool_calls: [call('n', 'observe', {})] })
+  assert.equal(note.name, 'observe')
+  const next = await resume(note, '没动静。')
+  const silent = await model(next, { content: 'private-note</think>{"line":""}' })
+  assert.equal(silent.line, '')
+  assert.doesNotMatch(JSON.stringify(sent), /private-/)
+  session.finish(silent.id, null)
+  assert.equal(await done, false)
+})
+
+test('exhausting the model budget after progress can still commit that caption once', { timeout: 3000 }, async t => {
+  const { start, model, resume, sent } = driver(t)
+  const { done, packet } = await start(1303)
+  const line = '过桥只要一张票。'
+  const progress = await model(packet, { tool_calls: [call('p3', 'progress', { line })] }, 65536)
+  assert.equal(progress.name, 'progress')
+  const final = await resume(progress, '已显示')
+  assert.equal(final.line, line)
+  assert.deepEqual(sent.map(s => s.op), ['model', 'tool', 'final'])
+  session.finish(final.id, final.line)
+  assert.equal(await done, true)
+})
+
+test('speech followed by a stage envelope is spoken once and preserves new words', { timeout: 3000 }, async t => {
+  const { start, model } = driver(t)
+  let id = 1500
+  for (const [content, expected] of [
+    ['嗯，听着呢。\n\n{"line":"嗯，听着呢。","cue":8,"seen":[]}', '嗯，听着呢。'],
+    ['你看。\n```json\n{"line":"门开了。","mood":"惊讶"}\n```', '你看。\n门开了。'],
+    ['这个符号叫 { }，眼熟吧？', '这个符号叫 { }，眼熟吧？'],
+    [JSON.stringify({ line: '喔，居然是你。', beats: [{ word: '居然', mood: '惊讶' }] }, null, 2), '喔，居然是你。'],
+  ]) {
+    const { done, packet } = await start(++id)
+    const final = await model(packet, { content })
+    assert.equal(final.line, expected)
+    assert.equal(final.seen, undefined)
+    session.finish(final.id, final.line)
+    assert.equal(await done, true)
   }
 })

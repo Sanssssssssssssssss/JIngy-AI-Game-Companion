@@ -36,6 +36,14 @@ final class Performance {
         Number n=(Number)value;
         return n.doubleValue()==n.intValue()?n.intValue():fallback;
     }
+    static String voice(JSONObject raw){
+        String name=raw.optString("mood","");
+        if(mood(name))return name;
+        int cue=number(raw,"cue",0);
+        if(cue>0&&cue<ACTIONS.length&&(name.isEmpty()||ACTIONS[cue][0].equals(name)))
+            return ACTIONS[cue][1].split("/",2)[0];
+        return "倾听";
+    }
     private static boolean mood(String name){
         for(int i=1;i<=7;i++)if(ACTIONS[i][1].equals(name))return true;
         return false;
@@ -47,36 +55,6 @@ final class Performance {
         StringBuilder text=new StringBuilder(line);
         while(m.find())for(int i=m.start();i<m.end();i++)text.setCharAt(i,' ');
         return text.toString();
-    }
-    // Cast only the part the player explicitly hands over. A line
-    // quoted from the game, a question about a past performance or a
-    // direction to stop acting is not a request to start one.
-    private static final Pattern CAST=Pattern.compile(
-        "(?:^|[。！!，,、]) *(?:请|现在|这回|那|小鲸)?(?:你(?:就|来|先|也)?(?:扮|演[个一两]|当(?:一回|个)|装(?:个|作|成))"
-        +"|(?:你来|你|试着)?(?:念|读|演|说)出(?!了|来|什么|哪|怎样|啥)[^，。！？]{1,22}(?:劲儿?|口吻|语气|感觉|腔调)"
-        +"|(?:该|换|轮到)你(?:来)?(?:演|当|扮)|(?:你)?(?:给|替|帮).{1,7}(?:配个?音|编.{0,2}台词|回.{0,5}一句|开个?麦))");
-    static boolean recall(String query){return query.matches("(?s).*(刚刚|刚才|之前|前面|先前|记得|上回|上一句|来着|那时候).*");}
-    static boolean cast(String query){
-        String player=unquoted(query);
-        return CAST.matcher(player).find()&&!recall(player)
-            &&!player.matches("(?s).*(?:别演|不用演|别扮|不让你|原声|核实|真实|原话|照读|收工|出戏|演过|扮过|(?:时|那会儿|那次).{0,5}(?:说|讲|叫|干|唱)了).*");
-    }
-    static final String IN_CHARACTER="朋友给你分了角色。按最后的分工，从那家伙嘴里直接说出一句，别抢朋友的角色。line 只放说出口的台词。";
-    private static final Pattern DIRECTION=Pattern.compile("^(?:（[一-鿿]{1,12}）|\\([一-鿿]{1,12}\\)) *");
-    static String dialogue(String query,String line){
-        Matcher lead=DIRECTION.matcher(line);
-        if(line.length()>64||!lead.find()||!cast(query)||!spoken(line,lead.end(),line.length()))return line;
-        // Strip only unambiguous delivery and scene cues. Keep the usual
-        // rejection for any unknown parenthesis, including conditions.
-        String note=lead.group().trim();
-        String action=note.substring(1,note.length()-1);
-        if(action.matches("(?!.*(?:如果|假如|要是|只有|才会|除非|只要|不能|不要|别|先|后|再|须|若|不|没))"
-                +"[一-鿿]{0,4}(?:伸长|缩起|抬起|低下|歪着|摇了摇|晃了晃|扬起|举起)(?:脖子|脑袋|头|尾巴|翅膀|爪子|手臂|手)"))
-            return line.substring(lead.end());
-        if(!action.matches("(?:压低|提高|放轻)(?:声音|嗓音)|"
-                +"(?:小声|轻声|大声|笑着|悄悄)(?:地?说)?|站直|清嗓|清清嗓子|喘(?:气|息|口气)?|吸气|深呼吸|叹(?:气|口气)|"
-                +"(?:[一-鿿]{0,3}车|舱|大|店)?门一[开关]|(?:铃|汽笛|钟)声响起"))return line;
-        return line.substring(lead.end());
     }
     private static boolean spoken(String text,int start,int end){
         for(int i=start;i<end;i+=Character.charCount(text.codePointAt(i)))

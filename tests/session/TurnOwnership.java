@@ -1,14 +1,11 @@
 package cn.xiaojing.duo;
 
-import java.net.*;
 import java.util.List;
 import java.util.concurrent.*;
-import java.util.function.BooleanSupplier;
-import org.json.JSONArray;
 
 /** A cancelled worker finishing setup must never open or supersede an AIRI turn. */
-final class TurnOwnership extends SessionHost implements PocketAgent.Projection {
-    private final PocketAgent agent=new PocketAgent(this,this);
+final class TurnOwnership extends SessionHost {
+    private final PocketAgent agent;
     private final CountDownLatch setup=new CountDownLatch(1),resume=new CountDownLatch(1),done=new CountDownLatch(1);
     private boolean projected;
 
@@ -20,19 +17,13 @@ final class TurnOwnership extends SessionHost implements PocketAgent.Projection 
         if(setup.getCount()>0){setup.countDown();await(resume);}
         return Provider.command("offline-fixture");
     }
-    @Override public JSONArray compose(List<DialogueContext.Round> pairs,String input,boolean aside,int limit,BooleanSupplier stopped){
-        assert input.equals("接着聊吧"):"cancelled request reached AIRI: "+input;
-        projected=true;
-        resume.countDown();
-        await(done);
-        assert !stopped.getAsBoolean():"newer turn was interrupted";
-        agent.cancel(); // End the test before HTTP.
-        return null;
-    }
-    @Override public void finish(String line){}
-
+    TurnOwnership(SessionBridge bridge){agent=new PocketAgent(this,bridge.airi);}
     private void ask(String game,String query)throws Exception{
-        agent.reply(game,query,null,null,null,null,false,new ReplyTransport(false,false),()->true);
+        var response=agent.reply(game,query,null,null,null,null,false,new ReplyTransport(false,false),()->true);
+        if(query.equals("接着聊吧")){
+            assert response.spoken.endsWith("听到了。");
+            projected=true;
+        }else assert response==PocketAgent.SKIP;
     }
     private void check(String next)throws Exception{
         FutureTask<Void> old=new FutureTask<>(()->{
@@ -53,11 +44,16 @@ final class TurnOwnership extends SessionHost implements PocketAgent.Projection 
         assert projected!=next.equals("取消");
     }
     public static void main(String[] args)throws Exception{
-        URL.setURLStreamHandlerFactory(protocol->new URLStreamHandler(){
-            protected URLConnection openConnection(URL url){throw new AssertionError("offline");}
-            protected URLConnection openConnection(URL url,Proxy proxy){throw new AssertionError("offline");}
-        });
-        for(String next:List.of("取消","旧游戏","新游戏"))new TurnOwnership().check(next);
-        System.out.println("PASS cancelled_setup_before_projection cases=3");
+        ProviderCheck.offline();
+        try(var bridge=new SessionBridge(java.nio.file.Path.of(args[0]),args[1])){
+            for(String next:List.of("取消","旧游戏","新游戏")){
+                ProviderCheck.sent.clear();
+                if(!next.equals("取消"))ProviderCheck.replies.add(ProviderCheck.answer("听到了。"));
+                new TurnOwnership(bridge).check(next);
+                assert ProviderCheck.sent.size()==(next.equals("取消")?0:1):next;
+                if(!ProviderCheck.sent.isEmpty())assert !ProviderCheck.sent.get(0).packet().toString().contains("走哪边呢");
+            }
+        }
+        System.out.println("PASS cancelled setup, new run and game switch");
     }
 }

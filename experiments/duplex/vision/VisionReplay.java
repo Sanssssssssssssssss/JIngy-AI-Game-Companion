@@ -137,8 +137,9 @@ public final class VisionReplay {
         gate.wake();
         Shot asked = new Shot(gate, clock.generation, now);
         require(gate.earliest(now) == now && asked.valid(gate, clock, now, true), "manual");
-        require(WatchFrames.previous(history.snapshot(), "刚才呢", current, 1, now) == previous, "paused history");
-        require(WatchFrames.previous(history.snapshot(), "刚才呢", current, 2, now) == null, "wrong window");
+        require(WatchFrames.previous(history.snapshot(), "刚才呢", current, 1, now) == null, "same-tick frame");
+        require(WatchFrames.previous(history.snapshot(), "刚才呢", current, 1, now + 1) == previous, "paused history");
+        require(WatchFrames.previous(history.snapshot(), "刚才呢", current, 2, now + 1) == null, "wrong window");
         clock.update("one", now += 850 + offset, pos, true, 1f);
         require(asked.valid(gate, clock, now, true) && !asked.valid(gate, clock, asked.at + 1800, true), "manual age");
         Shot late = new Shot(gate, clock.generation, now);

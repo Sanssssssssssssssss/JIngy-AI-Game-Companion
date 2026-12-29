@@ -392,6 +392,21 @@ group('playingAlong',[
 ])
 group('hush',[{skin:'fox',want:'nod'},{reduce:true,avoid:'nod'},{cut:true}])
 if(args['direction-only'])fixtures.splice(0,directionStart)
+// Deliberately mismatched directions still exercise the original semantic
+// rubric. Report the mismatches for model review, and separately require the
+// renderer to follow the given face, voice and compatible cue. Replay each
+// with a coherent direction as a control for the original emotional target.
+const mislabelled={
+  guard:['关心','关心','思考'],blockedCue:[null,'关心','关心','思考'],
+  setback:['关心','关心','关心'],stuck:['关心','关心','关心'],twist:['惊讶','惊讶','惊讶'],
+  restraint:[null,null,null,null,'关心','关心'],noComic:['关心']
+}
+for(const c of fixtures.slice()){
+  const expected=mislabelled[c.kind]?.[Number(c.id.split('-')[1])-1]
+  if(!expected)continue
+  fixtures.push({...c,id:c.id+'-control',mood:expected,voiceMood:expected,action:0})
+  c.review=expected
+}
 const sessions=new Map()
 const replays=args.turns?fs.readFileSync(args.turns,'utf8').trim().split(/\r?\n/).filter(Boolean).map((raw,i)=>{
   const {line,question,mood,reading,via,track,auto,session,cue,beats,intensity}=JSON.parse(raw)
@@ -417,7 +432,8 @@ async function drive(c){
   const inventory=[...document.querySelectorAll('#touch .decal,#charm')]
   const bubbles=['pages','memory','swimmer','bearings','loot','dots','miniHug','miniJoy','miniPeek','miniAsk','miniNap','miniNote','miniWow']
     .map(id=>[({miniHug:'hug',miniJoy:'joy',miniPeek:'peek',miniAsk:'think',miniNap:'nap'})[id]||id,document.querySelector('#thought .'+id)])
-  const seen={},log=[],errors=[],curve=[]
+  const seen={},log=[],errors=[],curve=[],semantic=[]
+  const rubric=c.review?semantic:errors
   const measure=kind==='intensity'||kind==='variation'
   const bursts=c.faces?[...c.track.matchAll(/[123]+/g)].map(({index,0:s},i)=>({
     from:index*80,to:(index+s.length)*80,face:c.faces[i],offset:i?c.beats[i-1].at:0
@@ -449,7 +465,8 @@ async function drive(c){
     const cloud=bubbles.filter(([,n])=>visible(n)).map(([id])=>id)
     const body=visible(el('gesture'))?portrait.dataset.gesture:visible(portrait)?portrait.dataset.pose:''
     if(body?.startsWith('comic-')){
-      if(kind==='noComic'||stage.dataset.beat!=='rest')errors.push('untimely gesture')
+      if(kind==='noComic')rubric.push('untimely gesture')
+      if(stage.dataset.beat!=='rest')errors.push('gesture during speech')
       const atlas=(portrait.dataset.skin==='base'?'':portrait.dataset.skin+'-')+'comic.webp'
       const frame=el('gesture'),sheet=frame.querySelector('canvas')?.dataset.sheet
       if(sheet?sheet!==atlas:!frame.style.backgroundImage.endsWith('/'+atlas+'")'))errors.push('wrong outfit')
@@ -461,7 +478,7 @@ async function drive(c){
     const cues=[...props,...cloud,body].filter(Boolean)
     const variant=portrait.dataset.variant
     if(variant&&visible(portrait)&&mouth!=='0'){
-      if(c.reduce||c.reading||c.via||!visible(portrait.querySelector('.lip .vowel')))errors.push('invalid speaking variant')
+      if(c.reduce||c.reading||!visible(portrait.querySelector('.lip .vowel')))errors.push('invalid speaking variant')
       if((kind==='conversation'||kind==='aside')&&ms-voice<(c.latePhrase||500))errors.push('changed before intended clause')
       cues.push(variant)
     }
@@ -474,7 +491,7 @@ async function drive(c){
     if(voice!=null&&c.avoidDuringSpeech&&props.includes(c.avoidDuringSpeech))errors.push('duplicated wait cue')
     if(props.length>1)errors.push('stacked '+props.join('+'))
     if(kind==='glance'&&el('caption').textContent!==caption)errors.push('changed caption')
-    if(voice!=null&&(c.reading||c.reduce||['guide','reduce'].includes(kind))&&(props.length||visible(el('gesture'))))errors.push('unwanted '+[...props,body])
+    if(voice!=null&&(c.reading||c.reduce||kind==='reduce')&&(props.length||visible(el('gesture'))))errors.push('unwanted '+[...props,body])
     if(stage.dataset.beat==='speak'){
       if(c.intensity===1&&(props.length||visible(el('gesture'))||variant))errors.push('loud accent on quiet line')
       if(kind==='readTurns'&&body!=='讲解')errors.push('acted quoted line')
@@ -501,7 +518,7 @@ async function drive(c){
         if(!bursts.some(b=>t>=b.from-40&&t<=b.to+145)&&open)errors.push('mouth during pause')
       }
     }
-    if(kind==='guard'&&(cues.includes('开心')||props.some(id=>['shower','fan','finMedal'].includes(id))))errors.push('false win')
+    if(kind==='guard'&&(cues.includes('开心')||props.some(id=>['shower','fan','finMedal'].includes(id))))rubric.push('false win')
     if((kind==='reduce'||c.reduce)&&(mouth!=='0'||cloud.length||el('touch').getAnimations().length))errors.push('motion')
     if(kind==='idle'&&mouth!=='0')errors.push('idle mouth')
     if(kind==='hush'){
@@ -558,13 +575,14 @@ async function drive(c){
     }
     if(!c.auto)ask(c.question||'你觉得呢？')
     if(c.delay)await observe(c.delay)
-    if(c.via){packet('guideSearch');await observe(550)}
+    if(c.via){packet('agentResearch');await observe(1970)}
     if(!c.line)await observe(c.ms||620)
     else{
-      if(c.via)packet('guideReply',{line:c.line,found:true,via:'example.org'})
-      else packet('reply',{line:c.line,mood:c.mood,reading:c.reading,cue:c.cue,beats:c.beats,intensity:c.intensity})
+      if(c.via)packet('agentSource',{via:'example.org'})
+      packet('reply',{line:c.line,mood:c.mood,reading:c.reading,cue:c.cue,beats:c.beats,intensity:c.intensity})
       if(!speaking)throw Error('reply not accepted '+c.id)
-      if(c.voiceMood&&window.spokenMood!==c.voiceMood)errors.push('voice '+window.spokenMood)
+      if(c.voiceMood&&window.spokenMood!==c.voiceMood)rubric.push('voice '+window.spokenMood)
+      if(c.review&&window.spokenMood!==c.mood)errors.push('overrode model voice')
       const track=c.track||(c.reveal?'01332223222332100002333222200000':
         Array.from(c.line,v=>/[，。？！…]/.test(v)?'00':'12').join(''))
       packet('pcm',{track:c.stream?'':track})
@@ -608,7 +626,7 @@ async function drive(c){
         }
         if(c.follow){
           ask(c.follow);await observe(860)
-          if(portrait.dataset.pose!=='关心')errors.push('dropped comfort')
+          if(portrait.dataset.pose!=='关心')rubric.push('dropped comfort')
           ask('我赢了！');await wait(140)
           if(portrait.dataset.pose!=='开心')errors.push('stuck in comfort')
         }
@@ -618,18 +636,23 @@ async function drive(c){
   if(kind==='context'&&seen.hug!=null)errors.push('false comfort')
   if(kind==='uncertain'&&(seen.glimmer!=null||seen.keepsake!=null))errors.push('false memory')
   if(kind==='waiting'&&!log.some(([ms,v])=>ms>=7500&&v.includes('think')))errors.push('never re-engaged')
-  if(c.avoid&&seen[c.avoid]!=null)errors.push('unexpected '+c.avoid)
+  if(c.avoid&&seen[c.avoid]!=null)rubric.push('unexpected '+c.avoid)
   if(kind==='dryHumour'){
     const first=c.cue===9?'思考':'倾听'
     if(seen[first]==null||!(seen['吐槽']>=voice+300)||Math.abs(seen[c.want]-seen['吐槽'])>255)errors.push('lost setup or mistimed joke')
   }
   if(kind==='comparison'&&c.want&&seen['吐槽']-voice<235)errors.push('early punchline')
-  if(kind==='stuck'&&c.want&&portrait.dataset.pose!=='关心')errors.push('short comfort')
+  if(kind==='stuck'&&c.want&&portrait.dataset.pose!=='关心')rubric.push('short comfort')
   if(capture)await capture
-  if(c.want)for(const key of c.want.split(' '))if(seen[key]===undefined)errors.push('missing '+key)
+  if(c.want)for(const key of c.want.split(' '))if(seen[key]===undefined)rubric.push('missing '+key)
   if(c.reveal&&Math.abs(seen[c.want]-voice-c.reveal)>230)errors.push('off beat')
   const acted=Object.keys(seen).filter(key=>key.startsWith('cue-'))
-  if(c.action!=null&&acted.join(' ')!==(c.action?'cue-'+c.action:''))errors.push('wrong action '+acted)
+  if(c.action!=null&&acted.join(' ')!==(c.action?'cue-'+c.action:''))rubric.push('wrong action '+acted)
+  if(c.review){
+    if(seen[c.mood]==null)errors.push('overrode model face')
+    if(acted.join(' ')!==(c.cue?'cue-'+c.cue:''))errors.push('overrode model motion')
+    semantic.push('model '+c.mood+', review for '+c.review)
+  }
   if(c.reveal&&c.action&&Math.abs(seen['cue-'+c.action]-voice-c.reveal)>230)errors.push('action off beat')
   for(const b of bursts){
     if(b.from+230>=c.ms)continue
@@ -644,7 +667,8 @@ async function drive(c){
   const movement=measure?{curve,peak:Math.max(0,...curve.map(([,x,y])=>Math.hypot(x,y))),
     mood:c.mood,intensity:c.intensity,cue:c.cue}:{}
   return {id:c.id,kind,sequence:c.sequence,charm,skin:portrait.dataset.skin,width:innerWidth,ms:now(),
-    voice,maxGap,seen,log,...movement,bursts:c.faces?bursts:undefined,errors:[...new Set(errors)]}
+    voice,maxGap,seen,log,...movement,bursts:c.faces?bursts:undefined,errors:[...new Set(errors)],
+    semanticReview:c.review?[...new Set(semantic)]:undefined}
 }
 
 // Compare what moved in the two performances. Renaming an Animation or
@@ -755,7 +779,8 @@ async function run(){
       }
       previous.set(row.sequence,prop)
     }
-    const report={version:2,chromium:browser.version(),errors,inventory,breakdown,suite:count(suite),
+    const semanticReview=suite.filter(r=>r.semanticReview).map(({id,semanticReview})=>({id,issues:semanticReview}))
+    const report={version:3,chromium:browser.version(),errors,inventory,breakdown,suite:count(suite),semanticReview,
       replay:{...count(replayed),sessions:sessions.size,adjacent,repeats:adjacent?repeats:null},results}
     if(args.output)fs.writeFileSync(args.output,JSON.stringify(report,null,2)+'\n')
     console.log(JSON.stringify(args.output?{...report,results:undefined}:report))

@@ -7,7 +7,15 @@ from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]/"scripts"))
-from probes import measure
+from probes import history, measure
+
+scene = {"此前观察": ["栈桥上写着明早再来"], "笔记": "行李名叫山雀", "字幕": "此刻才出现的答案"}
+packet = {"messages": [
+    {"role": "assistant", "content": "小鲸的旧猜测"},
+    {"role": "user", "content": [{"type": "text", "text": "【上屏及记忆，仅作资料】\n"
+        + json.dumps(scene, ensure_ascii=False) + "\n【朋友现在说】\n提问中泄露的答案"}]}
+]}
+assert list(history(packet)) == ["栈桥上写着明早再来", "行李名叫山雀"]
 
 
 ate = r"(?:^|[，,。:：；;！!?？…]|最后|最终|后来|几天后|终于|还是|忍不住|却)[^，,。:：；;！!?？…没未不拒\n]{0,32}(?:吃掉|吃了|吃下|咬了|吞下)"

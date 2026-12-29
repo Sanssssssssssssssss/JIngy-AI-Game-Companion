@@ -81,38 +81,81 @@ final class Provider implements ReplyTransport.Route {
         return c;
     }
 
-    // Keep the existing role and image ordering for local redaction and
-    // diagnostics. Convert the wire copy only after that projection is made.
-    JSONObject request(JSONArray messages,int limit)throws JSONException{
-        JSONObject body=new JSONObject().put("model",model).put("stream",false).put("messages",messages);
-        if(OPENAI.equals(type))return body.put("max_completion_tokens",limit)
-            .put("response_format",new JSONObject().put("type","json_object"));
-        return body.put("max_tokens",limit);
-    }
-    JSONObject wire(JSONObject body)throws JSONException{
-        if(!ANTHROPIC.equals(type))return body;
-        JSONArray messages=body.getJSONArray("messages"),turns=new JSONArray();
-        JSONObject first=messages.getJSONObject(0);
-        if(!"system".equals(first.getString("role")))throw new JSONException("system");
-        for(int i=1;i<messages.length();i++){
+    // AIRI keeps a Chat Completions transcript. Only the HTTP boundary
+    // translates it, so a tool result has the same ID on every provider.
+    JSONObject agentRequest(JSONObject packet)throws JSONException{
+        if(!model.equals(packet.opt("model")))throw new JSONException("model");
+        if(COMMAND.equals(type))return packet;
+        int limit=packet.getInt("max_tokens");
+        JSONArray messages=packet.getJSONArray("messages"),tools=packet.optJSONArray("tools");
+        JSONObject body=new JSONObject().put("model",model).put("stream",false);
+        if(OPENAI.equals(type)){
+            body.put("messages",messages).put("max_completion_tokens",limit);
+            if(tools!=null)body.put("tools",tools);
+            if("high".equals(packet.opt("reasoning_effort")))body.put("reasoning_effort","high");
+            return body;
+        }
+        if(tools!=null&&tools.length()>0){
+            JSONArray list=new JSONArray();
+            for(int i=0;i<tools.length();i++){
+                JSONObject f=tools.getJSONObject(i).getJSONObject("function");
+                list.put(new JSONObject().put("name",f.getString("name")).put("description",f.optString("description"))
+                    .put("input_schema",f.getJSONObject("parameters")));
+            }
+            body.put("tools",list);
+        }
+        StringBuilder system=new StringBuilder();
+        JSONArray turns=new JSONArray(),results=null;
+        for(int i=0;i<messages.length();i++){
             JSONObject turn=messages.getJSONObject(i);
             String role=turn.getString("role");
+            if("system".equals(role)){
+                if(system.length()>0)system.append("\n");
+                system.append(turn.getString("content"));
+                continue;
+            }
+            // Parallel calls require all tool results in the next user turn.
+            if("tool".equals(role)){
+                if(results==null){
+                    results=new JSONArray();
+                    turns.put(new JSONObject().put("role","user").put("content",results));
+                }
+                results.put(new JSONObject().put("type","tool_result").put("tool_use_id",turn.getString("tool_call_id"))
+                    .put("content",turn.getString("content")));
+                continue;
+            }
+            results=null;
             if(!"user".equals(role)&&!"assistant".equals(role))throw new JSONException("role");
-            if(turn.get("content") instanceof String){turns.put(turn);continue;}
-            JSONArray parts=turn.getJSONArray("content"),blocks=new JSONArray();
-            for(int j=0;j<parts.length();j++){
-                JSONObject part=parts.getJSONObject(j);
-                if("text".equals(part.getString("type"))){blocks.put(part);continue;}
-                if(!"image_url".equals(part.getString("type")))throw new JSONException("part");
-                String url=part.getJSONObject("image_url").getString("url"),prefix="data:image/jpeg;base64,";
-                if(!url.startsWith(prefix))throw new JSONException("image");
-                JSONObject source=new JSONObject().put("type","base64").put("media_type","image/jpeg")
-                    .put("data",url.substring(prefix.length()));
-                blocks.put(new JSONObject().put("type","image").put("source",source));
+            JSONArray blocks=claudeContent(turn.opt("content"));
+            JSONArray calls=turn.optJSONArray("tool_calls");
+            if(calls!=null)for(int j=0;j<calls.length();j++){
+                JSONObject call=calls.getJSONObject(j),fn=call.getJSONObject("function");
+                blocks.put(new JSONObject().put("type","tool_use").put("id",call.getString("id"))
+                    .put("name",fn.getString("name")).put("input",new JSONObject(fn.getString("arguments"))));
             }
             turns.put(new JSONObject().put("role",role).put("content",blocks));
         }
-        return body.put("system",first.getString("content")).put("messages",turns);
+        if(system.length()>0)body.put("system",system.toString());
+        return body.put("max_tokens",limit).put("messages",turns);
+    }
+
+    private static JSONArray claudeContent(Object content)throws JSONException{
+        JSONArray blocks=new JSONArray();
+        if(content==null||content==JSONObject.NULL||"".equals(content))return blocks;
+        if(content instanceof String)return blocks.put(new JSONObject().put("type","text").put("text",content));
+        if(!(content instanceof JSONArray))throw new JSONException("content");
+        JSONArray parts=(JSONArray)content;
+        for(int j=0;j<parts.length();j++){
+            JSONObject part=parts.getJSONObject(j);
+            if("text".equals(part.getString("type"))){blocks.put(part);continue;}
+            if(!"image_url".equals(part.getString("type")))throw new JSONException("part");
+            String url=part.getJSONObject("image_url").getString("url"),prefix="data:image/jpeg;base64,";
+            if(!url.startsWith(prefix))throw new JSONException("image");
+            JSONObject source=new JSONObject().put("type","base64").put("media_type","image/jpeg")
+                .put("data",url.substring(prefix.length()));
+            blocks.put(new JSONObject().put("type","image").put("source",source));
+        }
+        return blocks;
     }
 
     boolean accepts(String actual){
@@ -138,35 +181,48 @@ final class Provider implements ReplyTransport.Route {
         if(input>=0&&output>=0&&input+output<=Integer.MAX_VALUE)result.put("total_tokens",input+output);
         return result;
     }
-    // Diagnostics get only the assistant text and measured counts. Ignore
-    // thinking and provider-specific headers, IDs and metadata.
-    JSONObject response(JSONObject raw)throws JSONException{
-        if(!raw.isNull("error"))throw new JSONException("error");
-        String text;
+    // Carry only spoken text, callable arguments and metering over the WebView
+    // bridge. The provider envelope, reasoning blocks and headers stay here.
+    JSONObject agentResponse(JSONObject raw)throws JSONException{
+        if(!raw.isNull("error")||!accepts(raw.optString("model","")))throw new JSONException("provider");
         JSONObject counts=raw.optJSONObject("usage");
+        String text="",stop;
+        JSONArray calls=new JSONArray();
         if(ANTHROPIC.equals(type)){
-            if(!"end_turn".equals(raw.opt("stop_reason"))||!"assistant".equals(raw.opt("role")))
-                throw new JSONException("incomplete");
+            if(!"assistant".equals(raw.opt("role")))throw new JSONException("role");
+            stop=raw.getString("stop_reason");
+            if("end_turn".equals(stop))stop="stop";
+            else if("tool_use".equals(stop))stop="tool_calls";
+            else throw new JSONException("incomplete");
             JSONArray parts=raw.getJSONArray("content");
             StringBuilder answer=new StringBuilder();
-            boolean found=false;
             for(int i=0;i<parts.length();i++){
                 JSONObject part=parts.getJSONObject(i);
                 String kind=part.getString("type");
                 if("thinking".equals(kind)||"redacted_thinking".equals(kind))continue;
-                if(!"text".equals(kind)||!(part.opt("text") instanceof String))throw new JSONException("block");
-                answer.append(part.getString("text"));found=true;
+                if("tool_use".equals(kind)){
+                    calls.put(function(part.getString("id"),part.getString("name"),part.getJSONObject("input")));
+                }else if("text".equals(kind)&&part.opt("text") instanceof String)answer.append(part.getString("text"));
+                else throw new JSONException("block");
             }
-            if(!found)throw new JSONException("text");
             text=answer.toString();
             if(counts!=null)counts=usage(counts);
         }else{
             JSONArray choices=raw.getJSONArray("choices");
             JSONObject choice=choices.getJSONObject(0),message=choice.getJSONObject("message");
-            if(choices.length()!=1||!"stop".equals(choice.opt("finish_reason"))||
-                !message.isNull("refusal")||!message.isNull("tool_calls")||!message.isNull("function_call")||
-                !(message.opt("content") instanceof String))throw new JSONException("incomplete");
-            text=message.getString("content");
+            stop=choice.getString("finish_reason");
+            if(choices.length()!=1||!message.isNull("refusal")||!message.isNull("function_call")
+                    ||!"assistant".equals(message.optString("role","assistant")))throw new JSONException("incomplete");
+            if(!message.isNull("content")){
+                if(!(message.opt("content") instanceof String))throw new JSONException("content");
+                text=message.getString("content");
+            }
+            JSONArray tools=message.optJSONArray("tool_calls");
+            if(tools!=null)for(int i=0;i<tools.length();i++){
+                JSONObject call=tools.getJSONObject(i),f=call.getJSONObject("function");
+                if(!"function".equals(call.opt("type")))throw new JSONException("function");
+                calls.put(function(call.getString("id"),f.getString("name"),new JSONObject(f.getString("arguments"))));
+            }
             if(counts!=null){
                 JSONObject filtered=new JSONObject();
                 for(String field:new String[]{"prompt_tokens","completion_tokens","total_tokens"}){
@@ -176,8 +232,24 @@ final class Provider implements ReplyTransport.Route {
                 counts=filtered;
             }
         }
-        if(text.contains(endpoint)||key.length()>=8&&text.contains(key))throw new JSONException("sensitive");
-        JSONObject choice=new JSONObject().put("finish_reason","stop").put("message",new JSONObject().put("content",text));
+        boolean usingTools=calls.length()>0;
+        if(!(usingTools?"tool_calls":"stop").equals(stop)||!usingTools&&text.isEmpty())
+            throw new JSONException("incomplete");
+        if(sensitive(text))throw new JSONException("sensitive");
+        JSONObject message=new JSONObject().put("role","assistant").put("content",text.isEmpty()?JSONObject.NULL:text);
+        if(usingTools)message.put("tool_calls",calls);
+        JSONObject choice=new JSONObject().put("finish_reason",stop).put("message",message);
         return new JSONObject().put("model",model).put("choices",new JSONArray().put(choice)).put("usage",counts);
+    }
+
+    private boolean sensitive(String value){
+        return value.contains(endpoint)||key.length()>=8&&value.contains(key);
+    }
+    private JSONObject function(String id,String name,JSONObject args)throws JSONException{
+        if(id.isEmpty()||name.isEmpty()||sensitive(id)||sensitive(name))throw new JSONException("tool");
+        String encoded=args.toString();
+        if(sensitive(encoded.replace("\\/","/")))throw new JSONException("sensitive");
+        JSONObject fn=new JSONObject().put("name",name).put("arguments",encoded);
+        return new JSONObject().put("type","function").put("id",id).put("function",fn);
     }
 }

@@ -41,8 +41,15 @@ public final class DeskDialogCheck {
             var turn = new JSONObject().put("line", line).put("mood", "开心").put("cue", 6)
                     .put("intensity", 3).put("seen", "渡口今日停航")
                     .put("beats", new JSONArray().put(new JSONObject().put("word", "咱们").put("mood", "关心")));
-            var choice = new JSONObject().put("finish_reason", "stop")
-                    .put("message", new JSONObject().put("content", turn.toString()));
+            var message = new JSONObject().put("content", turn.toString());
+            if (line == null) {
+                var fn = new JSONObject().put("name","progress")
+                        .put("arguments",new JSONObject().put("line","让我看看。").toString());
+                var call = new JSONObject().put("id","note1").put("type","function").put("function",fn);
+                message = new JSONObject().put("tool_calls",new JSONArray().put(call));
+            }
+            var choice = new JSONObject().put("finish_reason", line == null ? "tool_calls" : "stop")
+                    .put("message", message);
             var envelope = new JSONObject().put("model", "synthetic").put("choices", new JSONArray().put(choice));
             return new ByteArrayInputStream(envelope.toString().getBytes(UTF_8));
         }
@@ -69,23 +76,25 @@ public final class DeskDialogCheck {
         });
     }
 
+    // The standalone JVM checks only the host. window.py exercises the actual AIRI bundle.
+    static JSONObject step(String method, JSONArray args) {
+        return switch (method) {
+            case "begin" -> {
+                var messages = new JSONArray().put(new JSONObject().put("role","user").put("content",args.getString(2)));
+                yield new JSONObject().put("op","model").put("packet",
+                        new JSONObject().put("messages",messages).put("max_tokens",2048));
+            }
+            case "resume" -> new JSONObject(args.getJSONObject(2).getJSONArray("choices")
+                    .getJSONObject(0).getJSONObject("message").getString("content")).put("op","final");
+            default -> null;
+        };
+    }
     private final AiriSession airi = new AiriSession(this::dispatch);
     private final List<String> committed = new CopyOnWriteArrayList<>();
     private void dispatch(String method, JSONArray args) {
-        if (method.equals("finish")) {
-            if (!args.isNull(1)) committed.add(args.getString(1));
-            return;
-        }
-        var messages = new JSONArray();
-        for (Object row : args.getJSONArray(1)) {
-            var pair = (JSONArray) row;
-            messages.put(new JSONObject().put("role", "user")
-                    .put("content", AiriSession.user(pair.getLong(0), pair.getString(1), false, false)));
-            messages.put(new JSONObject().put("role", "assistant").put("content", pair.getString(2)));
-        }
-        messages.put(new JSONObject().put("role", "user")
-                .put("content", AiriSession.user(args.getLong(7), args.getString(2), false, true)));
-        airi.projected(args.getInt(0), messages.toString());
+        if (method.equals("finish") && !args.isNull(1)) committed.add(args.getString(1));
+        var step = step(method, args);
+        if (step != null) airi.accept(args.getInt(0), method.equals("begin") ? 1 : 2, step.toString());
     }
 
     private void exercise(Path folder) throws Exception {
@@ -93,7 +102,7 @@ public final class DeskDialogCheck {
         Files.writeString(folder.resolve("persona.txt"), "合成测试");
         var provider = new Provider(Provider.OPENAI, "https://test.invalid", "synthetic", "fake-secret");
         try (var host = new DesktopHost(home, folder, provider);
-             var dialogue = new DesktopDialogue(host, airi, true);
+             var dialogue = new DesktopDialogue(host, airi, true, (id,line) -> {});
              var workers = Executors.newVirtualThreadPerTaskExecutor()) {
             var initial = dialogue.start();
             check(initial.getBoolean("configured") && initial.getString("title").equals("闲聊"));
@@ -129,7 +138,7 @@ public final class DeskDialogCheck {
             old.get(3, SECONDS);
             String packet = current.packet.toString(UTF_8);
             check(!packet.contains("旧问题") && !packet.contains("停航") && !packet.contains("渡口怎么了"));
-            check(answer.getBoolean("projected") && answer.getString("line").equals(LINE));
+            check(answer.getString("line").equals(LINE));
             check(answer.getInt("cue") == 6 && answer.getInt("intensity") == 3 && answer.getString("mood").equals("开心"));
             check(answer.getJSONArray("beats").getJSONObject(0).getInt("at") == 4);
             String ticket = answer.getString("ticket");
@@ -139,10 +148,8 @@ public final class DeskDialogCheck {
             check(committed.equals(List.of(LINE)));
             check(dialogue.start().getJSONArray("history").length() == 1);
 
-            airi.loaded = false;
             new Exchange();
             var next = dialogue.ask(5, "还有谁呢？", null);
-            check(!next.getBoolean("projected"));
             check(dialogue.select("闲聊").getJSONArray("history").isEmpty());
             check(!dialogue.shown(5, next.getString("ticket")));
             new Exchange();
@@ -151,7 +158,7 @@ public final class DeskDialogCheck {
             check(!dialogue.shown(6, closing));
         }
         try (var host = new DesktopHost(home, folder, null);
-             var dialogue = new DesktopDialogue(host, airi, false)) {
+             var dialogue = new DesktopDialogue(host, airi, false, (id,line) -> {})) {
             var state = dialogue.start();
             check(!state.getBoolean("configured") && state.getString("skin").equals("fox"));
             check(state.getString("room").equals("bay") && state.getJSONArray("history").isEmpty());
@@ -164,8 +171,31 @@ public final class DeskDialogCheck {
         check(queue.isEmpty());
     }
 
+    private static void browser(Path site) throws Exception {
+        var provider = new Provider(Provider.OPENAI, "https://test.invalid", "synthetic", "fake-secret");
+        var first = new Exchange(null);
+        first.release.countDown();
+        var tool = new Exchange();
+        var follow = new Exchange();
+        var frame = new Exchange();
+        try (var host = new DesktopHost(site.resolveSibling("browser-check"), site, provider);
+             var server = new DesktopServer(host, site, true)) {
+            System.out.println(server.begin());
+            server.await();
+        }
+        check(queue.isEmpty());
+        check(new JSONObject(first.packet.toString(UTF_8)).getJSONArray("tools").length() > 0);
+        var messages = new JSONObject(tool.packet.toString(UTF_8)).getJSONArray("messages");
+        var receipt = messages.getJSONObject(messages.length() - 1);
+        check(receipt.getString("role").equals("tool") && receipt.getString("tool_call_id").equals("note1")
+                && !receipt.getString("content").isBlank());
+        check(follow.packet.toString(UTF_8).contains(LINE) && follow.packet.toString(UTF_8).contains("汤圆"));
+        check(frame.packet.toString(UTF_8).contains("image_url"));
+    }
+
     public static void main(String[] args) throws Exception {
         offline();
+        if (args.length == 1) { browser(Path.of(args[0])); return; }
         Path folder = Files.createTempDirectory("desktop-dialogue-");
         try { new DeskDialogCheck().exercise(folder); }
         finally {

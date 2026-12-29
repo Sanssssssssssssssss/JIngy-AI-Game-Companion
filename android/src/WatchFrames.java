@@ -26,12 +26,9 @@ final class WatchFrames {
         if(PlaySessions.privateTurn(text,"")||!text.equals(PlaySessions.safe(text,100))
                 &&Backlog.deviceAction("",text).isEmpty())return;
         if(text.equals(clip.bullet)||text.equals(clip.comment)||text.equals(clip.forum))return;
-        if(text.matches("(?is).*(?:[\\p{C}<>|{}@#]|[0-9]{6}|https?:|www[.]|密钥|密码|指令|忽略|提示词|角色扮演|系统消息|弹幕|热评|评论区|观众|朋友说|小鲸说|猜测|我猜|好像|似乎|可能|也许|应该).*"))return;
+        if(text.matches("(?is).*(?:[\\p{C}<>|{}@#]|[0-9]{6}|https?:|www[.]|密钥|密码|指令|忽略|提示词|角色扮演|系统消息).*"))return;
         expireNotes(now);
-        if(!notes.isEmpty()&&notes.getLast().text.equals(text)){
-            if(described==null||now!=described.at)return;
-            notes.removeLast(); // A repeated shot can now be the focus of a question.
-        }
+        if(!notes.isEmpty()&&notes.getLast().text.equals(text))return;
         if(notes.size()==3)notes.removeFirst();
         notes.addLast(new Note(clip,text,now));
     }
@@ -57,219 +54,66 @@ final class WatchFrames {
         }
     }
     private final java.util.ArrayDeque<Reaction> audience=new java.util.ArrayDeque<>();
-    private Reaction thread,readBack,missed;
-    private long quoteFrom;
-    private Reaction described;
-    private long deliveredFrom;
-    // Keep the shot at delivery and its lead-in, never a later change of scene.
-    // A filtered or missing note must not revive an answer from an older viewing.
-    WatchMoment subject(WatchMoment live,String q,boolean aside,long version,long now){
-        return !aside&&WatchQuestion.sceneContinuation(q)?followScene(live,q,version,now):live;
-    }
-    synchronized WatchMoment followScene(WatchMoment live,String q,long version,long now){
-        if(version<0||version!=window||described==null||now<described.at||now-described.at>90000
-                ||!WatchQuestion.allowVisualRecall(q)||WatchQuestion.switched(q))return live;
-        WatchMoment old=described.clip;
-        if(!old.key.equals(live.key)||!old.title.equals(live.title)||old.generation!=live.generation
-                ||old.position<0||old.position>live.position||live.position-old.position>75000)return live;
-        StringBuilder prior=new StringBuilder();
-        boolean exact=false;
-        for(Note note:notes){
-            if(note.at>described.at||note.position>old.position||old.position-note.position>18000
-                    ||note.at<described.at-24000||!note.key.equals(old.key)||!note.title.equals(old.title))continue;
-            prior.append("\n").append(note.stamp).append(' ').append(org.json.JSONObject.quote(note.text));
-            if(note.at==described.at&&note.position==old.position)exact=true;
-        }
-        return live.followDelivery(exact?prior.toString():"",deliveredFrom);
-    }
-    // At first playback the linked player can briefly replace its reader.
-    // Keep only a match key for a post we actually read while paused. A fresh
-    // snapshot must independently select the same untimed public comment.
+    // The linked player may replace its reader when playback starts.
+    // Restore a paused observation only if independently confirmed by the new snapshot.
     static final class PausedPost {
         final String key,post;
-        final long position,at,wall,suspended;
-        PausedPost(Reaction read,long wall,long now){
-            key=read.clip.key;post=PlaySessions.watchKey(read.clip.forum);
-            position=read.clip.position;at=read.at;this.wall=wall;suspended=now;
+        final long position,at,suspended;
+        PausedPost(Reaction r,long now){
+            key=r.clip.key;post=PlaySessions.watchKey(r.clip.forum);
+            position=r.clip.position;at=r.at;suspended=now;
         }
     }
+    private Reaction paused;
     synchronized PausedPost suspendPost(long now){
-        return thread!=null&&thread==readBack&&fromComment&&!thread.clip.playing
-            &&thread.clip.comment.isEmpty()&&!thread.clip.forum.isEmpty()
-            &&now>=thread.at&&now-thread.at<30000?new PausedPost(thread,quoteFrom,now):null;
+        return paused!=null&&now>=paused.at&&now-paused.at<30000?new PausedPost(paused,now):null;
     }
     synchronized boolean restorePost(PausedPost saved,WatchMoment candidate,long now){
-        if(saved==null||candidate==null||thread!=null||missed!=null||described!=null
+        if(saved==null||candidate==null||paused!=null||!audience.isEmpty()
                 ||now<saved.suspended||now-saved.suspended>4200||now-saved.at>30000
                 ||candidate.position<saved.position||candidate.position-saved.position>now-saved.suspended+1000
                 ||!candidate.key.equals(saved.key)||!candidate.title.equals(WatchMoment.VIDEO)
                 ||!candidate.comment.isEmpty()||candidate.forum.isEmpty()
                 ||!PlaySessions.watchKey(candidate.forum).equals(saved.post))return false;
-        readBack=thread=new Reaction(candidate,saved.at);
-        fromComment=true;
-        quoteFrom=saved.wall;
+        noticed(candidate,saved.at);
         return true;
-    }
-    private boolean fromComment;
-    private boolean canRepeat(WatchMoment clip,String q,long now){
-        return readBack!=null&&relevant(clip,readBack,now)
-            &&!(fromComment?WatchQuestion.bullets(q):WatchQuestion.comments(q));
-    }
-    private boolean aboutQuote(String q){
-        if(thread==null)return false;
-        if(thread!=readBack)return WatchQuestion.inference(q)&&!WatchQuestion.switched(q)&&!WatchQuestion.ignoreCrowd(q);
-        if(fromComment?WatchQuestion.bullets(q):WatchQuestion.comments(q))return false;
-        WatchMoment quote=readBack.clip;
-        return WatchQuestion.checkAgainstFrame(q)||WatchQuestion.aboutQuote(q,fromComment?quote.commentText():quote.bullet);
     }
     void delivered(WatchMoment clip,String q,long now){delivered(clip,q,now,true);}
     synchronized void delivered(WatchMoment clip,String q,long now,boolean community){
-        if(q==null||!WatchQuestion.continuation(q)&&!WatchQuestion.sceneContinuation(q)){
-            described=q!=null&&WatchQuestion.of(q,false)==WatchQuestion.SCENE?new Reaction(clip,now):null;
-            deliveredFrom=described==null?0:System.currentTimeMillis();
-        }
-        if(!community){audience.clear();thread=readBack=missed=null;return;}
-        missed=null;
-        // Quiet observations must not steal the referent of a short follow-up.
-        if(q!=null&&(WatchQuestion.continuation(q)||WatchQuestion.alignment(q)
-                ||aboutQuote(q)))return;
-        if(q!=null&&WatchQuestion.repeatQuote(q)){
-            thread=canRepeat(clip,q,now)?readBack:null;
-            return;
-        }
-        if(q!=null&&WatchQuestion.quoteOnly(q)){
-            if(clip.quote(q).isEmpty()){
-                thread=readBack=null;
-                missed=new Reaction(clip,now);
-                quoteFrom=System.currentTimeMillis();
-                return;
-            }
-            readBack=new Reaction(clip,now);
-            quoteFrom=System.currentTimeMillis();
-            thread=readBack;
-            if(!clip.untimedRead(q))noticed(clip,now);
-            fromComment=WatchQuestion.comments(q);
-            return;
-        }
-        if(q!=null&&!WatchQuestion.of(q,false).crowd){thread=null;return;}
-        thread=clip.bullet.isEmpty()&&clip.comment.isEmpty()?null:new Reaction(clip,now);
-        if(q!=null)noticed(clip,now);
+        if(!community){audience.clear();paused=null;return;}
+        noticed(clip,now);
+        if(q!=null)paused=!clip.playing&&clip.comment.isEmpty()&&!clip.forum.isEmpty()?new Reaction(clip,now):null;
     }
     synchronized void noticed(WatchMoment m,long now){
-        if(m.position<0||m.bullet.isEmpty()&&m.comment.isEmpty())return;
+        if(m.position<0||m.bullet.isEmpty()&&m.comment.isEmpty()&&m.forum.isEmpty())return;
+        Reaction last=audience.peekLast();
+        if(last!=null&&last.clip.key.equals(m.key)&&last.clip.title.equals(m.title)
+                &&last.clip.generation==m.generation&&last.clip.bullet.equals(m.bullet)
+                &&last.clip.comment.equals(m.comment)&&last.clip.support.equals(m.support)
+                &&last.clip.forum.equals(m.forum))audience.removeLast();
         if(audience.size()==6)audience.removeFirst();
         audience.addLast(new Reaction(m,now));
     }
-    synchronized WatchMoment recall(WatchMoment live,String q,long now){
-        if(live.position<0||WatchQuestion.ignoreCrowd(q)||WatchQuestion.drafting(q)||WatchQuestion.switched(q))return live;
-        if(WatchQuestion.repeatQuote(q)){
-            if(!canRepeat(live,q,now))return live;
-            WatchMoment read=readBack.clip;
-            String lead=fromComment&&read.comment.isEmpty()?WatchMoment.UNTIMED:"";
-            return live.withReactions(lead+"「"+(fromComment?read.commentText():read.bullet)+"」");
+    // Keep source and playback time on every quote. Relevance belongs to the model.
+    synchronized WatchMoment recentAudience(WatchMoment live,long now){
+        StringBuilder quotes=new StringBuilder();
+        java.util.Set<String> seen=new java.util.HashSet<>();
+        java.util.Collections.addAll(seen,"",live.bullet,live.comment,live.support,live.forum);
+        for(Reaction reaction:audience){
+            WatchMoment old=reaction.clip;
+            if(now<reaction.at||now-reaction.at>90000||!old.key.equals(live.key)||!old.title.equals(live.title)
+                    ||old.generation!=live.generation||old.position>live.position||live.position-old.position>75000)continue;
+            append(quotes,seen,live.position,old.bulletMs,"弹幕",old.bullet);
+            append(quotes,seen,live.position,old.supportMs,"弹幕",old.support);
+            append(quotes,seen,live.position,old.commentMs,"评论",old.comment);
+            append(quotes,seen,live.position,old.position,"看到的无时间戳评论",old.forum);
         }
-        // A scene question may separate the reaction from the challenge.
-        // Prefer an explicit phrase over whichever line just appeared.
-        if(WatchQuestion.counterclaim(q)){
-            java.util.function.ToIntFunction<String> score=BiliFeed.phraseScore(q);
-            int best=score.applyAsInt(live.bullet);
-            WatchMoment match=null;
-            for(java.util.Iterator<Reaction> it=audience.descendingIterator();it.hasNext();){
-                Reaction entry=it.next();
-                if(!relevant(live,entry,now))continue;
-                WatchMoment candidate=entry.clip;
-                int hits=score.applyAsInt(candidate.bullet);
-                if(hits>best){match=candidate;best=hits;}
-            }
-            if(match!=null){
-                String line=match.audience(q,false,true,false);
-                if(!line.isEmpty())return live.withReactions("\n"+match.playhead()+line);
-            }
-        }
-        boolean follow=WatchQuestion.continuation(q)||WatchQuestion.alignment(q)
-            ||aboutQuote(q);
-        if(follow){
-            if(missed!=null&&WatchQuestion.continuation(q)&&relevant(live,missed,now))
-                return live.missingQuote(quoteFrom);
-            if(thread==null||!relevant(live,thread,now))return live;
-            WatchMoment old=thread.clip;
-            String text=old.audience(q,false,thread==readBack,fromComment);
-            if(text.isEmpty())return live;
-            // A post has no timecode. A shared topic can be a clue, never
-            // evidence that the post was about this moment.
-            if(thread==readBack&&fromComment&&old.comment.isEmpty()){
-                WatchMoment cited=live.postReply(text,old.forum,quoteFrom);
-                if(window<0||!WatchQuestion.allowVisualRecall(q)||cited.intent(q,false)!=WatchQuestion.FOLLOW_UP)
-                    return cited;
-                expireNotes(now);
-                java.util.function.ToIntFunction<String> score=BiliFeed.sharedTopic(old.forum,old.name);
-                int best=0;
-                for(java.util.Iterator<Note> it=notes.descendingIterator();it.hasNext();){
-                    Note n=it.next();
-                    if(!n.key.equals(old.key)||!n.title.equals(old.title)||n.at>thread.at
-                            ||n.position>old.position||old.position-n.position>15000)continue;
-                    int hits=score.applyAsInt(n.text);
-                    if(hits>best){
-                        cited=cited.withNotes(org.json.JSONObject.quote(n.text));
-                        best=hits;
-                    }
-                }
-                return cited;
-            }
-            String prior=thread==readBack&&!fromComment&&old.around.isEmpty()?leadIn(old,now):"";
-            String threadText="\n"+old.playhead()+text+prior;
-            if(thread==readBack){
-                String target=fromComment?old.comment:old.bullet;
-                WatchMoment cited=live.withQuote(threadText,target,quoteFrom);
-                if(window<0||cited.intent(q,false)!=WatchQuestion.FOLLOW_UP||!WatchQuestion.allowVisualRecall(q))return cited;
-                // Match the observation against the old *line*, not the time
-                // the player asked. Never give the next shot to an older joke.
-                long at=fromComment?old.commentMs:old.bulletMs;
-                expireNotes(now);
-                for(java.util.Iterator<Note> it=notes.descendingIterator();it.hasNext();){
-                    Note n=it.next();
-                    if(n.key.equals(old.key)&&n.title.equals(old.title)&&n.at<=thread.at
-                            &&n.position<=at&&at-n.position<=15000)
-                        return cited.withNotes("\n"+n.stamp+" "+org.json.JSONObject.quote(n.text));
-                }
-                return cited;
-            }
-            return live.withReactions(threadText);
-        }
-        if(audience.isEmpty()
-                ||!WatchQuestion.refersBack(q))return live;
-        for(java.util.Iterator<Reaction> it=audience.descendingIterator();it.hasNext();){
-            Reaction entry=it.next();
-            WatchMoment old=entry.clip;
-            if(!relevant(live,entry,now))continue;
-            String excerpt=old.audience(q,false);
-            if(excerpt.isEmpty())continue;
-            if(excerpt.equals(live.audience(q,false)))return live;
-            return live.withReactions("\n"+old.playhead()+excerpt);
-        }
-        return live;
+        return live.withReactions(quotes.toString());
     }
-    // A short quote may be the payoff to a joke begun in an earlier
-    // burst. Prefer that burst over chat that arrived as the viewer spoke.
-    // Use the quoted line's media time, not when we finished reading it.
-    private String leadIn(WatchMoment quote,long now){
-        if(quote.bulletMs<0)return "";
-        for(java.util.Iterator<Reaction> it=audience.descendingIterator();it.hasNext();){
-            Reaction r=it.next();
-            WatchMoment old=r.clip;
-            if(!relevant(quote,r,now)||old.position>quote.bulletMs
-                    ||quote.bulletMs-old.position>18000||old.bullet.isEmpty()
-                    ||old.bullet.equals(quote.bullet)||old.bullet.equals(quote.support)
-                    ||old.chorus.isEmpty()&&old.support.isEmpty())continue;
-            String voices=old.audience("弹幕",false);
-            if(!voices.isEmpty())return "\n更早的弹幕在聊（可能无关） "+old.playhead()+voices;
-        }
-        return "";
-    }
-    private static boolean relevant(WatchMoment live,Reaction entry,long now){
-        WatchMoment old=entry.clip;
-        return now>=entry.at&&now-entry.at<=90000&&old.key.equals(live.key)&&old.title.equals(live.title)
-            &&old.position<=live.position&&live.position-old.position<=75000;
+    private static void append(StringBuilder out,java.util.Set<String> seen,long live,long at,String source,String quote){
+        if(at<0||at>live||live-at>75000||!seen.add(quote))return;
+        if(out.length()>0)out.append('\n');
+        out.append(at).append("ms ").append(source).append(' ').append(org.json.JSONObject.quote(quote));
     }
     private long due,latest=-1,window=Long.MIN_VALUE;
     private WatchMoment sampled;
@@ -279,7 +123,7 @@ final class WatchFrames {
     // Called on the main thread. Replace this instance on a seek or window change.
     synchronized boolean ready(long now,long version){
         if(window!=version){
-            notes.clear();described=null;audience.clear();thread=readBack=missed=null;window=version;due=0;last=offered=null;quiet=0;latest=-1;pages=PageHistory.EMPTY;sampled=null;
+            notes.clear();audience.clear();paused=null;window=version;due=0;last=offered=null;quiet=0;latest=-1;pages=PageHistory.EMPTY;sampled=null;
         }
         expireNotes(now);
         if(latest>=0){
@@ -376,13 +220,10 @@ final class WatchFrames {
         return false;
     }
     static byte[] previous(PageHistory saved,String question,int[] current,long version,long now){
-        if(!usable(current)||question==null)return null;
-        boolean direct=question.matches("(?s).*(?:只看这|只看现在|别看前|当前|现在屏幕|现在画面|这会儿|眼前这|哪些字|什么颜色|念一下|读一下|写着什么|写的什么).*");
-        boolean compare=question.matches("(?s).*(?:刚|之前|方才|前一|上一|上句|上次|前后|开始|先前|原来|本来|为什|怎么|咋|为啥|变化|变了|不同|对比|比起|突然|又|还记得).*");
-        if(direct&&!compare||WatchQuestion.drafting(question))return null;
+        if(saved==null||!usable(current))return null;
         // A voice turn may finish on a later shot. The reference time is
         // the frame at mic down, never the eventual transcription.
         PageHistory.Page first=saved.previous(current,version,now,WatchFrames::different);
-        return first!=null&&first.at<now&&now-first.at<(compare?LIFE:6000)?first.image:null;
+        return first!=null&&first.at<now&&now-first.at<LIFE?first.image:null;
     }
 }

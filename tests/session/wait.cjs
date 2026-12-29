@@ -26,7 +26,7 @@ async function exercise(p){
     window.Pocket={
       currentVoice:()=>104,currentVolume:()=>55,readerState:()=>3,
       sessions:()=>'[]',games:()=>'["秋之回忆","海风钓场","彩虹赛道","钟楼"]',
-      ...Object.fromEntries(['delivered','acknowledge','stopAck','ask','retry','askVideo','cancel','guide','speak','mic',
+      ...Object.fromEntries(['delivered','speakProgress','stopAck','ask','retry','askVideo','cancel','openGuide','speak','mic',
         'changeGame','editor','projected','sessionReady','ambient','cut','readGame'].map(k=>[k,call(k)]))
     }
     window.setTestHidden=hidden=>{
@@ -47,7 +47,7 @@ async function exercise(p){
     waiting,capturing,speaking,rid,question:pendingText,retry:failedQuestion,words:words.value,
     line:last?.line,pose:portrait.dataset.pose,mouth:portrait.dataset.mouth,beat:stage.dataset.beat,
     game:current,caption:caption.textContent,paused:audio.paused,
-    ack:calls.filter(c=>c.method==='acknowledge'),spoken:calls.filter(c=>c.method==='speak'),
+    ack:calls.filter(c=>c.method==='speakProgress'),spoken:calls.filter(c=>c.method==='speak'),
     tickets:calls.filter(c=>c.method==='delivered'),calls
   }))
   const reply=async id=>{
@@ -81,14 +81,12 @@ async function exercise(p){
     assert.equal((await read()).ack.length,0)
     await tick(1)
     let s=await read()
-    assert.equal(s.ack.length,1)
-    assert.deepEqual(s.ack[0].args,[id])
-    assert.equal(s.ack[0].time-s.calls.find(c=>c.method==='ask').time,5400)
+    assert.equal(s.ack.length,0)
     assert.equal(s.tickets.length,0)
     await tick(ms-5400)
     s=await reply(id)
     assert.equal(s.spoken.length,1)
-    assert.equal(s.ack.length,1)
+    assert.equal(s.ack.length,0)
     await send('pcm',{track:'0133222100'})
     await send('mouth',{shape:'2'})
     assert.equal((await read()).paused,false)
@@ -117,7 +115,7 @@ async function exercise(p){
     await tick(18999)
     assert.equal((await read()).waiting,true)
     const s=await reply(id)
-    assert.equal(s.ack.length,1)
+    assert.equal(s.ack.length,0)
     assert.equal(s.retry,'')
   })
   await test('long-turn-cannot-lend-time-to-next-question',async()=>{
@@ -161,7 +159,7 @@ async function exercise(p){
     const text='梳理一下这局剧情吧。'
     const id=await submit(text)
     if(limit)await send('waitLimit',{text:limit})
-    await p.evaluate(()=>{Pocket.cancel=Pocket.acknowledge=()=>{throw new Error('disconnected')}})
+    await p.evaluate(()=>{Pocket.cancel=Pocket.speakProgress=()=>{throw new Error('disconnected')}})
     await tick(ms-1)
     assert.equal((await read()).waiting,true)
     await tick(1)
@@ -220,7 +218,7 @@ async function exercise(p){
       }
     }
   })
-  for(const [type,x] of [['reply',{line:'过期回复',mood:'惊讶',ticket:11}],['guideReply',{line:'过期攻略',found:true}],['end',{}],['error',{text:'过期错误'}],['suggestGame',{text:'钟楼'}]])await test('stale-'+type,async()=>{
+  for(const [type,x] of [['reply',{line:'过期回复',mood:'惊讶',ticket:11}],['agentResearch',{}],['agentProgress',{line:'过期攻略'}],['agentSource',{via:'old.example'}],['end',{}],['error',{text:'过期错误'}],['suggestGame',{text:'钟楼'}]])await test('stale-'+type,async()=>{
     const id=await submit('旧问题')
     const next=await submit('新问题')
     await send(type,{rid:id,...x})
@@ -228,42 +226,118 @@ async function exercise(p){
     const s=await read()
     assert.equal(s.question,'新问题')
     assert.equal(s.waiting,true)
-    assert.equal(s.spoken.length+s.tickets.length,0)
+    assert.equal(s.ack.length+s.spoken.length+s.tickets.length,0)
     await reply(next)
+    assert(await p.isHidden('#origin'))
   })
-  for(const kind of ['manual','typed','cancel'])await test('guide-'+kind,async()=>{
-    const text=kind==='typed'?'帮我查查这个迷宫的攻略':'这里有点难啊。'
-    const id=await submit(text)
-    await tick(4300)
-    if(kind==='manual'){
-      await click('extra');await click('guide')
-      assert((await read()).calls.some(c=>c.method==='guide'))
+  await test('guide-shortcut-edits-in-place',async()=>{
+    await p.evaluate(()=>fill('灯塔的钥匙在哪里？'))
+    await click('extra');await click('guide')
+    const s=await read()
+    assert.equal(s.words,'帮我查一下攻略，灯塔的钥匙在哪里？')
+    assert(!s.calls.some(c=>c.method==='ask'))
+    await submit(s.words)
+    assert.deepEqual((await read()).calls.filter(c=>c.method==='ask').map(c=>c.args[1]),[s.words])
+  })
+  for(const progress of ['playing','done','cancel','unavailable','different'])await test('reuse-progress-'+progress,async()=>{
+    const id=await submit('那座桥叫什么？'),line='叫月亮桥。'
+    await send('agentProgress',{line,mood:'开心'})
+    const done=progress==='done',different=progress==='different',failed=progress==='unavailable'
+    await send('ackMouth',{text:done||failed?'0':'2'})
+    await send('reply',{rid:id,ticket:63,line:different?'我看清了，叫白鹭桥。':line,mood:'开心',
+      progress:done?'done':failed?undefined:'playing'})
+    await tick(32)
+    const final=await read()
+    assert.equal(final.waiting,false)
+    assert.equal(final.speaking,!done)
+    assert.equal(final.tickets.length,1)
+    assert.equal(final.tickets[0].args[1],63)
+    assert.equal(final.ack.length,1)
+    assert.equal(final.spoken.length,failed||different?1:0)
+    if(progress==='playing'){
+      assert.equal(final.mouth,'2')
+      await send('ackMouth',{text:'3'})
+      assert.equal((await read()).mouth,'3')
     }
-    await send('guideOpen')
-    await tick(2000)
-    if(kind==='cancel'){
-      await send('guideCancel')
-      await tick(17000)
-      const s=await read()
-      assert.equal(s.words,text)
-      assert.equal(s.waiting,false)
-      assert.equal(s.ack.length,0)
-      return
+    if(progress==='cancel')await click('talk')
+    if(!done)await send('end',{rid:id})
+    await send('ackMouth',{rid:id,text:'2'})
+    await tick(100)
+    const end=await read()
+    assert.equal(end.tickets.length,1)
+    assert.equal(end.speaking,false)
+    assert.equal(end.mouth,'0')
+    if(done){
+      await click('talk')
+      assert.equal((await read()).spoken.length,1)
     }
-    if(kind==='manual')await send('reply',{rid:id,line:'过期回复',ticket:11})
-    await send('guideSearch')
+  })
+  await test('short-recall-keeps-current-pose',async()=>{
+    const id=await submit('我们给船长起的外号是什么？')
+    await send('agentResearch')
+    await tick(360)
+    assert.notEqual((await read()).beat,'guide')
+    await reply(id)
+    await tick(1630)
+    assert.notEqual((await read()).beat,'guide')
+  })
+  await test('local-memory-then-web',async()=>{
+    await submit('你上回提过这条路吗？')
+    await send('agentThinking')
+    await tick(1800)
+    assert.notEqual((await read()).beat,'guide')
+    await send('agentResearch')
+    await tick(1800)
+    assert.equal((await read()).beat,'guide')
+    await send('reply',{line:'那次是从码头走的。',mood:'倾听',ticket:45})
+  })
+  for(const mode of ['answer','cancel','mic','expired','muted','next'])await test('agent-research-'+mode,async()=>{
+    const question='查查灯塔钥匙怎么拿？',line='钥匙在岸边，等我对一下地图。'
+    if(mode==='muted')await p.evaluate(()=>mute.click())
+    const id=await submit(question)
+    await tick(4200)
+    await send('agentResearch')
     await send('waitLimit',{text:'16000'})
     await tick(18500)
-    let s=await read()
-    assert.equal(s.ack.length,0)
+    assert.equal((await read()).beat,'guide')
+    await send('agentProgress',{line,mood:'思考'})
+    await send('agentProgress',{line,mood:'思考'})
+    await send('agentSource',{via:'example.org'})
+    const s=await read()
+    assert.equal(s.caption,line)
+    assert.equal(s.question,question)
     assert.equal(s.waiting,true)
-    assert.equal(s.beat,'guide')
-    await send('guideReply',{line:'往右边的小径走。',via:'攻略站',found:true})
-    await tick(40)
-    s=await read()
-    assert.equal(s.line,'往右边的小径走。')
-    assert.equal(s.spoken.length,1)
-    if(kind==='manual')assert.equal(s.retry,text)
+    assert.equal(s.spoken.length+s.tickets.length,0)
+    assert.deepEqual(s.ack.map(c=>c.args),mode==='muted'?[]:[[line,'思考',id]])
+    if(mode==='answer'||mode==='muted'){
+      await reply(id)
+      assert.equal(await p.textContent('#origin'),'example.org ↗')
+      await click('origin')
+      assert((await read()).calls.some(c=>c.method==='openGuide'))
+      await send('agentProgress',{line:'过期'})
+      await tick(8100)
+      assert.equal((await read()).caption,'左脚又钓上来一只。')
+      return
+    }
+    if(mode==='cancel')await click('talk')
+    if(mode==='mic')await click('mic')
+    if(mode==='next')await submit('我自己找到了')
+    if(mode==='expired'){
+      await send('agentResearch')
+      await tick(161499)
+      assert((await read()).waiting)
+      await tick(1)
+    }
+    await send('agentProgress',{rid:id,line:'旧的结果'})
+    await send('reply',{rid:id,line:'旧的回复',ticket:24})
+    const end=await read()
+    assert.notEqual(end.rid,id)
+    assert.equal(end.tickets.length+end.spoken.length,0)
+    assert.equal(end.ack.length,1)
+    assert.equal(end.capturing,mode==='mic')
+    assert.equal(end.waiting,mode==='next')
+    if(mode==='cancel'||mode==='expired')assert.equal(end.words,question)
+    if(mode==='next'){await reply(end.rid);assert(await p.isHidden('#origin'))}
   })
   for(const kind of ['muted','hidden','sheet','quiet-request','reading','ambient'])await test('silent-'+kind,async()=>{
     if(kind==='muted')await p.evaluate(()=>mute.click())
@@ -287,23 +361,14 @@ async function exercise(p){
       assert.equal(s.tickets[0].args[2],true)
     }
   })
-  for(const [text,n] of [['又卡这儿了，别告诉我答案啊。',1],['卡关了，别说答案。',1],
-      ['卡住了，你陪我就好。',1],['卡住了，先别说话。',0],['别说答案，也别出声。',0],['安静陪我一会。',0]])
-    await test('ack-intent-'+text,async()=>{
-      await submit(text)
-      await tick(5400)
-      const s=await read()
-      assert.equal(s.ack.length,n)
-      assert.equal(s.waiting,true)
-      assert.equal(s.spoken.length+s.tickets.length,0)
-    })
   for(const kind of ['hide-during-ack','hide-before-receipt','hide-in-guide'])await test('visibility-'+kind,async()=>{
     const id=await submit('桥上的人呢？')
     if(kind==='hide-in-guide'){
-      await send('guideOpen');await send('guideSearch')
+      await send('agentResearch')
     }else if(kind==='hide-before-receipt')await send('reply',{ticket:45,line:'他回来了。',mood:'惊讶'})
     else{
       await tick(5450)
+      await send('agentProgress',{line:'画面里没看见人，我再看一眼。'})
       await send('ackMouth',{text:'2'})
       assert.equal((await read()).ack.length,1)
     }
@@ -321,6 +386,7 @@ async function exercise(p){
   })
   for(const kind of ['reduced','sheet','closet'])await test('covered-ack-'+kind,async()=>{
     await submit('手里的是钥匙吗？')
+    await send('agentProgress',{line:'看起来有个钥匙圈。'})
     await tick(5450)
     if(kind==='reduced')await p.emulateMedia({reducedMotion:'reduce'})
     else if(kind==='sheet')await click('extra')
@@ -557,6 +623,7 @@ async function exercise(p){
   })
   for(const close of ['tail','mute','reply'])await test('ack-mouth-'+close,async()=>{
     const id=await submit('这局你看懂没？')
+    await send('agentProgress',{line:'那盏灯有点奇怪。'})
     await tick(5400)
     await send('ackMouth',{text:'3'})
     await tick(40)
@@ -574,13 +641,12 @@ async function exercise(p){
     if(close!=='reply')assert.equal(s.tickets.length,0)
   })
   await test('voice-turn-live-aside',async()=>{
-    // A local setup and punchline can have different voices even if the
-    // original reply suggested only a single mood and gesture.
+    // Use the actor's own beats on a spontaneous turn too.
     await send('watch',{on:true})
     await tick(2100)
     await p.evaluate(()=>{Pocket.speakTurn=(...args)=>calls.push({method:'speakTurn',args})})
     const line='说好只玩一局。你把日历都翻篇了。'
-    await send('reply',{line,mood:'吐槽',cue:4,intensity:2,beats:[]})
+    await send('reply',{line,mood:'倾听',cue:1,intensity:2,beats:[{at:line.indexOf('你'),mood:'吐槽'}]})
     const s=await read()
     assert.deepEqual(s.calls.filter(c=>c.method==='speakTurn').map(c=>c.args),
       [[line,'倾听',s.rid,2,line.indexOf('你'),'吐槽']])
@@ -604,12 +670,8 @@ async function exercise(p){
     const {method,args}=calls[0]
     assert.equal(args[0],line)
     assert.equal(args[2],id)
-    if(['beat','natural','later'].includes(variant))assert.deepEqual(args,[line,'讲解',id,3,at,'惊讶'])
+    if(['beat','natural','later','guard'].includes(variant))assert.deepEqual(args,[line,'讲解',id,3,at,'惊讶'])
     if(variant==='plain'||variant==='read')assert.equal(method,'speak')
-    if(variant==='guard'){
-      assert.equal(args[1],'关心')
-      assert(!args.includes('惊讶'))
-    }
     if(['other','mixed'].includes(variant))assert.deepEqual(args,[line,'讲解',id,3,0,''])
     await send('pcm',{track:'111100011111'})
     await send('mouth',{shape:'2'})

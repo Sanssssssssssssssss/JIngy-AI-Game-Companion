@@ -45,7 +45,7 @@ def prepare_assets(dest, voice=False):
             raise ValueError(f"Unsupported WebView resource: {rel}")
         (dest / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, dest / rel)
-    persona = (HERE.parent / "大肥鱼.md").read_text("utf-8").partition("## 攻略和进度")[0].strip()
+    persona = (HERE.parent / "大肥鱼.md").read_text("utf-8").strip()
     (dest / "persona.txt").write_text(persona, "utf-8")
     keys = HERE / "pinyin"
     script = "\n".join((keys / n).read_text("utf-8") for n in ("pinyin.js", "compose.js", "keys.js"))

@@ -4,7 +4,8 @@ const fs = require("node:fs");
 const { chromium } = require(process.env.PW || "playwright");
 const url = fs.readFileSync(0, "utf8").trim();
 const origin = new URL(url).origin;
-const preview = !process.argv.includes("--live");
+const fixture = process.argv.includes("--fixture");
+const preview = !fixture && !process.argv.includes("--live");
 const voice = process.argv.includes("--voice");
 const out = process.env.DESKTOP_SHOTS;
 const seen = [];
@@ -77,6 +78,10 @@ async function run() {
         await page.click("#mute");
         assert.equal(await page.getAttribute("#mute","aria-pressed"),"false");
       }
+      if (fixture) await page.evaluate(() => {
+        window.interim=[];
+        window.addEventListener("jingy-progress", event => interim.push(event.detail.line));
+      });
       // A synthetic card with no representation of the actual desktop.
       const send = async text => {
         const t = Date.now();
@@ -90,7 +95,7 @@ async function run() {
         await page.press("#words","Enter");
         const response = await reply;
         assert.equal(response.status(),200);
-        const {line, projected} = await response.json();
+        const {line} = await response.json();
         const ms=Date.now()-t;
         assert.equal((await ack).status(),200);
         assert.ok(line.length);
@@ -104,10 +109,11 @@ async function run() {
           console.log("voice",JSON.stringify({firstMs:Math.round(pcm[0].at-mark),
             rate:pcm[0].rate,seconds:Math.round(seconds*100)/100}));
         }
-        process.stdout.write(JSON.stringify({ms,projected,line})+"\n");
+        process.stdout.write(JSON.stringify({ms,line})+"\n");
         return line;
       };
       const one=await send("我给岛上的小螃蟹取名叫汤圆。");
+      if (fixture) assert.deepEqual(await page.evaluate(()=>interim), ["让我看看。"]);
       const two=await send("我刚给谁取了什么名字来着？");
       if(out) await page.screenshot({path:out+"/text.png"});
       const state=await page.evaluate(()=>jingy.start());
@@ -125,7 +131,7 @@ async function run() {
         ctx.fillStyle="blue";ctx.fillRect(408,104,184,184);
         const answer=await jingy.ask(3,"左边和右边分别是什么？",c.toDataURL("image/jpeg",.77).split(",")[1]);
         await jingy.cancel(3);
-        return {line:answer.line, projected:answer.projected};
+        return {line:answer.line};
       });
       process.stdout.write(JSON.stringify({ms:Date.now()-t,...result})+"\n");
       assert.deepEqual((await page.evaluate(()=>jingy.start())).history,state.history);
@@ -133,7 +139,9 @@ async function run() {
     assert.deepEqual(blocked,[]);
     assert.equal(seen.filter(([name])=>name==="voice").length,voice?2:0);
     assert.deepEqual(failures,[]);
-    console.log("PASS", preview?"preview":"live", "projection receipts", seen.filter(e=>e[0]==="projection").length);
+    const steps=seen.filter(e=>e[0]==="agentStep").length;
+    if (fixture) assert.equal(steps,8);
+    console.log("PASS", preview?"preview":fixture?"offline":"live", "AIRI steps", steps);
     await page.goto("about:blank");
     await page.waitForTimeout(350);
   } finally { await browser.close(); }

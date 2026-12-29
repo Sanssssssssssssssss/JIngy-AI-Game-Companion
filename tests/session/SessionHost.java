@@ -43,11 +43,4 @@ class SessionHost implements AgentHost {
         };
     }
 
-    PocketAgent open(String game)throws Exception{
-        PocketAgent agent=new PocketAgent(this);
-        Method method=PocketAgent.class.getDeclaredMethod("openSession",String.class);
-        method.setAccessible(true);
-        method.invoke(agent,game);
-        return agent;
-    }
 }

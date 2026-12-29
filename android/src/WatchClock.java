@@ -3,13 +3,14 @@ package cn.xiaojing.duo;
 /** Wall time limits cost. Media time gates evidence and prevents seek replays. */
 final class WatchClock {
     static final int POLL=850;
+    private static final long ROUTINE_MS=60000;
     private long activeUntil,lastActivity=-1;
     private String key="";
     private long wall=-1, pos=-1, settle, next, visualAt;
     private float rate;
     private static final long AWAITING_FRAME=-2;
     private long learn=-1;
-    private long earliest, probeAt, burstAt, glanceAt, scanBy;
+    private long earliest, probeAt, burstAt, glanceAt;
     private final java.util.LinkedHashSet<String> noticed=new java.util.LinkedHashSet<>();
     private String lastProbe="";
     private boolean playing;
@@ -32,7 +33,6 @@ final class WatchClock {
             if(jump)disconnect();else generation++;
             settle=now+(item?4200:2500);
             visualAt=now+15000;
-            scanBy=now+36000;
             if(item){
                 learn=AWAITING_FRAME;
                 next=Math.max(next,now+4200);
@@ -101,24 +101,14 @@ final class WatchClock {
         if(!playing||pos<0||now<settle||now<earliest||now-wall>2500)return "";
         if(burst?now<burstAt:now<next||now<probeAt)return "";
         long stamp=Math.max(valid(bullet,5500),valid(comment,10000));
-        // Length, greetings and repeated lines must not become a punchline
-        // just because the player has been quiet. A visual check is independent.
-        if(!burst&&quality<=15){
-            // If the crowd is talking, let an actual event lead. A silent
-            // picture check can otherwise occupy the upcoming laugh's slot.
-            if(stamp>=0&&now<scanBy){
-                if(visual&&learn==-1)visualAt=Math.max(visualAt,Math.min(scanBy,now+14000));
-                return "";
-            }
-            // Once a frame has been offered, leave one ordinary upload
-            // interval for a developing burst. Keep the first scan bounded.
-            if(learn==-1&&stamp>=0&&quality>=4&&pos-stamp<=1800&&now<scanBy+14000)return "";
-            stamp=-1;
-        }
-        if(stamp<0&&(!visual||!burst&&now<visualAt))return "";
+        if(stamp<0&&!visual)return "";
+        // Ordinary observations use a fixed cadence. A fresh, strong audience
+        // signal may advance the next look, never postpone one already due.
+        boolean advance=burst||stamp>=0&&quality>15;
+        if(!advance&&now<visualAt)return "";
         String slot=key+"#"+(stamp<0?pos:stamp)/15000;
         if(used.contains(slot))return "";
-        String probe=burst?slot+"!":slot;
+        String probe=burst?slot+"!":advance?slot:slot+".";
         return probe.equals(lastProbe)?"":probe;
     }
     private long valid(long at,int span){return at>=0&&at<=pos&&pos-at<=span?at:-1;}
@@ -129,14 +119,13 @@ final class WatchClock {
         if(slot.endsWith("~")){
             // The opening already supplied an image. Delay only routine
             // scans, leaving the first genuine audience cue eligible.
-            visualAt=Math.max(visualAt,now+28000);
-            scanBy=Math.max(scanBy,now+60000);
+            visualAt=Math.max(visualAt,now+ROUTINE_MS);
             return;
         }
         lastProbe=slot;
-        probeAt=now+13500;
+        probeAt=now+(slot.endsWith(".")?4600:13500);
         burstAt=now+(slot.endsWith("!")?12000:4600);
-        visualAt=now+28000;scanBy=now+60000;
+        visualAt=now+ROUTINE_MS;
     }
     // Attention is local and silent. It never marks a line as spoken,
     // consumes an upload, or replays the same glance after a seek.
@@ -149,11 +138,11 @@ final class WatchClock {
         return true;
     }
     void take(long now,String slot){
-        used.add(slot.endsWith("!")?slot.substring(0,slot.length()-1):slot);
+        used.add(slot.endsWith("!")||slot.endsWith(".")?slot.substring(0,slot.length()-1):slot);
         if(used.size()>256)used.remove(used.iterator().next());
         earliest=now+20000;
         next=now+Math.max(20000,Math.round(38000/Math.max(1f,rate)));
-        visualAt=now+85000;scanBy=visualAt+15000;
+        visualAt=now+85000;
     }
     void player(long now){
         // A player question supersedes the pending silent read in this film.

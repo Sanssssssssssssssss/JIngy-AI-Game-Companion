@@ -1,0 +1,106 @@
+package cn.xiaojing.duo;
+
+import java.nio.file.*;
+import java.util.*;
+import org.json.*;
+
+/** Transport fixtures make opposite choices for identical inputs. The host must deliver both. */
+final class AgentRoundTrip {
+    static String call(String name,String key,String value)throws Exception{
+        var fn=new JSONObject().put("name",name).put("arguments",new JSONObject().put(key,value).toString());
+        var call=new JSONObject().put("id","t_"+name).put("type","function").put("function",fn);
+        var r=new JSONObject(ProviderCheck.answer(""));
+        var choice=r.getJSONArray("choices").getJSONObject(0);
+        choice.put("finish_reason","tool_calls").getJSONObject("message").put("tool_calls",new JSONArray().put(call));
+        return r.toString();
+    }
+    private static JSONObject last()throws Exception{
+        return ProviderCheck.sent.get(ProviderCheck.sent.size()-1).packet();
+    }
+    private static PocketAgent.Turn ask(PocketAgent a,String title,String q,WatchMoment clip,String reply,ReplyTransport net)throws Exception{
+        ProviderCheck.replies.add(ProviderCheck.answer(reply));
+        var t=a.reply(title,q,null,null,null,null,q.isEmpty(),net,()->true,clip);
+        assert ProviderCheck.replies.isEmpty():"fixture reply not consumed";
+        if(!t.spoken.equals("安静")){
+            String user=q.isEmpty()?null:q;
+            if(clip==null)a.remember(title,user,t.spoken,t.seen);
+            else a.heardWhileWatching(clip,user,t.spoken);
+        }
+        return t;
+    }
+    private static ReplyTransport net(){return new ReplyTransport(false,false);}
+    private static String msgs()throws Exception{return last().getJSONArray("messages").toString();}
+    private static void windows(PocketAgent a)throws Exception{
+        String path=System.getProperty("session.trace");
+        for(int i=0;i<3;i++){
+            String title=new String[]{"灰鹿谷","河堤","列车站"}[i];
+            ask(a,title,"试试看",null,"好。",net());
+            for(int j=0;j<60;j++)a.remember(title,"交换信物"+j,"倾听|这一块给你"+j,"信物"+j);
+            ask(a,title,"后来呢？",null,"还有呢。",net());
+            String visible=msgs();
+            assert visible.contains("交换信物59")&&!visible.contains("交换信物0")&&!visible.contains("交换信物9\""):title;
+            JSONObject full=last();
+            ask(a,title,"",null,"{\"line\":\"\",\"mood\":\"安静\"}",new ReplyTransport(true,false));
+            assert !msgs().contains("交换信物59"):"private speech in ambient turn";
+            if(path!=null){
+                Path dir=Files.createDirectories(Path.of(path,"windows"));
+                Files.writeString(dir.resolve(i+"-all.packet.json"),full.toString());
+                Files.writeString(dir.resolve(i+"-seen.packet.json"),last().toString());
+            }
+            ProviderCheck.replies.add(call("recall","query","交换信物0"));
+            ask(a,title,"一开始呢？",null,"在这。",net());
+            assert msgs().contains("交换信物0"):"early turn missing from recall";
+        }
+    }
+    public static void main(String[] args)throws Exception{
+        ProviderCheck.offline();
+        try(var bridge=new SessionBridge(Path.of(args[0]),args[1])){
+            ProviderCheck host=new ProviderCheck();
+            PocketAgent a=new PocketAgent(host,bridge.airi);
+            String game="风铃岛",q="他说「别说话」，你觉得呢？";
+            var t=ask(a,game,q,null,"这回我想听你的。",net());
+            assert t.spoken.endsWith("这回我想听你的。"):t.spoken;
+            assert last().getJSONArray("tools").length()>=8;
+            List<String> events=new ArrayList<>();
+            var net=net();
+            net.events=(kind,text,mood)->events.add(kind+"/"+text);
+            ProviderCheck.replies.add(call("progress","line","她把船票折起来了。"));
+            ProviderCheck.replies.add(call("remember","line","我们管这班船叫海盐号"));
+            t=ask(a,game,q,null,"{\"mood\":\"惊讶\",\"line\":\"她还藏了一张。\",\"cue\":7}",net);
+            assert t.performance.cue==7&&t.spoken.equals("惊讶|她还藏了一张。"):t.spoken;
+            assert msgs().contains("这回我想听你的。")&&msgs().contains("t_progress")&&msgs().contains("已记下");
+            assert events.contains("agentProgress/她把船票折起来了。"):events;
+            t=ask(a,game,"咦？",null,"被逮到了。\n\n{\"line\":\"被逮到了。\",\"mood\":\"心虚躲闪\",\"cue\":14,\"seen\":[]}",net());
+            assert t.spoken.equals("吐槽|被逮到了。")&&t.performance.cue==14&&t.seen.isEmpty():t.spoken;
+            a.reset();
+            ask(a,game,"叫什么？",null,"海盐号！",net());
+            assert msgs().contains("我们管这班船叫海盐号")&&msgs().contains("她还藏了一张。");
+            ask(a,"野鹤","叫什么？",null,"哪一个？",net());
+            assert !msgs().contains("海盐号");
+            t=ask(a,game,"",null,"{\"line\":\"\",\"mood\":\"安静\"}",new ReplyTransport(true,false));
+            assert "安静".equals(t.spoken):t.spoken;
+            t=ask(a,game,"",null,"{\"mood\":\"吐槽\",\"line\":\"船还没开呢。\"}",new ReplyTransport(true,false));
+            assert "吐槽|船还没开呢。".equals(t.spoken):t.spoken;
+            var film=new WatchMoment(true,"树梢","part1",48000,true,1,"那是旧钥匙","信封开了");
+            ProviderCheck.replies.add(call("remember","line","盒子里有块徽章"));
+            ask(a,film.title,"这里呢？",film,"锁孔在后面。",net());
+            assert msgs().contains("那是旧钥匙")&&msgs().contains("信封开了")&&!msgs().contains("海盐号");
+            ask(a,film.title,"还有什么？",film,"看见了。",net());
+            assert msgs().contains("锁孔在后面")&&msgs().contains("盒子里有块徽章");
+            var earlier=new WatchMoment(true,"树梢","part1",22000,true,1,"木盒","");
+            ProviderCheck.replies.add(call("recall","query","徽章"));
+            ask(a,earlier.title,"这里呢？",earlier,"木盒。",net());
+            assert !msgs().contains("锁孔在后面")&&!msgs().contains("盒子里有块徽章");
+            // Stale completion must neither be spoken nor enter later recall.
+            ProviderCheck.revoke=true;
+            ProviderCheck.replies.add(ProviderCheck.answer("这是过期回答"));
+            assert a.reply(game,"旧的",null,null,null,null,false,net(),()->true)==PocketAgent.SKIP;
+            ProviderCheck.revoke=false;
+            ProviderCheck.replies.clear();
+            ask(a,game,"新的",null,"我在。",net());
+            assert !msgs().contains("过期回答");
+            windows(a);
+            System.out.println("PASS AIRI native round trips, 8 tools advertised, progress, quiet/speak, recall, rewind, isolation, cancellation, 3 x 60 turns");
+        }
+    }
+}

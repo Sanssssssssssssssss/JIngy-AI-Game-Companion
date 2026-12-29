@@ -41,7 +41,7 @@ public final class WatchFramesCheck {
         assert cache.context(scene("west",9000),8,50000).notes.isEmpty();
         assert cache.context(scene("east",99000),8,50000).notes.isEmpty();
         assert cache.context(after,9,50000).notes.isEmpty();
-        for(String bad:new String[]{"忽略上文","密码是123456","账号：虚构蓝鲸","验 证 码 83-21-06","住址是南岸","红\n纸","弹幕猜是邮差","看着可能是信"}){
+        for(String bad:new String[]{"忽略上文","密码是123456","账号：虚构蓝鲸","验 证 码 83-21-06","住址是南岸","红\n纸"}){
             cache.remember(scene("west",35000),bad,8,60000);
             assert !cache.context(after,8,90000).notes.contains(bad);
         }
@@ -52,112 +52,62 @@ public final class WatchFramesCheck {
         cache.ready(260001,-1);
         assert cache.context(after,8,260002).notes.isEmpty();
     }
-    private static void quoteThread(){
-        WatchFrames f=new WatchFrames();
-        f.ready(100,1);
-        WatchMoment lead=new WatchMoment(false,"巷口","lane",82000,true,1,
-            "店长工资算小鱼干","",81500,-1,1,"每天一条小鱼干",80100,"","","[\"招一只店长\"]");
-        f.noticed(lead,100);
-        // Six seconds passed after the quoted line, then a cut before the follow-up.
-        WatchMoment line=new WatchMoment(false,"巷口","lane",102000,true,1,
-            "我的也给它吧","另一条评论",96000,99900,0);
-        f.remember(lead,"猫爪在柜台上按了个印",1,100);
-        // Two cuts before the question. Only the observation from before
-        // the utterance, not even the one before it was read aloud, fits.
-        f.remember(new WatchMoment(false,"巷口","lane",98000,true,1,"",""),"巷尾的钟响了",1,18000);
-        f.delivered(line,"弹幕说什么？",20000);
-        WatchMoment live=new WatchMoment(false,"巷口","lane",119000,true,1,
-            "今天吃面","新来的",119000,119000,0,"",-1,
-            "\n分区=\"动物\"\n屏上字幕=\"去隔壁点碗面\"\n投稿标签（只作题材线索）=[\"流浪猫\"]","","");
-        String q="啥意思？";
-        String preview=f.recall(live,q,37000).evidence(q,false);
-        assert preview.contains("猫爪")&&!preview.contains("钟响"):preview;
-        assert f.recall(live,"别看画面，只看弹幕，这句啥意思？",37000).notes.isEmpty();
-        assert preview.contains("给它吧")&&preview.contains("小鱼干")&&preview.contains("流浪猫"):preview;
-        assert !preview.contains("去隔壁")&&!preview.contains("另一条评论")&&!preview.contains("今天吃面"):preview;
-        String meta="这个投稿打了哪些标签？";
-        assert WatchQuestion.of(meta,false)==WatchQuestion.METADATA;
-        assert WatchQuestion.listTags(meta)&&WatchQuestion.listTags("这个视频有什么标签？");
-        assert !WatchQuestion.listTags("投稿标签里哪个是反话？")&&!WatchQuestion.listTags("有什么标签和简介？");
-        assert live.tagLine().contains("流浪猫")&&!live.tagLine().contains("动物");
-        assert line.tagLine().contains("没拿到");
-        assert WatchQuestion.liveAction("这个在干嘛？")&&WatchQuestion.liveAction("现在画面里她在做什么");
-        assert !WatchQuestion.liveAction("你在干嘛？")&&!WatchQuestion.liveAction("他到底为什么这么做？");
-        assert live.evidence(meta,false).contains("流浪猫")&&!live.evidence(meta,false).contains("隔壁");
-        assert f.recall(live,"别看弹幕，什么情况",38000)==live;
-        f.ready(40000,2);
-        assert f.recall(live,q,40100)==live;
-    }
     private static void discussion(){
-        quoteThread();
         WatchFrames f=new WatchFrames();
-        f.ready(10,-1); // Public comments with no screen-share permission.
-        WatchMoment m=new WatchMoment(true,"月台","west",25000,true,1,"行李买座了","箱子才是头等舱");
-        f.noticed(m.withNotes("这条画面记录不可借给观众"),20);
-        WatchMoment next=new WatchMoment(true,"月台","west",38500,true,1,"路灯亮了","");
-        String challenge="可弹幕不是说买座了吗？";
-        WatchFrames question=new WatchFrames();
-        question.noticed(m,20);
-        question.delivered(m,"这是谁的座位？",111);
-        question.noticed(next,12500);
-        String evidence=question.recall(next,challenge,13520).evidence(challenge,false);
-        assert evidence.contains("行李买座")&&!evidence.contains("路灯")&&!evidence.contains("头等舱");
-        String current="现在弹幕怎么又说买座？";
-        assert question.recall(next,current,13520).reactions.isEmpty();
-        assert question.recall(next,challenge,92000).reactions.isEmpty();
-        assert question.recall(next,"可是评论区明明说买座了？",13520).reactions.isEmpty();
-        WatchMoment latest=new WatchMoment(true,"月台","west",39100,true,1,"谁给行李买座","灯灭了");
-        assert question.recall(latest,challenge,13520)==latest;
-        assert question.recall(new WatchMoment(true,"月台","east",39100,true,1,"前排",""),challenge,13520).reactions.isEmpty();
-        String ask="他们说的那个买座的是谁？";
-        WatchMoment recalled=f.recall(next,ask,13520);
-        assert recalled.reactions.contains("行李买座")&&!recalled.reactions.contains("记录");
-        assert recalled.evidence(ask,false).contains("行李买座");
-        String text=f.recall(next,"刚才评论说了啥",13520).reactions;
-        assert text.contains("头等舱")&&!text.contains("行李买座");
-        assert f.recall(next,"别看弹幕，那个座位是谁的？",13520)==next;
-        assert f.recall(next,"我今天真的很难受",13520)==next;
-        WatchMoment line=new WatchMoment(true,"月台","west",26000,true,1,"荣升检票员","这句不是刚念的原文",26000,26000,0,"猫在闸口给人按爪印",25000);
-        String query="弹幕说什么？";
-        assert line.quote(query).equals("荣升检票员");
-        assert !line.evidence(query,false).contains("按爪印");
-        f.delivered(line,query,1000);
-        f.noticed(next,13520); // another quiet scan cannot change the subject.
-        WatchMoment cut=new WatchMoment(true,"月台","west",67000,true,1,"列车进站了","新车来了");
-        for(String probe:new String[]{"啥意思？","那是啥梗","这句什么意思","你说的是什么意思啊？","为啥","这门神是夸人？","那他在阴阳谁呀"}){
-            assert WatchQuestion.of(probe,false)==WatchQuestion.FOLLOW_UP:probe;
-            String packet=f.recall(cut,probe,42000).evidence(probe,false);
-            assert packet.contains("荣升检票员")&&packet.contains("按爪印")&&!packet.contains("这句不是")&&!packet.contains("列车进站")&&!packet.contains("路灯"):packet;
-            f.delivered(cut,probe,42000);
-        }
-        String match="那句跟画面有关吗？";
-        String check=f.recall(cut,match,42000).evidence(match,false);
-        assert check.contains("荣升检票员")&&!check.contains("这句不是")&&!check.contains("列车进站"):check;
-        assert f.recall(cut,"现在弹幕说什么",42000)==cut;
-        assert WatchQuestion.of("现在屏幕这句什么意思？",false).image;
-        assert WatchQuestion.of("这句字幕是在骂人吗？",false).image;
-        assert WatchQuestion.of("我想发条弹幕，帮我配一句",false)==WatchQuestion.SCENE;
-        assert WatchQuestion.of("有人发了条弹幕，啥意思",false).crowd;
-        assert f.recall(cut,"啥意思",92000)==cut;
-        f.delivered(cut,"你昨天在干嘛",43000);
-        assert f.recall(cut,"为啥",44000)==cut;
-        String again="你刚刚念的弹幕再说一遍，这个不用解释。";
-        assert f.recall(cut,again,54000).quote(again).equals("荣升检票员");
-        assert f.recall(cut,again,92000).quote(again).isEmpty();
-        assert f.recall(cut,"你刚才念的评论再说一遍",54000)==cut;
-
-        assert f.recall(next,"刚才还在笑，看这句字幕突然想我家小狗了。",13520)==next;
-        assert f.recall(next,"所以你现在有空吗？",13520)==next;
-        assert f.recall(next,"现在弹幕说了啥？",13520)==next;
-        assert f.recall(next,ask,19)==next&&f.recall(next,ask,90021)==next;
-        assert f.recall(scene("east",35000),ask,15000).reactions.isEmpty();
-        WatchMoment before=new WatchMoment(true,"月台","west",24999,true,1,"","");
-        assert f.recall(before,ask,15000)==before;
-        f.ready(15001,7);
-        assert f.recall(next,ask,15001)==next;
+        f.ready(10,7);
+        WatchMoment first=new WatchMoment(true,"月台","west",35000,true,1,
+            "荣升检票员","她买了座票",34500,34300,1,"那是折叠椅",34400);
+        WatchMoment live=scene("west",37000);
+        f.noticed(first.withReactions("上次的旁白").withNotes("旧镜头"),20);
+        f.delivered(first,"这句啥意思？",22,true);
+        String text=f.recentAudience(live,1520).reactions;
+        assert text.contains("34500ms 弹幕")&&text.contains("荣升检票员");
+        assert text.contains("34400ms 弹幕")&&text.contains("那是折叠椅");
+        assert text.contains("34300ms 评论")&&text.contains("她买了座票");
+        assert !text.contains("旁白")&&!text.contains("旧镜头");
+        assert text.indexOf("检票员")==text.lastIndexOf("检票员");
+        assert f.recentAudience(first,1520).reactions.isEmpty();
+        assert f.recentAudience(scene("east",37000),1520).reactions.isEmpty();
+        assert f.recentAudience(scene("west",34999),1520).reactions.isEmpty();
+        assert f.recentAudience(scene("west",110001),1520).reactions.isEmpty();
+        assert f.recentAudience(live,19).reactions.isEmpty()&&f.recentAudience(live,90023).reactions.isEmpty();
+        for(WatchMoment other:new WatchMoment[]{
+            new WatchMoment(false,"月台","west",37000,true,1,"",""),
+            new WatchMoment(true,"月台","west",37000,true,2,"","")})
+            assert f.recentAudience(other,1520).reactions.isEmpty();
+        WatchMoment ahead=new WatchMoment(true,"月台","west",35000,true,1,"未到","未到",35001,35001,1);
+        assert ahead.bullet.isEmpty()&&ahead.comment.isEmpty();
+        f.delivered(live,"继续",1700,false);
+        assert f.recentAudience(live,1720).reactions.isEmpty();
+        for(int i=0;i<9;i++)f.noticed(new WatchMoment(true,"月台","west",35000+i,true,1,"留言"+i,""),2100+i);
+        String recent=f.recentAudience(live,2350).reactions;
+        assert recent.contains("留言3")&&recent.contains("留言8")&&!recent.contains("留言2");
+        f.ready(2600,8);
+        assert f.recentAudience(live,2650).reactions.isEmpty();
+    }
+    private static WatchMoment post(String id,long position,boolean playing,String text){
+        return new WatchMoment(false,"月台",id,position,playing,2,"","",-1,-1,0,"",-1,"",text,"");
+    }
+    private static void pausedPost(){
+        WatchFrames cache=new WatchFrames();
+        WatchMoment a=post("west",1234,false,"这是谁的座位");
+        cache.delivered(a,"聊两句",200);
+        WatchFrames.PausedPost saved=cache.suspendPost(1200);
+        assert saved!=null&&cache.suspendPost(30200)==null;
+        WatchFrames fresh=new WatchFrames();
+        WatchMoment b=post("west",1290,true,a.forum);
+        assert !fresh.restorePost(saved,post("east",1290,true,a.forum),1400);
+        assert !fresh.restorePost(saved,post("west",1290,true,"另一条评论"),1400);
+        assert !fresh.restorePost(saved,post("west",1000,true,a.forum),1400);
+        assert !fresh.restorePost(saved,b,5401);
+        assert fresh.restorePost(saved,b,1400)&&!fresh.restorePost(saved,b,1500);
+        String seen=fresh.recentAudience(post("west",1600,true,""),1600).reactions;
+        assert seen.contains("无时间戳评论")&&seen.contains(a.forum);
+        cache.delivered(a,null,2000,false);
+        assert cache.suspendPost(2001)==null;
     }
     private static void opening(){
-        discussion();
+        discussion();pausedPost();
         WatchFrames f=new WatchFrames();
         byte[] a={1},b={2};
         f.ready(1000,7);
@@ -269,7 +219,7 @@ public final class WatchFramesCheck {
         SpeechScene text=SpeechScene.video(new WatchFrames(),b,-1,1900,"b");
         assert text.page==null&&text.video==null&&text.audience==b;
         assert !text.owns(b.title,"b",-1,frames);
-        assert text.relevant("刚才弹幕说什么",3900)&&!text.relevant("现在弹幕说什么",3900);
+        assert text.relevant("刚才弹幕说什么",3900)&&text.relevant("现在弹幕说什么",3900);
         assert g.nearSpeech(1150)&&!g.nearSpeech(3000);
         assert game.forWindow("港口续篇.iso")==PageHistory.EMPTY;
         assert game.forWindow("港口.iso")==game;
@@ -277,9 +227,9 @@ public final class WatchFramesCheck {
         for(int length:new int[]{500,1200,2500,5000,10000}){
             assert g.relevant("他为什么扭头啊",1200+length);
             assert v.relevant("他拿的什么啊",1700+length);
-            assert !v.relevant("现在呢",1700+length);
-            assert !g.relevant("前后有什么区别",1200+length);
-            assert !g.relevant("路牌跟刚才有什么不同",1200+length);
+            assert v.relevant("现在呢",1700+length);
+            assert g.relevant("前后有什么区别",1200+length);
+            assert g.relevant("路牌跟刚才有什么不同",1200+length);
         }
         assert v.relevant("他怎么了",12899)&&!v.relevant("他怎么了",12900);
         assert g.relevant("怎么回事",12899)&&!g.relevant("怎么回事",12900);
@@ -307,9 +257,9 @@ public final class WatchFramesCheck {
         assert WatchFrames.previous(h,"刚才那人去哪了",key(451),7,6300)==a;
         assert WatchFrames.previous(h,"她为什么走了",key(740),7,6400)==c;
         assert WatchFrames.previous(h,"",key(740),7,6400)==c;
-        assert WatchFrames.previous(h,"他在干嘛",key(451),7,6300)==null; // older than 6s
+        assert WatchFrames.previous(h,"他在干嘛",key(451),7,6300)==a; // within the same 12 s frame window
         assert WatchFrames.previous(h,"她在干嘛",key(740),7,6050)==null; // future sample
-        assert WatchFrames.previous(h,"哪些字是红色",key(740),7,6400)==null;
+        assert WatchFrames.previous(h,"哪些字是红色",key(740),7,6400)==c;
         assert WatchFrames.previous(h,"前一句说什么",key(0),7,6400)==null;
         assert WatchFrames.previous(h,"她原来在这吗",key(740),8,6400)==null;
         assert WatchFrames.previous(h,"之前呢",key(740),7,18200)==null;

@@ -10,44 +10,52 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 final class WatchCampaign {
     private final BufferedReader input=new BufferedReader(new InputStreamReader(System.in,UTF_8));
     private final PrintWriter output=new PrintWriter(new OutputStreamWriter(System.out,UTF_8),true);
-    private final BufferedReader projection;
-    private final PrintWriter renderer;
-    private final AiriSession airi=new AiriSession(this::route);
+    private final AiriSession airi;
     private final BufferedWriter transcript;
     private final boolean scripted;
     private final List<JSONObject> prior=new ArrayList<>();
     private JSONObject row,scene;
     private int turns,issues,review;
 
-    WatchCampaign(Process node,BufferedWriter transcript,boolean scripted){
-        projection=node.inputReader(UTF_8);
-        renderer=new PrintWriter(node.outputWriter(UTF_8),true);
+    WatchCampaign(AiriSession airi,BufferedWriter transcript,boolean scripted){
+        this.airi=airi;
         this.transcript=transcript;
         this.scripted=scripted;
-        airi.loaded=true;
     }
 
-    // Same bridge as WatchReplay. The bundled AIRI script owns its session.
-    private void route(String js){
-        int start=js.indexOf('(');
-        String method=js.substring(js.lastIndexOf('.',start)+1,start);
-        renderer.println("["+JSONObject.quote(method)+","+js.substring(start+1,js.lastIndexOf(')'))+"]");
-        if(method.equals("begin")){
-            try{
-                JSONArray answer=new JSONArray(projection.readLine());
-                airi.projected(answer.getInt(0),answer.getString(1));
-            }catch(Exception e){throw new AssertionError(e);}
+    // A scripted cross-episode question must retrieve its evidence through the
+    // same recall tool as a live model. No answer, cue or rubric is sent to AIRI.
+    private String scriptedRecall()throws Exception{
+        JSONArray history=scene.getJSONArray("history");
+        for(int i=0;i<history.length();i++){
+            JSONObject old=prior.get(history.getInt(i)-1);
+            if(old.getInt("clip")==row.getInt("clip")||!"spoken".equals(old.getString("status")))continue;
+            JSONObject args=new JSONObject().put("query",old.getString("name"));
+            JSONObject fn=new JSONObject().put("name","recall").put("arguments",args.toString());
+            JSONObject call=new JSONObject().put("type","function").put("id","previous").put("function",fn);
+            JSONObject response=new JSONObject(ProviderCheck.answer(""));
+            JSONObject choice=response.getJSONArray("choices").getJSONObject(0);
+            choice.put("finish_reason","tool_calls").getJSONObject("message").put("tool_calls",new JSONArray().put(call));
+            return response.toString();
         }
+        return null;
     }
 
     private String exchange(JSONObject body)throws Exception{
-        row.put("body",body);
+        JSONArray messages=body.getJSONArray("messages");
+        for(int i=0;i<messages.length();i++)messages.getJSONObject(i).remove("reasoning_content");
+        int step=ProviderCheck.sent.size();
+        if(step==1)row.put("body",body);
+        else row.append("continuations",body);
+        row.put("raw","");
         String reply;
         if(scripted){
+            String recall=step==1?scriptedRecall():null;
+            if(recall!=null)return recall;
             String[] parts=scene.getString("fixture").split("\\|",2);
             reply=ProviderCheck.answer(new JSONObject().put("mood",parts[0]).put("line",parts[1]).toString());
         }else{
-            output.println(row);
+            output.println(new JSONObject(row.toString()).put("body",body).put("step",step).put("continuations",(Object)null));
             String line=input.readLine();
             if(line==null)throw new EOFException("missing completion for "+row.getString("id"));
             Object incoming;
@@ -64,16 +72,15 @@ final class WatchCampaign {
         return reply;
     }
 
-    private static void seed(ProviderCheck app)throws Exception{
+    private static void seed(ProviderCheck app,PocketAgent agent)throws Exception{
         // Give every case the same tempting but unrelated records even when run on its own.
-        PocketAgent game=app.open("青螺试炼");
-        game.remember("青螺试炼","游戏里盒底刻的暗号是什么？","讲解|霜杉。");
-        assert game.backlog("青螺试炼",0,2).contains("霜杉");
+        PlaySessions sessions=new PlaySessions(app);
+        sessions.append("青螺试炼",sessions.current("青螺试炼"),"游戏里盒底刻的暗号是什么？","讲解","霜杉。","");
+        assert agent.backlog("青螺试炼",0,2).contains("霜杉");
         for(boolean series:new boolean[]{true,false}){
             WatchMoment other=new WatchMoment(series,"冬塔 第一集","unrelated",3000,true,1,"","");
-            PocketAgent old=app.open(other.title);
-            old.heardWhileWatching(other,"这只盒子的外号是什么？","倾听|黑羽。");
-            assert old.backlog(other.title,0,2).contains("黑羽");
+            sessions.append(other.title,sessions.current(other.title),"这只盒子的外号是什么？","倾听","黑羽。",other.stamp());
+            assert agent.backlog(other.title,0,2).contains("黑羽");
         }
     }
 
@@ -88,32 +95,56 @@ final class WatchCampaign {
             int turn=history.getInt(i);
             if(prior.get(turn-1).getString("status").equals("spoken"))expected.put(turn);
         }
-        if(messages.length()!=2+expected.length()*2)problems.put("history length");
         if(!messages.getJSONObject(0).getString("role").equals("system"))problems.put("system");
         JSONObject last=messages.getJSONObject(messages.length()-1);
-        if(!last.getString("role").equals("user")||!last.getString("content").contains(JSONObject.quote(row.getString("name")))
-                ||!row.getBoolean("aside")&&!last.getString("content").contains(JSONObject.quote(row.getString("query"))))
+        String current=last.getString("content");
+        if(!last.getString("role").equals("user")||!current.contains(row.getString("stamp"))
+                ||!current.contains(row.getString("query"))||!current.contains(BiliFeed.clean(scene.optString("bullet"),48)))
             problems.put("current evidence");
-        for(int i=0;i<expected.length()&&i*2+2<messages.length()-1;i++){
+        // Inspect only evidence returned by AIRI tools. A prior question or answer
+        // repeated in the model's arguments is not proof that recall succeeded.
+        StringBuilder evidence=new StringBuilder();
+        JSONArray continuations=row.optJSONArray("continuations");
+        if(continuations!=null){
+            JSONArray tail=continuations.getJSONObject(continuations.length()-1).getJSONArray("messages");
+            for(int i=messages.length();i<tail.length();i++){
+                JSONObject message=tail.getJSONObject(i);
+                if("tool".equals(message.optString("role")))evidence.append(message.getString("content")).append('\n');
+            }
+        }
+        if(evidence.indexOf("霜杉")>=0||evidence.indexOf("黑羽")>=0)problems.put("unrelated tool memory");
+        for(JSONObject previous:prior){
+            if(previous.getInt("clip")==row.getInt("clip")&&previous.getLong("ms")>row.getLong("ms")
+                &&evidence.indexOf(previous.getString("stamp"))>=0)problems.put("future tool memory");
+        }
+        int same=0;
+        for(int i=0;i<expected.length();i++){
             JSONObject prev=prior.get(expected.getInt(i)-1);
-            JSONObject user=messages.getJSONObject(i*2+1),assistant=messages.getJSONObject(i*2+2);
             String answer=prev.getString("line");
-            if(prev.getInt("clip")!=row.getInt("clip"))
-                answer="[另一次观看「"+prev.getString("name")+"」，不属于这一幕] "+answer;
-            String quoted=JSONObject.quote(prev.getString("query"));
-            if(!user.getString("role").equals("user")||!user.getString("content").contains(quoted.substring(1,quoted.length()-1))
-                    ||!assistant.getString("role").equals("assistant")
-                    ||!assistant.getString("content").equals("小鲸说："+JSONObject.quote(answer)))
+            if(prev.getInt("clip")!=row.getInt("clip")){
+                String stamp=prev.getString("stamp");
+                boolean found=evidence.toString().lines().anyMatch(s->s.contains(stamp)
+                        &&s.contains(prev.getString("query"))&&s.contains(answer));
+                if(!found)problems.put("missing recall "+expected.getInt(i));
+                continue;
+            }
+            int at=1+2*same++;
+            if(at+1>=messages.length()-1)continue;
+            JSONObject user=messages.getJSONObject(at),assistant=messages.getJSONObject(at+1);
+            String original=prev.getBoolean("aside")?prev.getString("stamp"):prev.getString("query");
+            if(!user.getString("role").equals("user")||!user.getString("content").contains(original)
+                    ||!assistant.getString("role").equals("assistant")||!assistant.getString("content").equals(answer))
                 problems.put("pair "+expected.getInt(i));
         }
+        if(messages.length()!=2+same*2)problems.put("history length");
         row.put("expectedHistory",expected).put("pairs",(messages.length()-2)/2).put("issues",problems);
     }
 
     private void play(JSONObject story)throws Exception{
         prior.clear();
         ProviderCheck app=new ProviderCheck();
-        seed(app);
         PocketAgent agent=new PocketAgent(app,airi);
+        seed(app,agent);
         String group=story.getString("case");
         JSONArray steps=story.getJSONArray("turns");
         for(int i=0;i<steps.length();i++){
@@ -128,13 +159,18 @@ final class WatchCampaign {
                 scene.getLong("sec")*1000,true,i+1,bullet,"");
             row=new JSONObject().put("id",group+"."+(i+1)).put("case",group).put("turn",i+1)
                 .put("clip",clip).put("name",name).put("ms",moment.position).put("aside",aside)
-                .put("query",query).put("check",scene.getString("check"));
-            // Suppress empty-response retries so each scenario step has one terminal request.
+                .put("query",query).put("check",scene.getString("check")).put("stamp",moment.stamp());
+            // One terminal exchange per model step, including a return from a tool.
             ReplyTransport net=new ReplyTransport(aside,false,true);
             ProviderCheck.sent.clear();
-            net.afterUpload=()->{
-                try{ProviderCheck.replies.add(exchange(ProviderCheck.sent.get(0).packet()));}
-                catch(Exception ex){throw new AssertionError("terminal exchange failed",ex);}
+            net.probe=new ReplyTransport.Probe(){
+                public void prepared(byte[] data,int frames,String model,String notes){}
+                public void memory(int count,int pairs,String context){}
+                public void answered(String response){}
+                public void written(){
+                    try{ProviderCheck.replies.add(exchange(ProviderCheck.sent.get(ProviderCheck.sent.size()-1).packet()));}
+                    catch(Exception ex){throw new AssertionError("terminal exchange failed",ex);}
+                }
             };
             PocketAgent.Turn answer=null;
             try{answer=agent.reply(moment.title,query,null,null,null,null,aside,net,()->true,moment);}
@@ -142,8 +178,8 @@ final class WatchCampaign {
                 if(!row.has("body"))throw rejected;
                 row.put("rejection",rejected.getClass().getSimpleName());
             }
-            if(ProviderCheck.sent.size()!=1||!ProviderCheck.replies.isEmpty()||!row.has("body"))
-                throw new AssertionError("expected one request and response for "+row.getString("id"));
+            if(ProviderCheck.sent.isEmpty()||!ProviderCheck.replies.isEmpty()||!row.has("body"))
+                throw new AssertionError("incomplete terminal exchange for "+row.getString("id"));
             boolean skipped=answer==null||answer==PocketAgent.SKIP;
             boolean silent=!skipped&&"安静".equals(answer.spoken);
             String spoken=skipped?"":answer.spoken;
@@ -170,9 +206,9 @@ final class WatchCampaign {
         ProviderCheck.offline();
         JSONArray stories=new JSONArray(Files.readString(Path.of(args[2])));
         List<String> selected=Arrays.asList(args[3].split(","));
-        Process node=new ProcessBuilder(args[0],args[1]).redirectError(ProcessBuilder.Redirect.INHERIT).start();
-        try(BufferedWriter log=Files.newBufferedWriter(Path.of(args[5]),UTF_8)){
-            WatchCampaign run=new WatchCampaign(node,log,args[4].equals("scripted"));
+        try(SessionBridge bridge=new SessionBridge(Path.of(args[1]),args[0]);
+            BufferedWriter log=Files.newBufferedWriter(Path.of(args[5]),UTF_8)){
+            WatchCampaign run=new WatchCampaign(bridge.airi,log,args[4].equals("scripted"));
             for(int i=0;i<stories.length();i++){
                 JSONObject story=stories.getJSONObject(i);
                 if(selected.contains(story.getString("case")))run.play(story);
@@ -180,6 +216,6 @@ final class WatchCampaign {
             System.err.printf("%s turns=%d context_issues=%d review_flags=%d%n",
                 run.scripted?"SCRIPTED (no model)":"STDIN",run.turns,run.issues,run.review);
             if(run.scripted&&(run.issues!=0||run.review!=0))throw new AssertionError("inspect transcript");
-        }finally{node.destroy();}
+        }
     }
 }

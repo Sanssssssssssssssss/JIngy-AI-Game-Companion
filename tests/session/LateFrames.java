@@ -6,7 +6,7 @@ import java.util.List;
 final class LateFrames {
     public static void main(String[] args)throws Exception{
         SessionMemory app=new SessionMemory();
-        PlaySessions sessions=new PlaySessions(app);
+        PlaySessions sessions=new PlaySessions(app.host);
         for(String mode:List.of("cancel","switch","superseded")){
             String game="渡船"+mode;
             PocketAgent a=app.open(game);
@@ -26,12 +26,11 @@ final class LateFrames {
             PocketAgent a=app.open(game);
             PocketAgent.Turn t=new PocketAgent.Turn("倾听|风平浪静。","风平浪静。","水手");
             a.observe(game,t,mode.equals("ambient"));
-            if(mode.equals("reading"))a.reading(game,"念这句",t.seen,t.speaker);
-            else a.remember(game,mode.equals("chat")?"天气怎么样？":null,t.spoken,t.seen);
+            a.remember(game,mode.equals("ambient")?null:mode.equals("reading")?"念这句":"天气怎么样？",t.spoken,t.seen);
             a.cancel();
             var rows=sessions.backlog.recent(game,sessions.selected(game),10);
             assert rows.size()==1&&rows.get(0).seen.equals("水手：风平浪静。");
-            assert rows.get(0).answer.isEmpty()==mode.equals("reading");
+            assert rows.get(0).answer.equals(t.seen);
         }
         for(int deadline:new int[]{10500,16000}){
             assert !ReplyTransport.inFrameGrace(deadline-1,deadline);

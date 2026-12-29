@@ -55,8 +55,7 @@ public final class FrameReplay {
     static int select(SpeechScene scene,Turn turn,WatchFrames frames,WatchClock clock,long version){
         if(scene==null||scene.page==null||scene.video==null||turn.text.isEmpty()
                 ||!scene.owns(WatchMoment.VIDEO,"run",version,frames)
-                ||!clock.sameScene(scene.video.generation)||!scene.relevant(turn.text,turn.finish)
-                ||!WatchQuestion.of(turn.text,false).image)return 0;
+                ||!clock.sameScene(scene.video.generation)||!scene.relevant(turn.text,turn.finish))return 0;
         return scene.page.image[0];
     }
 
@@ -210,15 +209,18 @@ public final class FrameReplay {
             if(words.equals("嗯"))VisionReplay.require(turn.cut<0,"ack resumed");
             else if(words.equals("暂停"))VisionReplay.require(turn.cut>0&&turn.text.isEmpty(),"stop");
             else VisionReplay.require(turn.text.equals(words),"question must reach selector");
-            VisionReplay.require(replay(turn,200,450,Event.NORMAL).guarded==0,words);
+            VisionReplay.require(replay(turn,200,450,Event.NORMAL).guarded==(turn.text.isEmpty()?0:1),words);
         }
+        // After a long CUT the decoder has two seconds to supply the text.
+        Turn slow=new Voice(660).play(3840,WHO,Event.NORMAL);
+        VisionReplay.require(WHO.equals(slow.text)&&slow.cut>0,"long decode after CUT");
         for(Event event:new Event[]{Event.CANCEL,Event.MEDIA,Event.NORMAL}){
-            Turn turn=new Voice(event==Event.NORMAL?660:180).play(3840,WHO,event);
+            Turn turn=new Voice(event==Event.NORMAL?2020:180).play(3840,WHO,event);
             VisionReplay.require((event==Event.MEDIA?turn.cut<0:turn.cut>0)&&turn.text.isEmpty()&&replay(turn,200,450,event).guarded==0,event.name());
         }
         Turn expired=new Voice(180).play(11520,WHO,Event.NORMAL);
         VisionReplay.require(WHO.equals(expired.text)&&replay(expired,200,450,Event.NORMAL).guarded==0,"expiry");
-        System.out.println("14 controls passed");
+        System.out.println("15 controls passed");
         for(int period:new int[]{2550,850,320,160}){
             cadence(period,0,false);
             cadence(period,0,true);

@@ -373,7 +373,7 @@ final class TurnLog {
                 synchronized(TurnLog.this){
                     if(!capture||!armed()||terminal)return;
                     if(counts.length()>0){
-                        if(usage!=null&&net!=null&&net.retriedEmpty){
+                        if(usage!=null){
                             for(String key:new String[]{"prompt_tokens","completion_tokens","total_tokens"})
                                 if(usage.has(key))counts.put(key,counts.optLong(key,0)+usage.getLong(key));
                         }
@@ -382,13 +382,16 @@ final class TurnLog {
                     if(body==null)return;
                 }
                 JSONObject c=response.getJSONArray("choices").getJSONObject(0);
+                if(c.getJSONObject("message").has("tool_calls"))return;
                 Object text=c.getJSONObject("message").opt("content");
                 String finish=c.optString("finish_reason","");
                 if(!(text instanceof String)||SECRET.matcher((String)text).find())return;
                 if(video){
                     // Never persist an observation, even on a silent turn or
                     // when the provider adds unrecognised fields.
-                    JSONObject rawTurn=new JSONObject((String)text),spoken=new JSONObject();
+                    JSONObject rawTurn=((String)text).trim().startsWith("{")?new JSONObject((String)text):
+                        new JSONObject().put("line",text);
+                    JSONObject spoken=new JSONObject();
                     for(String key:new String[]{"mood","line","cue","intensity","beats"})
                         if(rawTurn.has(key))spoken.put(key,rawTurn.get(key));
                     text=spoken.toString();
@@ -453,6 +456,7 @@ final class TurnLog {
                 "route",route,"screenMemory",memory,"remembered",remembered,"muted",muted,"byAudio",byAudio,"ms",elapsed,"status",t==null?0:t.status,"frames",frames,"shown",shown,"audio",audio,
                 "preview",preview(),"history",history,"folds",folds,"full",body!=null,"omitted",omitted,"redactedNotes",redactedNotes,"hasAnswer",answer!=null,"ended",ended,"offered",offered,
                 "prepared",prepared,"gaps",gaps,"model",model,"usage",usage,"speech",speech==null?null:new JSONObject(speech),
+                "modelCalls",t==null?0:t.modelCalls,"tools",t==null?null:new JSONArray(t.tools()),
                 "connected",t==null?-1:t.connected,"sent",t==null?-1:t.sent,"headers",t==null?-1:t.headers,
                 "received",t==null?-1:t.received,"retrySeconds",t==null?0:t.retrySeconds,"reconnected",t!=null&&t.reconnected,
                 "retriedEmpty",t!=null&&t.retriedEmpty,"retriedStatus",t==null?0:t.retriedStatus,"projection",t==null?"":t.projection,
@@ -588,6 +592,17 @@ final class TurnLog {
             }
             if(raw.length()>16384||SECRET.matcher(raw).find())return "";
             StringBuilder out=new StringBuilder(frames==0?"这一句没带画面":frames==1?"带了当时的画面":"带了前后两张画面");
+            // Only the current observation's public fields may appear in the preview.
+            // Preserve support for previously exported line-oriented requests.
+            if(raw.startsWith("【上屏及记忆，仅作资料】\n")){
+                int start=raw.indexOf('\n')+1,end=raw.indexOf("\n【",start);
+                JSONObject watch=end<0?null:new JSONObject(raw.substring(start,end)).optJSONObject("一起看");
+                if(watch!=null)for(String key:new String[]{"此刻弹幕","同期弹幕","评论","无时间戳评论（仅供讨论）","投稿"}){
+                    String value=watch.optString(key,"");
+                    if(!value.isEmpty()&&value.length()<=2048)out.append('\n').append(key).append("  ").append(JSONObject.quote(value));
+                }
+                return out.toString();
+            }
             for(String line:raw.split("\n")){
                 int eq=line.indexOf('=');
                 if(eq<1||eq>85||line.length()>2048)continue;

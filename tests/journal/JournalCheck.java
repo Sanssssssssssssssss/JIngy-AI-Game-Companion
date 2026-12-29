@@ -285,9 +285,12 @@ public final class JournalCheck {
             new JSONObject().put("message",new JSONObject().put("content","到啦。")));
         if(test==0){
             var transport=new ReplyTransport(false,false);
-            row.attach(transport,"空答后重试");
+            row.attach(transport,"AIRI");
+            transport.modelCalls=3;
+            transport.tool("recall");
+            transport.tool("read");
+            row.answered("{\"usage\":{\"prompt_tokens\":29,\"total_tokens\":33},\"choices\":[{\"message\":{\"tool_calls\":[{}]}}]}");
             row.answered("{\"usage\":{\"prompt_tokens\":50,\"total_tokens\":50},\"choices\":[{\"message\":{\"content\":\"{}\"}}]}");
-            transport.retriedEmpty=true;
         }
         row.answered(response.toString());
         row.finish("结束");
@@ -295,7 +298,9 @@ public final class JournalCheck {
         check(!turn.meta.toString().contains("EXTRA_MARKER"),"provider data leaked");
         if(test==0){
             check(turn.meta.getJSONObject("usage").toMap().equals(Map.of(
-                "prompt_tokens",262194,"completion_tokens",0,"total_tokens",262194)),"wrong counters");
+                "prompt_tokens",262223,"completion_tokens",0,"total_tokens",262227)),"wrong counters");
+            check(turn.meta.getInt("modelCalls")==3&&turn.meta.getJSONArray("tools").toList().equals(List.of("recall","read")),
+                "multi-step log lost model count or tool order");
             check(!turn.json("answer").toString().contains("EXTRA_MARKER"),"raw usage copied");
             restart(true);
             check(state().getJSONArray("recent").getJSONObject(0).getJSONObject("usage")

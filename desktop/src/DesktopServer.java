@@ -23,17 +23,18 @@ final class DesktopServer implements AutoCloseable {
     private final BlockingQueue<JSONObject> events = new ArrayBlockingQueue<>(8);
     private final CountDownLatch done = new CountDownLatch(1);
     private final Path site;
-    private final AiriSession projection;
+    private final AiriSession airi;
     private final DesktopDialogue dialogue;
     private volatile long seen = System.nanoTime();
 
     DesktopServer(DesktopHost app, Path site, boolean configured) throws IOException {
         this.site = site.toRealPath();
-        projection = new AiriSession((method, args) -> {
+        airi = new AiriSession((method, args) -> {
             var event = new JSONObject().put("method", method).put("args", args);
             if (!events.offer(event)) { events.clear(); events.offer(event); }
         });
-        dialogue = new DesktopDialogue(app, projection, configured);
+        dialogue = new DesktopDialogue(app, airi, configured, (id, line) ->
+                events.offer(new JSONObject().put("method","progress").put("id",id).put("line",line)));
         http = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 16);
         host = "127.0.0.1:" + http.getAddress().getPort();
         http.setExecutor(workers);
@@ -59,7 +60,7 @@ final class DesktopServer implements AutoCloseable {
 
     @Override public void close() throws IOException {
         done.countDown();
-        projection.loaded = false;
+        airi.loaded = false;
         events.offer(new JSONObject());
         try { dialogue.close(); }
         finally {
@@ -100,8 +101,10 @@ final class DesktopServer implements AutoCloseable {
                 ex.sendResponseHeaders(403, -1);
                 return;
             }
-            byte[] input = ex.getRequestBody().readNBytes(800_001);
-            if (input.length > 800_000) { ex.sendResponseHeaders(413, -1); return; }
+            // A step may carry a long multilingual transcript and tool results.
+            int limit = "/api/agentStep".equals(path) ? 4_800_000 : 800_000;
+            byte[] input = ex.getRequestBody().readNBytes(limit + 1);
+            if (input.length > limit) { ex.sendResponseHeaders(413, -1); return; }
             JSONObject result;
             int status = 200;
             try {
@@ -217,12 +220,15 @@ final class DesktopServer implements AutoCloseable {
             case "events":
                 if (!polling.compareAndSet(false, true)) throw new IllegalArgumentException();
                 try {
-                    projection.loaded = true;
+                    airi.loaded = true;
                     JSONObject next = events.poll(12, TimeUnit.SECONDS);
                     if (next != null) return next;
                 } finally { polling.set(false); }
                 break;
-            case "projection": projection.projected(number(data), field(data,"data",16384)); break;
+            case "agentStep":
+                if (!(data.get("seq") instanceof Integer seq) || seq <= 0) throw new IllegalArgumentException();
+                airi.accept(number(data), seq, field(data, "data", 1_200_000));
+                break;
             case "close": break;
             default: throw new IllegalArgumentException();
         }

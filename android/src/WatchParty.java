@@ -158,8 +158,8 @@ final class WatchParty implements AutoCloseable {
             if(linked()&&aid>0)feed.warmPlayer(id,page,aid,cid);
             else if(page==0)feed.warmSingle(id);else feed.warm(id,page);
         }
-        BiliFeed.Snapshot data=community&&linked()&&aid>0?feed.atPlayer(id,page,aid,cid,ms,""):
-            feed.at(community?id:"",page,ms,"");
+        BiliFeed.Snapshot data=community&&linked()&&aid>0?feed.atPlayer(id,page,aid,cid,ms):
+            feed.atSource(community?id:"",page,ms);
         if(manual&&data.durationMs>0&&ms>=data.durationMs){base=ms=data.durationMs;running=playing=false;}
         String name=media.title.isEmpty()?data.title:media.title;
         if(name.isEmpty())name=id;
@@ -186,18 +186,13 @@ final class WatchParty implements AutoCloseable {
     // playback. In particular it must not borrow the next episode's CID.
     java.util.function.LongFunction<WatchMoment> frameClock(WatchMoment sample){
         if(!linked())return ms->null;
-        return lookup(sample,"");
-    }
-    // Capture the media identity before dispatch. Ranking happens on the
-    // worker at the original playhead, never the time the transcript arrives.
-    java.util.function.LongFunction<WatchMoment> lookup(WatchMoment sample,String query){
         String item=mediaItem,id=community?mediaId:"";
         int page=mediaPage;
         long video=aid,part=cid,duration=duo==null?-1:duo.durationMs;
         if(!sample.key.equals(PlaySessions.watchKey(item)))return ms->null;
         return ms->{
             if(ms<0||duration>0&&ms>duration||!clock.sameScene(sample.generation))return null;
-            BiliFeed.Snapshot at=part>0&&video>0?feed.atPlayer(id,page,video,part,ms,query):feed.at(id,page,ms,query);
+            BiliFeed.Snapshot at=part>0&&video>0?feed.atPlayer(id,page,video,part,ms):feed.atSource(id,page,ms);
             return new WatchMoment(WatchMoment.SERIES.equals(sample.title),sample.name,item,ms,
                     sample.playing,sample.generation,at);
         };

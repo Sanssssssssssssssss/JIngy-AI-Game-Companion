@@ -71,9 +71,6 @@ final class SpeechScene {
     }
     long expiresAt(){return (page==null?opened:page.at)+LIFE;}
     boolean relevant(String query,long now){
-        // Requests for the newest screen and explicit comparisons use the
-        // normal live capture and its existing two-page history.
-        return now>=opened&&now<expiresAt()&&(page==null||page.valid(page.version,now))
-            &&!query.matches("(?s).*(?:现在|此刻|最新|刚刚切到|对比|比较|比起|前后|上一[页幕帧张]|这两[幕页张]|不同|不一样|差别|变化|变了|多了|少了).*");
+        return now>=opened&&now<expiresAt()&&(page==null||page.valid(page.version,now));
     }
 }

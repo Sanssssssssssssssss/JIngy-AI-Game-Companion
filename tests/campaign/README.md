@@ -21,7 +21,7 @@ python -B tests/campaign/campaign.py --stdio --out build/campaign/transcript.jso
 python -B tests/campaign/campaign.py --recheck build/campaign/transcript.jsonl --out build/campaign/signals.jsonl
 ~~~
 
---offline 完全使用 scenes.json 中的模拟台词，检查上下文和离线测试程序。--stdio 从调用方逐轮读取回复，来源会记为 stdin。两种模式均在本机拦截网络请求，使用测试凭据。stdin 来源本身不能证明曾调用模型。
+--offline 使用题库中的模拟台词，遇到明确跨片回忆的题目时按之前的片名模拟一次 recall 调用。它能检验资料能否取回，无法证明模型会选对工具。--stdio 从调用方逐步读取回复，来源会记为 stdin。两种模式均在本机拦截网络请求，使用测试凭据。stdin 来源本身不能证明曾调用模型。
 
 --recheck 按原顺序读取现成记录，单独写出编号与新旧信号。复核留出题时带上相同的 --scenes 参数。--offline 和 --recheck 均会先运行独立的判据测试。
 
@@ -35,14 +35,15 @@ python -B tests/campaign/campaign.py --recheck build/campaign/transcript.jsonl -
 {"mood":"思考","line":"我押伞。"}
 ~~~
 
-每轮只读一次。错误回包会记录为 rejected，后续上下文中跳过该轮。输入流提前关闭会停止运行，保留已写入记录。
+一次对话可包含多个模型步骤。每行请求的 step 从 1 开始，工具结果返回后会使用同一 id 和递增的 step 再次请求。每个步骤回传一行。测试只在本机执行工具，适合检验 recall、observe 等本地能力。错误回包会记录为 rejected，后续上下文中跳过该轮。输入流提前关闭会停止运行，保留已写入记录。
 
 ## 阅读记录
 
 | 字段 | 含义 |
 | --- | --- |
-| projection、pairs、expectedHistory、issues | AIRI 来源、实际历史对数、期望入选的轮次与上下文错误。按顺序核对用户问题和实际台词，跨作品回答须带来源标记 |
+| projection、pairs、expectedHistory、issues | AIRI 来源、同片历史对数、期望取回的全部轮次与上下文错误。同片核对问题和台词顺序，跨片检验工具结果中的播放点、片名、问题和实际台词 |
+| body、continuations | 首次请求及后续工具步骤的请求，记录前去除 reasoning_content。旧报告的 pairs 包含跨片轮次，新版把这些证据记在工具回包里 |
 | raw、spoken、line、status | 原始消息文本、产品解析结果、最终台词、spoken 或 silent 或 rejected |
 | rawSignal、signal | 原始消息和最终台词的初筛。match 为字词命中，review 需复查，ambiguous 为押注不明，open 为开放题 |
 
-报告按 check 逐项人工复核。字词命中不能证明推理正确。旁观题从给定弹幕开始，测模型开口意愿与本地过滤。此处只模拟文字、播放时刻和弹幕，不覆盖实机取帧、播放器监听、实际冷却或网络延迟。
+报告按 check 逐项人工复核。字词命中不能证明推理正确。旁观题从给定弹幕开始，检查发言或沉默是否符合当时的情境。此处只模拟文字、播放时刻和弹幕，不覆盖实机取帧、播放器监听、实际冷却或网络延迟。

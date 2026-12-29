@@ -19,12 +19,16 @@ def agent(work, trace, watch_only=False, conversation=None, dialogue=False, comm
     (work / 'persona.txt').write_bytes((root / '大肥鱼.md').read_bytes())
     (work / 'pinyin.js').write_bytes((root / 'android/pinyin/pinyin.js').read_bytes())
     cp = os.pathsep.join(map(str, (work, Path(os.environ['JSON_JAR']).resolve())))
-    names = 'AgentHost AgentStore SceneMemory TextPrivacy PlaySessions AiriSession Backlog DialogueContext Performance BiliFeed WatchPulse WatchMoment WatchMemory WatchNames WatchQuestion PocketAgent WhaleBook Provider ReplyTransport ScreenSource'.split()
-    sources = [src / (name+'.java') for name in names] + [here/'SessionHost.java',here/'SessionMemory.java',here/'Observations.java',
-        here/'ArchiveCapacity.java',here/'ContextWindow.java',here/'TurnOwnership.java',here/'LateFrames.java',here/'ProviderCheck.java']
+    names = """AgentHost AgentStore SceneMemory TextPrivacy PlaySessions AiriSession Backlog Performance
+               BiliFeed WatchPulse WatchMoment WatchMemory PocketAgent WhaleBook Provider ReplyTransport
+               ScreenSource WatchFrames PageHistory WebResearch""".split()
+    fixtures = 'SessionHost SessionBridge ProviderCheck ArchiveCapacity Conversation WatchVision'.split()
+    if trace:
+        fixtures.append('WatchReplay')
+    if not watch_only and not dialogue:
+        fixtures.extend(['AgentRoundTrip','SessionMemory','LateFrames','TurnOwnership'])
+    sources = [src / (name+'.java') for name in names] + [here / (name+'.java') for name in fixtures]
     select_command_model(sources, work, command_model or COMMAND_MODELS[0])
-    if trace or dialogue:
-        sources.extend([here/'Conversation.java',here/'WatchReplay.java',here/'WatchVision.java',here/'WatchRecall.java',src/'WatchFrames.java',src/'PageHistory.java'])
     flags = ['-XX:-UsePerfData', '-Dfile.encoding=UTF-8', '-Djava.io.tmpdir='+str(work)]
     subprocess.run(['javac', *['-J'+f for f in flags], '-encoding', 'UTF-8', '-cp', cp, '-d', work, *sources],
                    check=True, cwd=work)
@@ -42,9 +46,9 @@ def agent(work, trace, watch_only=False, conversation=None, dialogue=False, comm
                         os.environ.get('NODE','node')], check=True, cwd=work, timeout=65)
     if watch_only:
         return
-    for check in ('ProviderCheck','TurnOwnership','LateFrames','SessionMemory'):
-        params = [command_model] if command_model and check == 'ProviderCheck' else []
-        subprocess.run(['java', *flags, '-ea', '-cp', cp, 'cn.xiaojing.duo.'+check, *params], check=True, cwd=work)
+    for check in ('AgentRoundTrip','TurnOwnership','LateFrames','SessionMemory','ArchiveCapacity'):
+        subprocess.run(['java', *flags, '-ea', '-cp', cp, 'cn.xiaojing.duo.'+check, root,
+                        os.environ.get('NODE','node')], check=True, cwd=work, timeout=90)
 
 
 def stage(work, waits_only):
@@ -63,7 +67,7 @@ if __name__ == '__main__':
     mode.add_argument('--wait',action='store_true',help='Only the WebView wait, interruption and stale reply checks')
     mode.add_argument('--dialogue',action='store_true',help='Offline JSONL conversation with replies supplied on stdin')
     mode.add_argument('--watch-only',action='store_true',help='Only build and replay viewing requests')
-    parser.add_argument('--trace-dir',type=Path,help='New output folder for the three synthetic campaign traces')
+    parser.add_argument('--trace-dir',type=Path,help='Output folder for synthetic requests through AIRI')
     parser.add_argument('--command-model',choices=COMMAND_MODELS,help='Compile the same model selection as android/build.py')
     parser.add_argument('--conversation',type=Path,help='Replay an alternative synthetic viewing suite with --watch-only')
     args=parser.parse_args()

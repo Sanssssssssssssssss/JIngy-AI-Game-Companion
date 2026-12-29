@@ -10,7 +10,7 @@ from zipfile import ZipFile
 from journey import analyze, desktop, mobile, packed
 
 
-# Match the data fields produced by DialogueContext, SceneMemory and WhaleBook.
+# Read older line-oriented exports alongside AIRI's scene object.
 # Neither free-form prompt instructions nor prior model replies are evidence.
 SCENE = re.compile(r"^(?:玩家确定的称呼：|玩家更正的数量：|玩家早先提到的进度或打算，可能已有变化："
                    r"|此前游戏画面摘录，按时间排列，仅供回忆：|玩家在本局提过的打法，仅作回忆，较新的说法在后："
@@ -30,6 +30,16 @@ def history(request):
     last = users[-1]
     if isinstance(last, list):
         last = "\n".join(part["text"] for part in last if part.get("type") == "text")
+    label="【上屏及记忆，仅作资料】\n"
+    if last.startswith(label):
+        scene, _ = json.JSONDecoder().raw_decode(last[len(label):])
+        for observation in scene.get("此前观察", []):
+            if isinstance(observation, str):
+                yield observation
+        for key in ("笔记", "前页"):
+            if isinstance(scene.get(key), str):
+                yield scene[key]
+        return
     before, marker, _ = last.partition("朋友现在说：")
     if not marker:
         return

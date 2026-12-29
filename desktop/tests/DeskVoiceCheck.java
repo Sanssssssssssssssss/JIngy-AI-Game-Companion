@@ -77,8 +77,22 @@ public final class DeskVoiceCheck {
     }
     private JSONObject ask(int id, String line, Boolean voice) throws Exception {
         reply = line;
-        var result = post("ask", new JSONObject().put("id", id).put("question", "一起走吗" + id + "？")
-                .put("jpeg","").put("voice", voice), 200);
+        var body = new JSONObject().put("id", id).put("question", "一起走吗" + id + "？")
+                .put("jpeg","").put("voice", voice);
+        var pending = http.sendAsync(request("ask", body), HttpResponse.BodyHandlers.ofString());
+        while (true) {
+            var event = post("events", new JSONObject(), 200);
+            String method = event.getString("method");
+            var args = event.getJSONArray("args");
+            var step = DeskDialogCheck.step(method, args);
+            if (step == null) continue;
+            post("agentStep", new JSONObject().put("id",args.getInt(0)).put("seq",method.equals("begin") ? 1 : 2)
+                    .put("data",step.toString()), 200);
+            if (method.equals("resume")) break;
+        }
+        var response = pending.get(5, TimeUnit.SECONDS);
+        check(response.statusCode() == 200);
+        var result = new JSONObject(response.body());
         check(result.getString("line").equals(line));
         return new JSONObject().put("id", id).put("ticket", result.getString("ticket"));
     }

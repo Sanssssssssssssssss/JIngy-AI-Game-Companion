@@ -77,7 +77,6 @@ final class BurstReplay {
         private JSONObject pending;
         private int generation;
         private long last,finish;
-        private final java.util.ArrayDeque<Long> history=new java.util.ArrayDeque<>();
 
         Delivery(WatchClock clock,float speed,int latency,boolean visual) {
             this.clock=clock;
@@ -92,22 +91,15 @@ final class BurstReplay {
             // displayed during a visual check is still a silent frame scan.
             boolean scan=opening||!peak&&row.getInt("quality")<=15;
             row.put("source",scan?"scan":peak?"peak":"cue");
-            while(!history.isEmpty()&&now-history.peekFirst()>=61000)history.removeFirst();
-            long previous=history.size()>=4?history.peekFirst():0;
-            long wait=ReplyTransport.waitFor(true,peak,now,last,previous,0);
-            String block="";
-            if(pending!=null)block="busy";
-            else if(wait>0)block=wait==ReplyTransport.waitFor(true,peak,now,0,previous,0)?"rolling":"gap";
-            else if(scan&&history.size()>=3)block="reserved"; // PocketAgent.canWatch
-            else if(!visual&&peak&&!WatchPulse.carriesContext(s.bullet)
-                    &&!WatchPulse.carriesContext(s.comment))block="noContext";
-            if(!block.isEmpty()){
-                row.put("outcome","blocked").put("blockedBy",block);
+            // Companion.considerVideo ignores ticks while a turn is active.
+            // videoTurn skips an opening without a frame, or an empty observation.
+            boolean missing=!visual&&(opening||s.bullet.isEmpty()&&s.comment.isEmpty());
+            if(pending!=null||missing){
+                row.put("outcome","blocked").put("blockedBy",pending!=null?"busy":"noContext");
                 return;
             }
             // Record dispatch now, independently of any subsequent silence or expiry.
             row.put("requestWall",now);
-            history.addLast(now);
             last=now;
             clock.probe(now,slot);
             pending=row;
@@ -144,7 +136,7 @@ final class BurstReplay {
         samples.put(row);
         if(slot.isEmpty())return;
         if(delivery!=null){
-            // Companion.followVideo tries a local notice before checking the upload quota.
+            // Companion.considerVideo can display a local glance before frame selection.
             if(delivery.pending==null&&clock.glance(now,slot,s.pulse,quality))
                 row.put("glance",true).put("glanceWall",now);
             delivery.offer(row,s,now,slot);

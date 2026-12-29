@@ -8,7 +8,7 @@
 
 ```powershell
 $out = Join-Path $env:TEMP "jingy-vision"
-$files = "WatchClock PageCadence PageHistory WatchFrames WatchMoment WatchQuestion WatchMemory WatchNames TextPrivacy PlaySessions Backlog DialogueContext SceneMemory".Split(" ") | ForEach-Object { "android/src/$_.java" }
+$files = "WatchClock PageCadence PageHistory WatchFrames WatchMoment WatchMemory TextPrivacy AgentStore PlaySessions Backlog SceneMemory BiliFeed WatchPulse".Split(" ") | ForEach-Object { "android/src/$_.java" }
 $lab = (Get-ChildItem experiments/duplex/vision/*.java).FullName
 javac --release 17 -encoding UTF-8 -cp "$env:ANDROID_HOME/platforms/android-35/android.jar" -d $out $files $lab
 if ($LASTEXITCODE -eq 0) { java -cp $out cn.xiaojing.duo.VisionReplay }

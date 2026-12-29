@@ -4,9 +4,8 @@ import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
-import java.util.function.BooleanSupplier;
 
-/** Offline long-run comparison. Exercise the real bounded text journal and prompt trim. */
+/** Offline journal and recall-tool evaluation. Model interpretation is measured separately. */
 final class Depth {
     private static final String RUN="watch",TITLE=WatchMoment.SERIES;
     private static final String PREVIOUS="上一集我们给黄铜怀表起的外号是什么？";
@@ -28,40 +27,29 @@ final class Depth {
         for(int i=0;i<count;i++)
             add(clip(ep,130+i%4300),"他们正在栈桥上散步，远处的汽笛又响了。","渡轮靠岸，岸边排起长队。第"+i+"次。");
     }
-    private String read(WatchMoment clip,String run,String query,boolean screen,BooleanSupplier stop){
-        List<DialogueContext.Round> rounds=WatchMemory.read(clip,journal,run,false,query,screen,stop);
-        assert rounds.size()<=8;
-        DialogueContext.bound(rounds,screen,false);
-        StringBuilder text=new StringBuilder();
-        for(DialogueContext.Round r:rounds)text.append(r.player).append('/').append(r.answer).append('\n');
-        return text.toString();
+    private String read(WatchMoment when,String run,String terms){
+        return WatchMemory.search(journal.recent(TITLE,run,Backlog.CAPACITY),when,terms,false);
     }
-    private String recall(String q){return read(now,RUN,q,true,()->false);}
-    private void scope(){
-        // Insertion order A → B → A. Even an explicit previous-work question
-        // from A must not see B, including when B lies in a different block.
-        String visit=read(clip(3,4600),RUN,"上集约好碰头时说了什么？",false,()->false);
-        check("return to previous item",!visit.contains("剧院露台")&&!visit.contains("以西南为准")&&!visit.contains("泄漏"));
-        check("unknown time only",read(clip(4,-1),RUN,MEETING,false,()->false).equals(
-                "[片内 ?] 说好在水塔碰头。/未知泄漏\n"));
-        check("scope after visit",recall(PREVIOUS).contains("糖盒"));
-    }
+    private String recall(String terms){return read(now,RUN,terms);}
     private void check(String label,boolean ok){
         checks++;if(!ok){failed++;System.out.println("MISS "+label);}
     }
-    private void timing(String label,String query,int repeats){
+    private void timed(String label,String terms,String expected,int repeats){
         long[] ns=new long[repeats];
-        int hits=0;
         for(int i=0;i<repeats;i++){
             long start=System.nanoTime();
-            String result=recall(query);
+            String result=recall(terms);
             ns[i]=System.nanoTime()-start;
-            if(result.isEmpty())throw new AssertionError(label);
-            if(query.equals(PREVIOUS)&&result.contains("糖盒"))hits++;
+            check(label,result.contains(expected));
         }
         Arrays.sort(ns);
-        System.out.printf(Locale.ROOT,"%s median_ms=%.2f max_ms=%.2f n=%d%s%n",
-            label,ns[repeats/2]/1e6,ns[repeats-1]/1e6,repeats,query.equals(PREVIOUS)?" hits="+hits:"");
+        System.out.printf(Locale.ROOT,"%s median_ms=%.2f max_ms=%.2f n=%d%n",
+            label,ns[repeats/2]/1e6,ns[repeats-1]/1e6,repeats);
+    }
+    private void cancel(int limit){
+        int[] polls={0};
+        List<Backlog.Entry> rows=journal.fetch(TITLE,RUN,0,Backlog.CAPACITY,()->++polls[0]>=limit);
+        check("cancel",rows.isEmpty()&&polls[0]>=limit);
     }
     private void exercise(int n){
         fill(n/3,2);
@@ -82,50 +70,48 @@ final class Depth {
         long count=journal.recent(TITLE,RUN,1).get(0).id;
         assert count==n/3+n/6+n/2+11:count;
         System.out.println("rows="+count);
-        timing("current", "接着看吧",7);
-        timing("prediction_about_next", "你猜接下来谁会开船？",5);
-        int[] coldPolls={0};
-        check("cancel cold",read(now,RUN,PREVIOUS,true,()->++coldPolls[0]>=12).isEmpty()&&coldPolls[0]>=12);
-        timing("previous_first",PREVIOUS,1);
-        timing("previous_repeat",PREVIOUS,5);
-        timing("same_bet",BET,5);
-        timing("same_meeting",MEETING,5);
-        timing("same_detail",CLUE,5);
-        check("meeting",recall(MEETING).contains("剧院露台"));
-        check("bet",recall(BET).contains("我赌小雪"));
-        check("detail",recall(CLUE).contains("周六停运"));
-        check("correction",recall(REVISION).contains("以西南为准"));
-        String old=recall(PREVIOUS);
-        check("previous",old.contains("沙漏")&&old.contains("糖盒")&&old.contains("[旧片 00:11]"));
-        for(String q:new String[]{MEETING,BET,CLUE,PREVIOUS,REVISION,"接着看吧"}){
-            String hit=recall(q);
-            check("recent and isolated "+q,hit.contains("最近回答")&&!hit.contains("泄漏")
-                &&(q.equals(PREVIOUS)||!hit.contains("另一次观看")));
-            String reverse=read(clip(4,13),RUN,q,true,()->false);
-            check("rewind "+q,reverse.contains("剧院露台")&&!reverse.contains("小雪")
-                &&!reverse.contains("泄漏")&&!reverse.contains("周六停运")&&!reverse.contains("西南"));
-        }
-        check("no automatic player quotes",WatchMemory.read(now,journal,RUN,true,MEETING,false,()->false).isEmpty());
-        scope();
-        int[] polls={0};
-        long start=System.nanoTime();
-        String aborted=read(now,RUN,PREVIOUS,true,()->++polls[0]>=8);
-        System.out.printf(Locale.ROOT,"cancel_ms=%.2f polls=%d%n",(System.nanoTime()-start)/1e6,polls[0]);
-        check("cancel",aborted.isEmpty()&&polls[0]>=8);
+        cancel(12);
+        timed("cold_recall","怀表,糖盒","糖盒",1);
+        timed("warm_recall","怀表,糖盒","糖盒",5);
+        timed("current","", "最近回答",5);
+        timed("opening_bet","赌", "我赌小雪",5);
+        timed("meeting","碰头", "剧院露台",5);
+        timed("clue","告示", "周六停运",5);
+        String changes=recall("暗门");
+        timed("short_revision","暗门","西南",1);
+        check("correction",changes.contains("正北")&&changes.indexOf("西南")>changes.indexOf("正北"));
+        String old=recall("怀表 糖盒");
+        check("previous",old.contains("沙漏")&&old.contains("糖盒")&&old.contains("第3集"));
+        String back=read(clip(4,13),RUN,"碰头，告示，赌，暗门");
+        check("rewind",back.contains("剧院露台")&&!back.contains("小雪")&&!back.contains("周六停运")
+            &&!back.contains("西南")&&!back.contains("未知泄漏"));
+        check("unknown only",read(clip(4,-1),RUN,"碰头").contains("未知泄漏")
+            &&!read(clip(4,-1),RUN,"碰头").contains("剧院露台"));
+        check("known only",!recall("泄漏").contains("未知泄漏")&&!recall("泄漏").contains("未来泄漏"));
+        check("ambient privacy",!WatchMemory.search(journal.recent(TITLE,RUN,Backlog.CAPACITY),now,"",true).contains(" 玩家 "));
+        // Preserve the original five full questions. These probes measure what happens
+        // when a model passes a whole utterance verbatim instead of choosing search terms.
+        int verbatim=0;
+        for(String[] pair:new String[][]{{MEETING,"剧院露台"},{BET,"小雪"},{CLUE,"周六停运"},
+                {PREVIOUS,"糖盒"},{REVISION,"西南"}})
+            if(recall(pair[0]).contains(pair[1]))verbatim++;
+        System.out.printf("verbatim_questions=%d/5 cross_episode_later_row_visible=%s%n",
+            verbatim,old.contains("后集泄漏"));
+        check("complete questions",verbatim==5);
+        cancel(8);
         add(now,"更正，暗门方位现在是东南。","后来改为东南。");
-        check("append",recall(REVISION).contains("后来改为东南"));
+        check("append",recall("暗门").contains("后来改为东南"));
         fill(72,4);
-        timing("after_72",PREVIOUS,1);
-        check("prior across appends",recall(PREVIOUS).contains("糖盒"));
-        check("new evidence across appends",recall(REVISION).contains("后来改为东南"));
+        timed("after_72","糖盒","糖盒",1);
+        check("new evidence across appends",recall("暗门").contains("后来改为东南"));
         journal.append(TITLE,"other","说好在水塔碰头。","倾听","不同存档",now.stamp());
-        String other=read(now,"other",MEETING,true,()->false);
+        String other=read(now,"other","碰头");
         check("other save",other.contains("不同存档")&&!other.contains("剧院露台"));
-        check("shared save",recall(MEETING).contains("剧院露台")&&!recall(MEETING).contains("不同存档"));
+        check("shared save",recall("碰头").contains("剧院露台")&&!recall("碰头").contains("不同存档"));
         journal.delete(TITLE,RUN);
-        check("deletion",recall(MEETING).isEmpty());
+        check("deletion",journal.recent(TITLE,RUN,1).isEmpty());
         add(now,"从头开始","重新建档");
-        String restarted=recall(PREVIOUS);
+        String restarted=recall("");
         check("recreate",restarted.contains("重新建档")&&!restarted.contains("糖盒"));
         journal.clear(TITLE);Backlog.barrier();
         System.out.printf("passed=%d total=%d%n",checks-failed,checks);

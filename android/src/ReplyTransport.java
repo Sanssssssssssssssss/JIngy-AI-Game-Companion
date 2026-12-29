@@ -19,9 +19,38 @@ final class ReplyTransport {
         void written();
     }
     Probe probe;
+    private boolean recorded;
+    volatile int modelCalls;
+    private final java.util.ArrayList<String> tools=new java.util.ArrayList<>();
+    synchronized void tool(String name){
+        if(tools.size()<128)tools.add(name);
+    }
+    synchronized java.util.List<String> tools(){return new java.util.ArrayList<>(tools);}
+    void initialPacket(byte[] bytes,int images,String model,String notes){
+        if(recorded||probe==null)return;
+        recorded=true;
+        probe.prepared(bytes,images,model,notes);
+    }
     Runnable afterUpload;
     boolean atOpening,prime,routine;
-    String pendingName="";
+    interface Events { void emit(String type,String text,String mood); }
+    Events events;
+    String origin="玩家输入";
+    void event(String type,String text,String mood){
+        if(!cancelled&&events!=null)events.emit(type,text,mood);
+    }
+    static final int TOOL_MS=180_000;
+    volatile boolean extended;
+    private boolean researching;
+    void extend(boolean web){
+        if(web&&!researching){
+            researching=extended=true;
+            event("agentResearch","","");
+        }else if(!extended){
+            extended=true;
+            event("agentThinking","","");
+        }
+    }
     volatile String projection="";
     volatile String provider="";
     static final int FRAME_LIMIT_MS=24000;
@@ -163,7 +192,7 @@ final class ReplyTransport {
     }
     void check(BooleanSupplier valid)throws InterruptedIOException{
         if(cancelled||Thread.currentThread().isInterrupted()||!valid.getAsBoolean())throw new InterruptedIOException();
-        if(retrying()&&sent<0&&elapsed()>=cutoff()||bounded()&&elapsed()>=ANSWER_MS)
+        if(extended?elapsed()>=TOOL_MS:retrying()&&sent<0&&elapsed()>=cutoff()||bounded()&&elapsed()>=ANSWER_MS)
             throw new SocketTimeoutException();
     }
     HttpURLConnection send(Route route, byte[] bytes, BooleanSupplier valid, Claim claim) throws IOException {
@@ -182,7 +211,7 @@ final class ReplyTransport {
                 c.setUseCaches(false);
                 int connect=retrying()?Math.max(1,Math.min(1800,cutoff()-elapsed())):3500;
                 c.setConnectTimeout(connect);
-                c.setReadTimeout(bounded()?Math.max(1,ANSWER_MS-elapsed()-(retrying()?connect:800)):
+                c.setReadTimeout(extended?Math.max(1,TOOL_MS-elapsed()):bounded()?Math.max(1,ANSWER_MS-elapsed()-(retrying()?connect:800)):
                     frameVersion>=0?Math.max(1,FRAME_LIMIT_MS-elapsed()):
                     aside?8800:recap&&bytes.length>=256*1024?32000:14500);
                 c.setRequestMethod("POST");

@@ -60,7 +60,7 @@
 | --- | --- |
 | 盯着游戏 | 授权后采样上屏。可以选「一起聊」「只做表情」「等我问」。 |
 | 问刚才发生了什么 | 按游戏和会话保留对白，从「＋ → 对话记录」选一句追问。 |
-| 想自己推剧情 | 先看画面和本局记录。需要攻略再手动搜索。 |
+| 想自己推剧情 | 告诉她你想自己试。需要线索时直接问，她可以上网查、读原文、接着聊。 |
 | 她还在想，你又开口了 | 手动提问优先。过时的插话会丢弃，未发送的文字留在输入框。 |
 
 Android 端在掌机运行，默认用自己的 Command Code 密钥调用 DeepSeek，也能[连接兼容 OpenAI 或 Claude 的服务](docs/android.md#选择对话服务)，模型可用性和速率取决于服务。RP Duo 的直接读屏针对 Android 14 及以上的 PPSSPP 游戏窗口，游戏名可以手动切换。配合[联动版 BiliDuo](integrations/biliduo/README.md)，小鲸还能跟着上屏[一起看视频和追番](docs/watch-input.md)。其他设备的窗口共享、手柄路由和兼容性需单独验证。
@@ -73,7 +73,7 @@ Android 端在掌机运行，默认用自己的 Command Code 密钥调用 DeepSe
 | --- | --- |
 | [人物设定](大肥鱼.md) · [请求与回答](android/src/PocketAgent.java) | 人物语气、画面证据、对话与主动反应 |
 | [演出](duo/perform.js) · [场景](duo/preview.js) | 表情、口型、道具、等待与打断 |
-| [记忆](android/src/SceneMemory.java) · [上下文](android/src/DialogueContext.java) | 最近对话、剧情回顾、改口与临时约定 |
+| [记忆](android/src/WatchMemory.java) · [上下文与工具](android/src/PocketAgent.java) | 最近对话、往事检索、画面与约定 |
 | [调度](android/src/Companion.java) · [网络](android/src/ReplyTransport.java) | 看屏节奏、用户优先、过期丢弃与限流 |
 | [场景 Skill](.agents/skills/game-companion-scene/SKILL.md) · [机器可读索引](https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/llms.txt) | 用自己的台词制作一次反应 |
 
@@ -85,7 +85,7 @@ Android 端在掌机运行，默认用自己的 Command Code 密钥调用 DeepSe
 
 ## 🔎 隐私和边界
 
-看屏模式可能把游戏帧、对话和相关记忆发送给模型服务。「只做表情」也会使用模型。「等我问」把平时的画面留在本机，提问时再发出相关内容。联网攻略会向第三方发送搜索词。文字识别、计数和场景判断会出错，涉及存档时请以游戏原文为准。
+看屏模式可能把游戏帧、对话和相关记忆发送给模型服务。「只做表情」也会使用模型。「等我问」把平时的画面留在本机，提问时再发出相关内容。小鲸能自主联网，搜索词和访问的网址会发送给第三方。文字识别、计数和场景判断会出错，涉及存档时请以游戏原文为准。
 
 设备默认保留最近 50 轮图文，可能包含模型请求和游戏截图，重启后仍可查看。另可标记 5 轮。打开「＋ → 偏好设置 → 隐私与数据 → 管理记录 → 暂停记录」可清除未标记的回看副本。标记和游戏记忆需单独管理。开启长测会额外保留各轮图文，结束后可导出或单独清空。
 

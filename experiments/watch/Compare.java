@@ -34,7 +34,9 @@ public final class Compare {
             // An offline diagnostic only. No later candidate is available to due().
             if(now-last<38000&&!missed&&!echo&&score>=previous+4){stats.better++;missed=true;}
             if(slot.isEmpty())continue;
-            if(now-last<38000||ranked&&echo)throw new AssertionError("invalid cue");
+            // A repeat may be present during a routine observation, never
+            // the reason to advance one. Track it in the stats below.
+            if(now-last<38000||ranked&&echo&&!slot.endsWith("."))throw new AssertionError("invalid cue");
             clock.take(now,slot);last=now;previous=score;missed=false;
             stats.calls++;scheduled++;stats.points+=score;
             if(score>15)stats.detail++;

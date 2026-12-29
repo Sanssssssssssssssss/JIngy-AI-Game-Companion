@@ -58,10 +58,10 @@ final class Backlog {
     private static final Pattern CONTACT=Pattern.compile(
         "(?i)[\\p{N}号#]|[零〇幺一二两三四五六七八九壹贰叁肆伍陆柒捌玖]{3}|联系|通讯录|通话|拨打|短信|收件|私信|姓名|QQ|隐私|签名|好友|信箱|主页|住在|定位|账户|账号|二维码|验证码|微信|手机号|号码");
     private static String safeAnswer(String title,String q,String answer){
-        String line=PlaySessions.safe(answer,240);
+        String line=PlaySessions.safe(answer,8192);
         if(!line.isEmpty()||q.isEmpty()||!answer.contains("手机")
                 ||!WatchMoment.VIDEO.equals(title)&&!WatchMoment.SERIES.equals(title))return line;
-        return WatchQuestion.of(q,false)==WatchQuestion.SCENE?deviceAction(q,answer):"";
+        return deviceAction(q,answer);
     }
     static String deviceAction(String q,String answer){
         String probe=HANDSET.matcher(answer).replaceFirst("$1设备");
@@ -78,7 +78,7 @@ final class Backlog {
     // Notify a viewing trace only after the privacy checks and append both succeed.
     void append(String title,String id,String question,String mood,String answer,String seen,Runnable stored){
         File dir=directory(title,id);
-        if(dir==null||answer==null||answer.length()>240||"安静".equals(answer)
+        if(dir==null||answer==null||answer.length()>8192||"安静".equals(answer)
                 ||question!=null&&question.length()>240||mood==null||!PlaySessions.MOODS.matcher(mood).matches())return;
         long time=System.currentTimeMillis();
         IO.execute(()->{
@@ -106,7 +106,7 @@ final class Backlog {
     }
     private static byte[] bytes(File file)throws IOException{
         long length=file.length();
-        if(length>BLOCK*8192)throw new IOException();
+        if(length>BLOCK*65536)throw new IOException();
         byte[] data=new byte[(int)length];
         if(length!=0)try(DataInputStream in=new DataInputStream(new FileInputStream(file))){
             in.readFully(data);

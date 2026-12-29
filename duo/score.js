@@ -44,8 +44,30 @@ const performanceScore=(()=>{
   function plan(m,question,lingering,still){
     if(m.reading||m.used||m.via)return {head:"讲解",final:"讲解",voice:"讲解",cut:0,level:1,action:0};
     const line=m.text??m.line;
-    const parts=delivery(line,m.expression||m.mood,question,lingering,m);
     const requested=m.intensity===1||m.intensity===3?m.intensity:2;
+    const id=m.action??m.cue;
+    // Live direction belongs to the agent. The player still controls motion
+    // accessibility, and only cues with an available matching cel can play.
+    if(m.agent&&emotions.includes(m.mood)){
+      const voice=m.mood;
+      const level=still?1:requested;
+      const action=level>1&&Number.isInteger(id)&&moves[id]?.[1].includes(voice)?id:0;
+      const score={voice,level,action,lead:false,head:voice,final:voice,cut:0};
+      const beats=!still&&suggestedTurns(line,voice,m.beats);
+      if(beats)return {...score,...beats,lead:true};
+      // A single direction can still land on the second breath. Keep the
+      // selected emotion, motion and voice together at the reveal.
+      // Leave an unaccented aside to the ordinary speaking gesture.
+      const reveal=voice==="惊讶"||voice==="思考"&&m.auto&&/[？?]$/.test(line)||voice==="吐槽"&&action;
+      if(level>1&&(reveal||voice==="吐槽")&&line===unquoted(line)){
+        const pause=[...line.matchAll(/[，,。…；;]+(?=[\p{L}\p{Nd}]{2})/gu)].at(-1);
+        const cut=reveal&&pause&&pause.index>=3?pause.index+pause[0].length:voice==="吐槽"?punchline(line)?.index:0;
+        if(cut>=3&&!/[？！?!]/.test(line.slice(0,cut)))
+          return {...score,head:voice==="吐槽"&&[9,13,16].includes(action)?"思考":"倾听",cut};
+      }
+      return score;
+    }
+    const parts=delivery(line,m.expression||m.mood,question,lingering,m);
     // The player and companion agreed on a name. Keep a simple assent on
     // the face and let the local prop mark it, without a celebratory action.
     const named=parts.restrained&&parts.final==="倾听"&&m.mood==="开心"&&!!sharedName(question,line)?.item;
@@ -58,7 +80,6 @@ const performanceScore=(()=>{
     const mismatch=emotions.includes(m.mood)&&voice!==m.mood;
     const level=Math.min(requested,limit,mismatch?2:3);
     if(still)return {head:voice,final:voice,voice,cut:0,level:1,action:0};
-    const id=m.action??m.cue;
     const allowed=Number.isInteger(id)&&moves[id]?.[1].includes(voice)&&voice===m.mood;
     const restrained=outcome(line)==="关心"||listeningFace(question)==="关心";
     const action=level>1&&allowed&&(!restrained||voice==="关心"||voice==="倾听")?id:0;

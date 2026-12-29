@@ -17,7 +17,7 @@
 
 第三种策略从最后一个完整检测窗往前推 64 毫秒，交给 [SpeechScene.atFirstSound](../../../android/src/SpeechScene.java)。若检测额外落后 96 毫秒，短句起声后 40 毫秒切镜时，结果变成 29 / 1 / 21。这种回推依赖连续送样和固定轮询。没有测真人、识别模型、截图或设备调度。
 
-另有 14 项检查通过。同片暂停可保留。倒带、换片、撤权、空白帧、采样间断、附和、停播、询问最新画面、追问理由、解码返回前取消、媒体干扰、识别超时和画面过期均未交出旧帧。
+当前版本复测通过 15 项时序检查。同片暂停可保留。倒带、换片、撤权、空白帧、采样间断、附和、停播、解码返回前取消、媒体干扰、识别超时和画面过期均未交出旧帧。旧实验会按“现在这是谁”“为什么”等问法丢弃开口帧。现在统一验证画面归属和时效，证据含义交给模型判断。长句打断后的解码期限为 2 秒，另测了 660 毫秒成功返回与 2020 毫秒超时。
 
 ## 在开口前后各看一次
 
@@ -42,8 +42,8 @@
 
 ```powershell
 $out = Join-Path $env:TEMP "jingy-handoff"
-$files = "WatchClock PageCadence PageHistory WatchFrames WatchMoment WatchQuestion WatchMemory WatchNames TextPrivacy PlaySessions Backlog DialogueContext SceneMemory SpeechScene BiliFeed".Split(" ") | ForEach-Object { "android/src/$_.java" }
-$lab = "DuplexGuard bridge/PcmBridge bridge/BridgeCheck vision/StillGate vision/VisionReplay handoff/FrameReplay".Split(" ") | ForEach-Object { "experiments/duplex/$_.java" }
+$files = "WatchClock PageCadence PageHistory WatchFrames WatchMoment WatchMemory TextPrivacy AgentStore PlaySessions Backlog SceneMemory SpeechScene BiliFeed WatchPulse DuplexGuard PcmBridge".Split(" ") | ForEach-Object { "android/src/$_.java" }
+$lab = "bridge/BridgeCheck vision/StillGate vision/VisionReplay handoff/FrameReplay".Split(" ") | ForEach-Object { "experiments/duplex/$_.java" }
 javac --release 17 -encoding UTF-8 -cp "$env:ANDROID_HOME/platforms/android-35/android.jar" -d $out $files $lab
 if ($LASTEXITCODE -eq 0) { java -ea -cp "$out;$env:ANDROID_HOME/platforms/android-35/android.jar" cn.xiaojing.duo.FrameReplay }
 ```

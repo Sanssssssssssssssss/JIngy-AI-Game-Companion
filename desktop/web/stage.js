@@ -162,6 +162,10 @@
     }
     finally{saving=false;update()}
   }
+  window.addEventListener("jingy-progress", ({detail:{id,line}})=>{
+    if(active?.id!==id||active.reply||closed||document.hidden)return;
+    reader.layout(plain(line));reader.rewind();
+  });
   async function ask(){
     const question=words.value.trim();
     if(send.disabled||document.hidden||!question||document.querySelector("dialog[open]"))return;
@@ -183,6 +187,11 @@
       jpeg="";
       const reply=await response;
       if(active!==turn||closed)return;
+      if(reply.id===turn.id&&reply.silent){
+        active=null;
+        idle();update();
+        return;
+      }
       if(reply.id!==turn.id||!reply.line?.trim())throw Error("没收到这句的回复，请再试试。");
       // DesktopVoice.confirm limits the original line before display whitespace folding.
       turn.canRead=turn.canRead&&reply.line.length<=90;

@@ -34,6 +34,6 @@ with TemporaryDirectory(dir=args.windows) as work:
                                   textTokens=sum(parts), byMessage=parts)))
             counts[path.name] = sum(parts)
 
-# Synthetic overflow fixtures must exercise at least 256K even before the chat template.
-if min(counts.values()) < 256 * 1024:
-    raise SystemExit('The smallest fixture does not reach 256K with this vocabulary.')
+# These are the actual near-history requests. Capacity stress runs separately.
+if any(counts[f'{i}-seen.packet.json'] >= counts[f'{i}-all.packet.json'] for i in range(3)):
+    raise SystemExit('Check ambient history isolation and paired token counts.')

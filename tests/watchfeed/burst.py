@@ -6,8 +6,8 @@ unmatched trigger counts as a false positive, even between checks. Quiet checks
 show the first poll at or after the label. A trigger models an immediate delivery.
 
 --delivery simulates timing only. No model, images or billing. Start each story
-with empty counters and assume a novel frame when requested. Scans spend quota
-and stay silent. Every fresh audience cue is a potential remark. A hit needs
+with a fresh clock and assume a novel frame when requested. Scans count as
+requests and are scored as silent. Each fresh audience cue is a possible remark. A hit needs
 both its original evidence and its arrival inside the same scoring window.
 Late arrivals miss that window. Expired requests never reach the viewer.
 Score local glances, outgoing audience requests and potential answers separately.
@@ -41,7 +41,7 @@ def simulate(args):
     with tempfile.TemporaryDirectory(dir=work, prefix="burst-") as out:
         flags = ["-Dfile.encoding=UTF-8", "-XX:-UsePerfData", f"-Djava.io.tmpdir={out}"]
         sources = [root / "android/src" / (s + ".java")
-                   for s in ("TextPrivacy", "BiliFeed", "WatchPulse", "WatchClock", "ReplyTransport")]
+                   for s in ("TextPrivacy", "BiliFeed", "WatchPulse", "WatchClock")]
         subprocess.run([tool("javac"), *["-J" + f for f in flags], "-encoding", "UTF-8",
                         "-cp", jar, "-d", out, *sources, here / "BurstReplay.java"], check=True)
         options = [str(args.latency_ms), str(not args.no_visual), str(args.adaptive)] if args.delivery else []
@@ -178,7 +178,7 @@ def main():
     parser.add_argument("--poll-ms", type=int, help="Override the playback clock with a fixed wall interval")
     parser.add_argument("--window-ms", type=int, default=2000, help="Match tolerance in media time")
     parser.add_argument("--all", action="store_true", help="Include unlabelled silent polls")
-    parser.add_argument("--delivery", action="store_true", help="Simulate quota, scans and response timing at all three speeds")
+    parser.add_argument("--delivery", action="store_true", help="Simulate busy turns, scans and response timing at all three speeds")
     parser.add_argument("--latency-ms", type=int, default=2000, help="Simulated wall time to reply (default 2000)")
     parser.add_argument("--no-visual", action="store_true", help="Disable visual input and routine scans in --delivery")
     parser.add_argument("--scan-cost", type=float, default=1, help="Relative units per routine scan (default 1)")

@@ -18,32 +18,21 @@ python tests/watchlistener/run.py
 
 参阅[权限与降级](../../docs/watch-session.md)。通知类别的配置遵循 [Android 系统的过滤实现](https://github.com/aosp-mirror/platform_frameworks_base/blob/main/services/core/java/com/android/server/notification/NotificationManagerService.java)，设备授权和厂商播放器兼容性需单独验证。
 
-## 小屏与剧情回归
+## 播放时序与长存档
 
-运行 node tests/watchlistener/stage.cjs 在 480、640 和 960 像素宽下操作真实页面。Android 桥由测试替身提供。基准脚本会把截图放在输出目录的 watch-stage 下。
+`python tests/watchlistener/run.py --depth` 在上述测试后写入 12,299 条合成记录，使用正式 `Backlog` 和 `WatchMemory.search`，检查时间、回拉、相邻回合、查询、取消及清档。详见[实验说明](../../experiments/watch/README.md)。
 
-[自编陪看题](scenes.json)覆盖人物动机、改口、跟问、观众误导和拒绝剧透。previous 按玩家、小鲸轮流排列。expect 只供评分，不能送入模型。弹幕与评论用同一时刻的公开来源角色标记，不能替代画面证据。
+播放时钟按时间、暂停、代际、用户发言与已送达的内容节流。连续普通弹幕也能进入观察周期。模型决定是否接话。这个测试会核对每个周期，无法衡量笑点是否自然。
 
-运行 `python tests/session/run.py --jvm --trace-dir build/trace-sample`。需要 Node、JDK、Android SDK 及 org.json，环境设置见会话测试。watch 子目录中每个文件都是 JVM 通过实际 AIRI 脚本生成的离线请求体，不含密钥。用新目录避免混入旧快照。历史轮次带有当前时间，对比两轮时可忽略历史发言前的日期和时分。
+## 陪看请求与回答
 
-在 scenes.json 追加一行即可扩展测试。aside 表示自主插话，includeAudience 表示允许包含经过过滤的观众内容。回归检查发言顺序、观众内容、评分标准泄漏和会话来源。模型回答的好坏需要另外评分。
-
-快速生成请求可用 `python tests/session/run.py --watch-only --trace-dir build/watch-sample`。watch 收录文字题，vision 收录由 [自编画面](vision.json) 在 JVM 生成的两幕对照与单张题。检查当前帧与之前帧的顺序、数量、来源和评分信息隔离。没有连接模型。若要人工复看，确保系统有中文字体。时间、前后台切换、回拉和黑屏另由 JVM 夹具检查。
-
-## 先看取材，再看回答
-
-运行 `python tests/session/run.py --watch-only --trace-dir build/watch-review`。[来源选择](sources.json)检查取图前的决定。[连续对话](conversation.json)会把干扰图片、对话和观众发言交给实际请求构造器。比较 conversation 目录里的请求，检查同一段前文换个问题会不会带错证据。
-
-每题使用唯一的 q 加数字编号。image 可填 true、false 或 null，分别表示必须有图、禁止有图、两种都可接受。source 可指定 bullet 或 comment。expect、fail 和 names 只供人工评判。可用 `--conversation 自编题.json` 替换这一组。离线检查不会联网。评答时分开记主问题、额外事实和首轮空答，重试不能抹掉第一次失败。
-
-## 在 Android 上验证同音称呼
-
-桌面 Java 与 Android 的正则解析有差异。安装 Android 35.0.0 构建工具后，运行 `python tests/watchlistener/run.py --names-dex build/names.jar`。测试包只含本地词表、匹配器、测试和所需数据类型。下例在已选定的一台测试设备上执行，先用唯一文件名暂存，结束后移除该文件。
+在仓库根目录运行下列离线命令。每次指定新目录，避免混入上次数据。除 JDK、SDK 和 org.json 外还需 Node.js。
 
 ```sh
-file=$(adb shell mktemp /data/local/tmp/jingy-names-XXXXXXXX)
-adb push build/names.jar "$file"
-adb shell chmod 444 "$file"
-adb shell "CLASSPATH=$file app_process /system/bin cn.xiaojing.duo.WatchNamesCheck"
-adb shell unlink "$file"
+python tests/session/run.py --watch-only --trace-dir build/watch-sample
+python tests/session/run.py --watch-only --conversation tests/watchlistener/semantic.json --trace-dir build/watch-semantics
 ```
+
+脚本把[场景](scenes.json)与[连续对话](conversation.json)送入正式 AIRI 请求构造器，分别在 `watch`、`conversation` 目录冻结模型请求。`--conversation` 可换成[语义回归题](semantic.json)，覆盖同音名字、追问指向、观众和事实、剧情保密、说话人、台词原文、闲聊切换、创作和引用，每组 3 题。对话历史按用户、小鲸交替排列。`frame` 的首项是合成画面的标题，后面是字幕。`expect` 和 `fail` 只供评答。
+
+旧的本地判词、同音改写和按问题删证据已移除，原来依赖这些函数的断言改为时间和来源检查，语义要求移到上面的独立题组。[来源选择](sources.json)和[画面题](vision.json)保留作早期实验材料。离线脚本使用替身回复，检查请求构造及评分标签隔离。回答是否切题、是否引用错误、是否剧透、是否该安静要另做模型评测，首轮空答与重试结果分开记。

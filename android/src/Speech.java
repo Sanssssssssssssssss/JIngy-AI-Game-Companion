@@ -305,7 +305,7 @@ final class Speech {
             if(duplex!=null)duplex.done();
             int gaps=dropouts;
             owner.post(id,()->{
-                if(id<0){owner.send("ackMouth","0");return;}
+                if(id<0){owner.progressEnded(!line.failed);return;}
                 owner.playbackMetric(gaps,line.requiredLead,(line.available()-first)*1000L/rate);
                 owner.speechMetric(gaps==0?"played":"underrun",line.requested);
                 owner.send("end","");
@@ -313,7 +313,7 @@ final class Speech {
         }catch(Exception|LinkageError e){
             if(!line.failed)failMetric(id,"audio",e,line.requested);
             line.failed=true;
-            if(id<0)owner.post(id,()->owner.send("ackMouth","0"));
+            if(id<0)owner.post(id,()->owner.progressEnded(false));
             else owner.post(id,()->owner.send("error","声音中断了，点台词可以重听。"));
         }finally{
             if(duplex!=null)duplex.done();

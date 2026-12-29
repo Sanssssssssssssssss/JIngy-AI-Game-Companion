@@ -561,7 +561,7 @@ let company=preference("watchCompany")||"talk";
 let film=null,shelf="auto",duoReady=false,duoGame="";
 let current=preference("gameName")||"秋之回忆",watching=false,waiting=false,capturing=false;
 let pendingQuote=null; // One selected line, never persisted with the editable draft.
-let speaking=false,micOpening=false,last=null,noticeTimer,deadline,queuedVoice=0;
+let speaking=false,micOpening=false,last=null,noticeTimer,deadline,queuedVoice=0,continuingProgress=false;
 
 // Native speech supplies actual mouth frames and an end event. Use a phrase clock
 // only for gesture cues and auto-scroll, starting on the first speech callback.
@@ -569,6 +569,7 @@ Object.assign(audio,{native:true,paused:true,playbackRate:1,currentTime:0,durati
 audio.pause=()=>{
   clearTimeout(deadline);
   queuedVoice=0;
+  continuingProgress=false;
   audio.paused=true;
   audio.dispatchEvent(new Event("pause"));
 };
@@ -604,7 +605,7 @@ function updateTitle(){
   document.title="小鲸 · "+current;
 }
 let recordingAt=0,rid=Date.now()%1000000000,pendingText="",retryText="",beforeMic="",turnTimer,progressTimer;
-let awaitingLimit=false;
+let awaitingLimit=false,study=null;
 function fill(value){
   words.value=value;words.dispatchEvent(new Event("input"));
   words.scrollTop=words.scrollHeight;
@@ -998,6 +999,8 @@ function saveRetry(text="",seconds=0,review=false){
 }
 function clearWait(){
   if(waiting)portrait.dataset.mouth="0";
+  clearTimeout(study?.settle);
+  study=null;
   awaitingLimit=false;
   retryTicket=null;
   clearTimeout(turnTimer);clearTimeout(progressTimer);
@@ -1070,15 +1073,26 @@ function cancelQueuedVoice(){
   bridge.cancel(++rid);finish();
 }
 // Pass the ticket separately. Tapping a visible line to replay it is always manual.
-function play(m,watchTicket=0){
+function play(m,watchTicket=0,progress=""){
+  const mouth=portrait.dataset.mouth;
   clearWait();retryText=pendingText="";
   m={...m,score:stageAct.plan(m)};
   last=m;
   if(!m.auto){editRun=undefined;saveEdit()}
   waiting=false;resetMic();
-  direct("speak",{...m,live:!pressed(mute)});reader.rewind();reader.cite(m);
+  direct("speak",{...m,live:!pressed(mute)});reader.rewind();reader.cite({via:m.citation});
 
   speaking=true;syncQuickReads();
+  // The native player already owns this exact utterance. Preserve the
+  // playhead and let the final ticket confirm it once, even if audio ended.
+  if(progress==="done"){finish(true);return}
+  if(progress==="playing"&&!pressed(mute)){
+    continuingProgress=true;
+    portrait.dataset.mouth=mouth;
+    el("choice").textContent="先别说";
+    deadline=setTimeout(()=>{bridge?.cancel(++rid);finish()},35000);
+    return;
+  }
   if(pressed(mute)){
     el("choice").textContent="先停下";
     animateLine();
@@ -1091,7 +1105,7 @@ function play(m,watchTicket=0){
     if(watchTicket){
       queuedVoice=watchTicket;
       bridge.speakWatch(m.line,cut?score.head:score.voice,rid,reduced.matches?2:score.level,cut,cut?score.final:"",watchTicket);
-    }else if(bridge?.speakTurn&&!reduced.matches&&!m.reading&&!m.used&&!m.via&&(cut||score.level!==2))
+    }else if(bridge?.speakTurn&&!reduced.matches&&!m.reading&&(cut||score.level!==2))
       bridge.speakTurn(m.line,cut?score.head:score.voice,rid,score.level,cut,cut?score.final:"");
     else bridge?.speak(m.line,score.voice,rid);
   }
@@ -1109,14 +1123,51 @@ function startWait(text){
   progressTimer=setTimeout(()=>{
     if(!waiting||composingWord())return;
     hint(slowNotice);
-    if(text&&!pressed(mute)&&!document.hidden&&!sheet.open&&!closet.open&&!words.value&&
-       !/读|念|安静|别说(?!答案)|别出声|别打扰/.test(text)){
-      try{bridge?.acknowledge?.(rid)}catch{} // Optional audio must not break the wait.
-    }
   },5400);
   awaitingLimit=!!text;
   guardReply(16700);
   direct("wait",{question:text});
+}
+// The player can keep typing while the same AIRI turn works through its tools.
+// Only an explicit research start extends the deadline. Further updates cannot renew it.
+function researchEvent(m){
+  if(!waiting||!pendingText||m.rid!==rid||document.hidden)return;
+  const turn=study ??= {};
+  if(m.type==="agentSource"){
+    if(m.via)turn.citation=m.via+" ↗";
+    return;
+  }
+  retryTicket=null;
+  if(m.type==="agentResearch"||m.type==="agentThinking"){
+    if(!turn.extended){
+      turn.extended=true;
+      awaitingLimit=false;
+      guardReply(180000);
+    }
+    if(m.type==="agentThinking")return;
+    if(turn.started)return;
+    turn.started=true;
+    // A quick memory lookup can finish before the listening motion settles.
+    if(!turn.line)turn.settle=setTimeout(()=>{
+      if(study===turn&&waiting&&!turn.line)direct("guide",{tool:"web_guide"});
+    },1500);
+    return;
+  }
+  if(!m.line||m.line===turn.line)return;
+  clearTimeout(progressTimer);
+  clearTimeout(turn.settle);
+  if(el("notice").textContent===slowNotice)hint("");
+  turn.line=m.line;
+  const mood=emotions.includes(m.mood)?m.mood:"讲解";
+  direct("speak",{line:m.line,mood,live:false,score:{head:mood}});
+  reader.rewind();
+  el("choice").textContent="取消";
+  if(!pressed(mute)&&!sheet.open&&!closet.open&&Number(loudness.value)>0){
+    try{bridge?.speakProgress?.(m.line,mood,rid)}catch{} // Progress remains readable without audio.
+  }
+  turn.settle=setTimeout(()=>{
+    if(study===turn&&waiting)direct(turn.started?"guide":"wait",{tool:turn.started?"web_guide":"",question:pendingText});
+  },Math.max(2400,Array.from(m.line).length*220));
 }
 // Retry a short, explicitly declined turn once. A connection failure after sending
 // has an unknown outcome and must never start a second upload automatically.
@@ -1303,15 +1354,18 @@ window.whaleReceive=m=>{
         if(waiting||!film?.playing||film.generation!==m.watchGeneration||!(m.ticket>lastWatchTicket))return;
         lastWatchTicket=m.ticket;
       }
-      play({line:m.line,mood:m.mood,action:m.cue,intensity:m.intensity,beats:m.beats,reading:!!m.reading,auto:!waiting},
-        m.watchGeneration!=null?m.ticket:0);
+      play({line:m.line,mood:m.mood,action:m.cue,intensity:m.intensity,beats:m.beats,reading:!!m.reading,agent:true,
+          auto:!waiting,citation:study?.citation},
+        m.watchGeneration!=null?m.ticket:0,waiting&&study?.line===m.line?m.progress:"");
       if(m.ticket){
-        const receipt=pendingDelivery={id:rid,line:last,ticket:m.ticket,muted:pressed(mute),covered:sheet.open||closet.open};
+        const receipt=pendingDelivery={id:rid,line:last,ticket:m.ticket,muted:pressed(mute),covered:sheet.open||closet.open,
+          audible:continuingProgress&&Number(loudness.value)>0};
         requestAnimationFrame(()=>{if(pendingDelivery===receipt)confirmDelivery()});
       }
       break;
     case "ackMouth":
-      if(waiting&&!pressed(mute)&&/^[0-3]$/.test(m.text))portrait.dataset.mouth=reduced.matches||document.hidden||sheet.open||closet.open?"0":m.text;
+      if((waiting&&study?.line||speaking&&continuingProgress)&&!pressed(mute)&&/^[0-3]$/.test(m.text))
+        portrait.dataset.mouth=reduced.matches||document.hidden||sheet.open||closet.open?"0":m.text;
       break;
     case "voiceExpired":
       if(queuedVoice&&queuedVoice===Number(m.text))finish();
@@ -1358,30 +1412,10 @@ window.whaleReceive=m=>{
       if(waiting)fail("这句话没接上。");
       else if(!micOpening)finish(true);
       break;
-    case "guidePlan":
-      clearWait();waiting=true;syncQuickReads();
-      write("让我想想从哪儿找。","取消");direct("guide");
-      turnTimer=setTimeout(()=>{if(waiting)fail("刚才那句，再跟我说一遍？")},9500);
-      break;
-    case "guideOpen":
-      clearWait();waiting=true;syncQuickReads();endThought();direct("idle");
-      write("查哪一段？","取消");
-      break;
-    case "guideCancel":{
-      const text=pendingText;
-      interrupt();
-      if(text&&!words.value)fill(text);
-      saveEdit();write("好，接着玩。");
-      break;
-    }
-    case "guideSearch":
-      clearWait();waiting=true;syncQuickReads();
-      write("我翻翻攻略。","取消");direct("guide",{tool:"web_guide"});
-      turnTimer=setTimeout(()=>{if(waiting)fail("这回没查到，再换个说法？")},21000);
-      break;
-    case "guideReply":
-      if(waiting&&!document.hidden)play({line:m.line,mood:m.found?"讲解":"思考",via:m.via?m.via+" ↗":""});
-      break;
+    case "agentThinking":
+    case "agentResearch":
+    case "agentProgress":
+    case "agentSource":researchEvent(m);break;
     case "glance":
       if((m.text!=="notice"||film?.playing)&&window.whaleSampleMode()===2)stageAct.glance(m.text);
       break;
@@ -1508,8 +1542,12 @@ sheet.onclick=e=>{
 el("rehearsal").onclick=()=>{sheet.close();interrupt()};
 el("notebook").onclick=()=>{sheet.close();bridge.notebook(current)};
 el("guide").onclick=()=>{
-  if(waiting&&pendingText)saveRetry(pendingText,0,true);
-  sheet.close();interrupt();last=null;bridge.guide(current);
+  sheet.close();
+  const lead="帮我查一下攻略，";
+  if(!words.value.startsWith(lead)&&words.value.length+lead.length<=words.maxLength&&!pendingQuote)
+    fill(lead+words.value);
+  words.focus();
+  words.setSelectionRange(words.value.length,words.value.length);
 };
 // Keep a second draft accessible without ever sending it from the menu.
 el("tryAgain").onclick=()=>{

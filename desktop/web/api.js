@@ -1,4 +1,4 @@
-// AIRI projection is a separate channel so the model request can await it.
+// Keep AIRI's requests independent of the pending chat response.
 (() => {
   "use strict";
   let token = location.hash.slice(1), closing = false, open;
@@ -22,9 +22,11 @@
   async function listen() {
     while (!closing) {
       try {
-        const {method, args} = await post("events");
-        if (method === "begin" || method === "finish")
-          Promise.resolve(window.JIngySession[method](...args)).catch(() => {});
+        const event = await post("events");
+        if (event.method === "progress")
+          window.dispatchEvent(new CustomEvent("jingy-progress", {detail: event}));
+        else if (["begin", "resume", "finish", "clear"].includes(event.method))
+          Promise.resolve(window.JIngySession[event.method](...event.args)).catch(() => {});
       } catch {
         if (!closing) await new Promise(resolve => setTimeout(resolve, 750));
       }
@@ -37,8 +39,8 @@
         void listen();
       });
     },
-    projected(id, data) {
-      void post("projection", {id, data}).catch(() => {});
+    agentStep(id, seq, data) {
+      void post("agentStep", {id, seq, data}).catch(() => {});
     }
   });
   // Cancel can beat a large frame to the server. A new session must wait

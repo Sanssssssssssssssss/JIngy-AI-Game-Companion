@@ -14,7 +14,14 @@ def tool(name):
 def run(*args):
     subprocess.run(args, cwd=root, check=True)
 flags = ['-Dfile.encoding=UTF-8', '-XX:-UsePerfData', f'-Djava.io.tmpdir={out}']
-files = [src / (name+'.java') for name in ['SceneMemory','PageHistory','PageCadence','ReplyTransport','CompanyReply','VoicePause','VoiceCurve']]
-run(tool('javac'), *['-J'+s for s in flags], '-encoding', 'UTF-8', '-d', out, *files, *tests)
+files = [src / (name+'.java') for name in ['SceneMemory','PageHistory','PageCadence','ReplyTransport','VoicePause','VoiceCurve']]
+classpath = str(out)
+if os.environ.get('JSON_JAR'):
+    classpath += os.pathsep + str(Path(os.environ['JSON_JAR']).resolve())
+    files.append(src / 'Provider.java')
+    tests.append(root / 'tests/providers/AgentProviderCheck.java')
+else:
+    print('SKIP agent provider protocol checks. Set JSON_JAR to an org.json jar to enable them.')
+run(tool('javac'), *['-J'+s for s in flags], '-encoding', 'UTF-8', '-cp', classpath, '-d', out, *files, *tests)
 for test in tests:
-    run(tool('java'), *flags, '-ea', '-cp', out, 'cn.xiaojing.duo.' + test.stem)
+    run(tool('java'), *flags, '-ea', '-cp', classpath, 'cn.xiaojing.duo.' + test.stem)

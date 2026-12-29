@@ -1,7 +1,6 @@
 package cn.xiaojing.duo;
 
 import android.os.SystemClock;
-import java.util.Collections;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -25,7 +24,7 @@ public final class WatchPartsCheck {
             assert !first.key.equals(second.key);
             assert p.start("video","av237?p=02",13500,false);
             assert second.key.equals(p.current.key):"p=02 must play part two";
-            assert p.current.history(Collections.singletonList(prior),false,"他是谁？").isEmpty();
+            assert !new WatchMemory(p.current).atPlayhead(prior.seen);
             for(String invalid:new String[]{"p=0","p=","p","p=-1","p=10001","p=2a","p=2&p=1","p=1&extra=x&p=2"})
                 assert !p.start("video","av237?"+invalid,14000,false):invalid;
             assert p.current.key.equals(second.key);
@@ -35,15 +34,15 @@ public final class WatchPartsCheck {
             assert !p.sample();
             assert new JSONObject(p.status()).getBoolean("linked");
             assert second.key.equals(p.current.key):"a bare player ID cannot override a selected part";
-            assert p.current.history(Collections.singletonList(prior),false,"他是谁？").isEmpty();
+            assert !new WatchMemory(p.current).atPlayhead(prior.seen);
             WatchMoment pending=p.current;
             player("av237?p=1");
             assert p.sample()&&p.current.key.equals(first.key)&&!p.matches(pending,false);
             assert !new JSONObject(p.status()).getBoolean("linked");
-            assert p.current.history(Collections.singletonList(prior),false,"他是谁？").size()==1;
+            assert new WatchMemory(p.current).atPlayhead(prior.seen);
             player("av237");
             assert p.sample()&&!p.current.key.equals(first.key);
-            assert p.current.history(Collections.singletonList(prior),false,"他是谁？").isEmpty();
+            assert !new WatchMemory(p.current).atPlayhead(prior.seen);
             player("av237?p=2");
             assert p.start("video","av237",-1,false)&&p.current.key.equals(second.key);
         }finally{WatchListener.media=WatchSnapshot.empty(false,false);}

@@ -14,8 +14,8 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 ANDROID = ROOT / "android"
-CORE = """AgentHost AgentStore SceneMemory TextPrivacy PlaySessions AiriSession Backlog DialogueContext
-Performance BiliFeed WatchPulse WatchMoment WatchMemory WatchNames WatchQuestion
+CORE = """AgentHost AgentStore SceneMemory TextPrivacy PlaySessions AiriSession Backlog WebResearch
+Performance BiliFeed WatchPulse WatchMoment WatchMemory
 PocketAgent WhaleBook Provider ReplyTransport ScreenSource""".split()
 JSON_SHA256 = "3cf6cd6892e32e2b4c1c39e0f52f5248a2f5b37646fdfbb79a66b46b618414ed"
 VOICE_FILES = {

@@ -1239,7 +1239,7 @@ window.stageAct=(()=>{
     const specific=canAct&&!startled&&(name||detail(line,final,used,cut));
     let action=canAct&&specific?.id!=="whiteFlag"?score.action:0;
     const playful=action&&score.voice==="吐槽"&&final==="吐槽"&&!score.restrained&&!score.hinted;
-    if(playful&&action<=12)action=playfulMotion(action,performance.now()+at(cut));
+    if(playful&&!m.agent&&action<=12)action=playfulMotion(action,performance.now()+at(cut));
     // One mark on the punchline. Leave a short aside to the face alone.
     const comic=playful&&action&&cut&&({
       4:"glimmer",9:"doubleTake",10:"snicker",12:"snicker",13:"glimmer",14:"bead",16:"doubleTake"

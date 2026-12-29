@@ -121,12 +121,12 @@ public final class WatchPulseCheck {
         })){
             feed.warmPlayer("ep61",0,7,22);
             if(!loaded.await(5,TimeUnit.SECONDS))throw new AssertionError("feed timeout");
-            assert feed.atPlayer("ep61",0,7,22,9201,null).pulse==0;
-            BiliFeed.Snapshot point=feed.atPlayer("ep61",0,7,22,9202,null);
+            assert feed.atPlayer("ep61",0,7,22,9201).pulse==0;
+            BiliFeed.Snapshot point=feed.atPlayer("ep61",0,7,22,9202);
             assert point.pulse==1&&point.bullet.equals("鸟窝戴在头顶");
-            assert feed.atPlayer("ep61",0,7,21,9202,null).pulse==0;
+            assert feed.atPlayer("ep61",0,7,21,9202).pulse==0;
             feed.clear();
-            assert feed.atPlayer("ep61",0,7,22,9202,null).pulse==0;
+            assert feed.atPlayer("ep61",0,7,22,9202).pulse==0;
         }
     }
 

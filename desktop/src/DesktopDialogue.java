@@ -5,6 +5,7 @@ import java.io.InterruptedIOException;
 import java.util.LinkedHashSet;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.BiConsumer;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import static java.nio.charset.StandardCharsets.UTF_8;
@@ -16,6 +17,7 @@ final class DesktopDialogue implements AutoCloseable {
     private static final Set<String> ROOMS = Set.of("den", "consoles", "figures", "retro", "bay", "room");
 
     private final PocketAgent mind;
+    private final BiConsumer<Integer,String> progress;
     private final AgentStore settings;
     private DesktopVoice voice = new DesktopVoice();
     private final boolean configured;
@@ -40,8 +42,9 @@ final class DesktopDialogue implements AutoCloseable {
         }
     }
 
-    DesktopDialogue(DesktopHost host, AiriSession projection, boolean configured) {
-        mind = new PocketAgent(host, projection);
+    DesktopDialogue(DesktopHost host, AiriSession airi, boolean configured, BiConsumer<Integer,String> progress) {
+        mind = new PocketAgent(host, airi);
+        this.progress = progress;
         settings = host.store("desktop");
         this.configured = configured;
         String last = settings.getString("title", CHAT);
@@ -127,18 +130,25 @@ final class DesktopDialogue implements AutoCloseable {
             if (id > mutedThrough) voice.warm();
         }
         try {
-            var transport = new ReplyTransport(false, DialogueContext.recap(text));
+            var transport = new ReplyTransport(false, false);
+            transport.events = (type, line, mood) -> {
+                if (active == request && type.equals("agentProgress") && !line.isBlank())
+                    progress.accept(id, line);
+            };
             var turn = mind.reply(request.title, text, jpeg, null, null, null, false, transport,
                     () -> active == request);
             synchronized (this) {
                 if (active != request) throw new InterruptedIOException();
+                if ("安静".equals(turn.spoken)) {
+                    discard();
+                    return new JSONObject().put("id", id).put("silent", true);
+                }
                 int split = turn.spoken.indexOf('|');
                 if (split < 1 || split == turn.spoken.length() - 1) throw new IOException("这一句没接上。");
                 request.answer = turn;
                 request.ticket = UUID.randomUUID().toString();
                 var performance = turn.performance;
                 return new JSONObject().put("id", id).put("ticket", request.ticket)
-                        .put("projected", "AIRI".equals(transport.projection))
                         .put("mood", turn.spoken.substring(0, split)).put("line", turn.spoken.substring(split + 1))
                         .put("cue", performance.cue).put("intensity", performance.intensity)
                         .put("beats", performance.beats);

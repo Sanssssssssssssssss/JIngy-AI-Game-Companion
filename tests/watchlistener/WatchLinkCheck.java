@@ -1,7 +1,6 @@
 package cn.xiaojing.duo;
 
 import android.os.SystemClock;
-import java.util.Collections;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
@@ -88,11 +87,11 @@ public final class WatchLinkCheck {
                 // The player update wins the main queue. The delayed ask then
                 // samples B a second time, before JavaScript has heard about B.
                 assert !p.sample()&&!canAsk(p,shown)&&canAsk(p,new JSONObject(p.status()));
-                assert p.current.history(Collections.singletonList(prior),false,"叫什么？").isEmpty();
+                assert !new WatchMemory(p.current).atPlayhead(prior.seen);
                 p.link(player(0,page,60100,true,1),237,41,false,false);
                 assert p.sample()&&first.key.equals(p.current.key)&&!p.matches(first,true);
                 assert !canAsk(p,shown):"A to B to A cannot revive an old question";
-                assert p.current.history(Collections.singletonList(prior),false,"叫什么？").size()==1;
+                assert new WatchMemory(p.current).atPlayhead(prior.seen);
             }
             p.link(player(77,1,60100,true,1),237,41,true,false);
             assert p.sample()&&p.current.title.equals(WatchMoment.SERIES)&&!p.matches(first,false);
@@ -126,11 +125,9 @@ public final class WatchLinkCheck {
             assert job(feed)==null;
             p.audience(true);
             job(feed).get(5,TimeUnit.SECONDS);
-            String scrolling="刚才飘过去的那条把我逗乐了。",below="下面这位讲得好像很懂。";
-            assert !p.current.evidence(scrolling,false).contains("看了钟");
+            assert p.current.bullet.isEmpty()&&p.current.comment.isEmpty();
             for(int i=1;i<=5;i++){SystemClock.now+=900;p.sample();}
             assert p.current.bullet.equals("她明明先看了钟")&&p.current.comment.isEmpty();
-            assert !p.current.evidence(below,false).contains("看了钟");
             // A shot can land after a timed comment, before the next
             // playback event. It must not move the controller's playhead.
             WatchMoment original=p.current;
@@ -146,21 +143,15 @@ public final class WatchLinkCheck {
             SystemClock.now+=499;p.sample();
             WatchMoment visible=p.current;
             assert visible.comment.equals("他一直握着车票")&&calls.get()==2;
-            assert !visible.evidence("车站叫什么？",false).contains("车票");
-            assert visible.evidence("观众怎么说？",false).contains("车票");
-            for(String q:new String[]{scrolling,"这句飘过来的说了啥？"}){
-                String text=visible.evidence(q,false);
-                assert text.contains(visible.bullet)&&!text.contains(visible.comment):text;
-            }
-            String text=visible.evidence(below,false);
-            assert text.contains(visible.comment)&&!text.contains(visible.bullet):text;
+            assert visible.bullet.equals("她明明先看了钟")&&visible.bulletMs<=visible.position;
+            assert visible.commentMs<=visible.position&&!visible.comment.contains("从小门");
             assert !p.cue(false).isEmpty()&&new JSONObject(p.status()).getBoolean("pulse");
             p.audience(false);
             assert !p.community()&&!p.matches(visible,true)&&!p.matches(visible,false);
             WatchMoment revoked=clock.apply(10999);
             assert revoked==null||revoked.bullet.isEmpty()&&revoked.comment.isEmpty();
             assert p.current.comment.isEmpty()&&p.current.bullet.isEmpty()&&p.cue(false).isEmpty();
-            assert !p.current.evidence(scrolling,false).contains("看了钟")&&calls.get()==2;
+            assert p.current.bullet.isEmpty()&&calls.get()==2;
             assert !new JSONObject(p.status()).getBoolean("pulse")&&feed.at(BV,2,10999).bullet.isEmpty();
         }
     }

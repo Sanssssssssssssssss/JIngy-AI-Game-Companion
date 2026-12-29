@@ -20,16 +20,24 @@ def check(key="", voice_dir=None):
             for test in ("HostCheck", "DeskDialogCheck"):
                 subprocess.run([*command, "cn.xiaojing.duo." + test], check=True, timeout=55)
         server, url = launch(command, dest, dest / "profile", key)
-        try:
-            subprocess.run([os.environ.get("NODE","node"), tests / "window.cjs", *(["--live"] if key else []),
-                            *(["--voice"] if voice_dir else [])],
-                           input=url, text=True, check=True, timeout=150)
-            if server.wait(timeout=12):
-                raise SystemExit("window shutdown failed")
-        finally:
-            if server.poll() is None:
-                server.terminate()
-            server.wait()
+        exercise(server, url, ["--live"] if key else [], voice_dir)
+        if not key:
+            server = subprocess.Popen([*command, "cn.xiaojing.duo.DeskDialogCheck", dest / "site"],
+                                      stdout=subprocess.PIPE, text=True, encoding="utf-8")
+            exercise(server, server.stdout.readline().strip(), ["--fixture"], None)
+
+
+def exercise(server, url, flags, voice_dir):
+    try:
+        subprocess.run([os.environ.get("NODE","node"), tests / "window.cjs", *flags,
+                        *(["--voice"] if voice_dir else [])],
+                       input=url, text=True, check=True, timeout=150)
+        if server.wait(timeout=12):
+            raise SystemExit("window shutdown failed")
+    finally:
+        if server.poll() is None:
+            server.terminate()
+        server.wait()
 
 
 if __name__ == "__main__":
