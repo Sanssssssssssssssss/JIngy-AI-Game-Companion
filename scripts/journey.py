@@ -108,6 +108,120 @@ def performance(meta):
                 intensity=level if type(level) is int and 1<=level<=3 else None,beats=steps)
 
 
+WATCH_INTENTS = ("METADATA", "SCENE", "DISCUSSION", "COMPARE", "FOLLOW_UP", "IMAGINE", "AUDIO",
+                 "PERSONAL", "PREFERENCE", "EXPERIENCE", "CORRECTION", "EARLIER", "REPUTATION", "SECRET")
+WATCH_TRIGGERS = ("text", "voice", "opening", "burst", "watch")
+WATCH_QUOTES = {"观众弹幕": "bullet", "邻近另一条弹幕": "support", "到点评论": "comment",
+                "原句附近的弹幕": "neighbors", "这几秒里接同一个话头的其他弹幕": "chorus", "投稿下有一条相关评论": "forum"}
+
+
+def timed_quote(pair):
+    return (isinstance(pair, list) and len(pair) == 2 and type(pair[0]) is int and pair[0] >= 0
+            and isinstance(pair[1], str) and bool(pair[1].strip()))
+
+
+def sent_quotes(request):
+    # Count each source once per turn. Only the final user message contains
+    # this turn's evidence. Neither history nor instructions are observations.
+    last = request["messages"][-1]
+    if last.get("role") != "user":
+        return set()
+    content = last.get("content")
+    parts = [content]
+    if isinstance(content, list):
+        parts = [p.get("text") for p in content if isinstance(p, dict) and p.get("type") == "text"]
+    sources = set()
+    for part in parts:
+        if not isinstance(part, str):
+            continue
+        for line in part.split("\n"):
+            key, _, value = line.partition("=")
+            key = re.sub(r"^早先 [0-9]{2,4}:[0-9]{2} ", "", key)
+            source = WATCH_QUOTES.get(key.partition("（")[0])
+            if not source:
+                continue
+            try:
+                quote = json.loads(value)
+            except (ValueError, RecursionError):
+                continue
+            if source == "neighbors":
+                present = isinstance(quote, list) and any(map(timed_quote, quote))
+            elif source == "chorus":
+                present = isinstance(quote, list) and any(isinstance(s, str) and s.strip() for s in quote)
+            else:
+                present = isinstance(quote, str) and quote.strip()
+            if present:
+                sources.add(source)
+    return sources
+
+
+def watch_counts(meta, turn, request, answer):
+    # Keep only fixed categories and counters. Do not retain a title, playhead,
+    # quote, note, reply or any extra field from the provider in the audit.
+    selection = turn.get("watch")
+    if (selection is None and meta["route"] not in ("视频", "开口弹幕")
+            and meta["omitted"] not in ("video_frames", "video_notes")
+            and turn.get("game") not in ("一起看视频", "一起追番")):
+        return None
+    sources = Counter()
+    record = dict(candidates=sources)
+    if (isinstance(selection, dict) and type(selection.get("schema")) is int and selection["schema"] == 1
+            and type(selection.get("positionMs")) is int and selection["positionMs"] >= 0):
+        for key, options in (("intent", WATCH_INTENTS), ("trigger", WATCH_TRIGGERS)):
+            value = selection.get(key)
+            record[key] = value if value in options else "unknown"
+        pulse = selection.get("pulse")
+        record["pulse"] = ("none", "burst", "peak")[pulse] if type(pulse) is int and 0 <= pulse <= 2 else "unknown"
+        sources.update(recorded=1, recalled=int(selection.get("recalled") is True))
+        pairs = []
+        for key in ("bullet", "support", "comment"):
+            if timed_quote(selection.get(key)):
+                sources[key] += 1
+                pairs.append(selection[key])
+        neighbors = selection.get("neighbors")
+        if isinstance(neighbors, list):
+            nearby = [p for p in neighbors if timed_quote(p)]
+            pairs.extend(nearby)
+            sources.update(neighbors=int(bool(nearby)), neighborLines=len(nearby))
+        sources.update(withAudience=int(bool(pairs)),
+                       futureTimestamp=int(any(p[0] > selection["positionMs"] for p in pairs)))
+
+    # A saved packet may have been cancelled before upload. Conversely an
+    # upload can complete even if no safe copy of the packet could be kept.
+    sent = meta.get("sent", -1) >= 0
+    quotes = sent_quotes(request) if sent and request else set()
+    record["request"] = Counter(quotes, sent=int(sent), sentWithBody=int(sent and request is not None),
+                                withAudience=int(bool(quotes)), prepared=int(meta.get("prepared", -1) >= 0),
+                                sentFramesRedacted=int(sent and meta["omitted"] == "video_frames"),
+                                sentNotesRedacted=int(sent and meta["omitted"] == "video_notes"))
+    try:
+        result = json.loads(answer["content"]) if answer else None
+    except (KeyError, TypeError, ValueError, RecursionError):
+        result = None
+    result = result if isinstance(result, dict) else {}
+    record["reply"] = Counter(received=int(meta["received"] >= 0), retained=int(answer is not None),
+                              withLine=int(isinstance(result.get("line"), str) and bool(result["line"].strip())),
+                              quiet=int(result.get("mood") == "安静"))
+    shown = meta["shown"] >= 0
+    record["delivery"] = Counter(offered=int(meta.get("offered", -1) >= 0), confirmed=int(shown),
+                                 audioStarted=int(meta["audio"] >= 0), quiet=int(meta["stage"] == "主动安静"),
+                                 expressionOnly=int(meta["stage"] == "只做表情"),
+                                 readback=int(shown and meta.get("projection") == "原句直读"),
+                                 unavailable=int(shown and meta.get("projection") == "未取到引文"))
+    return record
+
+
+def watch_audit(records):
+    totals = dict(n=len(records))
+    for field in ("intent", "trigger", "pulse"):
+        totals[field] = Counter(r[field] for r in records if field in r)
+    for field in ("candidates", "request", "reply", "delivery"):
+        totals[field] = Counter()
+        for r in records:
+            totals[field].update(r[field])
+    return totals
+
+
 def mobile(source):
     # The exported file contains the same individual ZIPs as the pin viewer.
     with ZipFile(source) as outer:
@@ -129,11 +243,12 @@ def mobile(source):
                 if not projection and meta["route"]=="本机原文":
                     projection="字幕直读"
                 yield dict(id=meta["id"], run=meta["journey"], index=meta["sequence"]-1,
+                           watch=watch_counts(meta,turn,request,answer),
                            frameReference=meta["frames"]>0, chatDateGap=chat_date_gap(request) if request else None,
                            rawLineMatches=matches_line(answer,turn.get("answer")),
                            usage=usage, tokens=usage.get("total_tokens"),
                            **performance(meta),
-                           projection=projection if projection in ("AIRI","本机","字幕直读","未就绪","超时","空返回","格式拒收") else None,
+                           projection=projection if projection in ("AIRI","本机","字幕直读","原句直读","未取到引文","未就绪","超时","空返回","格式拒收") else None,
                            retriedEmpty=meta.get("retriedEmpty") is True,
                            game=turn.get("game",""), question=turn.get("question",""),
                            auto=meta["kind"]=="旁观", line=turn.get("answer",""),mood=turn.get("mood",""),
@@ -170,7 +285,7 @@ def desktop(source):
             raise ValueError(key+" discontinuous checkpoint")
         prior[run]=after
         usage = token_counts(response.get("usage"), v.get("tokens"))
-        yield dict(v, usage=usage, tokens=usage.get("total_tokens"), run=run, status=v["state"], full=request is not None, delivered=v["state"]=="delivered",
+        yield dict(v, usage=usage, tokens=usage.get("total_tokens"), watch=None, run=run, status=v["state"], full=request is not None, delivered=v["state"]=="delivered",
                    frameReference=bool(v.get("png") or plan.get("png")), chatDateGap=chat_date_gap(request) if request else None,
                    rawLineMatches=matches_line(response,v.get("line")),
                    http=response.get("status",0),frameHash=current_frame(request))
@@ -182,8 +297,10 @@ def trace_audit(rows):
     absent = 0
     for row in rows:
         known = row["full"] and row.get("submitted", True)
-        images["unknown" if not known else "attached" if row.get("frameHash") else "textOnly"] += 1
-        if known and row.get("frameReference") and not row.get("frameHash"):
+        redacted = row.get("omitted") == "video_frames"
+        images["unknown" if not known else "attached" if row.get("frameHash") else
+               "redacted" if redacted else "textOnly"] += 1
+        if known and row.get("frameReference") and not row.get("frameHash") and not redacted:
             absent += 1
         same = row.get("rawLineMatches") if row["delivered"] else None
         lines["incomparable" if same is None else "same" if same else "changed"] += 1
@@ -261,8 +378,16 @@ def analyze(rows):
         for key,n in token_counts(row.get("usage"),row.get("tokens")).items():
             counters[key].append(n)
     usage={key:dict(n=len(v),sum=sum(v),max=max(v)) for key,v in counters.items()}
+    # Include cancelled and quiet viewing opportunities, even though direct
+    # response timing excludes controls. Desktop events have no turn.watch.
+    watch = {}
+    for name, ambient in (("manual", False), ("auto", True)):
+        records = [r["watch"] for r in rows if r.get("watch") and r["auto"] == ambient]
+        if records:
+            watch[name] = watch_audit(records)
     return dict(campaigns=campaigns(runs),turns=len(rows),runs=len(runs),games=len({r["game"] for r in rows if r["game"]}),
                 traceAudit=dict(manual=trace_audit(asks),auto=trace_audit(auto)),
+                watch=watch,
                 requests=sum(r["full"] for r in rows),tokens=usage.get("total_tokens",{}).get("sum"),usage=usage,
                 direct=len(asks),delivered=sum(r["delivered"] for r in asks),
                 localCompany=[r["id"] for r in asks if r.get("route")=="本机陪伴"],

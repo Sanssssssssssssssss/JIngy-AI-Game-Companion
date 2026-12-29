@@ -12,7 +12,7 @@ sys.path.insert(0,str(scripts))
 from journey import analyze, mobile, desktop, campaigns
 
 
-def export(entries,usage=None,answers=None,extra=None,archive=None,lines=None):
+def export(entries,usage=None,answers=None,extra=None,archive=None,lines=None,watch=None,requests=None):
     stream=BytesIO()
     with ZipFile(stream,"w") as outer:
         for i,(state,route,game,shown,audio,frames) in enumerate(entries):
@@ -28,9 +28,14 @@ def export(entries,usage=None,answers=None,extra=None,archive=None,lines=None):
                 if usage is not None:
                     meta["usage"]=usage[i]
                 turn={"game":game}
+                if watch and watch[i] is not None:
+                    turn["watch"]=watch[i]
+                if requests and requests[i] is not None:
+                    meta["full"]=True
+                    child.writestr("request.json",json.dumps(requests[i]))
                 if lines:
                     turn.update(answer=lines[i],mood="倾听")
-                if answers:
+                if answers and answers[i] is not None:
                     meta["hasAnswer"]=True
                     turn.update(answer="诶，天亮了。",mood="惊讶") if extra else turn.update(answer="原话")
                     child.writestr("answer.json",json.dumps({"content":answers[i],"finish_reason":"stop"}))
@@ -152,6 +157,67 @@ assert audit["requestImage"]==dict(attached=2,textOnly=0,unknown=2)
 assert audit["frameReferences"]==3 and not audit["frameWithoutImage"]
 assert audit["rawLine"]==dict(same=1,changed=1,incomparable=2)
 print("PASS manual and ambient image attachment, raw reply, clock span and summary privacy")
+
+
+# A local read, a model follow-up and an unsent request can all have a
+# candidate. Only a submitted request can establish what was sent.
+def packet(content):
+    return dict(messages=[dict(role="user",content='到点评论="EXTRA_MARKER"'),
+                          dict(role="assistant",content="EXTRA_MARKER"),
+                          dict(role="user",content=content)])
+
+
+candidate=dict(schema=1,positionMs=5678123,intent="DISCUSSION",trigger="voice",pulse=1,recalled=False,
+               bullet=[5678100,"EXTRA_MARKER"],support=[5678000,"EXTRA_MARKER"],
+               neighbors=[[5677000,"EXTRA_MARKER"],[5678010,"EXTRA_MARKER"]])
+quote='早先 94:38 观众弹幕="EXTRA_MARKER"\n原句附近的弹幕（片内毫秒和原文）=[[5677000,"EXTRA_MARKER"]]'
+spoken=json.dumps(dict(mood="倾听",line="EXTRA_MARKER"))
+report=export([("已显示字幕","开口弹幕","一起追番",50,-1,""),
+               ("已播完","开口画面","一起追番",820,950,""),
+               ("主动取消","视频","一起追番",-1,-1,""),
+               ("等回复超时","视频","一起追番",-1,-1,"")],
+              extra=[dict(sent=-1,projection="原句直读",offered=40),
+                     dict(prepared=5,received=700,frames=2,omitted="video_frames",offered=790),
+                     dict(prepared=6,sent=-1),
+                     dict(prepared=10,frames=1,omitted="video_frames")],
+              answers=[None,spoken,None,None],
+              watch=[candidate,dict(schema=1,positionMs=5699900,intent="FOLLOW_UP",trigger="text",pulse=0,
+                                    recalled=True),candidate,None],
+              requests=[None,packet([dict(type="text",text=quote)]),packet('到点评论="EXTRA_MARKER"'),None])
+manual=report["watch"]["manual"]
+assert manual["n"]==4 and manual["trigger"]==dict(voice=2,text=1)
+assert manual["intent"]==dict(DISCUSSION=2,FOLLOW_UP=1) and manual["pulse"]==dict(burst=2,none=1)
+assert manual["candidates"]==dict(recorded=3,recalled=1,withAudience=2,bullet=2,support=2,
+                                  neighbors=2,neighborLines=4,futureTimestamp=0)
+assert manual["request"]==dict(prepared=3,sent=2,sentWithBody=1,withAudience=1,bullet=1,neighbors=1,
+                               sentFramesRedacted=2,sentNotesRedacted=0)
+assert manual["reply"]==dict(received=1,retained=1,withLine=1,quiet=0)
+assert manual["delivery"]["confirmed"]==2 and manual["delivery"]["audioStarted"]==manual["delivery"]["readback"]==1
+manual_images=report["traceAudit"]["manual"]
+assert manual_images["requestImage"]==dict(attached=0,textOnly=0,redacted=1,unknown=2)
+assert not manual_images["frameWithoutImage"]
+assert all(marker not in json.dumps(report,ensure_ascii=False) for marker in ("EXTRA_MARKER","5678123","一起追番"))
+
+# Retain old video records without a selection, reject untrusted aggregate
+# labels, and distinguish a model's choice of silence from suppressed speech.
+report=export([(state,"视频","一起看视频",-1,-1,"") for state in ("主动安静","只做表情","错过时机")],
+              extra=[dict(kind="旁观",received=200,omitted="video_notes"),
+                     dict(kind="旁观",received=230),dict(kind="旁观",received=350)],
+              watch=[None,dict(candidate,intent="EXTRA_MARKER",trigger=["EXTRA_MARKER"],pulse=True,
+                               comment=[5678124,"EXTRA_MARKER"],neighbors=[[],[False,"EXTRA_MARKER"]]),
+                     dict(candidate,schema=2)],
+              answers=[json.dumps(dict(mood="安静",line="")),spoken,None],
+              requests=[packet('朋友说："观众弹幕"'),packet('到点评论="EXTRA_MARKER"\n到点评论="EXTRA_MARKER"'),
+                        packet('观众弹幕=bad\n原句附近的弹幕（片内毫秒和原文）=[]')])
+ambient=report["watch"]["auto"]
+assert ambient["n"]==3 and ambient["intent"]==ambient["trigger"]==ambient["pulse"]==dict(unknown=1)
+assert ambient["candidates"]["recorded"]==ambient["candidates"]["futureTimestamp"]==1
+assert ambient["request"]["withAudience"]==ambient["request"]["comment"]==ambient["request"]["sentNotesRedacted"]==1
+assert ambient["reply"]==dict(received=3,retained=2,withLine=1,quiet=1)
+assert ambient["delivery"]["quiet"]==ambient["delivery"]["expressionOnly"]==1
+assert not ambient["delivery"]["confirmed"] and not ambient["delivery"]["audioStarted"]
+assert "EXTRA_MARKER" not in json.dumps(report) and not export([turn])["watch"]
+print("PASS viewing selection, sent evidence, redacted frames, retained replies and confirmed playback")
 
 
 for state in ["已找到","未找到","已取消"]:
