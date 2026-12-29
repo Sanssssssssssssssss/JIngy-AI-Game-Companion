@@ -1272,6 +1272,8 @@ public final class Companion {
             if(party.glance(slot))send("glance","notice");
             boolean opening=slot.endsWith("~");
             if(!slot.isEmpty()&&mind.canWatch(!opening&&party.current.pulse>0,opening||party.routineScan())){
+                // The WebView may confirm automatic mode after the poll was scheduled.
+                schedule(WatchClock.POLL);
                 videoTurn("",slot,false,null);
             }else if(collect&&!sampling&&watching&&version==filmVersion()){
                 sampleFilm(current,version,requested);
@@ -1468,7 +1470,13 @@ public final class Companion {
             }else schedule(400);
             return;
         }
-        if(party.on()){schedule(850);followVideo();return;}
+        if(party.on()){
+            followVideo();
+            boolean attentive=autoAllowed&&!answering&&!waitingForPlayer&&guideJob==null
+                    &&(!party.linked()||link.fresh());
+            if(party.on())schedule(attentive?party.nextPoll():WatchClock.POLL);
+            return;
+        }
         sampleWindow();
     }
     boolean sharing(){return party.linked()?link.active():opening==null&&Recorder.sharing(host);}

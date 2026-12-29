@@ -36,6 +36,7 @@ final class BiliFeed implements AutoCloseable {
         final String title,bullet,comment,support,card,forum,chorus,around;
         final long durationMs,bulletMs,commentMs,supportMs;
         final int cueQuality,pulse;
+        private final int bulletQuality,commentQuality;
         private Snapshot(String title,long duration,Line dm,Line reply){
             this(title,duration,dm,reply,0);
         }
@@ -54,7 +55,18 @@ final class BiliFeed implements AutoCloseable {
             bullet=dm==null?"":dm.text;bulletMs=dm==null?-1:dm.ms;
             comment=reply==null?"":reply.text;commentMs=reply==null?-1:reply.ms;
             support=extra==null?"":extra.text;supportMs=extra==null?-1:extra.ms;
-            cueQuality=Math.max(dm==null?0:dm.cueQuality,reply==null?0:reply.cueQuality);
+            bulletQuality=dm==null?0:dm.cueQuality;
+            commentQuality=reply==null?0:reply.cueQuality;
+            cueQuality=Math.max(bulletQuality,commentQuality);
+        }
+        // A new greeting cannot refresh an old punchline from the other source.
+        // Keep both original quotes available for explicit questions.
+        int timelyCue(long position){
+            int dm=bulletMs>=0&&position>=bulletMs&&position-bulletMs<=2200?bulletQuality:0;
+            int post=commentMs>=0&&position>=commentMs&&position-commentMs<=2200?commentQuality:0;
+            // A shorter observation can still lead when both sources are live.
+            int fresh=Math.max(dm,post);
+            return fresh>=22||Math.min(dm,post)>=4?fresh:Math.min(15,cueQuality);
         }
     }
     private static final Snapshot EMPTY=new Snapshot("",-1,null,null);

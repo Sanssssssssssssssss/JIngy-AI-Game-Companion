@@ -90,7 +90,7 @@ final class BurstReplay {
             boolean opening=slot.endsWith("~"),peak=!opening&&s.pulse>0;
             // WatchParty.routineScan with public data enabled. A weak line
             // displayed during a visual check is still a silent frame scan.
-            boolean scan=opening||!peak&&s.cueQuality<=15;
+            boolean scan=opening||!peak&&row.getInt("quality")<=15;
             row.put("source",scan?"scan":peak?"peak":"cue");
             while(!history.isEmpty()&&now-history.peekFirst()>=61000)history.removeFirst();
             long previous=history.size()>=4?history.peekFirst():0;
@@ -135,16 +135,17 @@ final class BurstReplay {
     private void sample(JSONArray samples,BiliFeed feed,WatchClock clock,long now,long pos,Delivery delivery) {
         BiliFeed.Snapshot s=feed.at(video,1,pos);
         if(s.durationMs!=duration||s.bulletMs>pos||s.commentMs>pos)throw new AssertionError(key+" at "+pos);
-        String slot=delivery==null?clock.due(now,s.bulletMs,s.commentMs,false,s.cueQuality,s.pulse)
-            :clock.watch(now,s.bulletMs,s.commentMs,delivery.visual,s.cueQuality,s.pulse);
+        int quality=s.timelyCue(pos);
+        String slot=delivery==null?clock.due(now,s.bulletMs,s.commentMs,false,quality,s.pulse)
+            :clock.watch(now,s.bulletMs,s.commentMs,delivery.visual,quality,s.pulse);
         JSONObject row=new JSONObject().put("wall",now).put("position",pos).put("slot",slot)
             .put("bulletMs",s.bulletMs).put("bullet",s.bullet).put("commentMs",s.commentMs)
-            .put("comment",s.comment).put("quality",s.cueQuality).put("pulse",s.pulse);
+            .put("comment",s.comment).put("quality",quality).put("pulse",s.pulse);
         samples.put(row);
         if(slot.isEmpty())return;
         if(delivery!=null){
             // Companion.followVideo tries a local notice before checking the upload quota.
-            if(delivery.pending==null&&clock.glance(now,slot,s.pulse,s.cueQuality))
+            if(delivery.pending==null&&clock.glance(now,slot,s.pulse,quality))
                 row.put("glance",true).put("glanceWall",now);
             delivery.offer(row,s,now,slot);
         }
@@ -155,7 +156,7 @@ final class BurstReplay {
         }
     }
 
-    private void replay(JSONObject story,int poll,int tolerance,int latency,boolean visual) throws Exception {
+    private void replay(JSONObject story,int poll,int tolerance,int latency,boolean visual,boolean adaptive) throws Exception {
         JSONArray checks=story.getJSONArray("checks");
         long end=checks.getJSONObject(checks.length()-1).getLong("position");
         try(BiliFeed feed=new BiliFeed(wire(story))) {
@@ -185,11 +186,19 @@ final class BurstReplay {
                 // Keep playback ticks alive until the last request completes.
                 // Jumping straight to the reply could manufacture a seek.
                 boolean polling=true;
-                for(long now=0;polling||delivery!=null&&delivery.pending!=null;now+=poll) {
+                int interval=poll;
+                for(long now=0;polling||delivery!=null&&delivery.pending!=null;now+=interval) {
                     if(delivery!=null)delivery.resolve(now);
                     long pos=Math.round(now*(double)speed);
                     clock.update(key,now,pos,true,speed);
-                    if(polling)sample(samples,feed,clock,now,pos,delivery);
+                    if(polling){
+                        sample(samples,feed,clock,now,pos,delivery);
+                        if(adaptive&&delivery!=null){
+                            JSONObject last=samples.getJSONObject(samples.length()-1);
+                            interval=delivery.pending!=null?poll:clock.nextPoll(now,last.getLong("bulletMs"),
+                                    last.getLong("commentMs"),last.getInt("quality"));
+                        }
+                    }
                     polling=pos<end+tolerance;
                 }
                 result.put(speed+"x",samples);
@@ -203,6 +212,7 @@ final class BurstReplay {
         int poll=Integer.parseInt(args[1]),tolerance=Integer.parseInt(args[2]);
         int latency=args.length>3?Integer.parseInt(args[3]):-1;
         boolean visual=args.length<5||Boolean.parseBoolean(args[4]);
+        boolean adaptive=poll==WatchClock.POLL&&(args.length<6||Boolean.parseBoolean(args[5]));
         if(poll<=0||tolerance<0)throw new IllegalArgumentException("poll or tolerance");
         for(int i=0;i<suite.length();i++) {
             JSONObject story=suite.getJSONObject(i);
@@ -210,7 +220,7 @@ final class BurstReplay {
             long end=checks.getJSONObject(checks.length()-1).getLong("position");
             long tail=latency<0?0:2L*Math.min(latency,5300);
             long duration=((end+tolerance+2L*poll+tail)/1000+1)*1000;
-            new BurstReplay(story,duration).replay(story,poll,tolerance,latency,visual);
+            new BurstReplay(story,duration).replay(story,poll,tolerance,latency,visual,adaptive);
         }
     }
 }

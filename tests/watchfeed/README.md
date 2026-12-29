@@ -8,7 +8,7 @@ python tests/watchfeed/burst.py --delivery --out build/checks/burst.jsonl
 python tests/watchfeed/burst.py --delivery --data tests/watchfeed/stress.json --out build/checks/stress.jsonl
 ```
 
-The default run checks the exact labels at 1× and treats each continuous trigger as an immediate reply. With `--delivery`, the JVM drives the shipped `BiliFeed`, `WatchPulse`, `WatchClock` and `ReplyTransport.waitFor` with synthetic input at 0.5×, 1× and 2×. Each story starts with empty counters. The default poll interval is 850 ms and the assumed response time is 2,000 ms of wall time. At 2× this moves the playhead by four seconds.
+The default run checks the exact labels at 1× and treats each continuous trigger as an immediate reply. With `--delivery`, the JVM drives the shipped `BiliFeed`, `WatchPulse`, `WatchClock` and `ReplyTransport.waitFor` with synthetic input at 0.5×, 1× and 2×. Each story starts with empty counters. Delivery uses the app's 850 ms poll interval with short 280 ms checks following a fresh audience line. An explicit `--poll-ms` fixes the interval for comparisons. Summaries mark the default delivery mode with `adaptivePoll`. The assumed response time is 2,000 ms of wall time. At 2× this moves the playhead by four seconds.
 
 | Summary field | Event scored |
 | --- | --- |
@@ -18,7 +18,7 @@ The default run checks the exact labels at 1× and treats each continuous trigge
 
 Each stage scores a positive label once within ±2,000 ms of **media time**, excluding adjacent labels and everything beyond them. A reply must also originate in that window. A valid request followed by a late reply counts as a missed answer. Expired requests produce no answer event. Extra events anywhere in the story count as false positives. `duplicates` is the subset with evidence in an already matched window. This counts repeated timing events without judging whether two lines express the same idea.
 
-Read `timings` on each originating poll for event wall time, media position, target and signed media delta in milliseconds. Negative deltas mean early. The median and maximum absolute error use hits only. `--all` includes silent polls. `--no-visual` disables frame scans. Use `--latency-ms 0` and `--latency-ms 5201` with `--delivery` to compare immediate and expired responses.
+Read `timings` on each originating poll for event wall time, media position, target and signed media delta in milliseconds. Negative deltas mean early. The median and maximum absolute error use hits only. At 2×, any response taking more than 2,000 ms advances beyond the full default scoring window, so even a well-timed request cannot earn an answer hit. `--all` includes silent polls. `--no-visual` disables frame scans. Use `--latency-ms 0` and `--latency-ms 5201` with `--delivery` to compare immediate and expired responses.
 
 ## Fixtures and limits
 

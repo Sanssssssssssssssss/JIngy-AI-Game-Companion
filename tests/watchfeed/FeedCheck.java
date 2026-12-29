@@ -354,7 +354,7 @@ public final class FeedCheck {
     private static void promotions() throws Exception{
         String stream=pool(22,row("5","便宜代练找我")+row("5.1","往这边戳头像")
                 +row("5.2","快入福利群")+row("5.3","独家折扣 码在这里")
-                +row("12","下一关会出现三座城堡"));
+                +row("12","下一关会出现三座城堡")+row("16","天气不错"));
         try(BiliFeed feed=new BiliFeed((path,until)->{
             if(path.endsWith("oid=22"))return stream;
             return replies("00:05 进粉丝群免费领", "00:12 没人注意这辆自行车，结果自行车自己溜回家了");
@@ -367,7 +367,29 @@ public final class FeedCheck {
             empty(feed.at("ep77",0,12998));
             BiliFeed.Snapshot story=feed.at("ep77",0,12999);
             assert story.cueQuality>15&&story.commentMs==12999&&story.pulse==0;
+            assert story.timelyCue(12999)>15;
+            BiliFeed.Snapshot later=feed.at("ep77",0,16000);
+            assert later.bulletMs==16000&&later.comment.equals(story.comment);
+            assert later.timelyCue(16000)<=15:"An unrelated new line revived the old comment";
         }
+    }
+    private static void cadence(){
+        WatchClock c=new WatchClock();
+        for(long now=0;now<=5000;now+=1000)c.update("rehearsal",now,2*now,true,2);
+        assert c.nextPoll(5000,10001,-1,15)==WatchClock.POLL;
+        assert c.nextPoll(5000,9900,-1,12)<WatchClock.POLL;
+        // Another update carrying a stalled playhead must not prolong the boost.
+        c.update("rehearsal",5900,10000,true,2);
+        assert c.nextPoll(5900,9900,-1,12)==WatchClock.POLL;
+        c.update("rehearsal",6100,10400,true,2);
+        assert c.nextPoll(6100,10400,-1,12)<WatchClock.POLL;
+        c.update("rehearsal",6200,10400,false,0);
+        assert c.nextPoll(6200,10400,-1,12)==WatchClock.POLL;
+        c.update("rehearsal",6300,10400,true,2);
+        c.player(6400);
+        c.update("rehearsal",9950,17700,true,2);
+        assert c.nextPoll(9950,17700,-1,27)==WatchClock.POLL;
+        assert c.watch(9950,17700,-1,true,27,2).isEmpty();
     }
     private static void player() throws Exception{
         AtomicInteger calls=new AtomicInteger();
@@ -581,6 +603,7 @@ public final class FeedCheck {
         }
     }
     public static void main(String[] args)throws Exception{
+        cadence();
         neighborhood();playerWindow();timeline();identity();recall();supportingLines();longVideo();promotions();degraded();late();cues();
         player();playerSwitch();playerUnavailable();
         System.out.println("PASS player-scoped public requests, clock, part changes, late results and failed-source cache");

@@ -44,7 +44,7 @@ def simulate(args):
                    for s in ("BiliFeed", "WatchPulse", "WatchClock", "ReplyTransport")]
         subprocess.run([tool("javac"), *["-J" + f for f in flags], "-encoding", "UTF-8",
                         "-cp", jar, "-d", out, *sources, here / "BurstReplay.java"], check=True)
-        options = [str(args.latency_ms), str(not args.no_visual)] if args.delivery else []
+        options = [str(args.latency_ms), str(not args.no_visual), str(args.adaptive)] if args.delivery else []
         result = subprocess.run([tool("java"), *flags, "-ea", "-cp", os.pathsep.join([out, str(jar)]),
                                  "cn.xiaojing.duo.BurstReplay", args.data, str(args.poll_ms),
                                  str(args.window_ms), *options], stdout=subprocess.PIPE, encoding="utf8", check=True)
@@ -175,7 +175,7 @@ def delivery_metrics(args, runs, mode, rows, expected):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data", type=Path, default=here / "burst.json")
-    parser.add_argument("--poll-ms", type=int, default=850, help="Wall time between polls")
+    parser.add_argument("--poll-ms", type=int, help="Override the playback clock with a fixed wall interval")
     parser.add_argument("--window-ms", type=int, default=2000, help="Match tolerance in media time")
     parser.add_argument("--all", action="store_true", help="Include unlabelled silent polls")
     parser.add_argument("--delivery", action="store_true", help="Simulate quota, scans and response timing at all three speeds")
@@ -185,6 +185,9 @@ def main():
     parser.add_argument("--cue-cost", type=float, default=1, help="Relative units per audience cue or peak (default 1)")
     parser.add_argument("--out", type=Path, help="Write a new JSONL log and print only summaries")
     args = parser.parse_args()
+    args.adaptive = args.delivery and args.poll_ms is None
+    if args.poll_ms is None:
+        args.poll_ms = 850
     if not 0 <= args.latency_ms <= 2**31 - 1 or any(
             not math.isfinite(v) or v < 0 for v in (args.scan_cost, args.cue_cost)):
         parser.error("Expected a nonnegative latency in milliseconds and finite nonnegative costs")
@@ -213,6 +216,7 @@ def main():
                            falsePositives=sum(r["kind"] == "false_positive" for r in rows),
                            maxAbsErrorMs=max(hits, default=None))
             if args.delivery:
+                summary["adaptivePoll"] = args.adaptive
                 summary.update(delivery_metrics(args, runs, mode, rows, summary["expected"]))
             print(json.dumps(summary), file=out)
             if args.out:

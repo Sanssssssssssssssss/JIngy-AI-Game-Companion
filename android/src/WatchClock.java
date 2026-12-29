@@ -2,6 +2,8 @@ package cn.xiaojing.duo;
 
 /** Wall time limits cost. Media time gates evidence and prevents seek replays. */
 final class WatchClock {
+    static final int POLL=850;
+    private long activeUntil,lastActivity=-1;
     private String key="";
     private long wall=-1, pos=-1, settle, next, visualAt;
     private float rate;
@@ -16,7 +18,7 @@ final class WatchClock {
     // An explicit question survives pausing and resuming the same scene.
     // A spontaneous remark needs uninterrupted playback.
     private volatile int segment;
-    synchronized void disconnect(){segment=++generation;}
+    synchronized void disconnect(){segment=++generation;activeUntil=0;lastActivity=-1;}
     boolean sameScene(int version){return version>=segment;}
 
     // A long polling gap, rewinding or jumping forward invalidates queued remarks.
@@ -26,6 +28,7 @@ final class WatchClock {
         long predicted=pos+(playing?Math.round(gap*(double)rate):0);
         boolean jump=item||gap<0||gap>4500||(ms<0)!=(pos<0)||ms>=0&&(ms+300<pos||Math.abs(ms-predicted)>2200);
         if(jump||playing!=running){
+            activeUntil=0;lastActivity=-1;
             if(jump)disconnect();else generation++;
             settle=now+(item?4200:2500);
             visualAt=now+15000;
@@ -37,6 +40,18 @@ final class WatchClock {
         }
         key=id;wall=now;pos=ms;playing=running;rate=speed;
         return jump;
+    }
+    // Poll briefly after a new line, in wall time even at double speed.
+    // Re-reading the same line must not start another interval.
+    int nextPoll(long now,long bullet,long comment,int quality){
+        if(!playing||pos<0||now<earliest||now<settle||now<burstAt||now-wall>2500)return POLL;
+        long latest=Math.max(valid(bullet,1800),valid(comment,1800));
+        if(quality>=4&&latest>lastActivity&&rate>0){
+            lastActivity=latest;
+            long remaining=POLL-Math.round((pos-latest)/(double)rate);
+            if(remaining>0)activeUntil=Math.max(activeUntil,now+remaining);
+        }
+        return now<activeUntil?280:POLL;
     }
     // Audio can become ready on the player thread between two main-thread ticks.
     synchronized boolean fresh(int version,long start,long now){
@@ -69,7 +84,13 @@ final class WatchClock {
         if(!burst&&quality<=15){
             // If the crowd is talking, let an actual event lead. A silent
             // picture check can otherwise occupy the upcoming laugh's slot.
-            if(stamp>=0&&now<scanBy)return "";
+            if(stamp>=0&&now<scanBy){
+                if(visual&&learn==-1)visualAt=Math.max(visualAt,Math.min(scanBy,now+14000));
+                return "";
+            }
+            // Once a frame has been offered, leave one ordinary upload
+            // interval for a developing burst. Keep the first scan bounded.
+            if(learn==-1&&stamp>=0&&quality>=4&&pos-stamp<=1800&&now<scanBy+14000)return "";
             stamp=-1;
         }
         if(stamp<0&&(!visual||!burst&&now<visualAt))return "";
@@ -83,7 +104,13 @@ final class WatchClock {
     // delivered reaction. A newly arriving burst can displace a quiet scan.
     void probe(long now,String slot){
         learn=-1;
-        if(slot.endsWith("~"))return;
+        if(slot.endsWith("~")){
+            // The opening already supplied an image. Delay only routine
+            // scans, leaving the first genuine audience cue eligible.
+            visualAt=Math.max(visualAt,now+28000);
+            scanBy=Math.max(scanBy,now+60000);
+            return;
+        }
         lastProbe=slot;
         probeAt=now+13500;
         burstAt=now+(slot.endsWith("!")?12000:4600);

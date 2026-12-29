@@ -178,7 +178,7 @@ final class WatchParty implements AutoCloseable {
         if(changedSource&&!jumped)clock.disconnect();
         mediaId=id;mediaPage=page;mediaItem=item;
         current=new WatchMoment(series,name,item,ms,playing,clock.generation,data);
-        bullet=data.bulletMs;comment=data.commentMs;cueQuality=data.cueQuality;
+        bullet=data.bulletMs;comment=data.commentMs;cueQuality=data.timelyCue(ms);
         return jumped||changedSource;
     }
     // Freeze the approved source on the main thread. The worker may
@@ -215,6 +215,10 @@ final class WatchParty implements AutoCloseable {
     }
     boolean glance(String slot){
         return current!=null&&clock.glance(SystemClock.elapsedRealtime(),slot,current.pulse,cueQuality);
+    }
+    int nextPoll(){
+        return current!=null&&community?clock.nextPoll(SystemClock.elapsedRealtime(),bullet,comment,cueQuality)
+                :WatchClock.POLL;
     }
     boolean routineScan(){
         return community&&current!=null&&current.pulse==0&&cueQuality<=15;
