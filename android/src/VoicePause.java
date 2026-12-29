@@ -45,9 +45,29 @@ final class VoicePause {
     }
 
     // A punctuation model can put a full stop right after a conjunction.
-    // Give an unfinished clause the ordinary pause before closing the mic.
     private static final java.util.regex.Pattern UNFINISHED=java.util.regex.Pattern.compile(
         "(?:如果|假如|要是|因为|所以|但是|可是|不过|然后|或者|比如|还没|还没有|先别|不是说|我想问|我想说|我觉得)$");
+    private static final java.util.regex.Pattern HESITATION=java.util.regex.Pattern.compile(
+        "(?:那个|就是|我是说|我想|我还|我记得|我打算|我希望|这是|等一下|稍等|怎么说呢|嗯+|呃+)(?:啊|呃|嗯|哎)?$");
+    private String previous;
+    private boolean unfinished;
+
+    // Only the current ending counts. A word that was missing or tentative
+    // earlier in the sentence should not hold the mic after a complete reply.
+    boolean defer(int count,int last,String preview){
+        if(preview==null||preview.isEmpty())return false;
+        int gap=count-last;
+        // Allow a late syllable to reach Silero, bounded even under steady noise.
+        if(gap>=1560*16 && (count-lastBurst>=200*16 || gap>=1840*16))return false;
+        if(!preview.equals(previous)){
+            previous=preview;
+            String words=preview.replaceAll("[\\p{P}\\s]","");
+            unfinished=words.endsWith("<unk>") || HESITATION.matcher(words).find()
+                    || UNFINISHED.matcher(words.replaceFirst("[啊呃嗯哎]+$","")).find();
+        }
+        return unfinished;
+    }
+
     static boolean agrees(String live,String checked){
         if(live==null||checked==null||live.isEmpty()||checked.isEmpty())return false;
         // Keep the longer pause for a mid-sentence clause, a single syllable,

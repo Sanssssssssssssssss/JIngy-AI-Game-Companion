@@ -385,7 +385,8 @@ final class Speech {
                 float[] audio=listener.record(()->owner.current(id),auto,
                     level->owner.post(id,()->owner.send("level",Integer.toString(level))),live::add,
                     ()->{readyAt.set(SystemClock.elapsedRealtime());owner.post(id,()->owner.send("listening",""));},()->held,soft,correction::start,
-                    quick?pcm->owner.fastMic(opened,listener.firstSoundMs())&&correction.agrees(pcm):null);
+                    quick?pcm->owner.fastMic(opened,listener.firstSoundMs())&&correction.agrees(pcm):null,
+                    quick?()->owner.fastMic(opened,listener.firstSoundMs())?live.preview():null:null);
                 int onset=listener.firstSoundMs();
                 if(timing!=null)timing.recorded(readyAt.get(),onset,listener.lastVoiceMs());
                 owner.post(id,()->owner.firstSound(readyAt.get(),onset));

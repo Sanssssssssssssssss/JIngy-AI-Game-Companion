@@ -11,6 +11,8 @@ import java.util.Arrays;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
+import java.util.function.Predicate;
+import java.util.function.Supplier;
 
 /** A single 16 kHz utterance. Recording and level processing stay on the worker. */
 public final class Listen {
@@ -141,7 +143,13 @@ public final class Listen {
 
     float[] record(BooleanSupplier active, boolean auto, IntConsumer meter,
                    Consumer<float[]> samples, Runnable ready, BooleanSupplier held, SoftReply soft,
-                   Consumer<float[]> checkPause,java.util.function.Predicate<float[]> agrees) throws Exception {
+                   Consumer<float[]> checkPause, Predicate<float[]> agrees) throws Exception {
+        return record(active,auto,meter,samples,ready,held,soft,checkPause,agrees,null);
+    }
+
+    float[] record(BooleanSupplier active, boolean auto, IntConsumer meter,
+                   Consumer<float[]> samples, Runnable ready, BooleanSupplier held, SoftReply soft,
+                   Consumer<float[]> checkPause, Predicate<float[]> agrees, Supplier<String> preview) throws Exception {
         Capture c = new Capture();
         synchronized (this) {
             if (current != null) throw new IllegalStateException("话筒还在使用中。");
@@ -181,11 +189,7 @@ public final class Listen {
                     sent = gate.count;
                 }
                 if (gate.onset < 0 && soft != null && soft.settled(gate.count) && auto) done = true;
-                if (done && (!held.getAsBoolean() || gate.count==RATE*LIMIT)) break;
-                if (checkPause != null && !done && !held.getAsBoolean()) {
-                    gate.checkPause(checkPause);
-                    if (agrees != null && gate.confirmed(agrees) && !held.getAsBoolean()) break;
-                }
+                if (gate.end(done,held,checkPause,agrees,preview)) break;
             }
             if (c.cancelled || !active.getAsBoolean()) return EMPTY;
             float[] result = gate.samples();
@@ -345,9 +349,25 @@ public final class Listen {
             start.accept(checked);
         }
 
-        boolean confirmed(java.util.function.Predicate<float[]> agrees) {
+        boolean confirmed(Predicate<float[]> agrees) {
             return auto && vad!=null && checked!=null && last==checkedUntil && graceUntil==0
                     && pause.ready(count,last) && agrees.test(checked);
+        }
+
+        boolean end(boolean done, BooleanSupplier held, Consumer<float[]> start,
+                    Predicate<float[]> agrees, Supplier<String> preview) {
+            if (count == data.length) return true;
+            if (held.getAsBoolean()) return false;
+            if (!done) {
+                if (start == null) return false;
+                checkPause(start);
+                if (agrees == null || !confirmed(agrees)) return false;
+            }
+            // A trusted quick-mode preview may delay an otherwise valid stop.
+            // Manual, level-only and soft-preview captures keep their own limits.
+            if (auto && vad != null && onset >= 0 && agrees != null && preview != null
+                    && pause.defer(count,last,preview.get())) return false;
+            return !held.getAsBoolean();
         }
 
         float[] samples() {
