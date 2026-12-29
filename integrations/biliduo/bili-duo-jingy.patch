@@ -337,10 +337,10 @@ index 2b62643ae5afb5d50102bee2f59bbd100967da47..db4a377743cdaca2a1903a2eaeea71a9
      /**
 diff --git a/app/src/main/java/cn/xfangfang/biliduo/ui/player/WatchPlayback.kt b/app/src/main/java/cn/xfangfang/biliduo/ui/player/WatchPlayback.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..e9d242cf91338339c094e25759df4de1155b0a7f
+index 0000000000000000000000000000000000000000..c5f8ffa70194b6632ac54fe548c86cb86b95afce
 --- /dev/null
 +++ b/app/src/main/java/cn/xfangfang/biliduo/ui/player/WatchPlayback.kt
-@@ -0,0 +1,522 @@
+@@ -0,0 +1,551 @@
 +package cn.xfangfang.biliduo.ui.player
 +
 +import android.app.BroadcastOptions
@@ -405,6 +405,10 @@ index 0000000000000000000000000000000000000000..e9d242cf91338339c094e25759df4de1
 +    private var epoch = 0L
 +    private var copying = false
 +    private var lastCopy = -1000L
++    private class PausePermit(val id: Long, val epoch: Long, val position: Long, val after: Long, view: SurfaceView) {
++        val surface = java.lang.ref.WeakReference(view)
++    }
++    private var pending: PausePermit? = null
 +    private val main = Handler(Looper.getMainLooper())
 +    private val unmute = Runnable { endListening() }
 +    private var listeningSince = 0L
@@ -533,6 +537,7 @@ index 0000000000000000000000000000000000000000..e9d242cf91338339c094e25759df4de1
 +
 +    private fun revoke() {
 +        endListening()
++        pending = null
 +        epoch++
 +        subscription = 0L
 +        images = false
@@ -625,6 +630,7 @@ index 0000000000000000000000000000000000000000..e9d242cf91338339c094e25759df4de1
 +    }
 +
 +    override fun onEvents(player: Player, events: Player.Events) {
++        if (player.isPlaying) pending = null
 +        if (events.containsAny(
 +                Player.EVENT_IS_PLAYING_CHANGED,
 +                Player.EVENT_PLAYBACK_STATE_CHANGED,
@@ -768,10 +774,8 @@ index 0000000000000000000000000000000000000000..e9d242cf91338339c094e25759df4de1
 +        player.removeListener(this)
 +    }
 +
-+    private fun readable(item: Bundle, surface: SurfaceView): Boolean {
-+        if (!images || !subscribed() || source !== item || !matches(current()) || !rendered ||
-+            seeking || player.playbackState != Player.STATE_READY
-+        ) return false
++    private fun authorized(item: Bundle, surface: SurfaceView): Boolean {
++        if (!images || !subscribed() || source !== item || !matches(current()) || !rendered || seeking) return false
 +        val host = video() ?: return false
 +        if (host.player !== player || host.videoSurfaceView !== surface || !surface.isAttachedToWindow ||
 +            !surface.isShown || surface.windowVisibility != View.VISIBLE || !surface.getGlobalVisibleRect(Rect()) ||
@@ -793,11 +797,15 @@ index 0000000000000000000000000000000000000000..e9d242cf91338339c094e25759df4de1
 +        val seq = msg.arg1
 +        val cid = runCatching { msg.data.getLong("cid") }.getOrDefault(0L)
 +        val token = runCatching { msg.data.getLong("subscription") }.getOrDefault(0L)
-+        fun reply(bytes: ByteArray? = null, position: Long? = null, stamp: Long = 0L) {
++        fun reply(bytes: ByteArray? = null, position: Long? = null, stamp: Long = 0L, permit: PausePermit? = null) {
 +            val result = Message.obtain(null, 1, seq, 0)
 +            result.data = Bundle().apply {
 +                putLong("cid", cid)
 +                putByteArray("jpeg", bytes ?: ByteArray(0))
++                if (permit != null) {
++                    putLong("pausePermit", permit.id)
++                    putLong("retryAtMs", permit.after)
++                }
 +                if (bytes != null && bytes.isNotEmpty() && position != null && stamp > 0L) {
 +                    putLong("framePositionMs", position)
 +                    putLong("frameStampMs", stamp)
@@ -809,18 +817,39 @@ index 0000000000000000000000000000000000000000..e9d242cf91338339c094e25759df4de1
 +        val frame = video()?.videoSurfaceView as? SurfaceView
 +        val now = SystemClock.elapsedRealtime()
 +        if (token != subscription || item == null || cid <= 0 || cid != item.getLong("cid") || frame == null ||
-+            copying || now - lastCopy < 500L || !readable(item, frame)
-+        ) {
-+            reply()
-+            return
++            !authorized(item, frame)
++        ) return reply()
++        val pause = msg.data.getLong("pausedPositionMs", -1L)
++        val retry = msg.data.containsKey("pausePermit")
++        fun stillPaused() = pause >= 0 && !player.isPlaying && player.currentPosition == pause
++        if (retry) {
++            val grant = pending ?: return reply()
++            if (grant.id != msg.data.getLong("pausePermit")) return reply()
++            pending = null
++            if (grant.epoch != epoch || grant.surface.get() !== frame || grant.position != pause ||
++                now !in grant.after..(grant.after + 350L) || !stillPaused()
++            ) return reply()
++        }
++        val buffering = player.playbackState == Player.STATE_BUFFERING
++        if (player.playbackState != Player.STATE_READY && !buffering) return reply()
++        if (buffering || copying || now - lastCopy < 500L) {
++            // Older clients and passive samples never ask to wait. This is
++            // permission to ask once more, never permission to read pixels.
++            if (retry || !stillPaused()) return reply()
++            val after = maxOf(lastCopy + 500L, now + if (buffering) 300L else 50L)
++            val grant = PausePermit(SystemClock.elapsedRealtimeNanos(), epoch, pause, after, frame)
++            pending = grant
++            return reply(permit = grant)
 +        }
 +        copying = true
 +        lastCopy = now
 +        val ticket = epoch
++        fun readable() = epoch == ticket && player.playbackState == Player.STATE_READY &&
++            (!retry || stillPaused()) && authorized(item, frame)
 +        scope.launch {
 +            var image: Bitmap? = null
 +            try {
-+                if (epoch != ticket || !readable(item, frame)) return@launch reply()
++                if (!readable()) return@launch reply()
 +                // copy() starts a fresh PixelCopy. Sample the playhead here,
 +                // before waiting for the surface callback or encoding the JPEG.
 +                val position = runCatching {
@@ -830,9 +859,9 @@ index 0000000000000000000000000000000000000000..e9d242cf91338339c094e25759df4de1
 +                val stamp = SystemClock.elapsedRealtime()
 +                val captured = copy() ?: return@launch reply()
 +                image = captured
-+                if (epoch != ticket || !readable(item, frame)) return@launch reply()
++                if (!readable()) return@launch reply()
 +                val jpeg = withContext(Dispatchers.Default) { encode(captured) }
-+                if (epoch != ticket || !readable(item, frame)) return@launch reply()
++                if (!readable()) return@launch reply()
 +                reply(jpeg, position, stamp)
 +            } catch (_: Exception) {
 +                reply()

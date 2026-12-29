@@ -54,4 +54,6 @@ python -B scripts/watch_cases.py $zip "$out/rated.jsonl" --sha256 $info.sourceSh
 
 同包各趟按首轮时间排列，时间相同参考滚动顺序。每趟独立按 `sequence` 排序，轮号可在新趟重新开始。同趟重号会报错。索引中的 `run` 和 `case` 是原包内有效的加盐哈希。保留原 ZIP，校验和变化后请重新生成。每案只填内容 `content` 和自然度 `natural`，取 0 至 2 的整数或 `null`，可只交部分行。
 
-`selected` 是采样候选，`request.sentFields` 是上传内容中可核对的字段，`reply` 和 `delivery` 分别代表返回和交付。帧只记数量。`follow.sameSpokenQuote` 核对追问主引文与同段上次播完的原话，证据不足时为 `null`。断点按媒体戳和时间窗口推断。以上统计不衡量回答正确率。用 `python -B tests/journal/test_watch_cases.py` 跑合成回归。
+`candidates` 记录候选和取帧，`selected` 保存入选引文的摘要，`request.sentFields` 是上传内容中可核对的字段，`reply` 和 `delivery` 分别代表返回和交付。帧只记数量。`follow.sameSpokenQuote` 核对追问主引文与同段上次播完的原话，证据不足时为 `null`。断点按媒体戳和时间窗口推断。以上统计不衡量回答正确率。用 `python -B tests/journal/test_watch_cases.py` 跑合成回归。
+
+新版 `candidates.frameChoice` 记录用图决策。`LIVE`、`CACHE`、`MIC` 分别表示现场、缓存、开口时的画面，`frameAgeMs` 记录被选中的画面有多旧。`playing` 记录取样时的播放状态。没有请求、未授权、没取到、过晚、过期和不可用分开计。旧记录缺字段时不推断原因。是否带图仍以实际请求为准。
