@@ -319,9 +319,16 @@ final class GuideAssistant {
         boolean identified=p.pages.verified&&p.previousAnswer.contains(p.subject);
         boolean shared=(" "+p.previousTopic+" ").contains(" "+p.subject+" ");
         boolean article=shared&&p.subject.equalsIgnoreCase(p.english);
+        // Multiple quests can reward identically named items. Even if the
+        // last answer named one, a different quest must not reuse that row.
+        boolean reward=!same&&p.pages.hits.size()==1&&p.pages.hits.get(0).reward.endsWith(p.subject);
+        if(reward&&(!p.pages.verified||!fresh.isEmpty()||p.subject.length()<3
+                ||p.topic.matches(".*(?:[0-9号+]|委托|任务).*")
+                ||!p.question.matches("(?:那|那么)?(?:这(?:个|次)?(?:委托|任务)?)?(?:报酬|奖励)(?:里)?的?"
+                    +Pattern.quote(p.subject)+"(?!.*(?:委托|任务|另一|其他))[^0-9号+]*")))return null;
         // A location may lead to a named subentry. Require its heading in the
         // passage and an explicit detail in the question before changing focus.
-        boolean headingOnly=!(referenced&&(same||identified||article));
+        boolean headingOnly=!(referenced&&(same||identified||article||reward));
         if(headingOnly){
             if(same||!shared||p.english.isEmpty())return null;
             boolean requested=false;

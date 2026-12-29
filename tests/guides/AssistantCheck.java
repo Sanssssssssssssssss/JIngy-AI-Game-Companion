@@ -110,8 +110,66 @@ public final class AssistantCheck {
         check(thread.route("","然后呢",25)==null,"cancelled search retained context");
     }
 
+    private static void reward()throws Exception{
+        Recorder model=new Recorder();
+        GuideAssistant assistant=new GuideAssistant(model);
+        GuideThread thread=new GuideThread();
+        String url="https://wiki.biligame.com/persona/P3P/"+java.net.URLEncoder.encode("全任务攻略","UTF-8");
+        String header="<tr><td>序号</td><td>QUEST</td><td>期限</td><td>报酬</td><td>发生条件</td><td>完成方法</td></tr>";
+        String article="<title>P3P/全任务攻略</title><table>"+header
+            +"<tr><td>8</td><td>寻找旅人</td><td>冬</td><td>小雪的灰斗篷</td><td>初秋</td><td>去南门找旅人</td></tr>"
+            +"<tr><td>9</td><td>找乌鸦</td><td>春</td><td>星子的灰斗篷</td><td>冬</td><td>去北门找乌鸦</td></tr></table>";
+        model.reply="{\"game\":\"女神异闻录3 携带版\",\"subject\":\"第8号委托\",\"topic\":\"调查地点\"}";
+        GuideAssistant.Plan first=assistant.plan(thread.route("","P3P第8号委托去哪儿调查？",1));
+        List<GuideSearch.Hit> hits=first.search().passages(url,article);
+        model.reply=response(1,"去南门找旅人。","去南门找旅人");
+        GuideAssistant.Answer answer=assistant.answer(first,hits,2);
+        check(answer.verified,"verified quest setup");
+        String question="这次委托奖励的灰斗篷给谁用？";
+        String follow="{\"game\":\"女神异闻录3 携带版\",\"subject\":\"灰斗篷\",\"topic\":\"奖励 用途\"}";
+        thread.remember("",first,answer,3);
+        model.reply=follow;
+        GuideAssistant.Plan next=assistant.plan(thread.route("",question,4));
+        check(!model.data.toString().contains("小雪"),"sent quest article to the planner");
+        model.reply=response(1,"灰斗篷是小雪的。","报酬：小雪的灰斗篷");
+        GuideAssistant.Answer recovered=assistant.answer(next,Collections.emptyList(),5);
+        check(recovered.includedPrior&&recovered.verified&&recovered.source==hits.get(0)
+            &&!model.data.toString().contains("星子"),"reward attached to another quest");
+        check(!assistant.answer(next,Collections.singletonList(new GuideSearch.Hit("其他可用的新资料。",url)),5)
+            .includedPrior,"reward fallback with fresh material");
+        check(!assistant.answer(next,Collections.emptyList(),120003).includedPrior,"expired reward");
+        for(String changed:new String[]{"第9号委托奖励的灰斗篷给谁用？","灰斗篷怎么拿？","奖励的灰斗篷+2给谁用？"}){
+            thread.remember("",first,answer,3);
+            model.reply=follow;
+            GuideAssistant.Plan other=assistant.plan(thread.route("",changed,4));
+            check(!assistant.answer(other,Collections.emptyList(),5).includedPrior,"unrelated reward");
+        }
+        model.reply=response(1,"报酬是小雪的灰斗篷。","报酬：小雪的灰斗篷");
+        GuideAssistant.Answer named=assistant.answer(first,hits,2);
+        check(named.verified,"named reward setup");
+        thread.remember("",first,named,3);
+        model.reply=follow;
+        GuideAssistant.Plan changed=assistant.plan(thread.route("","第9号委托奖励的灰斗篷给谁用？",4));
+        check(!assistant.answer(changed,Collections.emptyList(),5).includedPrior,"reward shared by two requests");
+        model.reply="{\"kind\":\"unknown\",\"line\":\"\",\"source\":0,\"quote\":\"\"}";
+        thread.remember("",first,assistant.answer(first,hits,2),3);
+        model.reply=follow;
+        GuideAssistant.Plan uncertain=assistant.plan(thread.route("",question,4));
+        check(!assistant.answer(uncertain,Collections.emptyList(),5).includedPrior,"unverified quest attached a reward");
+        for(String unsupported:new String[]{article.replace(header,""),article.replace("小雪的灰斗篷","红皮靴")}){
+            model.reply=response(1,"去南门找旅人。","去南门找旅人");
+            GuideAssistant.Answer unlinked=assistant.answer(first,first.search().passages(url,unsupported),2);
+            check(unlinked.verified,"missing setup for unlinked item");
+            thread.remember("",first,unlinked,3);
+            model.reply=follow;
+            GuideAssistant.Plan other=assistant.plan(thread.route("",question,4));
+            check(!assistant.answer(other,Collections.emptyList(),5).includedPrior,"unverified reward column");
+        }
+    }
+
     public static void main(String[] args)throws Exception{
         carryOver();
+        reward();
         Recorder model=new Recorder();
         GuideAssistant assistant=new GuideAssistant(model);
         GuideThread thread=new GuideThread();

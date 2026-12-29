@@ -158,11 +158,12 @@ final class GuideSearch {
     }
 
     static final class Hit {
-        final String line,url,title;
+        final String line,url,title,reward;
         private final int score;
         Hit(String line,String url){this(line,url,"",0);}
-        Hit(String line,String url,String title,int score){
-            this.line=line;this.url=url;this.title=title;this.score=score;
+        Hit(String line,String url,String title,int score){this(line,url,title,score,"");}
+        private Hit(String line,String url,String title,int score,String reward){
+            this.line=line;this.url=url;this.title=title;this.score=score;this.reward=reward;
         }
     }
 
@@ -861,6 +862,7 @@ final class GuideSearch {
         if(wanted==null)return Collections.emptyList();
         String[] header=null;
         int taskTableEnd=-1;
+        boolean numbered=false;
         ArrayList<Hit> hits=new ArrayList<>();
         Matcher records=RECORD.matcher(body);
         while(!stopped()&&records.find()){
@@ -875,7 +877,7 @@ final class GuideSearch {
             while(td.find())cells.add(text(td.group(1)));
             int n=cells.size();
             if(n<2||n>16)continue;
-            String line=join(cells),label="";
+            String line=join(cells),label="",reward="",rankText="";
             int score=0;
             if(tower){
                 if(n!=16)continue;
@@ -900,9 +902,13 @@ final class GuideSearch {
                     taskTableEnd=body.indexOf("</table>",records.end());
                     continue;
                 }
-                if(n!=6||!cells.get(0).matches("[0-9]{1,3}"))continue;
+                if(n!=6||!cells.get(0).matches("[0-9]{1,3}")||taskTableEnd>=0&&records.end()>taskTableEnd)continue;
                 if(!wanted.isEmpty()&&!wanted.equals(cells.get(0)))continue;
-                if(!wanted.isEmpty())score=12;
+                if(!wanted.isEmpty()){
+                    if(numbered)return Collections.emptyList();
+                    numbered=true;
+                    score=12;
+                }
                 else if(!taskText.matches(".*(?:委托|任务|请求).*")
                         &&(subject().length()<2||!cells.get(1).contains(subject())&&!cells.get(5).contains(subject())))continue;
                 // Only interpret the labelled fields of this table. A range
@@ -910,7 +916,21 @@ final class GuideSearch {
                 if(records.end()<=taskTableEnd){
                     cells.set(3,cells.get(3).replaceFirst("^([1-9][0-9]{0,2})0000元$","$1万元"));
                     cells.set(5,cells.get(5).replaceAll("(?<![0-9])([1-9][0-9]{0,2})～([1-9][0-9]{0,2})F(?![a-zA-Z0-9])","$1至$2F"));
+                    // Start, deadline and collection dates can all differ.
+                    // Check the entire row before selecting any named column.
                     line=join(cells);
+                    if(unsafe(line)||wrongGame(line))continue;
+                    rankText=line;
+                    cells.set(2,"期限："+cells.get(2));
+                    cells.set(4,"发生条件："+cells.get(4));
+                    cells.set(5,"完成方法："+cells.get(5));
+                    if(numbered&&taskText.matches("\\S+ (?:期限|(?:最晚|截止)(?:日期|时间)?)")){
+                        line=join(cells.subList(0,3));
+                    }else{
+                        if(numbered)reward=cells.get(3);
+                        cells.set(3,"报酬："+cells.get(3));
+                        line=join(cells);
+                    }
                 }
             }else if(medals){
                 if(n!=3)continue;
@@ -925,8 +945,8 @@ final class GuideSearch {
                 if(taskText.matches(".*(?:偷取|偷窃|盗取).*")&&line.contains("偷"))score+=4;
             }
             if(line.length()<4||line.length()+label.length()>300||unsafe(label+line)||wrongGame(label+line))continue;
-            score+=rowScore(line);
-            if(score>=2)hits.add(new Hit(label+line,url,title,10+score));
+            score+=rowScore(rankText.isEmpty()?line:rankText);
+            if(score>=2)hits.add(new Hit(label+line,url,title,10+score,reward));
         }
         hits.sort((a,b)->Integer.compare(b.score,a.score));
         return hits.subList(0,Math.min(3,hits.size()));
