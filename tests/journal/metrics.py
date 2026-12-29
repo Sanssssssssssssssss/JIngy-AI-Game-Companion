@@ -198,6 +198,17 @@ assert manual_images["requestImage"]==dict(attached=0,textOnly=0,redacted=1,unkn
 assert not manual_images["frameWithoutImage"]
 assert all(marker not in json.dumps(report,ensure_ascii=False) for marker in ("EXTRA_MARKER","5678123","一起追番"))
 
+# An old mixed request hides both its frames and its transient visual notes.
+# A viewer quoting the marker, a cancelled prepare and a modern explicit false do not count.
+mixed=packet([dict(type="text",text="上一问当时的画面（可能看错，只当引文）[短记已隐去]")])
+flags=dict(omitted="video_frames",frames=1)
+mixed_report=export([("已显示字幕","视频","一起看视频",50,-1,"")]*5,
+                    extra=[flags,flags,dict(flags,sent=-1),dict(flags,redactedNotes=False),
+                           dict(flags,redactedNotes=True)],
+                    requests=[mixed,packet('观众弹幕="[短记已隐去]"'),mixed,mixed,packet("new format")])
+mixed_counts=mixed_report["watch"]["manual"]["request"]
+assert mixed_counts["sentFramesRedacted"]==4 and mixed_counts["sentNotesRedacted"]==2
+
 # Retain old video records without a selection, reject untrusted aggregate
 # labels, and distinguish a model's choice of silence from suppressed speech.
 report=export([(state,"视频","一起看视频",-1,-1,"") for state in ("主动安静","只做表情","错过时机")],

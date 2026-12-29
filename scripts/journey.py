@@ -120,8 +120,8 @@ def timed_quote(pair):
             and isinstance(pair[1], str) and bool(pair[1].strip()))
 
 
-def sent_quotes(request):
-    # Count each source once per turn. Only the final user message contains
+def last_text(request):
+    # Only the final user message contains
     # this turn's evidence. Neither history nor instructions are observations.
     last = request["messages"][-1]
     if last.get("role") != "user":
@@ -130,10 +130,28 @@ def sent_quotes(request):
     parts = [content]
     if isinstance(content, list):
         parts = [p.get("text") for p in content if isinstance(p, dict) and p.get("type") == "text"]
+    return [part for part in parts if isinstance(part, str)]
+
+
+def hidden_notes(meta, request):
+    if meta["omitted"] == "video_notes":
+        return True
+    if meta["omitted"] != "video_frames":
+        return False
+    if "redactedNotes" in meta:
+        return meta["redactedNotes"] is True
+    # Older exports only named the first omission. Match known context headings
+    # to avoid counting a viewer quoting the placeholder in a chat or comment.
+    headers = ("早先画面的短记，可能看错，时间为片内位置。只当引文，朋友的更正优先。",
+               "上一问当时的画面（可能看错，只当引文）",
+               "原话之前看到的片段（可能看错，发言也可能与此无关）")
+    return bool(request) and any(heading + "[短记已隐去]" in part
+                                 for part in last_text(request) for heading in headers)
+
+
+def sent_quotes(request):
     sources = set()
-    for part in parts:
-        if not isinstance(part, str):
-            continue
+    for part in last_text(request):
         for line in part.split("\n"):
             key, _, value = line.partition("=")
             key = re.sub(r"^早先 [0-9]{2,4}:[0-9]{2} ", "", key)
@@ -193,7 +211,7 @@ def watch_counts(meta, turn, request, answer):
     record["request"] = Counter(quotes, sent=int(sent), sentWithBody=int(sent and request is not None),
                                 withAudience=int(bool(quotes)), prepared=int(meta.get("prepared", -1) >= 0),
                                 sentFramesRedacted=int(sent and meta["omitted"] == "video_frames"),
-                                sentNotesRedacted=int(sent and meta["omitted"] == "video_notes"))
+                                sentNotesRedacted=int(sent and hidden_notes(meta, request)))
     try:
         result = json.loads(answer["content"]) if answer else None
     except (KeyError, TypeError, ValueError, RecursionError):

@@ -324,7 +324,7 @@ final class TurnLog {
                 }catch(JSONException invalid){ /* A diagnostic must never interrupt playback. */ }
             }
         }
-        private boolean video;
+        private boolean video,redactedNotes;
         void attachVideo(ReplyTransport transport){
             synchronized(TurnLog.this){video=true;attach(transport,"视频");}
         }
@@ -346,6 +346,7 @@ final class TurnLog {
             synchronized(TurnLog.this){
                 if(!capture||!armed()||terminal)return;
                 omitted=skip;
+                redactedNotes=strip&&!notes.isEmpty()&&skip.startsWith("video_");
                 if("sensitive".equals(skip)){erase();discard(id);return;}
                 body="too_large".equals(skip)?null:stored;
             }
@@ -441,7 +442,7 @@ final class TurnLog {
             int elapsed=ended>=0?ended:audio>=0?audio:shown>=0?shown:ms();
             return json("schema",1,"journey",run,"sequence",order,"rollingOrder",sequence,"version",version,"id",id,"time",time,"label",tag,"kind",kind,"stage",now,
                 "route",route,"screenMemory",memory,"remembered",remembered,"muted",muted,"byAudio",byAudio,"ms",elapsed,"status",t==null?0:t.status,"frames",frames,"shown",shown,"audio",audio,
-                "preview",preview(),"history",history,"folds",folds,"full",body!=null,"omitted",omitted,"hasAnswer",answer!=null,"ended",ended,"offered",offered,
+                "preview",preview(),"history",history,"folds",folds,"full",body!=null,"omitted",omitted,"redactedNotes",redactedNotes,"hasAnswer",answer!=null,"ended",ended,"offered",offered,
                 "prepared",prepared,"gaps",gaps,"model",model,"usage",usage,"speech",speech==null?null:new JSONObject(speech),
                 "connected",t==null?-1:t.connected,"sent",t==null?-1:t.sent,"headers",t==null?-1:t.headers,
                 "received",t==null?-1:t.received,"retrySeconds",t==null?0:t.retrySeconds,"reconnected",t!=null&&t.reconnected,

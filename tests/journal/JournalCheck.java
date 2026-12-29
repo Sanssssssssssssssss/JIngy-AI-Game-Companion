@@ -468,6 +468,7 @@ public final class JournalCheck {
             .put("message",new JSONObject().put("content",turn.toString())))).toString());
         row.finish("结束");
         Turn t=only();
+        check(t.meta.getBoolean("redactedNotes"),"note omission must survive simultaneous frame omission");
         for(byte[] file:t.files.values())check(!new String(file,UTF_8).contains("专用标记"),"kept transient note");
         if(test==2)check(!t.files.containsKey("request.json"),"mismatched note leaked");
         else check(t.json("request").toString().contains("台阶旁边呢")&&t.json("answer").toString().contains("安静"),
