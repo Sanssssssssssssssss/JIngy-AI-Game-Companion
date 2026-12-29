@@ -134,7 +134,8 @@ final class DuoLink extends BroadcastReceiver {
                 .putExtra("listening",subscription!=0&&quiet!=null)
                 .putExtra("listeningCid",listeningCid).putExtra("listeningSince",listeningSince)
                 .putExtra("issued",now).putExtra("subscription",subscription)
-                .putExtra("images",subscription!=0&&images);
+                .putExtra("images",subscription!=0&&images)
+                .putExtra("audience",subscription!=0&&audience());
         try{
             host.sendBroadcast(request,null,BroadcastOptions.makeBasic()
                     .setShareIdentityEnabled(true).toBundle());
@@ -216,7 +217,12 @@ final class DuoLink extends BroadcastReceiver {
             playingUntil=player.playing?t+Math.min(2500,remaining):0;
             changing=false;connected=true;
             main.removeCallbacks(timeout);main.postDelayed(timeout,4200-age);
-            companion.playback(player,aid,part,source.getBooleanExtra("series",false)||player.mediaId.startsWith("ep"));
+            boolean shared=audience();
+            String[] info=shared?source.getStringArrayExtra("watchInfo"):null;
+            if(!images&&info!=null&&info.length==4)info[3]="";
+            companion.playback(player,aid,part,source.getBooleanExtra("series",false)||player.mediaId.startsWith("ep"),
+                    shared&&source.getBooleanExtra("onePart",false),info,
+                    shared?source.getLongArrayExtra("dmMs"):null,shared?source.getStringArrayExtra("dmWords"):null);
         }catch(BadParcelableException|ClassCastException bad){finish();}
     }
     private final java.util.concurrent.atomic.AtomicInteger ticket=new java.util.concurrent.atomic.AtomicInteger();

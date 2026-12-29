@@ -197,7 +197,7 @@ abstract class MainActivity extends Context {
 }
 class Companion {
     int plays,suspends,ends;
-    void playback(WatchSnapshot p,long aid,long cid,boolean series){plays++;}
+    void playback(WatchSnapshot p,long aid,long cid,boolean series,boolean onePart,String[] info,long[] times,String[] lines){plays++;}
     void suspendLinkedPlayer(){suspends++;}
     void endLinkedPlayer(){ends++;}
 }

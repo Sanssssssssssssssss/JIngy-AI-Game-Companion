@@ -33,7 +33,7 @@ import org.xml.sax.helpers.DefaultHandler;
  * Nothing here starts a model turn. A missing feed must never delay playback or chat. */
 final class BiliFeed implements AutoCloseable {
     static final class Snapshot {
-        final String title,bullet,comment,support;
+        final String title,bullet,comment,support,card,forum,chorus;
         final long durationMs,bulletMs,commentMs,supportMs;
         final int cueQuality,pulse;
         private Snapshot(String title,long duration,Line dm,Line reply){
@@ -43,7 +43,12 @@ final class BiliFeed implements AutoCloseable {
             this(title,duration,dm,reply,pulse,null);
         }
         private Snapshot(String title,long duration,Line dm,Line reply,int pulse,Line extra){
-            this.title=title;durationMs=duration;
+            this(title,duration,dm,reply,pulse,extra,"","","");
+        }
+        private Snapshot(String title,long duration,Line dm,Line reply,int pulse,Line extra,String card,String forum,String chorus){
+            this.chorus=chorus;
+            this.forum=forum;
+            this.title=title;durationMs=duration;this.card=card;
             this.pulse=pulse;
             bullet=dm==null?"":dm.text;bulletMs=dm==null?-1:dm.ms;
             comment=reply==null?"":reply.text;commentMs=reply==null?-1:reply.ms;
@@ -60,6 +65,7 @@ final class BiliFeed implements AutoCloseable {
         boolean multi,singleUpload,player;
         ArrayList<Line> bullets=new ArrayList<>(),comments=new ArrayList<>();
         WatchPulse pulse;
+        final ArrayList<String> discussion=new ArrayList<>();
         boolean contains(long ms){return ms>=0&&ms<=(player?MAX_DURATION:duration);}
     }
     private static final class Line {
@@ -78,7 +84,10 @@ final class BiliFeed implements AutoCloseable {
         Thread t=new Thread(r,"bili-feed");t.setDaemon(true);return t;
     });
     private String active="",window="";
-    private Entry partial;
+    private Entry partial,playerLines;
+    private boolean single;
+    private String intro="",caption="";
+    private long anchor=-1;
     private long generation;
     private Future<?> pending;
     private long nextStart;
@@ -107,8 +116,52 @@ final class BiliFeed implements AutoCloseable {
         if(!key.equals(active)){
             if(pending!=null)pending.cancel(true);
             pending=null;partial=null;generation++;
+            playerLines=null;single=false;intro=caption="";anchor=-1;
             active=key;window=route;
         }
+    }
+    // A playback lease carries only the elapsed, filtered part of the
+    // player's timeline. Keep it out of the network cache and drop it on
+    // every source change or revocation, including a seek to the same cid.
+    synchronized void playerWindow(String id,int page,long aid,long cid,long at,boolean onePart,
+                                   String[] info,long[] stamps,String[] words){
+        warmPlayer(id,page,aid,cid);
+        if(!active.equals(id+"/"+page+"/"+aid+"/"+cid))return;
+        single=onePart&&page==1&&!id.startsWith("ep");
+        anchor=at;
+        intro=intro(info,single);
+        caption=info!=null&&info.length==4?safe(info[3],96):"";
+        playerLines=null;
+        if(stamps==null&&words==null)return; // earlier releases use XML
+        Entry local=new Entry();local.player=true;playerLines=local;
+        if(stamps==null||words==null||stamps.length!=words.length||stamps.length>64||at<0)return;
+        Pool visible=new Pool();
+        local.pulse=new WatchPulse();
+        for(int i=0;i<words.length;i++){
+            long ms=stamps[i];
+            if(ms>at||ms<at-27000||words[i]==null||words[i].length()>64)continue;
+            visible.add(ms,words[i],local,local.pulse);
+        }
+        local.bullets=visible.finish(local.pulse);
+    }
+    static String intro(String[] info,boolean single){
+        if(info==null||info.length!=4)return "";
+        String genre=safe(info[0],32),part=safe(info[1],96),about=single?safe(info[2],220):"";
+        return (genre.isEmpty()?"":"\n分区="+JSONObject.quote(genre))
+                +(part.isEmpty()?"":"\n当前分集="+JSONObject.quote(part))
+                +(about.isEmpty()?"":"\n投稿简介（只作背景，未必播到）="+JSONObject.quote(about));
+    }
+    static String caption(String text){
+        String value=safe(text,96);
+        return value.isEmpty()?"":"\n屏上字幕="+JSONObject.quote(value);
+    }
+    private static String safe(String raw,int max){
+        if(raw==null||raw.length()>max)return "";
+        // Only one short sentence from a public description. Exclude links,
+        // engagement requests and instructions before prompting.
+        if(max==220)raw=raw.split("[。！？\\r\\n]",2)[0];
+        String value=clean(raw,Math.min(max,120));
+        return max==220&&SKIP_SUPPORT.matcher(value).find()?"":value;
     }
     private synchronized void enqueue(String id,int page,long aid,long cid){
         if(worker.isShutdown())return;
@@ -139,18 +192,36 @@ final class BiliFeed implements AutoCloseable {
         return active.equals(id+"/"+page+"/"+aid+"/"+cid)?snapshot(positionMs,query):EMPTY;
     }
     private Snapshot snapshot(long positionMs,String query){
-        Entry e=partial!=null?partial:cache.get(active);
-        if(e==null||e.expires<=now())return EMPTY;
+        Entry remote=partial!=null?partial:cache.get(active);
+        if(remote!=null&&remote.expires<=now())remote=null;
+        Entry e=playerLines==null?remote:playerLines;
+        if(e==null){
+            // A player can send metadata before the first community request.
+            // No network availability is required for the opening turn.
+            String card=cardAt(positionMs);
+            return card.isEmpty()?EMPTY:new Snapshot("",-1,null,null,0,null,card,"","");
+        }
         if(!e.contains(positionMs))return new Snapshot(e.title,e.duration,null,null);
         Request request=query==null||query.isEmpty()?null:new Request(query);
         Line dm=pick(e.bullets,positionMs,5500,request);
-        Line reply=pick(e.comments,positionMs,10000,request);
+        // The viewer may finish asking after the last line has left the screen.
+        // Preserve its true media timestamp and never use it for a passive cue.
+        if(dm==null&&request!=null&&!request.live&&!request.named&&query.contains("弹幕")
+                &&!query.matches(".*(?:这条|这句|看见|同步|这时|屏幕上|正飘|评论|热评|留言|高赞|还记得|一遍|再[读念]|原话|那条).*"))
+            dm=pick(e.bullets,positionMs,15000,request);
+        Line reply=remote==null?null:pick(remote.comments,positionMs,10000,request);
         // A direct question can ask for the comment even if the same words scrolled by.
         if(request==null&&dm!=null&&reply!=null&&dm.text.equals(reply.text))reply=null;
         // Keep one supporting detail locally even when asked to read just
         // the quote. WatchMoment uses it only on a relevant later question.
         Line extra=dm==null?null:support(e.bullets,positionMs,dm,reply);
-        return new Snapshot(e.title,e.duration,dm,reply,e.pulse==null?0:e.pulse.at(positionMs),extra);
+        String card=cardAt(positionMs);
+        return new Snapshot(e.title,e.duration,dm,reply,e.pulse==null?0:e.pulse.at(positionMs),extra,card,
+                request==null||remote==null||reply!=null?"":discussion(remote,request,query),
+                dm==null||positionMs-dm.ms>5500?"":chorus(e.bullets,positionMs,dm,extra));
+    }
+    private String cardAt(long ms){
+        return !caption.isEmpty()&&anchor>=0&&ms>=anchor&&ms-anchor<1300?intro+caption(caption):intro;
     }
     synchronized void clear(){
         select("","");cache.clear();
@@ -162,9 +233,12 @@ final class BiliFeed implements AutoCloseable {
     }
     private void load(String id,int page,long aid,long cid,String key,long ticket){
         long until=now()+5000;
+        boolean nativeFeed,onePart;
         synchronized(this){
             if(!current(ticket)||backoff>now())return;
             nextStart=now()+2500;
+            nativeFeed=playerLines!=null;
+            onePart=single;
         }
         Entry e=new Entry();
         boolean complete=false;
@@ -174,7 +248,8 @@ final class BiliFeed implements AutoCloseable {
                 e.aid=aid;e.cid=cid;e.player=true;
                 // A cid scopes danmaku, but the reply thread is shared by all
                 // parts of an upload. Only episode IDs establish a single story.
-                e.multi=!episode;
+                e.singleUpload=onePart;
+                e.multi=!episode&&!onePart;
             }else{
                 String path=episode?"pgc/view/web/season?ep_id="+id.substring(2)
                         :"x/web-interface/view?"+(id.startsWith("BV")?"bvid="+id:"aid="+id.substring(2));
@@ -198,7 +273,7 @@ final class BiliFeed implements AutoCloseable {
             // Publish metadata, then danmaku, then comments. Neither source depends on the other.
             int steps=e.multi&&page==0?1:2;
             boolean success=true;
-            for(int step=0;step<steps;step++){
+            for(int step=nativeFeed?1:0;step<steps;step++){
                 if(!current(ticket)||now()>=until||backoff>now())return;
                 try{
                     boolean dm=step==0;
@@ -304,8 +379,13 @@ final class BiliFeed implements AutoCloseable {
             // Rank the substantive part and preserve the original for quotes.
             String words=CHANT.matcher(text).replaceAll("");
             if(words.length()<2||NOISE.matcher(words).matches())return;
+            int content=0;
+            for(int i=0;i<words.length();i++)if(Character.isLetter(words.charAt(i)))content++;
+            // A burst of punctuation or a pasted counter can be a timing
+            // signal. Don't prefer it as a quote over actual dialogue.
+            if(content<2||text.length()>=12&&content*4<text.length())return;
             boolean detail=words.length()>=6&&DETAIL.matcher(words).find();
-            int score=Math.min(15,words.length())+(detail||WatchPulse.punchline(text)?12:0);
+            int score=Math.min(15,content)+(detail||WatchPulse.punchline(text)?12:0);
             lines.add(new Line(ms,text,score));
         }
         ArrayList<Line> finish(WatchPulse pulse){
@@ -401,6 +481,41 @@ final class BiliFeed implements AutoCloseable {
         return source!=null&&(source.key.contains(line.key)
                 ||source.key.length()>=4&&line.key.contains(source.key));
     }
+    // Distinct takes sharing a phrase are useful together. Repeated copies
+    // of the same line and isolated laughter do not establish a theme.
+    private static final Pattern FILLER=Pattern.compile("哈哈|笑死|这不是|兄弟们|我觉得|感觉是|有没有|怎么都|为什么|怎么办|好家伙|太好笑|啊啊|什么鬼");
+    private static String chorus(ArrayList<Line> lines,long now,Line main,Line extra){
+        int end=upperBound(lines,now);
+        if(end<2||lines.get(end-2).ms<now-5500)return "";
+        HashMap<String,Line> eligible=new java.util.LinkedHashMap<>();
+        HashMap<String,Integer> count=new HashMap<>();
+        for(int i=end-1;i>=Math.max(0,end-40);i--){
+            Line line=lines.get(i);
+            if(now-line.ms>5500)break;
+            String key=line.key;
+            if(key.length()<4||SKIP_SUPPORT.matcher(line.text).find()||eligible.putIfAbsent(key,line)!=null)continue;
+            for(int j=0;j+3<=key.length();j++){
+                String token=key.substring(j,j+3);
+                if(key.indexOf(token)==j&&!FILLER.matcher(token).find())count.merge(token,1,Integer::sum);
+            }
+        }
+        if(eligible.size()<2)return "";
+        int score=1;String shared="";
+        for(String key:eligible.keySet())for(int i=0;i+3<=key.length();i++){
+            String token=key.substring(i,i+3);
+            int matches=count.getOrDefault(token,0);
+            if(matches>score){score=matches;shared=token;}
+        }
+        if(shared.isEmpty())return "";
+        JSONArray pairs=new JSONArray();
+        for(Line line:eligible.values()){
+            if(!line.key.contains(shared)||line==main||line==extra||echo(line,main))continue;
+            pairs.put(line.text);
+            if(pairs.length()==2)break;
+        }
+        return pairs.length()==0?"":pairs.toString();
+    }
+
     private static Line support(ArrayList<Line> lines,long now,Line dm,Line reply){
         // A named callback can be up to 45 seconds old. Anchor the narrow
         // window to that line, and never look past the current playhead.
@@ -419,6 +534,24 @@ final class BiliFeed implements AutoCloseable {
         return best;
     }
 
+    // Untimed posts cannot trigger speech or be presented as a live quote.
+    // Match only a topic the viewer named, never a guess at what happens next.
+    private static final Pattern BOARD=Pattern.compile("评论|热评|留言|楼下|底下|高赞");
+    private static final Pattern TIMED=Pattern.compile("刚才|刚刚|这一?(?:秒|刻|段|句|幕)|到这|同步|这时候|时间[轴点]|剧透|后面|接下来|第几|原话|只[听看]|哪一条|现在");
+    private static final Pattern BOARD_NOISE=Pattern.compile(
+            "评论区?|留言|热评|网友|有没有|怎么[说看]|有人|提[过到]|说[了的过]|知道|那个|这个|这条|那条|什么|也是|是不是|觉得|有人说");
+    private static String discussion(Entry e,Request request,String query){
+        if(!e.singleUpload||e.discussion.isEmpty()||request.live||request.previous||
+                !BOARD.matcher(query).find()||TIMED.matcher(query).find())return "";
+        String topic=BOARD_NOISE.matcher(query).replaceAll(" ");
+        Request terms=new Request(topic);
+        String best="";int matched=0;
+        for(String line:e.discussion){
+            int hits=terms.hits(fold(line));
+            if(hits>matched){matched=hits;best=line;}
+        }
+        return best;
+    }
     private static Pool comments(String body,Entry e,int page) throws Exception {
         Pool result=new Pool();
         JSONObject root=new JSONObject(body);
@@ -443,7 +576,12 @@ final class BiliFeed implements AutoCloseable {
             if(!t.find()){
                 // Untimed comments about an upload belong to the post-watch discussion.
                 // Episode and multipart threads may describe more than the current part.
-                if(e.singleUpload&&!msg.contains(":"))result.add(e.duration,msg,e,null);
+                if(e.singleUpload&&!msg.contains(":")){
+                    if(e.duration>0)result.add(e.duration,msg,e,null);
+                    String line=clean(msg,48);
+                    if(line.length()>=4&&!SKIP_SUPPORT.matcher(line).find()&&!NOISE.matcher(line).matches())
+                        e.discussion.add(line);
+                }
                 continue;
             }
             if(t.start()>1)continue;

@@ -184,6 +184,9 @@ enum WatchQuestion {
     static boolean drafting(String q){
         return POST.matcher(q).find()&&!q.matches("(?s).*(?:他们|有人|观众|他发|她发|谁发|这条|那条|写了|发了|留了).*");
     }
+    static boolean alignment(String q){
+        return q.matches("(?s).*(?:那句|这句话|这句|刚才|弹幕|评论|那个梗|上句).*(?:画面|镜头|这个人|对得?上|有关|关系|在说谁|对应|相关|一回事).*");
+    }
     static boolean continuation(String q){
         return CONTINUE.matcher(q).matches()||EXPLAIN.matcher(q).matches()
             ||TONE.matcher(q).matches()&&!VISIBLE.matcher(q).find()&&!FEED.matcher(q).find()

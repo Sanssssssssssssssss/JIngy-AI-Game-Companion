@@ -63,11 +63,17 @@ final class Conversation {
         if(!aside)waitingForPlayer=SceneMemory.requestsQuiet(question);
         if(waitingForPlayer)return new JSONObject().put("spoken","").put("seen","")
             .put("quiet",true).put("requests",0).put("projection","local");
+        JSONArray detail=item.optJSONArray("info"),others=item.optJSONArray("chorus");
+        String card="";
+        if(detail!=null){
+            String[] info={detail.getString(0),detail.getString(1),detail.getString(2),detail.getString(3)};
+            card=BiliFeed.intro(info,!item.getBoolean("series"))+BiliFeed.caption(info[3]);
+        }
         WatchMoment clip=item.has("game")?null:new WatchMoment(item.getBoolean("series"),
             item.getString("name"),item.getString("key"),item.getLong("position"),true,1,
             BiliFeed.clean(item.optString("bullet"),48),BiliFeed.clean(item.optString("comment"),48),
                 item.getLong("position"),item.getLong("position"),item.optInt("pulse"),
-                item.optString("support"),item.getLong("position"));
+                item.optString("support"),item.getLong("position"),card,"",others==null?"":others.toString());
         String title=clip==null?item.getString("game"):clip.title;
         JSONArray frame=item.optJSONArray("frame");
         byte[] image=frame==null?null:WatchVision.card(frame);
@@ -86,7 +92,9 @@ final class Conversation {
         net.atOpening=image!=null&&item.optBoolean("opening");
         PocketAgent.Turn answer;
         try {
-            answer=agent.reply(title,question,image,null,null,null,aside,net,()->true,clip);
+            byte[] earlier=image!=null&&item.optJSONArray("previous")!=null&&!net.atOpening&&!item.optBoolean("seek")
+                    ?WatchVision.card(item.getJSONArray("previous")):null;
+            answer=agent.reply(title,question,image,earlier,null,null,aside,net,()->true,clip);
         }catch(PocketAgent.Notice failure){
             // A failed turn is a benchmark result. Don't replay a late
             // answer as if it had been delivered or lose the next question.

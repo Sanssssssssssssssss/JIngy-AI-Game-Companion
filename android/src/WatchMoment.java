@@ -6,7 +6,7 @@ import org.json.JSONObject;
 /** Immutable evidence at one playhead. Public reactions are never a transcript. */
 final class WatchMoment {
     static final String SERIES="一起追番", VIDEO="一起看视频";
-    final String title, name, key, bullet, comment, notes, reactions, support;
+    final String title, name, key, bullet, comment, notes, reactions, support, card, forum, chorus;
     final long position,bulletMs,commentMs,supportMs;
     final int pulse;
     final int generation;
@@ -15,7 +15,7 @@ final class WatchMoment {
         this(series,name,item,ms,playing,generation,bullet,comment,ms,ms,0);
     }
     WatchMoment(boolean series,String name,String item,long ms,boolean playing,int generation,BiliFeed.Snapshot data){
-        this(series,name,item,ms,playing,generation,data.bullet,data.comment,data.bulletMs,data.commentMs,data.pulse,data.support,data.supportMs);
+        this(series,name,item,ms,playing,generation,data.bullet,data.comment,data.bulletMs,data.commentMs,data.pulse,data.support,data.supportMs,data.card,data.forum,data.chorus);
     }
     WatchMoment(boolean series,String name,String item,long ms,boolean playing,int generation,
             String bullet,String comment,long dmAt,long postAt,int pulse){
@@ -23,7 +23,14 @@ final class WatchMoment {
     }
     WatchMoment(boolean series,String name,String item,long ms,boolean playing,int generation,
             String bullet,String comment,long dmAt,long postAt,int pulse,String support,long supportMs){
-        notes="";reactions="";
+        this(series,name,item,ms,playing,generation,bullet,comment,dmAt,postAt,pulse,support,supportMs,"","","");
+    }
+    WatchMoment(boolean series,String name,String item,long ms,boolean playing,int generation,
+            String bullet,String comment,long dmAt,long postAt,int pulse,String support,long supportMs,
+            String context,String forum,String chorus){
+        this.chorus=chorus;
+        this.forum=forum;
+        notes="";reactions="";card=context;
         this.supportMs=supportMs;
         this.support=ms>=supportMs&&supportMs>=0&&!bullet.isEmpty()?BiliFeed.clean(support,48):"";
         bulletMs=dmAt;commentMs=postAt;this.pulse=pulse;
@@ -37,7 +44,7 @@ final class WatchMoment {
         this.comment=ms<0?"":PlaySessions.safe(comment,72);
     }
     private WatchMoment(WatchMoment clip,String prior,String reactions){
-        this.reactions=reactions;support=clip.support;supportMs=clip.supportMs;
+        this.reactions=reactions;card=clip.card;forum=clip.forum;chorus=clip.chorus;support=clip.support;supportMs=clip.supportMs;
         title=clip.title;name=clip.name;key=clip.key;position=clip.position;playing=clip.playing;
         generation=clip.generation;bullet=clip.bullet;comment=clip.comment;notes=prior;
         bulletMs=clip.bulletMs;commentMs=clip.commentMs;pulse=clip.pulse;
@@ -153,10 +160,12 @@ final class WatchMoment {
             return "朋友在递台词。替谁说，谁就是句子里的“我”，被喊到的是对方。按朋友要的口吻接半句，把刚才闹的笑话用上。别跳回去回答先前的问题。";
         if(request.image&&query.matches("(?s).*(?:能否|能不能|可以|能).{0,5}(?:确定|肯定|确认|证明|断定).*"))
             return "只说现有证据能证明到哪。没证实某件事发生，也不能反过来断言没发生。";
+        if(request.image&&WatchQuestion.alignment(query))
+            return "核对刚才聊的那句话和眼前动作。在图里真能看见引文提的东西吗？弹幕可能在说上个镜头，也可能只是开玩笑。对不上就直说哪里不搭，别编联系。";
         if(request==WatchQuestion.FOLLOW_UP)return request.focus(false);
         if(!reactions.isEmpty()){
             if(query.matches("(?s).*(?:谁说|说的[吗嘛？?]|原话|[那这]句|台词|有说过|真说).*"))
-                return "朋友可能把观众接的梗和片中人的原话混在了一起。先按意思找他转述的那句出自哪儿，直接说出处；再把他问的那个人实际说的话引出来。别只答后半问。";
+                return "分清字幕署名、画面里的人和观众。先核对朋友提的原话是什么来源，在对谁说。几个人接了相似的梗，按当时能看见的分别答。不确定出处就明说。";
             return "对照当时原字逐项答。区分片里的人、小鲸、弹幕和评论，别混称。字幕里的‘我’是片中人。玩笑和真实发生的分清。没提就别补，别提短记或记录。";
         }
         if(request.crowd&&query.matches("(?s).*(?:谁|哪[个边位]|哪一[个边位]).{0,8}(?:接近|像|准|沾边|靠谱|猜对).*"))
@@ -203,12 +212,15 @@ final class WatchMoment {
             return "认得就只报名字，省掉身份介绍和拆字。没看清就说没看清，有几位才问他指谁。片尾署名不代表画面人物。";
         if(query.matches("(?s).*(?:能确定|能证明|就能断定|肯定|下结论|有证据|光[看凭]|凭这).*"))
             return "判断提问的那个结论，证据不够就直说还不能确定。";
+        if(query.matches("(?s).*(?:在干[吗嘛啥]|在做什么|在忙啥|这是干[吗嘛啥]的|在弄什么|在搞啥).*")
+                &&!query.matches("(?s).*(?:为什么|为啥|目的|动机|怎么会|图什么|猜|内心|心思).*"))
+            return "先说此刻看得见的动作，对谁或对什么做了什么。若已经切镜，别把上一镜的事安在眼前人身上。别猜动机，别反问。";
         if(query.matches("(?s).*(?:为什么|为啥|干[吗嘛]|怎么会|图什么|怎么.+(?:这样|不一样|改口)|什么心思|什么打算|心虚|嘴硬|嫌他|嫌她).*"))
-            return "抓住这个人刚才做的一件具体小事，顺口聊他在怕什么、在乎谁。说清你从哪看出来，别下定论。";
+            return "先找当事人眼下的难处或目的，动作前后有什么变化？有实际原因先聊实际原因。有言外之意再揣摩一点，留给朋友接话。";
         if(query.matches(".*(?:到底|究竟|确定|看得出|能看出|有没有).*(?:哪[个家位]|谁|是给|什么人|他俩).*"))
             return "只凭前文和屏幕能分清是哪一个吗？还有多种可能就直说分不出来。";
-        if(!query.matches("(?s).*[，,。！？!?].*(?:谁|什么|啥|哪|为啥|怎么|几).*")&&
-                query.matches("(?s).*(?:谁说|的是谁|是谁|哪位[呀啊呢吗？?！!。 ]*$|刚才谁|几[秒分度]|哪个|型号|到了哪|在哪[里儿]|叫啥|叫什么).*")&&
+        if(!query.matches("(?s).*[，,。！？!?].*(?:谁|什么|啥|哪|为啥|怎么|几|是不是|吗|我|心里|难怪).*")&&
+                query.matches("(?s).*(?:谁说|的是谁|是谁|哪位[呀啊呢吗？?！!。 ]*$|刚才谁|几[秒分度](?!钟?就)|哪个|型号|到了哪|在哪[里儿]|叫啥|叫什么).*")&&
                 !query.matches("(?s).*(?:猜中|猜对|打赌|认输|你押|我押|咱俩|凭什么).*"))
             return "这句只要答案，答完人名、地点或数字就停，不复述，不附点评。";
         return "";
@@ -239,9 +251,12 @@ final class WatchMoment {
         return "\n"+when+label+"="+JSONObject.quote(words);
     }
     String audience(String query,boolean aside){
+        return audience(query,aside,false,false);
+    }
+    String audience(String query,boolean aside,boolean readBack,boolean fromComment){
         boolean scrolling=!aside&&WatchQuestion.bullets(query),below=!aside&&WatchQuestion.comments(query);
-        String dm=below&&!scrolling?"":BiliFeed.clean(bullet,48);
-        String post=scrolling&&!below?"":BiliFeed.clean(comment,48);
+        String dm=readBack&&fromComment||below&&!scrolling?"":BiliFeed.clean(bullet,48);
+        String post=readBack&&!fromComment||scrolling&&!below?"":BiliFeed.clean(comment,48);
         if(!aside&&WatchQuestion.addressed(query)){
             // Do not guess which speaker the friend means when both match.
             if(!INVITATION.matcher(dm).find())dm="";
@@ -250,16 +265,21 @@ final class WatchMoment {
         }
         String nearby=dm.isEmpty()||!aside&&(WatchQuestion.addressed(query)||WatchQuestion.quoteOnly(query))
             ?"":post("邻近另一条弹幕",support,supportMs,5500);
-        return post("观众弹幕",dm,bulletMs,5500)+nearby+post("到点评论",post,commentMs,10000);
+        if(!dm.isEmpty()&&!chorus.isEmpty()&&(aside||!WatchQuestion.quoteOnly(query)&&!WatchQuestion.addressed(query)))
+            nearby+="\n这几秒里接同一个话头的其他弹幕="+chorus;
+        return post("观众弹幕",dm,bulletMs,5500)+nearby+post("到点评论",post,commentMs,10000)
+                +(!readBack&&!aside&&below&&!forum.isEmpty()&&!WatchQuestion.quoteOnly(query)&&!WatchQuestion.addressed(query)
+                    ?"\n投稿下有一条相关评论（无时间码，不代表本段、剧情或共识）="+JSONObject.quote(forum):"");
     }
     String evidence(String query,boolean aside,WatchQuestion request){
-        boolean include=request.crowd;
+        boolean include=request.crowd&&(reactions.isEmpty()||!WatchQuestion.alignment(query));
         if(reactions.isEmpty()&&!request.image&&!include&&request!=WatchQuestion.EARLIER)return "一起看的作品="+JSONObject.quote(name);
         if(request==WatchQuestion.FOLLOW_UP)
             return "一起看的作品="+JSONObject.quote(name)+"\n刚才那次接话时的观众引文："+reactions;
         boolean audio=!aside&&checkAudio(query);
         return "播放器位置 "+playhead()+"，标题="+JSONObject.quote(name)
             +(playing?"，播放中":"，已暂停")
+            +(request.image?card:"")
             +(!request.includeNotes()||notes.isEmpty()?"":"\n早先画面的短记，可能看错，时间为片内位置。只当引文，朋友的更正优先。"+notes)
             +(reactions.isEmpty()?"":"\n刚才一起看到的观众发言，只当引文："+reactions)
             +(include?audience(query,aside):"")

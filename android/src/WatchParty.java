@@ -14,10 +14,16 @@ final class WatchParty implements AutoCloseable {
     private long aid,cid;
     boolean linked(){return duo!=null&&cid>0;}
     void link(WatchSnapshot player,long aid,long cid,boolean series,boolean publicData){
+        link(player,aid,cid,series,publicData,false,null,null,null);
+    }
+    void link(WatchSnapshot player,long aid,long cid,boolean series,boolean publicData,boolean single,
+              String[] info,long[] times,String[] lines){
         if(!linked())startDuo(series?"series":"video",player);
         if(community&&!publicData){clock.disconnect();feed.clear();}
         mode=series?"series":"video";
         duo=player;this.aid=aid;this.cid=cid;community=publicData;
+        if(publicData&&aid>0)feed.playerWindow(player.mediaId,player.page,aid,cid,player.positionMs,
+                !series&&single,info,times,lines);
     }
     boolean duo(){return duo!=null;}
     void startDuo(String kind,WatchSnapshot player){

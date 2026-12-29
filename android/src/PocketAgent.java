@@ -939,18 +939,20 @@ public final class PocketAgent {
         }
         else{
             JSONArray parts=new JSONArray();
-            if(previous!=null&&!aside){
+            if(previous!=null){
                 parts.put(image(previous));
-                text+="\n第一张稍早，第二张是现在。不要推断中间过程。";
+                text+="\n第一张稍早，第二张是现在。不要推断中间过程。弹幕有延迟，可能回的是前一幕；没看到的别认领。";
             }else text+=net.atOpening?"\n这是朋友开口时的画面，时间和弹幕以这一刻为准。":"\n这是当前画面。";
             text+=(aside?"可以引用看清的字幕，不要谈拍摄和识别过程。":"只在问题相关时参考。");
-            if(!aside&&previous==null&&request.rememberFrame())
-                text+="\n先写 seen 再写 line。seen 只记看清的原字和动作，保留说话人、否定、数字和单位，32字内。别记聊天、观众发言或隐私。没看清留空。双语同义优先用中文原文，数字和单位一起读。";
+            if(!aside&&request.rememberFrame())
+                text+="\n先写 seen，记画面中谁说了什么、谁又做了什么。保留人名、否定、方位和成对数字单位。两张图都相关时按先后各记一处，合计60字以内。不记隐私、猜测和观众发言，没看清留空。";
             if(!aside&&request==WatchQuestion.COMPARE&&query.matches("(?s).*(?:姓名框|字幕|台词|谁说|谁[对跟]|说话人).*"))
                 text+=" 有姓名框时，框里是说话人，台词中喊的是听者。";
-            text+=focus;
+            if(!aside&&request.rememberFrame())
+                text+="\n回答时先弄清朋友为什么问这句话。话里有猜错的前提，别跟着猜。把前因和现在的变化对起来，已经发生的事别反着说。只说和朋友有关的部分。";
+            text+=focus.isEmpty()?"":"\n"+focus;
             if(aside)text+="\n先填 seen，留住画面里相互对应的两处原字或动作，尤其反差两端、姓名和否定，合计32字内。别猜，别记弹幕。没看清填空串。没有原声，不声称听见。"
-                +(clip.pulse>0?"\n眼下有个热闹点。画面的小动作、观众接龙的歪理、刚才的话被打脸，挑一个最妙的顺势接半句。不用报弹幕。伤感、吵闹没梗就让它过去。"
+                +(clip.pulse>0?"\n先判断打断这一秒值不值。观众变多也可能是在一起屏息。只要涉及别人的体面、强颜欢笑、欲言又止、认真表演、难过、悬念或刻意的安静，就别抢在朋友前面点破，照常记 seen，line 留空。只有看清好笑的错位、意外结果或接得上的梗才出声。抓住一处眼前的实物或动作，沿着观众的歪理再走半步，像憋不住跟身边人嘀咕。别解释，别提问。"
                     :"\n默认安静，line 为空，照常记 seen。普通消息、步骤、读数默默记下。抓到细节里的反差再接一句。不添没发生的事，不改数字的意思。有人难过或怀念时安静。");
             messages.put(message("user",parts.put(image(frame))
                 .put(new JSONObject().put("type","text").put("text",text))));
@@ -1233,7 +1235,9 @@ public final class PocketAgent {
                 if(!quote.isEmpty()){
                     net.sceneBound();net.projection="原句直读";
                     if(active!=net||!allowed.getAsBoolean())return SKIP;
-                    return new Turn("倾听|「"+quote+"」","");
+                    boolean older=!WatchQuestion.repeatQuote(words)&&!WatchQuestion.comments(words)
+                            &&clip.bulletMs>=0&&clip.position-clip.bulletMs>5500;
+                    return new Turn((older?"倾听|刚才有条，":"倾听|")+"「"+quote+"」","");
                 }
             }
             Provider provider;

@@ -337,10 +337,10 @@ index 2b62643ae5afb5d50102bee2f59bbd100967da47..db4a377743cdaca2a1903a2eaeea71a9
      /**
 diff --git a/app/src/main/java/cn/xfangfang/biliduo/ui/player/WatchPlayback.kt b/app/src/main/java/cn/xfangfang/biliduo/ui/player/WatchPlayback.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..1f6ea3634329ac25f8ddd73247df6201cea30b47
+index 0000000000000000000000000000000000000000..e9d242cf91338339c094e25759df4de1155b0a7f
 --- /dev/null
 +++ b/app/src/main/java/cn/xfangfang/biliduo/ui/player/WatchPlayback.kt
-@@ -0,0 +1,477 @@
+@@ -0,0 +1,522 @@
 +package cn.xfangfang.biliduo.ui.player
 +
 +import android.app.BroadcastOptions
@@ -394,6 +394,7 @@ index 0000000000000000000000000000000000000000..1f6ea3634329ac25f8ddd73247df6201
 +    private var subscription = 0L
 +    private var expiresAt = 0L
 +    private var images = false
++    private var audience = false
 +    private var boundCid = 0L
 +    private var boundAid = 0L
 +    private var source: Bundle? = null
@@ -422,12 +423,14 @@ index 0000000000000000000000000000000000000000..1f6ea3634329ac25f8ddd73247df6201
 +            val issued: Long
 +            val token: Long
 +            val frames: Boolean
++            val publicLines: Boolean
 +            val micCid: Long
 +            val since: Long
 +            try {
 +                issued = intent.getLongExtra("issued", 0L)
 +                token = intent.getLongExtra("subscription", 0L)
 +                frames = intent.getBooleanExtra("images", false)
++                publicLines = intent.getBooleanExtra("audience", false)
 +                micCid = if (intent.getBooleanExtra("listening", false)) {
 +                    intent.getLongExtra("listeningCid", 0L)
 +                } else 0L
@@ -442,10 +445,11 @@ index 0000000000000000000000000000000000000000..1f6ea3634329ac25f8ddd73247df6201
 +                announced = token == 0L
 +                return
 +            }
-+            val changed = token != subscription || images != frames || now >= expiresAt
++            val changed = token != subscription || images != frames || audience != publicLines || now >= expiresAt
 +            if (changed) revoke()
 +            subscription = token
 +            images = frames
++            audience = publicLines
 +            expiresAt = issued + LEASE_NS
 +            val wasQuiet = savedVolume != null
 +            val listening = micCid > 0L && micCid == boundCid && since in 0L..issued &&
@@ -532,6 +536,7 @@ index 0000000000000000000000000000000000000000..1f6ea3634329ac25f8ddd73247df6201
 +        epoch++
 +        subscription = 0L
 +        images = false
++        audience = false
 +        last = null
 +        changing = false
 +        source = null
@@ -679,10 +684,50 @@ index 0000000000000000000000000000000000000000..1f6ea3634329ac25f8ddd73247df6201
 +                if (savedVolume != null) putLong("quietUntil", expiresAt / 1_000_000L)
 +            }
 +            if (images) putParcelable("reader", reader)
++            if (audience && ui.localAid == 0L) putAudience(ui, getLong("position"))
 +        }
 +        changing = false
 +        last = data
 +        send(data)
++    }
++
++    // The repository sorts public lines by time. Send only the visible past
++    // of this cid. Never send names, sender hashes, or the viewer's filters.
++    private fun Bundle.putAudience(ui: PlayerUiState, at: Long) {
++        val info = ui.videoInfo
++        if (!ui.isPgc && info != null && info.videos == 1 && info.pages?.singleOrNull()?.cid == boundCid) {
++            putBoolean("onePart", true)
++        }
++        val page = ui.currentPage
++        val part = if (ui.pages.size > 1 || ui.isPgc) page?.part.orEmpty() else ""
++        val subtitle = if (images && ui.subtitleEnabled && ui.currentSubtitle != null) {
++            val seconds = at / 1000.0
++            ui.subtitleCues.firstOrNull { it.from <= seconds && seconds < it.to }?.content.orEmpty()
++        } else ""
++        putStringArray("watchInfo", arrayOf(
++            info?.tname.orEmpty().take(32), part.take(96),
++            if (getBoolean("series") || ui.pages.size > 1) "" else info?.desc.orEmpty().take(220),
++            subtitle.take(96),
++        ))
++        val rows = ui.danmaku
++        // Skip the player's deferred download instead of racing it with a
++        // second request. Empty arrays also cover a fully filtered view.
++        var lo = 0
++        var hi = rows.size
++        while (lo < hi) {
++            val mid = (lo + hi) ushr 1
++            if (rows[mid].timeMs <= at) lo = mid + 1 else hi = mid
++        }
++        val tail = rows.subList((lo - 128).coerceAtLeast(0), lo).filter {
++            it.timeMs in (at - 27000L)..at && it.text.length in 1..64
++        }
++        val picked = filterDanmaku(
++            tail, ui.danmakuBlockedWords, compileDanmakuRegex(ui.danmakuBlockedRegex),
++            ui.danmakuShieldLevel, ui.danmakuShowScroll, ui.danmakuShowTop,
++            ui.danmakuShowBottom, ui.danmakuBlockedUidHashes,
++        ).takeLast(64)
++        putLongArray("dmMs", LongArray(picked.size) { picked[it].timeMs })
++        putStringArray("dmWords", Array(picked.size) { picked[it].text })
 +    }
 +
 +    private fun send(data: Bundle) {

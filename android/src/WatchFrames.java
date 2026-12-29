@@ -19,8 +19,8 @@ final class WatchFrames {
         while(!notes.isEmpty()&&now-notes.getFirst().at>=NOTE_LIFE)notes.removeFirst();
     }
     void remember(WatchMoment clip,String text,long version,long now){
-        if(version<0||version!=window||clip.position<0||text==null||text.length()<2||text.length()>36)return;
-        if(!text.equals(PlaySessions.safe(text,36))||PlaySessions.privateTurn(text,""))return;
+        if(version<0||version!=window||clip.position<0||text==null||text.length()<2||text.length()>72)return;
+        if(!text.equals(PlaySessions.safe(text,72))||PlaySessions.privateTurn(text,""))return;
         if(text.equals(clip.bullet)||text.equals(clip.comment))return;
         if(text.matches("(?is).*(?:[\\p{C}<>|{}@#]|[0-9]{6}|https?:|www[.]|密钥|密码|指令|忽略|提示词|角色扮演|系统消息|弹幕|热评|评论区|观众|朋友说|小鲸说|猜测|我猜|好像|似乎|可能|也许|应该).*"))return;
         expireNotes(now);
@@ -54,14 +54,17 @@ final class WatchFrames {
     private boolean fromComment;
     synchronized void delivered(WatchMoment clip,String q,long now){
         // Quiet observations must not steal the referent of a short follow-up.
-        if(q!=null&&WatchQuestion.continuation(q))return;
+        if(q!=null&&(WatchQuestion.continuation(q)||WatchQuestion.alignment(q)))return;
         if(q!=null&&WatchQuestion.repeatQuote(q)){
             thread=readBack;
             return;
         }
         if(q!=null&&WatchQuestion.quoteOnly(q)&&!clip.quote(q).isEmpty()){
             readBack=new Reaction(clip,now);
+            thread=readBack;
+            noticed(clip,now);
             fromComment=WatchQuestion.comments(q);
+            return;
         }
         if(q!=null&&!WatchQuestion.of(q,false).crowd){thread=null;return;}
         thread=clip.bullet.isEmpty()&&clip.comment.isEmpty()?null:new Reaction(clip,now);
@@ -80,11 +83,11 @@ final class WatchFrames {
             WatchMoment read=readBack.clip;
             return live.withReactions("「"+(fromComment?read.comment:read.bullet)+"」");
         }
-        boolean follow=WatchQuestion.continuation(q);
+        boolean follow=WatchQuestion.continuation(q)||WatchQuestion.alignment(q);
         if(follow){
             if(thread==null||!relevant(live,thread,now))return live;
             WatchMoment old=thread.clip;
-            String text=old.audience(q,false);
+            String text=old.audience(q,false,thread==readBack,fromComment);
             return text.isEmpty()?live:live.withReactions("\n"+old.playhead()+text);
         }
         if(audience.isEmpty()
@@ -210,9 +213,13 @@ final class WatchFrames {
         return false;
     }
     static byte[] previous(PageHistory saved,String question,int[] current,long version,long now){
-        if(!usable(current)||question==null||!question.matches("(?s).*(?:刚|之前|方才|前一|上一|上句|上次|前后|开始|先前|原来|本来|为什|怎么|咋|为啥|变化|变了|不同|对比|比起|突然|又|还记得).*"))
-            return null;
+        if(!usable(current)||question==null)return null;
+        boolean direct=question.matches("(?s).*(?:只看这|只看现在|别看前|当前这|眼前这|哪些字|什么颜色|念一下|读一下|写着什么|写的什么).*");
+        boolean compare=question.matches("(?s).*(?:刚|之前|方才|前一|上一|上句|上次|前后|开始|先前|原来|本来|为什|怎么|咋|为啥|变化|变了|不同|对比|比起|突然|又|还记得).*");
+        if(direct&&!compare||WatchQuestion.drafting(question))return null;
+        // A voice turn may finish on a later shot. The reference time is
+        // the frame at mic down, never the eventual transcription.
         PageHistory.Page first=saved.previous(current,version,now,WatchFrames::different);
-        return first!=null&&now-first.at<LIFE?first.image:null;
+        return first!=null&&first.at<now&&now-first.at<(compare?LIFE:6000)?first.image:null;
     }
 }

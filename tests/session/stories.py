@@ -7,7 +7,7 @@ import subprocess
 import sys
 
 here = Path(__file__).resolve().parent
-inputs = {'position', 'question', 'bullet', 'comment', 'support', 'pulse', 'frame', 'advance', 'seek', 'opening'}
+inputs = {'position', 'question', 'bullet', 'comment', 'support', 'pulse', 'frame', 'advance', 'seek', 'opening', 'previous', 'info', 'chorus'}
 
 
 def encode(item):

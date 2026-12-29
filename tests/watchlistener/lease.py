@@ -35,6 +35,8 @@ def run(src, work, android, javac, java):
     final java.util.Map<String,Object> fields=new java.util.HashMap<>();
     public Intent(String action){this.action=action;}
     public String getAction(){return action;}
+    public String[] getStringArrayExtra(String key){return (String[])fields.get(key);}
+    public long[] getLongArrayExtra(String key){return (long[])fields.get(key);}
     public Intent addFlags(int flags){return this;}
     public Intent setPackage(String target){return this;}
     public Intent putExtra(String key,Object value){fields.put(key,value);return this;}

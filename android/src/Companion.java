@@ -1048,7 +1048,8 @@ public final class Companion {
         syncSharing();
         party.audience(audience);party.notifyPage();
     }
-    void playback(WatchSnapshot player,long aid,long cid,boolean series){
+    void playback(WatchSnapshot player,long aid,long cid,boolean series,boolean onePart,
+                  String[] info,long[] times,String[] lines){
         if(!host.active())return;
         boolean first=!party.linked();
         if(first){
@@ -1056,7 +1057,7 @@ public final class Companion {
             host.js("window.whaleReceive?.({type:'duoPlayer',on:false})");
             visibleDuo=false;
         }
-        party.link(player,aid,cid,series,link.audience());
+        party.link(player,aid,cid,series,link.audience(),onePart,info,times,lines);
         if(first){
             party.sample();game=party.current.title;
             party.notifyPage();schedule(100);
@@ -1362,7 +1363,8 @@ public final class Companion {
                     party.clock.probe(SystemClock.elapsedRealtime(),slot);
                     if(jpg!=null&&cache==filmFrames)cache.offer(key);
                 });
-                byte[] previous=aside||jpg==null||anchored!=null?null:WatchFrames.previous(history,query,key,version,shared==null?shot.captured:shared.at);
+                byte[] previous=jpg==null?null:WatchFrames.previous(history,query,key,version,
+                    anchored!=null?anchored.at:shared!=null?shared.at:shot.captured);
                 PocketAgent.Turn value=mind.reply(clip.title,query,jpg,previous,null,null,aside,net,
                     ()->current(id)&&party.matches(clip,aside)&&(!aside||autoAllowed&&(!party.linked()||link.fresh()))
                         &&(jpg==null&&evidence.notes.isEmpty()||filmVersion()==version&&GameReader.stillVisible(version)),evidence);
@@ -1383,8 +1385,8 @@ public final class Companion {
                     Runnable show=()->result(line,()->{
                         if(party.community()&&cache==filmFrames)cache.delivered(moment,aside?null:query,start);
                         // A manually inspected detail is useful on the next cut too.
-                        // Commit it only after delivery, never from a comparison.
-                        if(!aside&&jpg!=null&&previous==null&&cache==filmFrames&&filmVersion()==version
+                        // The observation can span the two shots up to this point.
+                        if(!aside&&jpg!=null&&cache==filmFrames&&filmVersion()==version
                                 &&request.rememberFrame())
                             cache.remember(moment,value.excerpt(),version,start);
                         if(aside)party.clock.take(SystemClock.elapsedRealtime(),slot);

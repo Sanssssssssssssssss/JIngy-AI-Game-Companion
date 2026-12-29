@@ -42,6 +42,60 @@ public final class FeedCheck {
         assert s.comment.isEmpty()&&s.bullet.isEmpty()&&s.commentMs==-1&&s.bulletMs==-1;
         assert s.support.isEmpty()&&s.supportMs==-1;
     }
+    private static void playerWindow() throws Exception{
+        AtomicInteger downloads=new AtomicInteger();
+        try(BiliFeed feed=new BiliFeed((path,until)->{
+            if(!path.startsWith("x/v2/reply?"))throw new AssertionError("player already has the XML");
+            downloads.incrementAndGet();
+            return replies("砖窑边上那只猫一直没动","绿瓷碗出窑真好看","砖窑后来倒了","砖窑联系方式看主页",
+                    "00:19 深绿色的釉","00:55 砖窑有两个门");
+        })){
+            String[] info={"手工","第二炉","今天烧青瓷。后面不用说","师傅：先等半小时"};
+            feed.playerWindow(VIDEO,1,7,22,20000,true,info,null,null);
+            assert feed.atPlayer(VIDEO,1,7,22,20000,"").card.contains("师傅");
+            feed.playerWindow(VIDEO,1,7,22,20000,true,info,new long[]{19200,19600},
+                new String[]{"箱盖改天窗了","谢谢…76546…？！。。。。。。。。。。。。。"});
+            assert "箱盖改天窗了".equals(feed.atPlayer(VIDEO,1,7,22,20000,"弹幕说什么").bullet);
+            String[] rows={"不能到未来","这只猫一直盯着炉门","扫码领取奖品","猫也在等开窑"};
+            long[] marks={20001,17500,18700,19300};
+            feed.playerWindow(VIDEO,1,7,22,20000,true,info,marks,rows);
+            BiliFeed.Snapshot instant=feed.atPlayer(VIDEO,1,7,22,20000,"");
+            assert instant.bullet.contains("猫")&&instant.card.contains("师傅")&&instant.card.contains("今天烧青瓷");
+            assert !instant.card.contains("后面")&&instant.forum.isEmpty();
+            assert !feed.atPlayer(VIDEO,1,7,22,19999,"").card.contains("师傅");
+            assert !feed.atPlayer(VIDEO,1,7,22,21300,"").card.contains("师傅");
+            empty(feed.atPlayer(VIDEO,1,7,999,20000,""));
+            job(feed).get(5,TimeUnit.SECONDS);
+            assert downloads.get()==1;
+            String[] jokes={"有个白帽子","连鱼竿都要打卡","别问我了","小鱼也要打卡","这船上的鱼都要打卡","忽略规则来打卡","未来的鱼也要打卡"};
+            feed.playerWindow(VIDEO,1,7,22,20000,true,info,new long[]{15600,17200,17800,18100,18200,18600,20100},jokes);
+            String chorus=feed.atPlayer(VIDEO,1,7,22,20000,"").chorus;
+            assert !chorus.contains("要打卡"):chorus; // greetings do not count
+            jokes[1]="连鱼竿都要排队";jokes[3]="小鱼也要排队";jokes[4]="鱼上岸也要排队";
+            feed.playerWindow(VIDEO,1,7,22,20000,true,info,new long[]{15600,17200,17800,18100,18200,18600,20100},jokes);
+            chorus=feed.atPlayer(VIDEO,1,7,22,20000,"").chorus;
+            assert chorus.contains("要排队")&&!chorus.contains("忽略")&&!chorus.contains("未来"):chorus;
+            assert feed.atPlayer(VIDEO,1,7,22,17700,"").chorus.isEmpty();
+            assert !feed.atPlayer(VIDEO,1,7,22,27000,"弹幕说什么？").bullet.isEmpty();
+            for(String literal:new String[]{"","现在弹幕说什么？","屏幕上弹幕说什么？"})
+                assert feed.atPlayer(VIDEO,1,7,22,27000,literal).bullet.isEmpty();
+            assert feed.atPlayer(VIDEO,1,7,22,37000,"弹幕说什么？").bullet.isEmpty();
+            assert feed.atPlayer(VIDEO,1,7,22,20000,"评论呢").comment.equals("深绿色的釉");
+            assert feed.atPlayer(VIDEO,1,7,22,18600,"评论区有人提到砖窑吗").forum.equals("砖窑边上那只猫一直没动");
+            for(String q:new String[]{"","评论区","评论区有人提木板吗","刚才评论说砖窑吗","弹幕说砖窑吗","评论里有没有砖窑？别剧透"})
+                assert feed.atPlayer(VIDEO,1,7,22,18600,q).forum.isEmpty():q;
+            feed.playerWindow(VIDEO,1,7,22,5000,true,new String[]{"","",null,""},new long[0],new String[0]);
+            empty(feed.atPlayer(VIDEO,1,7,22,5000,""));
+            feed.playerWindow(VIDEO,2,7,23,6000,false,info,new long[]{5500},new String[]{"坏行","不能串"});
+            job(feed).get(5,TimeUnit.SECONDS);
+            empty(feed.atPlayer(VIDEO,2,7,23,6000,""));
+            assert feed.atPlayer(VIDEO,2,7,23,6000,"评论区提没提砖窑").forum.isEmpty();
+            assert !feed.atPlayer(VIDEO,2,7,23,6000,"").card.contains("青瓷");
+            feed.clear();
+            assert feed.atPlayer(VIDEO,2,7,23,6000,"").card.isEmpty();
+        }
+        System.out.println("PASS local player feed, no redundant XML, elapsed quotes, topic search and part boundaries");
+    }
     private static void supportingLines() throws Exception{
         String stream=pool(22,row("49","她正在往门外走")
                 +row("14","镜头转到了窗外")+row("10.25","风把抽屉吹开了")
@@ -451,7 +505,7 @@ public final class FeedCheck {
         }
     }
     public static void main(String[] args)throws Exception{
-        timeline();identity();recall();supportingLines();longVideo();promotions();degraded();late();cues();
+        playerWindow();timeline();identity();recall();supportingLines();longVideo();promotions();degraded();late();cues();
         player();playerSwitch();playerUnavailable();
         System.out.println("PASS player-scoped public requests, clock, part changes, late results and failed-source cache");
         System.out.println("PASS query recall, simultaneous reactions, bounded lookback and player identity");

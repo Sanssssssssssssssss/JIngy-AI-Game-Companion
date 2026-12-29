@@ -66,7 +66,7 @@ public final class WatchFramesCheck {
         assert text.contains("头等舱")&&!text.contains("行李买座");
         assert f.recall(next,"别看弹幕，那个座位是谁的？",13520)==next;
         assert f.recall(next,"我今天真的很难受",13520)==next;
-        WatchMoment line=new WatchMoment(true,"月台","west",26000,true,1,"荣升检票员","",26000,-1,0,"猫在闸口给人按爪印",25000);
+        WatchMoment line=new WatchMoment(true,"月台","west",26000,true,1,"荣升检票员","这句不是刚念的原文",26000,26000,0,"猫在闸口给人按爪印",25000);
         String query="弹幕说什么？";
         assert line.quote(query).equals("荣升检票员");
         assert !line.evidence(query,false).contains("按爪印");
@@ -76,9 +76,12 @@ public final class WatchFramesCheck {
         for(String probe:new String[]{"啥意思？","那是啥梗","这句什么意思","你说的是什么意思啊？","为啥","这门神是夸人？","那他在阴阳谁呀"}){
             assert WatchQuestion.of(probe,false)==WatchQuestion.FOLLOW_UP:probe;
             String packet=f.recall(cut,probe,42000).evidence(probe,false);
-            assert packet.contains("荣升检票员")&&packet.contains("按爪印")&&!packet.contains("列车进站")&&!packet.contains("路灯"):packet;
+            assert packet.contains("荣升检票员")&&packet.contains("按爪印")&&!packet.contains("这句不是")&&!packet.contains("列车进站")&&!packet.contains("路灯"):packet;
             f.delivered(cut,probe,42000);
         }
+        String match="那句跟画面有关吗？";
+        String check=f.recall(cut,match,42000).evidence(match,false);
+        assert check.contains("荣升检票员")&&!check.contains("这句不是")&&!check.contains("列车进站"):check;
         assert f.recall(cut,"现在弹幕说什么",42000)==cut;
         assert WatchQuestion.of("现在屏幕这句什么意思？",false).image;
         assert WatchQuestion.of("这句字幕是在骂人吗？",false).image;
@@ -242,6 +245,9 @@ public final class WatchFramesCheck {
         PageHistory h=frames.snapshot();
         assert WatchFrames.previous(h,"刚才那人去哪了",key(451),7,6300)==a;
         assert WatchFrames.previous(h,"她为什么走了",key(740),7,6400)==c;
+        assert WatchFrames.previous(h,"",key(740),7,6400)==c;
+        assert WatchFrames.previous(h,"他在干嘛",key(451),7,6300)==null; // older than 6s
+        assert WatchFrames.previous(h,"她在干嘛",key(740),7,6050)==null; // future sample
         assert WatchFrames.previous(h,"哪些字是红色",key(740),7,6400)==null;
         assert WatchFrames.previous(h,"前一句说什么",key(0),7,6400)==null;
         assert WatchFrames.previous(h,"她原来在这吗",key(740),8,6400)==null;
