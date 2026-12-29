@@ -418,6 +418,7 @@ public final class PocketAgent {
             }
             String sceneText=data.toString();
             JSONObject context=new JSONObject().put("system",persona()).put("stage",Performance.PROMPT)
+                .put("watching",clip!=null)
                 .put("scene",sceneText).put("model",provider.model).put("tools",true)
                 .put("images",frame==null?0:previous==null?1:2);
             java.util.Map<String,String> thinking=new java.util.HashMap<>();

@@ -110,6 +110,7 @@ final class Conversation {
         }
         prior=clip;
         ReplyTransport net=new ReplyTransport(aside,false);
+        if(aside)net.origin=clip==null?"上屏":"播放进度";
         net.events=(name,line,mood)->{if(name.equals("quiet"))waitingForPlayer=true;};
         net.atOpening=image!=null&&item.optBoolean("opening");
         PocketAgent.Turn answer;

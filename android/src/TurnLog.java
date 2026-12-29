@@ -601,7 +601,8 @@ final class TurnLog {
             StringBuilder out=new StringBuilder(frames==0?"这一句没带画面":frames==1?"带了当时的画面":"带了前后两张画面");
             // The scene is one JSON line. Player text and following web excerpts
             // must never be scanned as legacy quotes, even if the scene is invalid.
-            int marker=raw.lastIndexOf(RUNTIME_SCENE);
+            int marker=raw.indexOf(RUNTIME_SCENE);
+            if(marker!=raw.lastIndexOf(RUNTIME_SCENE))return "";
             if(marker>=0||raw.startsWith(OLD_SCENE)){
                 int start=marker>=0?marker+RUNTIME_SCENE.length():OLD_SCENE.length();
                 int end=raw.indexOf('\n',start);

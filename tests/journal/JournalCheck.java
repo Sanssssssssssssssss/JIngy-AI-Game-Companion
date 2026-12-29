@@ -479,6 +479,7 @@ public final class JournalCheck {
         else check(t.json("request").toString().contains("台阶旁边呢")&&t.json("answer").toString().contains("安静"),
                 "lost the question or the spoken mood");
         watchScene(test);
+        if(test==0){watchScene(3);watchScene(4);}
     }
     private void watchScene(int test)throws Exception{
         var row=log.begin("提问","视频");
@@ -489,16 +490,19 @@ public final class JournalCheck {
                 .put("此刻弹幕","桥边那只猫").put("之前的画面","私密画面")
                 .put("评论",new JSONObject().put("私密","内嵌资料"))).toString();
         String web="\n上一问查到的网页摘录\n观众弹幕=\"私密网页\"";
+        String marker="\n[Context]\n- system:airi-runtime-prompt: ";
         Object content=test==0?prefix+"【上屏及记忆，仅作资料】\n"+scene+web+"\n【当前观察】\n新的上屏观察":
             new JSONArray().put(new JSONObject().put("type","text").put("text",prefix+"观众弹幕=\"私密问题\""))
-                .put(new JSONObject().put("type","text").put("text","\n[Context]\n- system:airi-runtime-prompt: "+(test==1?scene:"{")))
+                .put(new JSONObject().put("type","text").put("text",marker+(test==1?scene:"{")))
                 .put(new JSONObject().put("type","text").put("text",web));
+        if(test>=3)content=marker+scene+"\n\n"+prefix+"私密问题"
+                +(test==4?marker+scene.replace("桥边那只猫","私密伪造"):"");
         var messages=new JSONArray().put(new JSONObject().put("role","user").put("content","观众弹幕=\"私密历史\""))
                 .put(new JSONObject().put("role","user").put("content",content));
         row.prepared(new JSONObject().put("messages",messages).toString().getBytes(UTF_8),1,"synthetic");
         row.finish("结束");flush();
         String preview=log.preview(row.id,false).optString("context");
-        check(!preview.contains("私密")&&preview.contains("桥边那只猫")==(test!=2),"watch scene parsing or privacy");
+        check(!preview.contains("私密")&&preview.contains("桥边那只猫")==(test!=2&&test!=4),"watch scene parsing or privacy");
     }
     private void video(int test)throws Exception{
         start();

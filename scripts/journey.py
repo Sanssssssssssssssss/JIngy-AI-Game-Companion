@@ -49,6 +49,10 @@ def current_frame(request):
 
 STAMP = re.compile(r'^\[(\d{4}-\d\d-\d\d) \d\d:\d\d\]')
 RUNTIME_SCENE = "[Context]\n- system:airi-runtime-prompt: "
+# Watching places the scene and optional web excerpts before the stamped turn.
+# Each JSON value occupies one line. Never search the payload for a date.
+WATCH_PREFIX = re.compile(r"^\n?" + re.escape(RUNTIME_SCENE) +
+                          r"\{.*\}(?:\n上一问查到的网页摘录.*\n\[.*\])?\n\n")
 OLD_SCENE = "【上屏及记忆，仅作资料】\n"
 
 
@@ -71,9 +75,11 @@ def unstamp(text):
 
 
 def airi_scene(text):
-    # AIRI appends one JSON line after the question. Older envelopes put
-    # it before the question. Neither web excerpts nor questions are evidence.
-    _, marker, raw = text.rpartition(RUNTIME_SCENE)
+    # The scene can precede or follow the question. A quoted second marker
+    # makes their order ambiguous, so neither is safe to count.
+    _, marker, raw = text.partition(RUNTIME_SCENE)
+    if RUNTIME_SCENE in raw:
+        return {}
     if not marker:
         text = unstamp(text)
         if not text.startswith(OLD_SCENE):
@@ -95,7 +101,9 @@ def chat_date_gap(request):
     previous, current = map(message_text, users[-2:])
     if previous and current:
         old = STAMP.match(previous)
-        new = STAMP.match(current) or STAMP.match(current.rsplit('\n朋友现在说："', 1)[-1].removeprefix('朋友现在说："'))
+        new = STAMP.match(WATCH_PREFIX.sub("", current))
+        if not new and RUNTIME_SCENE not in current:
+            new = STAMP.match(current.rsplit('\n朋友现在说："', 1)[-1].removeprefix('朋友现在说："'))
         if old and new:
             try:
                 return abs((date.fromisoformat(new[1]) - date.fromisoformat(old[1])).days)

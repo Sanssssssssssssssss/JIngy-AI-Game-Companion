@@ -510,3 +510,22 @@ test('stage history quotes only delivered speech and keeps tool results separate
   session.finish(final.id, final.line)
   assert(await done)
 })
+
+test('watch evidence precedes the speaker on the wire and stays out of the next game', async t => {
+  const config = { ...context, watching: true }
+  const { start, model } = driver(t, config)
+  for (const [id, ambient, scope] of [[1551, false, 'film'], [1552, true, 'film'], [1553, false, 'game']]) {
+    config.watching = scope === 'film'
+    const { packet, done } = await start(id, ambient, [], scope)
+    const last = packet.packet.messages.at(-1)
+    assert.equal(last.role, 'user')
+    const text = last.content
+    assert.equal(text.split('上屏下起了雨。').length, 2)
+    assert.equal(text.split('上次去的地方？').length, 2)
+    assert.equal(text.includes('Notice from'), ambient)
+    assert.equal(text.indexOf('上屏下起了雨。') < text.indexOf('上次去的地方？'), config.watching)
+    const final = await model(packet, { content: '{"line":"在码头。"}' })
+    session.finish(final.id, final.line)
+    assert(await done)
+  }
+})

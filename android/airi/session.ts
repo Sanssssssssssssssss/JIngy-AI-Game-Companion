@@ -4,7 +4,7 @@ import { createChatOrchestratorRuntime } from 'airi/runtime/chat-orchestrator-ru
 import { createContextRegistry } from 'airi/runtime/context-registry'
 import { streamFrom } from 'airi/runtime/llm-service'
 import { createRuntimePromptContext } from 'airi-stage/stores/chat/context-providers/runtime-prompt'
-import { guidance, noticeGuidance, provider, type Context } from './provider'
+import { guidance, noticeGuidance, provider, watchGuidance, type Context } from './provider'
 
 type Pair = [time: number, player: string, answer: string, observation: string, mood?: string, cue?: number, intensity?: number]
 const notice = { source: '掌机上屏' }
@@ -56,6 +56,7 @@ class Round {
   historyPairs = 0
   identity = ''
   historyNotice = ''
+  watching = false
   stage?: string
   scene = ''
   waiting?: ReturnType<typeof Promise.withResolvers<any>>
@@ -121,7 +122,10 @@ const runtime = createChatOrchestratorRuntime({
   },
   context: contexts,
   getSystemPrompt: scope => current(scope)?.identity,
-  getSystemPromptSupplement: () => [guidance, active?.historyNotice, active?.stage, active?.ambient && noticeGuidance].filter(Boolean).join('\n'),
+  getSystemPromptSupplement: () => [
+    guidance, active?.historyNotice, active?.stage, active?.ambient && noticeGuidance,
+    active?.watching && watchGuidance(active.ambient),
+  ].filter(Boolean).join('\n'),
   runtimeContextProviders: [() => createRuntimePromptContext(active?.scene ?? '')],
   foregroundStream: { patch() {}, reset() {} },
   getActiveSessionId: () => active?.scope ?? '',
@@ -131,8 +135,18 @@ const runtime = createChatOrchestratorRuntime({
   createId: () => active!.next(),
   llm: {
     async stream(model, chatProvider, conversation, options) {
-      if (active && options?.requestCorrelation?.turnId === String(active.id))
-        await streamFrom({ model, chatProvider, conversation, options })
+      if (!active || options?.requestCorrelation?.turnId !== String(active.id)) return
+      // The player can still be asking about the previous shot. Place the
+      // live feed before their words without parsing text or changing history.
+      const last = conversation.turns.at(-1)
+      if (active.watching && last?.type === 'user') {
+        const live = last.content.at(-1)
+        if (live?.type === 'runtime-context') {
+          const content = [live, { type: 'text' as const, text: '\n\n' }, ...last.content.slice(0, -1)]
+          conversation = { ...conversation, turns: [...conversation.turns.slice(0, -1), { ...last, content }] }
+        }
+      }
+      await streamFrom({ model, chatProvider, conversation, options })
     },
   },
 })
@@ -201,6 +215,7 @@ async function begin(id: number, pairs: Pair[], input: string, ambient: boolean,
       })
     }
     turn.identity = context.system
+    turn.watching = !!context.watching
     // The incoming message also occupies a turn in AIRI's window.
     if (limit > 0 && turn.rows.length / 2 >= limit)
       turn.historyNotice = '这次只展开了最近一段。之前的请求已经处理，翻旧事用只读的 recall。眼前没找到的名字、细节可以按原来的叫法翻存档，没翻到就说记不清。只有朋友现在委托你写笔记才用 remember。'

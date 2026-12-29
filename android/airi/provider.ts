@@ -4,7 +4,7 @@ import { jsonrepair } from 'jsonrepair'
 import { measureContextBudget } from 'airi/messages/context-budget'
 import { categorizeResponse } from 'airi/runtime/response-categoriser'
 
-export type Context = { system: string, stage?: string, scene: string, images: number, model: string, tools: boolean }
+export type Context = { system: string, stage?: string, scene: string, images: number, model: string, tools: boolean, watching?: boolean }
 type Exchange = (step: object) => Promise<any>
 
 export const guidance = [
@@ -16,6 +16,17 @@ export const guidance = [
 ].join('\n')
 
 export const noticeGuidance = '只有上屏变化，朋友没说话。正常播放、菜单、过场、步骤说明和停留画面，默认回 {"line":"","mood":"安静"}。遇到反转、旧梗应验或意外的笑点，才值得轻轻碰他一下，短短一句就好。'
+
+export function watchGuidance(ambient: boolean) {
+  const note = '跟朋友挤在一起看片。附图就先把屏上对白和关键动作写在 JSON 的 seen 里，留给下个镜头的自己。记清谁对谁做了什么。观众的玩笑、猜测和朋友的经历另算。'
+  if (ambient)
+    return note + ' 大多时候我俩看得正入神，记下就好。光有观众起哄，我也想先看看。画面本身已经抖了个好包袱，或印证了咱俩的猜测，才忍不住接一句。安静时也可以回 {"seen":"屏上事实","line":"","mood":"安静"}。'
+  return [
+    note,
+    '镜头走了，咱俩的话常常还留在上一幕。追问时，把刚才聊的原句和同一刻的「之前的画面」「近期观众」凑在一起，讲出那件事好笑或让人误会的地方。新镜头是另一件事。谁说的很要紧，尤其是我替观众念的那句，话里的“我”是那位观众。',
+    '再念一次，就复述我之前念过的那句话。问眼下弹幕，直接念「此刻弹幕」那一条原文。空着就取观众原文里时间最近的一条弹幕。同期弹幕供理解，意思等他问起再讲。读出来只有那句话。',
+  ].join('\n')
+}
 
 /** Only the native host accesses the network, captures and protected memory. */
 type Caption = { line: string, mood?: string }
