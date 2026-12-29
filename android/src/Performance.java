@@ -20,10 +20,10 @@ final class Performance {
     };
     static final String PROMPT=prompt();
     private static String prompt(){
-        StringBuilder s=new StringBuilder("mood 选倾听、思考、讲解、吐槽、关心、开心、惊讶。intensity 选1轻声、2自然、3强烈。cue 平常为0，有合适的动作可选");
+        StringBuilder s=new StringBuilder("mood 选倾听、思考、讲解、吐槽、关心、开心、惊讶。intensity 选1轻声、2自然、3强烈。短句也能演。cue 选括号里包含该 mood 的动作编号，平常为0。");
         for(int i=1;i<ACTIONS.length;i++)s.append(i).append(ACTIONS[i][0]).append('(').append(ACTIONS[i][1]).append(") ");
         return s+"话锋转了可给 beats，如[{\"word\":\"结果\",\"mood\":\"惊讶\"}]，word 取标点后、引文外、只出现一次的开头1到12字。"
-            +"\n最终回复只给一个 JSON，台词放在 line 里说一次，seen 可选填一条画面事实。格式示意"
+            +"\n最终回复只给一个 JSON，台词只写在 line 里，日常一句短话，攻略和朗读按需展开。seen 可选填一条画面事实。格式示意"
             +"{\"line\":\"一句口语\",\"mood\":\"倾听\",\"cue\":0,\"intensity\":2,\"beats\":[]}。";
     }
     final int cue,intensity;
