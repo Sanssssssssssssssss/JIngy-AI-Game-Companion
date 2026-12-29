@@ -28,7 +28,7 @@ final class GuideAssistant {
         +"{\"game\":\"中文游戏名和代数\",\"gameEnglish\":\"英文游戏名\",\"subject\":\"一个检索主体\",\"english\":\"主体英文条目名\",\"topic\":\"本次查什么\",\"find\":\"页内英文定位词\",\"clarify\":\"必要时追问\"}。未知字段用空串。"
         +"先按当前问题和纠正确定作品。题中游戏是简称识别的线索，界面标题可能无关。game 保留代数、重制版或资料片等版本差别，不加平台前缀或书名号。"
         +"追问要先解指代。问刚找到的人或地方，用上次答复中实际找到的名字。上次未解时结合原问重新定位，保留道具类别、动作、角色和章节，不把猜测、排除项、待查答案当事实。换作品清掉旧线索。"
-        +"subject 放正文会介绍这个细节的一个专名。问物品哪里拿就查物品，问人物在哪出现就查人物，问某地卖什么就查地点或已知商人。"
+        +"subject 放正文会介绍这个细节的一个专名，优先用本作简明的中文名称，英文全名另填 english。问物品哪里拿就查物品，问人物在哪出现就查人物，问某地卖什么就查地点或已知商人。"
         +"描述、简称、同音字能唯一定位时还原本作正式名称。目标名字未知时，选最相关的已知任务、地点、敌人或技能，别罗列路过的场景。"
         +"english 和 subject 必须是同一对象。即使问题全是中文，也用该版本英文游戏里这个条目的完整拼写，保留冠词、所有格、数字和大小写。"
         +"同一对象沿用上次英文条目，换对象或变体重新确定。不要直译描述、拼接游戏名、地点、用途或搜索问句。确实不知道时留空，继续中文检索。"
@@ -122,7 +122,7 @@ final class GuideAssistant {
     // Keep a title out of an entity lookup, even when the planner includes a
     // translated game title or prefixes it to the actual article name.
     private static String article(String raw,String game,String gameEnglish){
-        String value=safe(raw,64).replace('’','\'').replace('_',' ').replaceAll("\\s+"," ");
+        String value=safe(articleName(raw),64).replace('’','\'').replace('_',' ').replaceAll("\\s+"," ");
         String token=value.replaceAll("[^a-zA-Z0-9]","");
         if(token.length()<2||!value.matches("[A-Za-z][A-Za-z0-9'() -]+")||
                 value.matches("(?i).* (?:walkthrough|guide|tips|strategy|location|portable|remastered|edition|remake)$")||
@@ -134,6 +134,9 @@ final class GuideAssistant {
         }
         return value;
     }
+    private static String articleName(String raw){
+        return raw.matches("[A-Za-z][A-Za-z' -]*, [A-Z][A-Za-z' -]*")?raw.replace(", "," "):raw;
+    }
     private static boolean startsWithName(String words,String subject){
         return (words+" ").regionMatches(true,0,subject+" ",0,subject.length()+1);
     }
@@ -141,7 +144,14 @@ final class GuideAssistant {
     private static String keywords(String subject,String topic){
         String words=topic;
         if(!subject.isEmpty()&&!startsWithName(topic,subject))words=subject+" "+topic;
-        return term(words.trim().replaceAll(" +"," "),36);
+        words=words.trim().replaceAll(" +"," ");
+        if(words.length()<=36)return term(words,36);
+        // Keep the full article. Drop only trailing whole properties if
+        // necessary, after validating the entire unabridged search.
+        if(subject.isEmpty()||subject.length()>36||term(words,73).isEmpty()
+                ||term(subject,36).isEmpty()||topic.length()>36)return "";
+        int end=words.lastIndexOf(' ',36);
+        return end>=subject.length()?term(words.substring(0,end),36):"";
     }
     // A variant suffix may be separated by the planner. Never let a confirmed
     // page for the base item stand in for a different upgrade or numbered skill.
@@ -206,7 +216,7 @@ final class GuideAssistant {
         }
         else if(stated.isEmpty()&&!hint.isEmpty())input.put("界面标题",hint);
         JSONObject out=ask(PLANNER,input,224);
-        String subject=field(out,"subject"),words=keywords(subject,field(out,"topic"));
+        String subject=articleName(field(out,"subject")),words=keywords(subject,field(out,"topic"));
         String name=game(field(out,"game"));
         if(!named.isEmpty())name=named;
         else if(name.isEmpty())name=stated;

@@ -175,6 +175,16 @@ public final class AssistantCheck {
         check(north.ready()&&north.topic.equals("月港 北塔 入口")&&north.english.isEmpty(),
             "two places in the same district need distinct articles");
 
+        model.reply="{\"game\":\"风谷传说\",\"subject\":\"Sunrise Observatory Expedition\",\"topic\":\"最终区域 下一名队友\"}";
+        GuideAssistant.Plan longName=assistant.plan(follow.route("","《风谷传说》最终区域在哪？",22));
+        check(longName.ready()&&longName.topic.equals("Sunrise Observatory Expedition 最终区域")
+            &&longName.english.equals("Sunrise Observatory Expedition"),"drop whole attributes after a long article");
+        model.reply=model.reply.replace("下一名队友","玩家名 小松");
+        check(!assistant.plan(follow.route("","《风谷传说》下一名队友在哪？",23)).ready(),
+            "never truncate away a privacy failure");
+        model.reply="{\"game\":\"风谷传说\",\"subject\":\"Sera, First Knight\",\"topic\":\"招式\"}";
+        GuideAssistant.Plan proper=assistant.plan(follow.route("","《风谷传说》骑士怎么打？",24));
+        check(proper.ready()&&proper.english.equals("Sera First Knight"),"English title with an epithet");
         GuideSearch.Hit page=new GuideSearch.Hit("沿小径往北走，灯塔就在第3座桥的右侧。",
             "https://www.gamersky.com/handbook/202001/1.shtml","《浮岛旅人》灯塔位置",1);
         List<GuideSearch.Hit> hits=Arrays.asList(new GuideSearch.Hit("沿小径往北走。","https://example.org/"),
