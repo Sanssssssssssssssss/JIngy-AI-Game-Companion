@@ -67,6 +67,32 @@ public final class AssistantCheck {
         model.reply="{\"game\":\"风谷传说\",\"topic\":\"回声草 Azure 配方\",\"english\":\"\"}";
         check(assistant.plan(follow.route("","那新配方呢？",14)).english.isEmpty(),"do not carry over a conflicting name");
 
+        // One article name can answer several questions. Only the requested detail changes.
+        model.reply="{\"game\":\"风谷传说\",\"subject\":\"回声草\",\"topic\":\"持续时间\",\"english\":\"\"}";
+        GuideAssistant.Plan duration=assistant.plan(follow.route("","那它能持续多久？",15));
+        check(duration.topic.equals("回声草 持续时间")&&duration.english.equals("Echo Herb"),
+            "compose a follow-up from the same subject and the new property");
+        model.reply="{\"game\":\"风谷传说\",\"subject\":\"回声草 +2\",\"topic\":\"配方\",\"english\":\"\"}";
+        GuideAssistant.Plan variant=assistant.plan(follow.route("","那加二的配方呢？",16));
+        check(variant.ready()&&variant.topic.equals("回声草 +2 配方")&&variant.english.isEmpty(),
+            "the upgraded item is a different lookup");
+        model.reply="{\"game\":\"风谷传说 新月版\",\"subject\":\"回声草\",\"topic\":\"位置\"}";
+        check(assistant.plan(follow.route("","那它的位置呢？",17)).english.isEmpty(),
+            "a new edition cannot borrow the old article");
+        model.reply="{\"game\":\"\",\"subject\":\"Dawn Harbor\",\"topic\":\"Dawn Harbor 商人 位置\",\"english\":\"\"}";
+        GuideAssistant.Plan harbor=assistant.plan(new GuideThread().route("风谷传说","P3P 的 Dawn Harbor 商人在哪？",18));
+        check(harbor.ready()&&harbor.game.equals(GuideSearch.canonical("P3P"))
+            &&harbor.topic.equals("Dawn Harbor 商人 位置")&&harbor.english.equals("Dawn Harbor")
+            &&!model.data.toString().contains("风谷传说"),"a named game outranks the screen, keep a complete Latin name once");
+        model.reply="{\"game\":\"风谷传说\",\"subject\":\"玩家名 小松\",\"topic\":\"地点\",\"english\":\"\"}";
+        check(!assistant.plan(follow.route("","那薄荷叶的位置呢？",19)).ready(),
+            "the separate search subject must pass the same privacy checks");
+        follow.remember("","风谷传说","月港 南塔 路线","South Tower","沿石阶上去。",20);
+        model.reply="{\"game\":\"风谷传说\",\"subject\":\"月港 北塔\",\"topic\":\"入口\"}";
+        GuideAssistant.Plan north=assistant.plan(follow.route("","那北塔入口在哪？",21));
+        check(north.ready()&&north.topic.equals("月港 北塔 入口")&&north.english.isEmpty(),
+            "two places in the same district need distinct articles");
+
         GuideSearch.Hit page=new GuideSearch.Hit("沿小径往北走，灯塔就在第3座桥的右侧。",
             "https://www.gamersky.com/handbook/202001/1.shtml","《浮岛旅人》灯塔位置",1);
         List<GuideSearch.Hit> hits=Arrays.asList(new GuideSearch.Hit("沿小径往北走。","https://example.org/"),
@@ -97,6 +123,22 @@ public final class AssistantCheck {
         GuideSearch.Hit floors=new GuideSearch.Hit("冰晶在霜林第3层。火叶在山顶第12层。",page.url);
         model.reply=response(1,"冰晶在霜林第12层。","冰晶在霜林");
         check(!assistant.answer(plan,Collections.singletonList(floors)).verified,"reject a number from another sentence");
+        GuideSearch.Hit boost=new GuideSearch.Hit("Adds 30.5 points below 15%.",page.url);
+        model.reply=response(1,"低于15%时增加30.5点。",boost.line);
+        check(assistant.answer(plan,Collections.singletonList(boost)).verified,"terminal percent and decimal");
+        for(String unsupported:Arrays.asList("增加30点。","增加5点。","低于15点。","低于5%。")){
+            model.reply=response(1,unsupported,boost.line);
+            check(!assistant.answer(plan,Collections.singletonList(boost)).verified,"partial or unitless number");
+        }
+        GuideSearch.Hit points=new GuideSearch.Hit("Adds 42. A different item adds 142.",page.url);
+        model.reply=response(1,"增加42点。","Adds 42.");
+        check(assistant.answer(plan,Collections.singletonList(points)).verified,"number before English period");
+        model.reply=response(1,"增加142点。","Adds 42.");
+        check(!assistant.answer(plan,Collections.singletonList(points)).verified,"adjacent sentence after period");
+        String longQuote="Adds 42. "+String.join("",Collections.nCopies(19,"Details."));
+        model.reply=response(1,"增加42点。",longQuote);
+        check(!assistant.answer(plan,Collections.singletonList(new GuideSearch.Hit(longQuote,page.url))).verified,
+            "do not shorten an overlong quote automatically");
         GuideSearch.Hit shield=new GuideSearch.Hit("Cast a shield that affects nearby units.",page.url);
         model.reply=response(1,"这层护盾对友军和敌方都生效。","affects nearby units");
         check(!assistant.answer(plan,Collections.singletonList(shield)).verified,"do not infer factions");
