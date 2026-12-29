@@ -598,8 +598,8 @@ function autoEnd(){return endMode()!=="manual"}
 function micLabel(){
   if(!capturing)mic.textContent=endMode()==="quick"&&!words.value&&!failedQuestion?"即发":"说话";
 }
-// An opt-in shortcut for a single utterance. A disagreement, a held touch,
-// an interruption or an existing draft always requires a manual send.
+// An opt-in shortcut for a single utterance. An unsafe audio route, a held
+// touch, a disputed reading or an existing draft requires a manual send.
 let handsFree=false;
 function needsReview(text){
   return !safeEdit(text)||/(?:别发|不发|取消|算了|不用发|不要发|先别|不许|不要|撤回|等一等|别传|不想发|停止|删除|清空|忘掉|忘记|记一下|帮我记|记下|记住|写进|查攻略|搜攻略)/.test(letters(text));
@@ -610,7 +610,7 @@ function readyToSend(final){
   if(words.value!==(preview||""))return false;
   const checked=letters(final);
   return checked.length>=2&&checked.length<=48&&!needsReview(final)&&letters(candidate)===checked
-    &&!clippedDraft(letters(preview),checked);
+    &&!clippedDraft(letters(preview),checked)&&!echoesPlayback(checked);
 }
 const touching=new Set();
 document.addEventListener("pointerdown",e=>{
@@ -693,8 +693,34 @@ function showDictation(chosen,other,original,swap=false){
   write(words.value.length>240?"这段超过了 240 字，删短一点再发。":question,label);
 }
 function clippedDraft(a,b){
-  return a.length>=4&&!/[0-9]/.test(b)&&(b.length*2<a.length||
-    (a.length-b.length>=2&&(a.startsWith(b)||a.endsWith(b))));
+  if(a.length<=b.length||!b)return false;
+  // A flush can lose even one word or the end of a number. Still allow
+  // changes in length from recognizers spelling out versus formatting digits.
+  return a.startsWith(b)||a.endsWith(b)||a.length>=4&&!/[0-9]/.test(b)&&b.length*2<a.length;
+}
+function disputedReading(key){
+  if(!key)return;
+  const context=/[0-9]/.test(key)?key.replace(/[0-9]+/g,"#"):"";
+  for(let i=micReadings.length-1;i>=0;i--){
+    const prior=micReadings[i];
+    if(prior.key===key)continue;
+    if(prior.key.startsWith(key)||prior.key.endsWith(key)||
+       context&&prior.key.replace(/[0-9]+/g,"#")===context)return prior.text;
+  }
+}
+function echoesPlayback(key){
+  // A spoken fragment can be all the mic picked up, or lead into a new
+  // question. Allow one misheard syllable on a longer matching fragment.
+  const line=micSource?.played;
+  if(!line)return false;
+  if(line.includes(key))return true;
+  for(let i=0;i+4<=line.length;i++){
+    const n=Math.min(line.length-i,key.length);
+    let misses=0;
+    for(let j=0;j<n;j++)if(line[i+j]!==key[j]&&++misses>1)break;
+    if(!misses||n>=5&&n===key.length&&misses===1)return true;
+  }
+  return false;
 }
 function completeMic(text,verified){
   const raw=candidate&&!clippedDraft(letters(preview),letters(candidate))?candidate:preview;
@@ -706,12 +732,13 @@ function completeMic(text,verified){
   let chosen=keep?raw:final;
   if(final)rememberReading(final);
   const opposite=oppositeReading(final||chosen);
-  if(!opposite&&verified&&!keep&&readyToSend(final)){
+  const disputed=disputedReading(b);
+  if(!opposite&&!disputed&&verified&&!keep&&readyToSend(final)){
     words.value="";words.dataset.many=false;
     ask(final.trim(),false,false,true);
     return;
   }
-  let other=a&&b&&a!==b?(keep?final:raw):"";
+  let other=a&&b&&a!==b?(keep?final:raw):disputed||"";
   if(opposite){
     [chosen,other]=opposite;
     // A provisional homophone must not displace a complete negative final.
@@ -2356,6 +2383,7 @@ mic.onclick=()=>{
   if(smallKeys&&!smallKeys.commit())return;
   if(waiting&&pendingText&&!failedQuestion)saveRetry(pendingText,0,true);
   const replace=restoredQuestion();
+  const played=speaking&&!audio.paused&&!pressed(mute)&&Number(loudness.value)>0?letters(last?.line||""):"";
   sendPress=null;
   interrupt();last=null;capturing=micOpening=true;
   el("extra").disabled=true;
@@ -2363,7 +2391,7 @@ mic.onclick=()=>{
   // Keep the returned question for cancel/silence, never as a prefix for fresh speech.
   if(replace){reviewFirst=true;fill("")}
   beforeMic=words.value;words.readOnly=true;
-  micSource={id:rid,film:film?{item:film.item,generation:film.generation}:null,later:""};
+  micSource={id:rid,film:film?{item:film.item,generation:film.generation}:null,later:"",played};
   handsFree=endMode()==="quick"&&!beforeMic&&!failedQuestion;
   sendButton.disabled=true;
   turnTimer=setTimeout(()=>{if(capturing)fail("听写超时了。")},38000);

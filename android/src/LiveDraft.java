@@ -133,7 +133,9 @@ public final class LiveDraft implements AutoCloseable {
                     // when flushing shortens it. The microphone's speech gate still applies.
                     if (useful && text.length() < s.last.length() && current == s && s.partial != null)
                         s.partial.accept(s.last);
-                    s.result.complete(useful ? text : s.last);
+                    // An empty flush has no final vote. finishReading can
+                    // still return the preview for a manual correction.
+                    s.result.complete(useful ? text : "");
                 } else if (useful && !text.equals(s.last)) {
                     s.last = text;
                     if (current == s && !s.finishing && s.partial != null) s.partial.accept(text);
@@ -159,23 +161,33 @@ public final class LiveDraft implements AutoCloseable {
     }
     public String finish() { return finish(1200); }
 
-    String finish(int timeoutMs) {
+    static final class Reading {
+        final String text;
+        final boolean complete;
+        Reading(String text, boolean complete) { this.text = text; this.complete = complete; }
+    }
+
+    String finish(int timeoutMs) { return finishReading(timeoutMs).text; }
+
+    Reading finishReading(int timeoutMs) {
         Session s;
         synchronized(this){
             endInput();
             s=current;
-            if(s==null)return "";
+            if(s==null)return new Reading("", false);
         }
+        String text = "";
         try {
-            String text = s.result.get(timeoutMs, TimeUnit.MILLISECONDS);
-            synchronized (this) { return current == s ? (text.isEmpty()?s.last:text) : ""; }
+            text = s.result.get(timeoutMs, TimeUnit.MILLISECONDS);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            return "";
-        } catch (Exception e) {
-            synchronized (this) { return current==s ? s.last : ""; }
-        } finally {
-            synchronized (this) { if (current == s) cancel(); }
+        } catch (java.util.concurrent.TimeoutException | java.util.concurrent.ExecutionException e) {
+            // The editor may still have a useful partial.
+        }
+        synchronized (this) {
+            if (current != s) return new Reading("", false);
+            cancel();
+            return text.isEmpty() ? new Reading(s.last, false) : new Reading(text, true);
         }
     }
 

@@ -44,6 +44,10 @@ final class VoicePause {
         return fallback;
     }
 
+    // A punctuation model can put a full stop right after a conjunction.
+    // Give an unfinished clause the ordinary pause before closing the mic.
+    private static final java.util.regex.Pattern UNFINISHED=java.util.regex.Pattern.compile(
+        "(?:如果|假如|要是|因为|所以|但是|可是|不过|然后|或者|比如|还没|还没有|先别|不是说|我想问|我想说|我觉得)$");
     static boolean agrees(String live,String checked){
         if(live==null||checked==null||live.isEmpty()||checked.isEmpty())return false;
         // Keep the longer pause for a mid-sentence clause, a single syllable,
@@ -51,6 +55,7 @@ final class VoicePause {
         String finalText=checked.trim();
         if(!finalText.matches(".*[。！？?!]$"))return false;
         String words=finalText.replaceAll("[\\p{P}\\s]","");
-        return words.length()>=2&&words.length()<=48&&words.equals(live.replaceAll("[\\p{P}\\s]",""));
+        return words.length()>=2&&words.length()<=48&&!UNFINISHED.matcher(words).find()
+                &&words.equals(live.replaceAll("[\\p{P}\\s]",""));
     }
 }

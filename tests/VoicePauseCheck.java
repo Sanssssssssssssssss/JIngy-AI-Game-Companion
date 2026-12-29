@@ -20,6 +20,11 @@ public final class VoicePauseCheck {
         assert !VoicePause.agrees("你押哪边","你押哪边呢？");
         assert !VoicePause.agrees("走东门","走西门。");
         assert !VoicePause.agrees("嗯","嗯。");
+        // Both decoders may accept punctuation before the speaker resumes.
+        for(String clause:new String[]{"我还没","先等等，因为","我想问","那如果","先别"})
+            assert !VoicePause.agrees(clause,clause+"。");
+        for(String complete:new String[]{"我还没输","先别动","我想问刚才谁赢了"})
+            assert VoicePause.agrees(complete,complete+"？");
         // The narrator pauses between syllables. Split only at the later
         // sustained gap, with pre-roll for quiet consonants. Keep the original.
         int lead=140*16, second=1140*16;

@@ -374,11 +374,12 @@ final class Speech {
                     String finalText=correction.finish(audio);
                     // Zipformer flushes the last syllables in parallel with SenseVoice.
                     // The last on-screen partial often predates that flush.
-                    String candidate=live.finish(45);
+                    LiveDraft.Reading candidate=live.finishReading(45);
                     alternative(id,audio,overlap,finalText);
                     owner.post(id,()->{
                         owner.speechMetric("asr",start);
-                        if(!candidate.isEmpty())owner.send("candidate",candidate);
+                        if(!candidate.complete)owner.send("reviewMic","");
+                        if(!candidate.text.isEmpty())owner.send("candidate",candidate.text);
                         owner.send("draft",finalText);
                     });
                 }catch(PocketVoice.AsrFailure e){

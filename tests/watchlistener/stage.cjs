@@ -155,6 +155,50 @@ async function reviewMic(browser){
    const neutral='这一关好像不太好打'
    assert.deepEqual(await dictate({parts:['这一关好像','这一关好像不太',neutral],events:[['candidate',neutral]],final:neutral}),
     {drafts:[''],sent:[neutral]})
+   for(const [parts,final] of [
+    [['已经攒了3600枚'],'已经攒了36'],
+    [['去第15扇门','去第1扇门'],'去第1扇门'],
+    [['这招行不行','这招行不'],'这招行不'],
+    [['只念这一句'],'念这一句']
+   ]){
+    const r=await dictate({parts,events:[['candidate',final]],final})
+    assert.deepEqual(r.sent,[],parts[0])
+    assert.deepEqual(new Set(r.drafts),new Set([parts[0],final]))
+    assert.equal(r.drafts[0],r.drafts[2])
+   }
+   for(const parts of [['我有2','我有24','我有240个'],['我有两百四十个','我有240个']]){
+    const final=parts.at(-1)
+    assert.deepEqual(await dictate({parts,events:[['candidate',final]],final}),{drafts:[''],sent:[final]})
+   }
+   // Only an audible interruption can feed the mic. A queued or muted line
+   // can't, and new questions still go through when native checks pass.
+   const cut=opts=>p.evaluate(({text,voice='started',review=false})=>{
+    interrupt();fill('')
+    mute.setAttribute('aria-pressed',String(voice==='muted'))
+    ask('接着说')
+    const old=rid
+    whaleReceive({rid:old,type:'reply',line:'沿着小河走，到了岸边往左拐。',mood:'讲解'})
+    if(voice==='started')whaleReceive({rid:old,type:'pcm',track:'01121210'})
+    const playing=speaking&&!audio.paused
+    sentMic.length=0
+    mic.click()
+    const id=rid,packet=(type,text='')=>whaleReceive({rid:id,type,text})
+    packet('listening')
+    whaleReceive({rid:old,type:'end'})
+    packet('partial',text)
+    if(review)packet('reviewMic')
+    packet('recognizing');packet('candidate',text);packet('draft',text)
+    mute.setAttribute('aria-pressed','false')
+    return {playing,stopped:audio.paused,draft:words.value,sent:sentMic.slice()}
+   },opts)
+   for(const text of ['岸边往左拐','岸边往左怪','岸边往左拐我现在在哪']){
+    assert.deepEqual(await cut({text}),{playing:true,stopped:true,draft:text,sent:[]})
+   }
+   const fresh='那边怎么还有只鸭子'
+   assert.deepEqual(await cut({text:fresh}),{playing:true,stopped:true,draft:'',sent:[fresh]})
+   assert.deepEqual(await cut({text:fresh,review:true}),{playing:true,stopped:true,draft:fresh,sent:[]})
+   for(const voice of ['queued','muted'])assert.deepEqual(await cut({voice,text:'岸边往左拐'}),
+    {playing:voice==='muted',stopped:true,draft:'',sent:['岸边往左拐']})
    const normal='我没看清他刚才是从哪条路走过来的'
    const clean={parts:['我没看清',normal],events:[['candidate',normal]],final:normal}
    assert.deepEqual(await dictate({...clean,events:[...clean.events,['separated',normal]]}),
