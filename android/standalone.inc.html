@@ -1189,6 +1189,11 @@ window.whaleReceive=m=>{
       if(waiting)fail("这句话没接上。");
       else if(!micOpening)finish(true);
       break;
+    case "guidePlan":
+      clearWait();waiting=true;syncQuickReads();
+      write("让我想想从哪儿找。","取消");direct("guide");
+      turnTimer=setTimeout(()=>{if(waiting)fail("刚才那句，再跟我说一遍？")},9500);
+      break;
     case "guideOpen":
       clearWait();waiting=true;syncQuickReads();endThought();direct("idle");
       write("查哪一段？","取消");
@@ -1206,7 +1211,7 @@ window.whaleReceive=m=>{
       turnTimer=setTimeout(()=>{if(waiting)fail("这回没查到，再换个说法？")},21000);
       break;
     case "guideReply":
-      if(waiting&&!document.hidden)play({line:m.line,mood:m.found?"讲解":"思考",via:m.via+" ↗"});
+      if(waiting&&!document.hidden)play({line:m.line,mood:m.found?"讲解":"思考",via:m.via?m.via+" ↗":""});
       break;
     case "glance":
       if((m.text!=="notice"||film?.playing)&&window.whaleSampleMode()===2)stageAct.glance(m.text);

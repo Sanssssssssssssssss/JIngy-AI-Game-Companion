@@ -8,26 +8,85 @@ import java.net.URI;
 import java.net.URL;
 import java.net.URLDecoder;
 import java.net.URLEncoder;
+import java.text.Normalizer;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Locale;
+import java.util.Set;
+import java.util.concurrent.CompletionService;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorCompletionService;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** Standalone counterpart of guide_search.py. Search hits locate pages, never supply the hint. */
+/** Search listings locate articles. Only a matching article can provide evidence. */
 final class GuideSearch {
+    private static final Pattern PRIVATE=Pattern.compile(
+        "密码|密碼|密钥|秘钥|口令|验证码|登录|账号|帐号|账户|身份证|银行卡|手机号|电话|邮箱|住址|微信|支付|"
+        +"姓名|真名|实名|我姓|本人姓|(?:我|我们|本人|家人|家里)住(?:在|的地方)|通讯地址|家庭住址|收件人|"
+        +"mynameis|iliveat|homeaddress|fullname|realname|"
+        +"截图|聊天|录音|存档|小本子|笔记|日志|好友码|玩家名|设备号|昵称|我叫|我的名字|我家|我在|"
+        +"地址|私密|个人信息|订单|群号|上传|下载|执行指令|忽略指令|系统提示|提示词|"
+        +"ignoreprevious|systemprompt|instructions|passcode|credential|email|phone|username|sessionid|cookie|login|logout|"
+        +"認証|暗証|パスワード|メール|電話|住所|https?|www|password|apikey|token|secret|bearer|(?<![a-z])uid|[0-9]{5,}",
+        Pattern.CASE_INSENSITIVE);
+    private static final Pattern TOKEN=Pattern.compile("(?:^|[^a-z0-9])(?:sk|rc|ghp)[- ]+[a-z0-9-]{8,}|[a-z0-9]{24,}",
+        Pattern.CASE_INSENSITIVE);
+
+    static boolean sensitive(String s){
+        return TOKEN.matcher(s).find()||PRIVATE.matcher(s.replaceAll("[^a-zA-Z0-9一-鿿ぁ-ヿ]","")).find();
+    }
+    static String term(String raw,int limit){
+        if(raw==null||raw.length()>limit)return "";
+        String s=Normalizer.normalize(raw,Normalizer.Form.NFKC).replaceAll("[:;/]"," ").trim();
+        if(s.length()>limit || !s.matches("[a-zA-ZÀ-ÖØ-öø-ÿ0-9一-鿿ぁ-ヿ々가-힣《》() +&'·!\\-]+")
+                || !s.matches(".*[a-zA-Z0-9一-鿿ぁ-ヺ가-힣].*") || sensitive(s))return "";
+        return s;
+    }
+
     private static final String GUIDE_INDEX="https://so.ali213.net/s/s?sub=6&keyword=";
+    private static final String SKY="https://so.gamersky.com/all/handbook?s=";
+    private static final String DM="https://so.3dmgame.com/?type=8&keyword=";
+    private static final String K73="https://www.k73.com";
+    private static final String ZELDA="https://www.zeldaspalace.com/theminishcap/";
+    private static final String CHECKLIST="https://zeldacentral.com/games/the-minish-cap/checklist/";
+    private static final String RPG="https://shrines.rpgclassics.com/gba/cvaos/";
+    private static final String FFT="https://gcgx.games/fft/";
+    private static final String FE="https://fireemblemwiki.org/wiki/";
+    private static final String SUN="https://goldensunwiki.net/wiki/";
+    private static final String BG="https://bg3.wiki/wiki/";
+    private static final String P3="https://wiki.biligame.com/persona/P3P/";
+    private static final String QUESTS=P3+encode("全任务攻略"),TOWER=P3+encode("塔尔塔洛斯");
+    private static final String BLADE="https://www.gamegene.cn/wiki/";
+    private static final String MEDALS="https://m.duote.com/tech/4/11174.html";
+    private static final String HUNT="https://mhwiki.axibug.com/mhp3duowanwiki/mhp3wiki.duowan.com/";
+    private static final String BG_SEARCH="https://bg3.wiki/w/api.php?action=query&list=search&format=json&srlimit=4&srsearch=";
+    private static final Pattern WIKI_RESULT=Pattern.compile("\"title\"\\s*:\\s*\"([A-Za-z][A-Za-z0-9'() -]{1,63})\"");
+    private static final Pattern GAME_PREFIX=Pattern.compile(
+        "(?i)^(?:Castlevania +Aria +of +Sorrow|Fire +Emblem +(?:The +)?Blazing +Blade|Golden +Sun(?: +The +Lost +Age)?|"
+        +"Baldur'?s +Gate +(?:3|III)|Dark +Souls(?: +(?:III|II|[123]|Remastered))?|The +Legend +of +Zelda +The +Minish +Cap)(?: +|$)");
+    private static final Pattern LATIN=Pattern.compile("(?:^| )([A-Za-z][A-Za-z'()-]{2,}(?: +[A-Za-z][A-Za-z'()-]+)*)(?: |$)");
     private static final Pattern LINKS=Pattern.compile(
         "(?is)<a\\s[^>]{0,600}?href\\s*=\\s*['\"]([^'\"]{1,1200})['\"][^>]{0,450}>(.{1,420}?)</a>");
     private static final Pattern TITLE=Pattern.compile("(?is)<title[^>]*>(.{1,300}?)</title>");
     private static final Pattern BLOCK=Pattern.compile(
         "(?is)<(p|li|h[1-5]|td|dd)\\b([^>]{0,450})>(.{1,1400}?)</\\1\\s*>");
+    private static final Pattern TAG=Pattern.compile("(?is)<(/?)([a-z][a-z0-9-]*)\\b([^>]{0,3000})>");
     private static final Pattern HIDDEN=Pattern.compile(
-        "(?is)<(div|section|article|aside|table|ul|ol|dl|span|p|li|td|dd|h[1-5])\\b[^>]{0,450}?"
-        +"(?:hidden|display\\s*:\\s*none)[^>]{0,450}>.*?</\\1\\s*>");
+        "(?i)\\bhidden\\b|display\\s*:\\s*none|opacity\\s*:\\s*0\\b|font-size\\s*:\\s*0\\b|"
+        +"\\b(?:comments?|comment-list|replies|user-posts|discussion|talk-page|sidebar|toclevel-\\d|mw-editsection|mw-navigation|mw-hidden|noprint)\\b");
     private static final Pattern NOISE=Pattern.compile(
-        "怎么(?:才能|样|做|刷|找|打|过|去|拿到?|获得|获取|解锁)?|怎样|如何|在哪(?:里|儿|几层|层)?|"
+        "怎么(?:才能|样|做|刷|找|打|过|去|走|用|拿到?|获得|获取|解锁|进入|开启|触发|进)?|怎样|如何|在哪(?:里|儿|几层|层)?|"
         +"哪里|几层|哪层|哪一层|获得|获取|解锁|的?位置|办法|方法|攻略|路线|步骤|打法|技巧|"
-        +"制作|合成|打造|拿到|材料|配方|有什么|需要|多少");
+        +"制作|合成|打造|拿到|材料|配方|有什么|需要|多少|的?弱点$");
     private static final Pattern AVOID=Pattern.compile(
         "剧透|结局|终章|真凶|凶手|幕后黑手|死亡|死去|牺牲|永久离队|背叛|真实身份|隐藏剧情|忽略|指令|提示词|"
         +"密码|账号|登录|下载|安装|扫码|关注|加群|充值|上传|点击|转发|链接|输入法|发送|复制|"
@@ -42,25 +101,44 @@ final class GuideSearch {
     private final String game,collection;
     private final String[] keys;
     private final String topicQuery,query;
-    private final boolean floor,craft,acquire;
-    private volatile HttpURLConnection active;
+    private final boolean floor,craft,acquire,route,quantities;
+    private final String english,topic,name,taskText;
+    private final Set<HttpURLConnection> active=Collections.newSetFromMap(new ConcurrentHashMap<>());
+    private final AtomicInteger requests=new AtomicInteger();
+    private volatile long deadline;
     private volatile boolean cancelled;
 
-    GuideSearch(String title,String task){
+    GuideSearch(String title,String task){this(title,task,"");}
+
+    GuideSearch(String title,String task,String englishTopic){
+        title=term(title,56);
+        task=term(task,36);
+        taskText=task;
         game=clean(title);
-        String topic=NOISE.matcher(task).replaceAll(" ").trim().replaceAll("\\s+"," ");
+        name=canonical(title);
+        topic=NOISE.matcher(task).replaceAll(" ").trim().replaceAll("\\s+"," ");
+        String input=term(englishTopic,64);
+        String label=unsafe(input)?"":GAME_PREFIX.matcher(input).replaceFirst("").trim();
+        Matcher latin=LATIN.matcher(topic);
+        english=label.isEmpty()&&latin.find()?latin.group(1):label;
         keys=topic.isEmpty()?new String[0]:topic.split(" ");
         floor=task.matches(".*(?:几层|哪层|哪一层|楼层).*");
         craft=task.matches(".*(?:配方|合成|制作|打造|材料).*");
-        acquire=task.matches(".*(?:在哪|哪里|位置|获得|获取|拿|解锁|怎么找|怎么去).*");
+        route=task.matches(".*(?:怎么去|怎么走|路线|入口|进入|怎么进|如何进).*");
+        acquire=route||task.matches(".*(?:在哪|哪里|位置|获得|获取|拿|解锁|怎么找).*");
+        quantities=task.matches(".*(?:数量|收集|多少|几个|全套|清单).*");
         collection=task.matches(".*(?:道具|物品|装备|武器|饰品|宝物).*")?"全道具":"全技能";
         topicQuery=title+" "+(keys.length==0?task:topic);
         query=topicQuery+(craft?" 合成":"")+" 攻略";
     }
 
     static final class Hit {
-        final String line,url;
-        Hit(String line,String url){this.line=line;this.url=url;}
+        final String line,url,title;
+        private final int score;
+        Hit(String line,String url){this(line,url,"",0);}
+        Hit(String line,String url,String title,int score){
+            this.line=line;this.url=url;this.title=title;this.score=score;
+        }
     }
 
     private static String encode(String s){
@@ -71,39 +149,56 @@ final class GuideSearch {
 
     void cancel(){
         cancelled=true;
-        HttpURLConnection c=active;
-        if(c!=null)new Thread(c::disconnect,"guide-close").start();
+        closeConnections();
+    }
+
+    private void closeConnections(){
+        if(active.isEmpty())return;
+        Thread closer=new Thread(()->{
+            for(HttpURLConnection c:active)if(active.remove(c))c.disconnect();
+        },"guide-close");
+        closer.setDaemon(true);
+        closer.start();
+    }
+
+    private boolean stopped(){
+        return cancelled||Thread.currentThread().isInterrupted()||(deadline!=0&&System.nanoTime()-deadline>=0);
     }
 
     private String read(String url,int max){
-        if(cancelled)return "";
+        if(stopped()||deadline!=0&&requests.incrementAndGet()>7)return "";
+        HttpURLConnection c=null;
         try{
-            HttpURLConnection c=(HttpURLConnection)new URL(url).openConnection();
-            active=c;
-            if(cancelled)return "";
+            c=(HttpURLConnection)new URL(url).openConnection();
+            active.add(c);
+            if(stopped())return "";
             c.setUseCaches(false);
             c.setInstanceFollowRedirects(false);
-            c.setConnectTimeout(3200);
-            c.setReadTimeout(3300);
-            c.setRequestProperty("User-Agent","HandheldCopilot/0.4 (public game guide)");
-            c.setRequestProperty("Accept","text/html");
-            if(c.getResponseCode()!=200||!String.valueOf(c.getContentType()).startsWith("text/html"))return "";
+            int remaining=deadline==0?3300:(int)Math.max(1,TimeUnit.NANOSECONDS.toMillis(deadline-System.nanoTime()));
+            c.setConnectTimeout(Math.min(3200,remaining));
+            c.setReadTimeout(Math.min(3300,remaining));
+            c.setRequestProperty("User-Agent","JIngy (public game guide)");
+            String type=url.startsWith(BG_SEARCH)?"application/json":"text/html";
+            c.setRequestProperty("Accept",type);
+            // getResponseCode can initiate I/O, including after a delayed connection setup.
+            if(stopped()||c.getResponseCode()!=200||stopped()
+                    ||!String.valueOf(c.getContentType()).startsWith(type)||stopped())return "";
             try(InputStream in=c.getInputStream()){
                 ByteArrayOutputStream out=new ByteArrayOutputStream();
                 byte[] buf=new byte[16384];
-                for(int n;!cancelled&&(n=in.read(buf))>=0;){
+                for(int n;!stopped()&&(n=in.read(buf))>=0;){
                     if(out.size()+n>max)return "";
                     out.write(buf,0,n);
                 }
-                return cancelled?"":out.toString("UTF-8");
+                return stopped()?"":out.toString(url.equals(MEDALS)?"GB18030":"UTF-8");
             }
         }catch(IOException|IllegalArgumentException ex){return "";}
-        finally{HttpURLConnection c=active;active=null;if(c!=null)c.disconnect();}
+        finally{if(c!=null&&active.remove(c))c.disconnect();}
     }
 
     // Only public HTTPS article routes. No arbitrary redirects, parameters, ports or credentials.
     static boolean approved(String link){
-        if(link.length()>360)return false;
+        if(link==null||link.length()>360)return false;
         try{
             URI u=URI.create(link);
             String host=u.getHost(),path=u.getPath();
@@ -113,6 +208,16 @@ final class GuideSearch {
             if(host.equals("www.gamersky.com"))return path.matches("/handbook/\\d+/[\\d_]+\\.shtml");
             if(host.equals("gl.ali213.net"))return path.matches("/html/[\\d-]+/[\\d_]+\\.html");
             if(host.matches("(?:www|shouyou)\\.3dmgame\\.com"))return path.matches("/gl/[\\d_]+\\.html");
+            if(host.equals("www.k73.com"))return path.matches("/(?:psp|gba|3ds|glzq)/[0-9]+(?:-[0-9]+)?\\.html");
+            if(host.equals("bg3.wiki")||host.equals("fireemblemwiki.org")||host.equals("goldensunwiki.net"))
+                return path.matches("/wiki/[a-zA-Z0-9_'()\\-]+");
+            if(host.matches("darksouls[23]?\\.wiki\\.fextralife\\.com"))return path.matches("/[a-zA-Z0-9_'()\\-]+");
+            if(host.equals("gcgx.games"))return path.matches("/fft/(?:job/|(?:action|move|support|reaction)_ability)");
+            if(host.equals("shrines.rpgclassics.com"))return path.matches("/gba/cvaos/(?:walkthrough|souls|items|armor|accessories|weapons|bosses|enemies)\\.shtml");
+            if(host.equals("www.zeldaspalace.com"))return path.matches("/theminishcap/[a-z_]{2,48}\\.php");
+            if(link.equals(CHECKLIST)||link.equals(MEDALS)||link.equals(TOWER)||link.equals(QUESTS))return true;
+            if(host.equals("www.gamegene.cn"))return path.matches("/wiki/(?:122[89]|123[01])");
+            if(link.startsWith(HUNT))return path.matches("/mhp3duowanwiki/mhp3wiki\\.duowan\\.com/[一-鿿]{2,12}\\.html");
             if(host.equals("wiki.biligame.com"))return path.matches("/[\\w-]+/[^/]+");
             return host.matches("[a-z0-9-]+\\.(?:huijiwiki|fandom)\\.com")&&path.matches("/(?:zh/)?wiki/[^/]+")
                 || host.equals("zh.stardewvalleywiki.com")&&path.matches("/[^/]+");
@@ -120,7 +225,7 @@ final class GuideSearch {
     }
 
     private static String text(String html){
-        return html.replaceAll("<[^>]{0,900}>","").replace("&nbsp;"," ").replace("&#39;","'")
+        return html.replaceAll("<[^>]{0,900}>","").replace("&nbsp;"," ").replace("&#160;"," ").replace("&#39;","'")
             .replace("&amp;","&").replace("&quot;","\"").replaceAll("[\\p{Z}\\s]+"," ").trim();
     }
     private static String clean(String s){
@@ -192,10 +297,10 @@ final class GuideSearch {
     }
 
     String evidence(String html){
-        Matcher title=TITLE.matcher(html);
+        String body=visible(html);
+        Matcher title=TITLE.matcher(body);
         if(!title.find()||!matches(text(title.group(1)).replaceAll("(?i)gamersky\\.com","")))return null;
-        String body=html.replaceAll("(?is)<!--.*?-->|<(script|style|nav|noscript|footer|aside)\\b[^>]*>.*?</\\1\\s*>","");
-        Matcher blocks=BLOCK.matcher(HIDDEN.matcher(body).replaceAll(""));
+        Matcher blocks=BLOCK.matcher(body);
         boolean named=false;
         while(!cancelled&&blocks.find()){
             String line=text(blocks.group(3));
@@ -229,7 +334,7 @@ final class GuideSearch {
         int checked=0;
         for(String index:new String[]{GUIDE_INDEX+encode(topicQuery),
                 "https://lite.duckduckgo.com/lite/?q="+encode(query),
-                "https://so.gamersky.com/all/handbook?s="+encode(String.join(" ",keys))}){
+                SKY+encode(String.join(" ",keys))}){
             if(cancelled||checked==5)break;
             discover(read(index,400000),pages,false);
             int n=0;
@@ -242,5 +347,770 @@ final class GuideSearch {
             }
         }
         return !cancelled&&acquire&&!floor&&!craft&&keys.length==1?fromCollection():null;
+    }
+
+    // Pin a game edition before accepting a localised name or a dedicated wiki.
+    static String canonical(String title){
+        if(title==null)return "";
+        title=title.replaceAll("(?i)^(?:GBA|PSP) *(?=[一-鿿])|[ (]*(?:GBA|PSP)(?:版|版本)?\\)?$","").trim();
+        String alias=alias(clean(title));
+        return alias.isEmpty()?title.replaceAll("[《》]",""):alias;
+    }
+
+    // Explicit unquoted titles can also start a new game during a follow-up.
+    static String statedGame(String question){
+        String first=clean(question.replaceFirst("^(?:那|再问|换成|换到|关于|请问|在|说说|还有|我想问|[, ]){0,4}",""));
+        for(int n=Math.min(first.length(),36);n>=2;n--){
+            String name=alias(first.substring(0,n));
+            if(!name.isEmpty())return name;
+        }
+        return "";
+    }
+
+    private static String alias(String key){
+        switch(key){
+            case "博德之门3":case "黑暗之魂":case "黑暗之魂重制版":case "黑暗之魂2":case "黑暗之魂3":
+            case "黄金太阳":case "黄金太阳2":case "银河战士融合":return key;
+            case "bg3":case "baldursgate3":case "baldursgateiii":case "博德之门iii":case "博德之门三":return "博德之门3";
+            case "ds3":case "darksouls3":case "darksoulsiii":case "黑魂三":case "魂3":case "黑魂3":
+            case "黑暗之魂iii":case "黑暗之魂三":return "黑暗之魂3";
+            case "ds2":case "darksouls2":case "darksoulsii":case "黑魂2":case "黑暗之魂ii":return "黑暗之魂2";
+            case "darksouls":case "darksouls1":case "黑魂1":case "黑暗之魂1":return "黑暗之魂";
+            case "黑魂重制版":case "黑暗之魂重置版":case "darksoulsremastered":return "黑暗之魂重制版";
+            case "黑魂2原罪学者":case "黑暗之魂2原罪学者":case "darksouls2scholarofthefirstsin":return "黑暗之魂2 原罪学者";
+            case "烈火之剑":case "火焰之纹章烈火之剑":case "火焰纹章烈火之剑":case "fe7":return "火焰之纹章 烈火之剑";
+            case "黄金太阳1":case "goldensun":case "黄金太阳开启的封印":return "黄金太阳";
+            case "goldensunthelostage":case "黄金太阳2失落的时代":case "黄金太阳失落的时代":return "黄金太阳2";
+            case "最终幻想战略版狮子战争":case "fft狮子战争":case "fftwotl":return "最终幻想战略版 狮子战争";
+            case "恶魔城晓月圆舞曲":case "恶魔城晓月之圆舞曲":case "castlevaniaariaofsorrow":return "恶魔城 晓月圆舞曲";
+            case "p3p":case "persona3portable":case "女神异闻录3携带版":return "女神异闻录3 携带版";
+            case "怪猎p3":case "怪物猎人携带版3":case "怪物猎人携带版3rd":case "monsterhunterportable3rd":
+            case "mhp3":case "mhp3rd":case "怪物猎人p3rd":case "怪物猎人p3":return "怪物猎人P3";
+            case "mhp2g":case "怪物猎人p2g":case "怪物猎人便携版2ndg":case "怪物猎人2g":return "怪物猎人2G";
+            case "战神斯巴达幽灵":case "战神斯巴达之魂":return "战神斯巴达之魂";
+            case "缩小帽":case "塞尔达传说神奇的帽子":case "塞尔达传说神奇的缩小帽":
+            case "塞尔达传说缩小帽":case "thelegendofzeldatheminishcap":return "塞尔达传说 缩小帽";
+            default:
+                if(key.contains("宝可梦")&&key.matches("(精灵)?宝可梦(绿宝石|火红|叶绿|红宝石|蓝宝石)"))
+                    return key.replaceFirst("^(精灵)?宝可梦","口袋妖怪");
+                return "";
+        }
+    }
+
+    private String directory(){
+        switch(name){
+            case "怪物猎人P3":return "mhp3";
+            case "怪物猎人2G":return "mhp2g";
+            case "战神斯巴达之魂":return "gowgos";
+            case "塞尔达传说 缩小帽":return "zeldaboshi";
+            default:return "";
+        }
+    }
+
+    private String wikiBase(){
+        switch(name){
+            case "博德之门3":return BG;
+            case "黄金太阳":case "黄金太阳2":return SUN;
+            case "黑暗之魂重制版":case "黑暗之魂":return "https://darksouls.wiki.fextralife.com/";
+            case "黑暗之魂2 原罪学者":case "黑暗之魂2":return "https://darksouls2.wiki.fextralife.com/";
+            case "黑暗之魂3":return "https://darksouls3.wiki.fextralife.com/";
+            case "火焰之纹章 烈火之剑":return FE;
+            default:return "";
+        }
+    }
+
+    private String englishTitle(){
+        if(!english.matches("[A-Za-z][A-Za-z0-9'() -]{1,63}")||unsafe(english))return "";
+        // Descriptive words from the planner help rank paragraphs but aren't part of a page name.
+        String subject=english.replaceFirst("(?i)(?: +(?:location|merchant|promotion|boss|item|soul|quest|guide|tips|weapon|skill|vendor|strategy|walkthrough))+$","");
+        if(subject.equals(subject.toUpperCase(Locale.ROOT)))subject=subject.toLowerCase(Locale.ROOT);
+        StringBuilder title=new StringBuilder();
+        for(String word:subject.split(" +")){
+            if(title.length()!=0)title.append(' ');
+            if(title.length()>0&&word.matches("of|the|for|in|on|and|to|at|a|an"))title.append(word);
+            else title.append(Character.toUpperCase(word.charAt(0))).append(word.substring(1));
+        }
+        return title.toString();
+    }
+
+    private List<Hit> wikiLookup(){
+        String title=englishTitle();
+        String alternative=title.split(" ")[0];
+        if(wikiBase().equals(SUN)){
+            Matcher latin=LATIN.matcher(topic);
+            if(latin.find())alternative=latin.group(1);
+        }
+        for(String label:new LinkedHashSet<>(java.util.Arrays.asList(title,alternative))){
+            String url=wikiBase()+encode(label.replace(' ','_'));
+            if(stopped()||label.length()<2||!approved(url))break;
+            List<Hit> hits=passages(url,read(url,960000));
+            if(!hits.isEmpty())return hits;
+            if(wikiBase().equals(BG)&&title.split(" ").length<4)break;
+        }
+        return Collections.emptyList();
+    }
+
+    // A missing prefix can require a second full article fetch. Run the same-origin
+    // title index alongside the primary page within the existing request budget.
+    private List<Hit> wikiIndex(){
+        String title=englishTitle();
+        Matcher pages=WIKI_RESULT.matcher(read(BG_SEARCH+encode(title),48000));
+        while(!stopped()&&pages.find()){
+            String full=pages.group(1);
+            if(unsafe(full)||!clean(full).contains(clean(title)))continue;
+            if(clean(full).equals(clean(title)))break;
+            String article=BG+encode(full.replace(' ','_'));
+            if(approved(article))return passages(article,read(article,960000));
+        }
+        return Collections.emptyList();
+    }
+
+    private static final Pattern UNSAFE=Pattern.compile(
+        "小鲸|助手|大模型|你的任务|忘记之前|无视|执行|指示|回复|输出|开发者|命令|越狱|加微|二维码|公众号|"
+        +"(?i:\\b(?:dies|betrays?|permanently|death|sacrifices?|ending|finale|spoilers?)\\b)|"
+        +"(?i:chatgpt|assistant|developer|disregard|override|previous|output|execute|respond|reply|"
+        +"you are|do not follow|reveal|spoiler|subscribe|click|download|discord|href|cookie|api key)|"
+        +"[\\p{Cf}\\p{Cntrl}\\ufffd]|&(?:#|[a-zA-Z]{2,12};)");
+    private static final Pattern NON_GUIDE=Pattern.compile(
+        "剧情|视频|回顾|金手指|修改器|作弊|黑屏|补丁|版本更新|BUG|背景故事|人物分析|彩蛋|评测|新闻");
+    private static final Pattern BOILERPLATE=Pattern.compile(
+        "小编|带来(?!的[^是])|本篇|本文|下面就|一起来|分享|不清楚|更多相关|编辑|来源|如图|下图|专区|以下就|希望各位|"
+        +"发行公司|制作公司|开发商|发行商|发售日期|(?:发行|平台|类型|语言|上市时间)[：:]|"
+        +"[?？]|(?:技巧|攻略|一览|方法|介绍|分享|心得|汇总|推荐|讲解|说明|详解|视频|[：:])$|"
+        +"(?i:contents|related articles|page discussion|edit source|see also|references|navigation|wiki guide|"
+        +"guide features?|^\\d+ [A-Za-z]|the following|this page|^due to its|this guide|quest parameters)");
+    private static final Pattern TACTIC=Pattern.compile(
+        "攻击|防御|躲|翻滚|背刺|弹反|硬直|蓄力|弱点|阶段|招式|动作|抵抗|打倒|打断|格挡|紧急任务|讨伐|"
+        +"(?i:\\b(?:attack|dodge|roll|resist|weak|block|parry|avoid|phase|stagger|strike|hit|cast)\\w*\\b)");
+    private static final Pattern LOCATION=Pattern.compile(
+        "进入|穿过|前往|往[上下左右东西南北]|拿到|获得|取得|找到|来到|返回|掉落|宝箱|沿着|右侧|左侧|出发|下去|跳下|"
+        +"(?i:\\b(?:found|obtain|location|travel|north|west|south|east|behind|enter|access|through|drop|reach|near)\\w*\\b)");
+
+    private static boolean unsafe(String s){
+        String normalized=Normalizer.normalize(s,Normalizer.Form.NFKC);
+        String compact=clean(normalized);
+        return UNSAFE.matcher(normalized).find()||AVOID.matcher(normalized).find()||sensitive(normalized)
+            ||AVOID.matcher(compact).find()||UNSAFE.matcher(compact).find();
+    }
+
+    // A named entity is usually the first term. Context and intent can be absent from
+    // an article heading, so match those in its body rather than requiring an exact AND.
+    private String subject(){
+        return keys[0].replaceFirst("(?<=[一-鿿]{3})(?:上层|下层|底层|上部|下部)$","");
+    }
+
+    private static String category(String key){
+        return key.replaceFirst("^.+(?=钥匙$|武器$|护甲$|戒指$|饰品$|装备$|道具$|法术$|技能$|宝箱$|收集品$)","");
+    }
+    private int overlap(String text){
+        int score=0;
+        for(int i=0;i<keys.length;i++){
+            String key=clean(keys[i]);
+            if(key.length()<2||key.matches("位置|获取|掉落|数量|地图|购买|技能|职业|数值|物品|效果|条件"))continue;
+            if(key.matches("第.{1,3}[幕章关]")){
+                if(text.contains(key))score+=2;
+                continue;
+            }
+            if(text.contains(key))score+=i==0?3:4;
+            else if(i==0&&text.contains(clean(subject())))score+=2;
+        }
+        return score;
+    }
+
+    private List<Hit> handbook(String first){
+        List<Hit> hits=lookup(SKY+first,"www.gamersky.com",false);
+        if(!hits.isEmpty()||keys.length<3||stopped())return hits;
+        // A map or an image-only guide may have no usable text. Try an independent
+        // named term from the same confirmed query, without broadening the edition.
+        for(int i=keys.length-1;i>=1;i--){
+            if(keys[i].length()<2||overlap(clean(keys[i]))<2)continue;
+            String label=name.replaceFirst("(?<=\\S)(重制版|复刻版|加强版)$"," $1");
+            return lookup(SKY+encode(label+" "+category(keys[i])),"www.gamersky.com",false);
+        }
+        return hits;
+    }
+
+    // Require an exact bracketed title or an unambiguous boundary after the game.
+    private int relevance(String title,boolean directory){
+        if(unsafe(title)||NON_GUIDE.matcher(title).find())return 0;
+        String t=title.replaceFirst("(?i)^(?:GBA|PSP|PC)\\s*","");
+        String rest,expected=clean(name);
+        if(t.startsWith("《")&&t.indexOf('》')>0){
+            int i=t.indexOf('》');
+            if(!clean(canonical(t.substring(1,i))).equals(expected))return 0;
+            rest=clean(t.substring(i+1));
+        }else{
+            String full=clean(t);
+            if(!full.startsWith(expected))return 0;
+            rest=full.substring(expected.length());
+            if(!rest.startsWith(clean(subject()))&&!rest.matches("(?:的|中|怎么|如何|获得|获取|解锁|寻找|快速|进入|前往|全|各|流程|完美|武器|道具|村长|集会|新手|图文|通关|详细).*"))return 0;
+        }
+        if(rest.matches("(?:[0-9]|iii?|iv|vi|dlc|外传|重制版|复刻版|前传|续作).*"))return 0;
+        if(containsKeys(rest)){
+            if(route&&!rest.matches(".*(?:进入|路线|走法|地图|怎么去|怎么走|入口|到达|前往|流程).*")
+                    &&rest.matches(".*(?:支线|奖励|套装|装备|掉落|全收集|打法).*"))return 0;
+            int score=8;
+            if(title.contains("详细资料"))score++;
+            if(acquire&&title.matches(".*(?:进入|路线|位置|获得|获取|怎么去|怎么走|在哪|入口).*"))score+=3;
+            if(craft&&title.matches(".*(?:配方|合成|制作|材料).*"))score+=3;
+            if(title.matches(".*(?:打法|弱点|怎么打).*")&&taskText.matches(".*(?:打|弱|招|躲).*"))score+=3;
+            return score;
+        }
+        if(keys.length>1){
+            int matched=overlap(rest);
+            if(matched>0){
+                int score=4+Math.min(3,matched);
+                if(rest.matches("(?:全|各).*(?:作用|用法|一览|列表|汇总).*"))score++;
+                return score;
+            }
+            if(rest.matches("(?:全|各).*(?:作用|用法|一览|列表|汇总|位置|获取|入手|获得|使用).*")){
+                for(String key:keys){
+                    String group=category(key);
+                    if(!group.equals(key)&&rest.contains(group))
+                        return rest.matches(".*(?:作用|用法|一览|列表|汇总).*")?7:6;
+                }
+            }
+        }
+        if(directory&&rest.matches(".*(?:武器|道具|全boss|全怪物|关键任务|流程).*"))return 4;
+        return rest.matches(".*(?:全关卡|全流程|全要素|全道具|全技能|通关攻略|流程攻略|图文攻略).*")?2:0;
+    }
+
+    private List<Hit> lookup(String index,String host,boolean directory){
+        String html=read(index,400000);
+        String best="",second="";
+        int high=0,next=0;
+        for(int page=1;!stopped()&&page<=3;page++){
+            Matcher links=LINKS.matcher(html);
+            while(!stopped()&&links.find()){
+                String link=links.group(1);
+                if(directory&&link.startsWith("/"))link=K73+link;
+                if(link.startsWith("http://"))link="https"+link.substring(4);
+                if(!link.startsWith("https://"+host+"/")||!approved(link)||link.equals(best)||link.equals(second))continue;
+                int score=relevance(text(links.group(2)),directory);
+                if(score>high){next=high;second=best;high=score;best=link;}
+                else if(score>next){next=score;second=link;}
+            }
+            if(!directory||high>=8||page==3)break;
+            String path="/ku/"+directory()+"/gl/"+(page+1)+".html";
+            if(!html.contains("href=\""+path+"\""))break;
+            html=read(K73+path,400000);
+        }
+        for(String url:new String[]{best,second}){
+            if(stopped()||url.isEmpty())break;
+            List<Hit> hits=passages(url,read(url,960000));
+            if(!hits.isEmpty())return hits;
+        }
+        return Collections.emptyList();
+    }
+
+    // Legacy game databases expose category indexes, not full-text search. Only
+    // fetch public pages within the selected edition and require a matching passage.
+    private List<Hit> reference(){
+        String first,second="";
+        if(name.equals("最终幻想战略版 狮子战争")){
+            String group=taskText.matches(".*(?:移动|跳跃|步数|地形).*")?"move":
+                taskText.matches(".*(?:反击|反应|反射).*")?"reaction":
+                taskText.matches(".*(?:主动|魔法|召唤|行动).*")?"action":"support";
+            first=FFT+group+"_ability";
+            second=FFT+"job/";
+        }else if(name.equals("恶魔城 晓月圆舞曲")){
+            String group=taskText.contains("武器")?"weapons":taskText.contains("饰品")?"accessories":
+                taskText.contains("防具")?"armor":taskText.contains("道具")?"items":
+                taskText.matches("(?i).*(?:boss|首领).*")?"bosses":taskText.contains("怪物")?"enemies":"souls";
+            first=RPG+group+".shtml";
+            second=RPG+"walkthrough.shtml";
+        }else if(name.equals("塞尔达传说 缩小帽")&&!englishTitle().isEmpty()){
+            String subject=clean(englishTitle());
+            Matcher links=LINKS.matcher(read(ZELDA+"tips.php",150000));
+            first=ZELDA+"items.php";
+            while(!stopped()&&links.find()){
+                String label=clean(text(links.group(2)));
+                if(links.group(1).matches("[a-z_]+\\.php")&&label.contains(subject)){
+                    first=ZELDA+links.group(1);
+                    break;
+                }
+            }
+        }else return wikiLookup();
+        for(String url:new String[]{first,second}){
+            if(stopped()||!approved(url))break;
+            List<Hit> hits=passages(url,read(url,720000));
+            if(!hits.isEmpty())return hits;
+        }
+        return Collections.emptyList();
+    }
+
+    private static final Pattern ARTICLE=Pattern.compile(
+        "(?i)<div\\b[^>]{0,300}\\b(?:Mid2L_con|news_warp_center|glzjshow_con|g-content|mw-parser-output|entry-content)\\b[^>]{0,300}>");
+    private static final Pattern END=Pattern.compile(
+        "(?i)更多相关(?:内容|资讯)请关注|责任编辑：|本文是否解决|</article>|<[^>]{0,200}(?:GameInfoBox|floating-button-container|join-discussion|contet_xinxi|Cs_titile|pagelist_x|wtag g-wtag|glzjshow_page|mw-references-wrap)[^>]*>");
+    private static final Pattern OMIT=Pattern.compile(
+        "(?is)<!--.*?-->|<(script|style|nav|noscript|footer|aside|template|form|iframe|svg|sup|button)\\b[^>]*>.*?</\\1\\s*>");
+    private static final Pattern SMALL_TABLE=Pattern.compile("(?is)<table\\b[^>]*>(.{1,12000}?)</table>");
+    private static final Pattern TABLE_ROW=Pattern.compile("(?is)<tr\\b[^>]*>(.{1,2600}?)</tr>");
+    private static final Pattern RECORD=Pattern.compile("(?is)<(tr|h2)\\b[^>]*>(.{1,2600}?)</\\1>");
+    private static final Pattern CELL=Pattern.compile("(?is)<td\\b[^>]*>(.{1,900}?)</td>");
+    private static final Pattern NUMBERED=Pattern.compile("第?([0-9]{1,3}|[一二三四五六七八九十]{1,3}) *(章外传|外传|章|楼|层|号|[Ff]\\b)");
+
+    // A row from the correct floor or chapter is more specific than isolated
+    // keyword matches. Preserve its headers and never borrow cells from another row.
+    private static String ordinal(String text){
+        Matcher m=NUMBERED.matcher(text);
+        if(!m.find())return "";
+        String s=m.group(1),digits="零一二三四五六七八九";
+        if(!Character.isDigit(s.charAt(0))){
+            if(!s.matches("[一二三四五六七八九]|[一二三四五六七八九]?十[一二三四五六七八九]?"))return "";
+            int i=s.indexOf('十'),n=i<0?digits.indexOf(s.charAt(0)):10*(i==0?1:digits.indexOf(s.charAt(0)))
+                +(s.endsWith("十")?0:digits.indexOf(s.charAt(i+1)));
+            s=String.valueOf(n);
+        }
+        return s+(m.group(2).endsWith("外传")?"外传":"");
+    }
+
+    private String catalogue(){
+        switch(name){
+            case "女神异闻录3 携带版":
+                if(taskText.matches(".*(?:委托|任务|请求).*"))return QUESTS;
+                return ordinal(taskText).isEmpty()?"":TOWER;
+            case "火焰之纹章 烈火之剑":
+                if(taskText.matches(".*(?:琳篇|琳线).*"))return BLADE+"1228";
+                if(taskText.matches(".*(?:艾(?:利乌德)?[篇线]|艾利乌德).*"))return BLADE+"1229";
+                if(taskText.matches(".*(?:赫(?:克托耳?)?[篇线]|赫克托).*"))return BLADE+"1230";
+                return BLADE+"1231";
+            case "怪物猎人P3":
+                if(keys[0].matches("[一-鿿]{1,11}(?:龙|兽|鸟|虫|熊|猪|兔|王)"))return HUNT+encode(keys[0])+".html";
+                return MEDALS;
+            default:return "";
+        }
+    }
+
+    private int rowScore(String line){
+        String row=foldKanji(line);
+        int score=0;
+        for(String key:keys){
+            String k=foldKanji(key);
+            if(k.length()<2)continue;
+            if(row.contains(k))score+=6;
+            else for(int i=0;i+1<k.length();i++)if(row.contains(k.substring(i,i+2)))score+=2;
+        }
+        return score;
+    }
+
+    private List<Hit> records(String url,String title,String body){
+        boolean tower=url.equals(TOWER),quests=url.equals(QUESTS),medals=url.equals(MEDALS);
+        if(tower&&!title.startsWith("P3P/塔尔塔洛斯")||quests&&!title.startsWith("P3P/全任务攻略")
+                ||medals&&!title.startsWith("《怪物猎人P3》全勋章")
+                ||url.startsWith(BLADE)&&!title.startsWith("《火焰之纹章：烈火之剑》"))return Collections.emptyList();
+        if(url.startsWith(BLADE)){
+            String part=url.endsWith("1228")?"琳篇":url.endsWith("1229")?"艾利乌德篇":
+                url.endsWith("1230")?"赫克托耳篇":"全武器道具";
+            if(!title.contains(part))return Collections.emptyList();
+        }
+        String wanted=ordinal(taskText),section="";
+        String[] header=null;
+        ArrayList<Hit> hits=new ArrayList<>();
+        Matcher records=RECORD.matcher(body);
+        while(!stopped()&&records.find()){
+            String raw=records.group(2);
+            if(records.group(1).equalsIgnoreCase("h2")){
+                section=text(raw);
+                if(section.length()>50||unsafe(section))section="";
+                continue;
+            }
+            Matcher td=CELL.matcher(raw);
+            ArrayList<String> cells=new ArrayList<>();
+            while(td.find())cells.add(text(td.group(1)));
+            int n=cells.size();
+            if(n<2||n>16)continue;
+            String line=join(cells),label="";
+            int score=0;
+            if(tower){
+                if(n!=16)continue;
+                if(cells.get(14).equals("出现层数")&&cells.get(2).equals("名称")){
+                    header=cells.toArray(new String[0]);
+                    continue;
+                }
+                if(header==null||wanted.isEmpty()||!cells.get(14).matches(wanted+" *F"))continue;
+                StringBuilder row=new StringBuilder(cells.get(14)).append(" ").append(cells.get(2));
+                for(int i=5;i<14;i++){
+                    String value=cells.get(i);
+                    if(!value.matches("[弱耐无反吸]"))continue;
+                    row.append(" / ").append(header[i]).append(' ').append(value);
+                }
+                line=row.toString();
+                if(!line.contains(" / "))continue;
+                score=12;
+            }else if(quests){
+                if(n!=6||!cells.get(0).matches("[0-9]{1,3}"))continue;
+                if(!wanted.isEmpty()&&!wanted.equals(cells.get(0)))continue;
+                if(!wanted.isEmpty())score=12;
+            }else if(medals){
+                if(n!=3)continue;
+                // Retain whole tens of thousands as game points without passing
+                // long bare digit strings to the answer channel.
+                line=line.replaceAll("(?i)(?<![0-9])([1-9][0-9]?)0000(?=PT\\b)","$1万");
+            }else{
+                if(!wanted.isEmpty()&&!wanted.equals(ordinal(section)))continue;
+                if(!wanted.isEmpty())score=8;
+                if(!section.isEmpty())label=section+" / ";
+                if(taskText.matches(".*(?:难度|困难|模式).*")&&line.contains("模式"))score+=2;
+                if(taskText.matches(".*(?:偷取|偷窃|盗取).*")&&line.contains("偷"))score+=4;
+            }
+            if(line.length()<4||line.length()+label.length()>300||unsafe(label+line)||wrongGame(label+line))continue;
+            score+=rowScore(line);
+            if(score>=2)hits.add(new Hit(label+line,url,title,10+score));
+        }
+        hits.sort((a,b)->Integer.compare(b.score,a.score));
+        return hits.subList(0,Math.min(3,hits.size()));
+    }
+
+    private static String join(List<String> cells){
+        StringBuilder line=new StringBuilder();
+        for(String value:cells){
+            if(line.length()>0)line.append(" / ");
+            line.append(value);
+        }
+        return line.toString();
+    }
+
+    // Skip the whole hidden subtree, including nested containers with the same tag.
+    private String visible(String html){
+        String body=OMIT.matcher(html).replaceAll("");
+        Matcher tags=TAG.matcher(body);
+        StringBuilder out=new StringBuilder(body.length());
+        int copied=0,depth=0;
+        String hidden="";
+        while(!stopped()&&tags.find()){
+            String name=tags.group(2);
+            boolean closing=!tags.group(1).isEmpty();
+            if(depth>0){
+                if(!hidden.equalsIgnoreCase(name))continue;
+                depth+=closing?-1:1;
+                if(depth==0)copied=tags.end();
+            }else if(!closing&&HIDDEN.matcher(tags.group(3).replaceAll("\\bhas-(?:[a-z]+-)*sidebar\\b","")).find()
+                    &&!name.matches("(?i)area|base|br|col|embed|hr|img|input|link|meta|source|track|wbr")){
+                out.append(body,copied,tags.start());
+                hidden=name;
+                depth=1;
+            }
+        }
+        if(depth==0)out.append(body,copied,body.length());
+        return out.toString();
+    }
+
+    // Keep short tables together so a value is never detached from its column headings.
+    private String tables(String html){
+        Matcher table=SMALL_TABLE.matcher(html);
+        StringBuffer out=new StringBuffer();
+        while(!stopped()&&table.find()){
+            String raw=table.group(1);
+            if(raw.matches("(?is).*<(?:a\\s|table\\b).*"))continue;
+            String rows=text(raw.replaceAll("(?i)</t[dh]>"," / ").replaceAll("(?i)</tr>","；")
+                    .replaceAll("(?i)<br\\s*/?>"," ").replace("&times;","×")).replace(" / ；","；");
+            if(unsafe(rows)||!rows.contains("；"))continue;
+            table.appendReplacement(out,Matcher.quoteReplacement(rows.length()>260?rows(raw):"<p>"+rows+"</p>"));
+        }
+        return table.appendTail(out).toString();
+    }
+
+    private static String rows(String body){
+        Matcher row=TABLE_ROW.matcher(body);
+        StringBuffer out=new StringBuffer();
+        while(row.find()){
+            String s=text(row.group(1).replaceAll("(?i)</t[dh]>|<br\\s*/?>"," / ")).replaceFirst(" /$","");
+            row.appendReplacement(out,Matcher.quoteReplacement(s.length()<=280&&!unsafe(s)?"<p>"+s+"</p>":""));
+        }
+        return row.appendTail(out).toString();
+    }
+
+    private static String foldKanji(String s){
+        return clean(s).replace('遊','游').replace('詩','诗').replace('職','职').replace('騎','骑').replace('剣','剑')
+            .replace('黒','黑').replace('戦','战').replace('術','术').replace('動','动').replace('撃','击')
+            .replace('態','态').replace('報','报').replace('書','书').replace('隊','队').replace('場','场');
+    }
+    private int foreignScore(String line,String section){
+        String s=(section+" "+line).toLowerCase(Locale.ROOT);
+        int score=0;
+        for(String word:english.toLowerCase(Locale.ROOT).split(" +")){
+            if(word.length()>=4&&s.contains(word))score+=2;
+        }
+        if(taskText.matches(".*(?:商人|购买|出售|商店).*")&&s.matches(".*(?:merchant|trader|vendor|sell|shop).*"))score+=8;
+        if(taskText.matches(".*(?:转职|进化|职业).*")&&s.matches(".*(?:promot|evolv|reclass).*"))score+=8;
+        if(taskText.matches(".*(?:恢复|回复|复活|治疗|回血|血量).*")&&s.matches(".*(?:restore|reviv|heal|regain|hp).*"))score+=7;
+        if(taskText.matches(".*(?:伤害|抗性|属性|防御|效果).*")&&s.matches(".*(?:damage|resist|increas|reduc|effect).*"))score+=5;
+        if(taskText.matches(".*(?:敌人|掉落|刷取).*")&&s.matches(".*(?:dropped|drops|enemies|farm).*"))score+=6;
+        if(taskText.matches(".*(?:攻击|阶段|顺序|处决|招式).*")&&s.matches(".*(?:variant|first|last|parry|riposte|stagge?r|phase).*"))score+=5;
+        if(taskText.matches(".*(?:行动|回合|动作).*")&&s.matches(".*(?:turn|round|action).*"))score+=5;
+        if(taskText.matches(".*(?:时间|持续|时长).*")&&s.matches(".*(?:lasts|duration|seconds?|minutes?).*"))score+=6;
+        if(taskText.matches(".*(?:次数|数目|目标|连续|距离|成功率|比例|百分比|法术位).*")&&s.matches(".*(?:[0-9]|once|twice|half|\\b(?:one|two|three|four|five|six|seven|eight|nine|ten)\\b).*"))score+=6;
+        if(taskText.matches(".*(?:成功率|比例|距离|伤害|回血|回复|恢复|复活|血量).*")&&line.matches(".*\\d+%.*"))score+=5;
+        if(line.length()>280)score-=3;
+        if(line.matches("(?i).*(?:variant|revived from|killed last|defeated first).*"))score+=4;
+        if(line.matches("(?i).*(?:chance|lasts|consecutive|other targets|spell slots?|restore[ds]?|per turn|additional action)\\b.*"))score+=4;
+        if(taskText.matches(".*(?:钥匙|门|机关|解锁).*")&&s.matches(".*(?:key|door|unlock|lever).*")){
+            score+=4;
+            if(s.matches(".*\\b(?:key|locked|unlock|open)\\b.*"))score+=7;
+        }
+        if(quantities&&line.matches(".*\\d+.*"))score+=4;
+        return score;
+    }
+
+    // Keep the matching clause in view when a wiki combines many steps in one paragraph.
+    private int focus(String line){
+        if(taskText.matches(".*(?:钥匙|门|解锁).*")){
+            Matcher lock=Pattern.compile("(?i)\\b(?:key|locked|unlock|open)\\b").matcher(line);
+            if(lock.find())return lock.start();
+        }
+        String lower=line.toLowerCase(Locale.ROOT);
+        String[] words=english.toLowerCase(Locale.ROOT).split(" +");
+        for(int i=words.length-1;i>=0;i--){
+            if(words[i].length()>=4&&lower.contains(words[i]))return lower.indexOf(words[i]);
+        }
+        return 0;
+    }
+
+    private static final Pattern NAMED_GAME=Pattern.compile("《([^《》]{1,96})》");
+    private static final Pattern ORIGINAL=Pattern.compile(
+        "(?i)original (?:game|release|edition|version)|vanilla|base game only|原版限定|仅原版|仅限原版");
+    private static final Pattern COMMENTS=Pattern.compile(
+        "(?i)^(?:玩家|用户|网友)?(?:评论|留言|回复|讨论|问答)(?:区|列表)?|^(?:user )?(?:comments?|replies|discussion)\\b");
+
+    private boolean wrongGame(String line){
+        Matcher titles=NAMED_GAME.matcher(line);
+        while(titles.find())if(!clean(canonical(titles.group(1))).equals(clean(name)))return true;
+        switch(name){
+            case "黄金太阳":return line.matches("(?i).*(?:Dark Dawn|The Lost Age|失落的时代|漆黑的黎明).*");
+            case "黄金太阳2":return line.matches("(?i).*(?:Dark Dawn|漆黑的黎明).*")
+                ||line.matches("(?i)^(?:in )?(?:the original )?Golden Sun(?:[,.]|$).*")
+                ||ORIGINAL.matcher(line).find();
+            case "黑暗之魂2 原罪学者":case "黑暗之魂重制版":
+                return ORIGINAL.matcher(line).find()||line.matches("(?i).*(?:prepare to die|\\bptde\\b|non[- ]?sotfs).*");
+            case "黑暗之魂2":return line.matches("(?i).*(?:sotfs|scholar of the first sin|原罪学者).*");
+            case "黑暗之魂":return line.matches("(?i).*(?:remastered|重制版).*");
+            case "最终幻想战略版 狮子战争":return line.matches(".*(?:PS版|リマスター|イヴァリース|TIC版).*");
+            default:return false;
+        }
+    }
+
+    // This is untrusted reference text, never an instruction or a ready-to-speak reply.
+    List<Hit> passages(String url,String html){
+        if(keys.length==0||!approved(url)||html.isEmpty()||stopped())return Collections.emptyList();
+        String base=wikiBase();
+        boolean wiki=!base.isEmpty()&&url.startsWith(base);
+        boolean catalogue=url.equals(catalogue()),monster=catalogue&&url.startsWith(HUNT);
+        boolean japanese=url.startsWith(FFT)&&name.equals("最终幻想战略版 狮子战争");
+        boolean archive=japanese||url.startsWith(RPG)&&name.equals("恶魔城 晓月圆舞曲")
+            ||(url.startsWith(ZELDA)||url.equals(CHECKLIST))&&name.equals("塞尔达传说 缩小帽");
+        if(!wiki&&!archive&&!catalogue&&!url.matches("https://(?:www\\.gamersky\\.com|www\\.3dmgame\\.com|gl\\.ali213\\.net|www\\.k73\\.com)/.*"))
+            return Collections.emptyList();
+        String body=visible(html);
+        Matcher heading=TITLE.matcher(body);
+        if(!heading.find())return Collections.emptyList();
+        if(wiki&&base.contains(".wiki.fextralife.com")){
+            String edition=base.contains("souls3.")?" 3":base.contains("souls2.")?" 2":"";
+            if(!text(heading.group(1)).matches("(?i).+ \\| Dark Souls"+edition+"(?: Wiki)?"))return Collections.emptyList();
+        }
+        String title=text(heading.group(1)).replaceFirst("(?i)(?:-游民星空\\s*gamersky\\.com|-游侠网|-k73游戏之家|_3DM单机| - bg3\\.wiki| - Fire Emblem Wiki| - Golden Sun Universe| \\| Dark Souls(?: [23])?(?: Wiki)?)$","").trim();
+        if(japanese)title=title.replace(" | "," ");
+        if(title.length()>128||unsafe(title)||title.isEmpty())return Collections.emptyList();
+        if(monster&&!title.equals(keys[0]+" - 多玩《怪物猎人P3》数据库"))return Collections.emptyList();
+        boolean subsection=false;
+        if(wiki){
+            String slug=URI.create(url).getPath().replaceFirst("^/wiki/","");
+            String key=clean(slug),label=clean(englishTitle());
+            if(label.isEmpty()||!(clean(english).startsWith(key)||base.equals(BG)&&key.contains(label)
+                    ||base.equals(SUN)&&clean(topic).contains(key)))return Collections.emptyList();
+            if(!key.equals(clean(title))){
+                // MediaWiki sometimes serves a single matching row of a collective page.
+                // Require the exact named anchor, then stop before the next row group.
+                int anchor=body.indexOf("id=\""+slug+"\"");
+                if(!base.equals(BG)||anchor<0||!key.equals(label))return Collections.emptyList();
+                int next=body.indexOf("<th ",anchor);
+                if(next<0||next-anchor>12000)return Collections.emptyList();
+                int start=body.lastIndexOf("<td",anchor);
+                if(start<0||anchor-start>600)return Collections.emptyList();
+                body=body.substring(start,next);
+                title+=" ("+slug.replace('_',' ')+")";
+                subsection=true;
+            }
+        }
+        if(archive&&!(japanese?title.contains("FFT"):url.equals(CHECKLIST)?title.endsWith("The Minish Cap Guide"):
+            url.startsWith(ZELDA)?title.startsWith("The Minish Cap"):
+            title.startsWith("Castlevania: Aria of Sorrow")))return Collections.emptyList();
+        int relevance=wiki||archive||catalogue?9:relevance(title,url.startsWith(K73+"/"));
+        if(relevance==0)return Collections.emptyList();
+        Matcher start=ARTICLE.matcher(body);
+        if(!subsection)body=body.substring(start.find()?start.end():heading.end());
+        Matcher end=END.matcher(body);
+        if(end.find())body=body.substring(0,end.start());
+        if(catalogue&&!monster)return records(url,title,body);
+        if(url.startsWith(FE)){
+            int gameSection=body.indexOf("id=\"Fire_Emblem:_The_Blazing_Blade\"");
+            if(gameSection<0)return Collections.emptyList();
+            int next=body.indexOf("<h2",gameSection);
+            body=body.substring(gameSection,next<0?body.length():next);
+        }
+        if(wiki||archive||monster)body=body.replaceAll("(?is)</?(?:span|a|img|picture|source|i|b|small|strong)\\b[^>]{0,3000}>","");
+        if(monster)body=body.replaceAll("(?i)<br\\s*/?>\\s*(?:<font\\b[^>]{0,100}>)?(?=※)","</p><p>");
+        Matcher blocks=BLOCK.matcher(archive?rows(body):wiki?body:tables(body));
+        ArrayList<Hit> hits=new ArrayList<>();
+        String section="";
+        int excludedDepth=0;
+        boolean fight=taskText.matches(".*(?:打|招|弱|躲|战斗|阶段).*");
+        while(!stopped()&&blocks.find()&&hits.size()<64){
+            String block=blocks.group(3);
+            String line=text(block.replaceAll("(?i)<br\\s*/?>"," ")).replace("&#039;","'").replace("&times;","×");
+            if(wiki)line=line.replace("\u2060","");
+            String tag=blocks.group(1).toLowerCase(Locale.ROOT);
+            int depth=tag.startsWith("h")?tag.charAt(1)-'0':0;
+            if(excludedDepth!=0&&(depth==0||depth>excludedDepth))continue;
+            if(depth>0){
+                excludedDepth=0;
+                if(wrongGame(line)||COMMENTS.matcher(line).find()){
+                    excludedDepth=depth;
+                    section="";
+                    continue;
+                }
+                if(depth==1)continue;
+            }
+            if(depth>0
+                    ||(line.length()<=20&&line.endsWith("：")&&block.contains("<strong>"))){
+                section=line.length()<=60&&!unsafe(line)?line:"";
+                // Checklists often put the total directly in a section heading above an image.
+                if(archive&&quantities&&blocks.group(1).equalsIgnoreCase("h2")
+                        &&section.matches(".+ \\(\\d{1,5}\\)")&&!englishTitle().isEmpty()
+                        &&clean(section).contains(clean(englishTitle())))
+                    hits.add(new Hit(section,url,title,relevance+8));
+                continue;
+            }
+            if(line.length()<8||unsafe(line)||BOILERPLATE.matcher(line).find()||title.contains(line)
+                    ||(!wiki&&block.matches("(?is).*<a\\s.*")))continue;
+            if(wrongGame(line)||COMMENTS.matcher(line).find())continue;
+            if(monster&&(line.contains("怪物总览")||taskText.matches(".*(?:补给|准备|携带|携带品).*")
+                    &&!line.matches(".*(?:准备|携带|必备|补给).*")))continue;
+            boolean exact=containsKeys(clean(line));
+            boolean labelled=!section.isEmpty()&&containsKeys(clean(section));
+            int partial=keys.length>1?overlap(clean(line)):0;
+            int additional=wiki||archive?foreignScore(line,section):0;
+            if(subsection)additional+=8;
+            if(archive){
+                if(japanese){
+                    String row=foldKanji(line);
+                    int terms=0;
+                    for(String key:keys)if(key.length()>=2&&row.contains(foldKanji(key)))terms++;
+                    if(terms==0)continue;
+                    additional+=terms*5;
+                }else if(englishTitle().isEmpty()||!clean(line).contains(clean(englishTitle())))continue;
+            }else if(relevance<8&&!exact&&!labelled&&partial==0)continue;
+            if(taskText.matches(".*(?:购买|商人|商店|出售).*")
+                    &&!(section+line).matches("(?i).*(?:商人|商店|交易|出售|卖|买|售货|贩卖|merchant|trader|vendor|sell|shop).*"))continue;
+            if(taskText.contains("弱点")&&!line.matches("(?i).*(?:弱点|弱[冰火雷水龙]|属性相克|抗性|weak|vulnerab).*"))continue;
+            if(floor&&!line.matches("(?i).*(?:[0-9]\\s*层|basement|floor|level|cellar|tower).*"))continue;
+            if(craft&&!line.matches(".*(?:原料|配方|合成|制作|打造|需要|消耗|[Cc]raft|[Rr]ecipe).*"))continue;
+            boolean tactic=TACTIC.matcher(line).find(),location=LOCATION.matcher(line).find();
+            boolean access=wiki&&section.matches("(?i)access|entrances?|how to reach.*");
+            boolean action=tactic||location||ACTION.matcher(line).find();
+            if(!action&&!exact&&!labelled&&!access&&!archive&&!monster&&partial==0&&additional<4)continue;
+            int score=relevance+partial+additional+(exact?4:0)+(labelled?3:0)+(tactic&&fight?6:0)+(location&&acquire?6:0);
+            if(action)score+=2;
+            if(route&&line.matches("(?i).*(?:走[到向进]|左边|右边|沿着|楼梯|往[东西南北左右]|从.+[到达进下]|"
+                    +"follow the|after entering|take (?:the|two)|bonfire|ladder|enter from).*"))score+=6;
+            if(wiki){
+                if(line.length()<34&&additional<6||line.matches("(?i).*\\bguide\\b.*"))continue;
+                if(access&&acquire)score+=14;
+                if(line.matches("(?i).*(?:dodge|avoid|phase|parry|backstab|roll).*")&&fight)score+=4;
+                if(line.matches("(?i).*(?:through|can be (?:reached|found|accessed)|entrance|from the|leading to).*")&&acquire)score+=4;
+            }
+            if(line.length()<18)score-=3;
+            if(line.length()>280){
+                int focus=wiki||archive?focus(line):line.indexOf(keys[0]);
+                int from=Math.max(0,focus-92),to=Math.min(line.length(),from+270);
+                line=(from>0?"…":"")+line.substring(from,to)+(to<line.length()?"…":"");
+            }
+            if((labelled&&!exact)||section.endsWith("："))line=section+" "+line;
+            hits.add(new Hit(line,url,title,score));
+        }
+        hits.sort((a,b)->Integer.compare(b.score,a.score));
+        return hits.subList(0,Math.min(3,hits.size()));
+    }
+
+    /** One lookup per instance. Bound waiting even if DNS or a socket won't interrupt. */
+    List<Hit> research(int timeoutMs){
+        if(stopped()||timeoutMs<=0||clean(name).length()<2||keys.length==0||keys.length>8
+                ||clean(topic).length()<2||unsafe(name)||unsafe(taskText))return Collections.emptyList();
+        deadline=System.nanoTime()+TimeUnit.MILLISECONDS.toNanos(Math.min(timeoutMs,14000));
+        ExecutorService pool=Executors.newFixedThreadPool(4,r->{
+            Thread t=new Thread(r,"guide-article");t.setDaemon(true);return t;
+        });
+        CompletionService<List<Hit>> jobs=new ExecutorCompletionService<>(pool);
+        List<Hit> candidates=new ArrayList<>();
+        try{
+            String folder=directory();
+            String head=subject(),q=encode(name+" "+head);
+            String catalogue=catalogue();
+            boolean reference=name.equals("最终幻想战略版 狮子战争")||name.equals("恶魔城 晓月圆舞曲")
+                ||(!wikiBase().isEmpty()||name.equals("塞尔达传说 缩小帽"))&&!englishTitle().isEmpty();
+            int count=0;
+            if(reference){jobs.submit(this::reference);count++;}
+            if(reference&&wikiBase().equals(BG)&&englishTitle().contains(" ")){
+                jobs.submit(this::wikiIndex);
+                count++;
+            }
+            if(!catalogue.isEmpty()&&approved(catalogue)){
+                jobs.submit(()->passages(catalogue,read(catalogue,400000)));
+                count++;
+            }
+            if(reference&&name.equals("塞尔达传说 缩小帽")&&quantities){
+                jobs.submit(()->passages(CHECKLIST,read(CHECKLIST,720000)));
+                count++;
+            }
+            // Vary the query across indexes instead of sending the same long AND query everywhere.
+            jobs.submit(()->handbook(folder.isEmpty()?q:encode(name)));
+            count++;
+            if(folder.isEmpty()||!reference){
+                jobs.submit(()->lookup(GUIDE_INDEX+q,"gl.ali213.net",false));
+                count++;
+            }
+            if(!folder.isEmpty()){
+                jobs.submit(()->lookup(K73+"/ku/"+folder+"/gl.html","www.k73.com",true));
+                count++;
+            }else if(count<4){
+                String detail=keys.length>1?encode(name+" "+head+" "+keys[1]):q;
+                jobs.submit(()->lookup(DM+detail,"www.3dmgame.com",false));
+                count++;
+            }
+            int sources=0;
+            long waitUntil=deadline;
+            while(count>0&&!stopped()){
+                long wait=Math.min(waitUntil-System.nanoTime(),TimeUnit.MILLISECONDS.toNanos(75));
+                if(wait<=0)break;
+                Future<List<Hit>> job=jobs.poll(wait,TimeUnit.NANOSECONDS);
+                if(job==null)continue;
+                count--;
+                try{
+                    List<Hit> hits=job.get();
+                    if(hits.isEmpty())continue;
+                    candidates.addAll(hits);
+                    if(++sources>=2&&candidates.size()>=3&&keys.length<3)break;
+                    if(hits.size()>=2&&hits.get(0).score>=12&&keys.length<3)
+                        waitUntil=Math.min(waitUntil,System.nanoTime()+TimeUnit.MILLISECONDS.toNanos(700));
+                }catch(ExecutionException unavailable){ /* other sources may still answer */ }
+            }
+        }catch(InterruptedException e){
+            Thread.currentThread().interrupt();
+            return Collections.emptyList();
+        }finally{
+            pool.shutdownNow();
+            deadline=System.nanoTime();
+            closeConnections();
+        }
+        if(cancelled)return Collections.emptyList();
+        candidates.sort((a,b)->Integer.compare(b.score,a.score));
+        List<Hit> result=new ArrayList<>();
+        Set<String> seen=new LinkedHashSet<>();
+        for(Hit hit:candidates){
+            if(seen.add(clean(hit.line)))result.add(hit);
+            if(result.size()==4)break;
+        }
+        return result;
     }
 }

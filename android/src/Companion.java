@@ -192,6 +192,7 @@ public final class Companion {
     private Runnable onDisplay;
     private BooleanSupplier watchVoice;
     private int receipt;
+    private final GuideThread guideThread=new GuideThread();
     private GuideLinks guideJob;
     private GuideLinks.Result guideSource;
     private void timing(ReplyTransport t,String state){
@@ -353,7 +354,7 @@ public final class Companion {
     }
     private void forgetPending(){
         onDisplay=null;watchVoice=null;
-        if(guideJob!=null){guideJob.cancel();guideJob=null;}
+        if(guideJob!=null){guideJob.cancel();guideJob=null;guideThread.clear();}
         trace=null;
     }
     private void abort(){
@@ -417,7 +418,7 @@ public final class Companion {
             if(!host.active()||title==null||title.trim().isEmpty()||title.length()>96)return;
             if(!("new".equals(op)||"resume".equals(op)||"delete".equals(op)||"clear".equals(op)))return;
             if(game.equals(title)){
-                abort();clearFrames();guideSource=null;
+                abort();clearFrames();guideSource=null;guideThread.clear();
                 next=attempt=unstableSince=lastComment=0;
             }else stop();
             game=title;
@@ -455,22 +456,26 @@ public final class Companion {
     }
     @JavascriptInterface public void finishMic(){main.post(()->{if(host.active())speech.finish();});}
     @JavascriptInterface public void guide(String title){main.post(()->{
-        if(host.active()){abort();lookup(title,"");}
+        if(host.active()){abort();guideThread.clear();lookup(title,null);}
     });}
-    private void lookup(String title,String terms){
+    private void lookup(String title,GuideThread.Turn task){
         int id=turn;
         guideSource=null;
         if(row==null)row=log.begin("攻略","搜索");else row.source("搜索");
-        send("guideOpen","");
-        guideJob=GuideLinks.show(host,title,terms,()->{
+        long revision=DeviceKey.revision();
+        if(task!=null&&!task.manual)send("guidePlan","");
+        guideJob=GuideLinks.show(host,title,task,
+            (packet,net)->mind.guide(packet,net,revision,()->current(id)),
+            ()->{if(current(id))send("guideOpen","");},()->{
             if(current(id))send("guideSearch","");
         },answer->{
             if(!current(id)||!host.active())return;
             guideJob=null;
             if(answer!=null&&row!=null)row.reply(answer.line,answer.found?"讲解":"思考");
             finish(answer==null?"已取消":answer.found?"已找到":"未找到");
-            if(answer==null){send("guideCancel","");return;}
-            guideSource=answer;
+            if(answer==null){guideThread.clear();send("guideCancel","");return;}
+            guideThread.remember(title,answer.game,answer.topic,answer.english,answer.line,answer.isClarification,SystemClock.elapsedRealtime());
+            guideSource=answer.url.isEmpty()?null:answer;
             host.js("window.whaleReceive?.({rid:"+client+",type:'guideReply',line:"+JSONObject.quote(answer.line)
                 +",via:"+JSONObject.quote(answer.source)+",found:"+answer.found+"})");
         });
@@ -630,9 +635,13 @@ public final class Companion {
             if(game.isEmpty())game=title;
             else if(!game.equals(title)){if(watching)stop();game=title;mind.reset();}
             row=log.begin(retry?"重试":"提问","本机");
-            row.question(title,query);
-            if(!retry){retryVersion=0;retryKey=null;retryWindow="";}
             waitingForPlayer=SceneMemory.requestsQuiet(query);
+            GuideThread.Turn task=null;
+            if(waitingForPlayer||party.on()||PocketAgent.readAloud(query)||PocketAgent.readPrevious(query))
+                guideThread.clear();
+            else task=guideThread.route(title,query,SystemClock.elapsedRealtime());
+            if(task==null||!task.manual)row.question(title,query);
+            if(!retry){retryVersion=0;retryKey=null;retryWindow="";}
             if(waitingForPlayer){
                 finish("等玩家开口");
                 send("quietMode","好，等你叫我。");
@@ -649,8 +658,7 @@ public final class Companion {
             if(!watching && (retry&&retryVersion!=0 || PocketAgent.readAloud(query) || PocketAgent.readPrevious(query))){
                 finish("未开看屏");send("error","先点「看上屏」，我才能读这句。");return;
             }
-            String terms=GuideLinks.intent(query);
-            if(terms!=null){lookup(title,terms);return;}
+            if(task!=null){lookup(title,task);return;}
             String heard=mind.repeatHeard(title,query);
             if(heard!=null){row.source("复述上句");lastTiming="上一句 · 本机";result(heard);return;}
             String note=book.react(title,query);
@@ -1353,6 +1361,12 @@ public final class Companion {
                         jpg!=null&&anchored==null&&(aside||!request.crowd)?observed:clip;
                 WatchMoment context=moment==clip?prior:moment.withNotes(prior.notes);
                 WatchMoment evidence=recall?cache.recall(context,query,start):context;
+                boolean crowd=party.community()&&(aside||request.crowd);
+                event.selection(moment.position,evidence.intent(query,aside).name(),
+                    aside?(net.prime?"opening":slot.endsWith("!")?"burst":"watch"):voice==null?"text":"voice",
+                    crowd?moment.pulse:0,!evidence.reactions.isEmpty(),
+                    moment.bulletMs,crowd?moment.bullet:"",moment.supportMs,crowd?moment.support:"",
+                    moment.commentMs,crowd?moment.comment:"",crowd?moment.around:"");
                 if(!aside&&picture&&jpg==null&&!missed&&!party.linked()&&GameReader.biliDuoActive()){
                     post(id,()->{answering=false;main.removeCallbacks(watchdog);send("error","请在上屏展开全屏控件，再问一次。");});return;
                 }
@@ -1566,7 +1580,7 @@ public final class Companion {
         watching=false;clearFrames();
         host.js("window.whaleReceive?.({type:'watch',on:false})");
     }
-    void stop(){endShare();abort();waitingForPlayer=false;guideSource=null;}
+    void stop(){endShare();abort();waitingForPlayer=false;guideSource=null;guideThread.clear();}
     void pause(boolean requestingMic){
         dropMicScene();
         turn++;answering=false;

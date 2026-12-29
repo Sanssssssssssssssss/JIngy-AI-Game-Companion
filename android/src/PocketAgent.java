@@ -306,6 +306,39 @@ public final class PocketAgent {
             .putLong("previousObservation",times.getLong("lastObservation",0)).putLong("lastObservation",now).apply();
     }
 
+    private static long rateLimit(SharedPreferences times,java.net.HttpURLConnection conn){
+        long now=System.currentTimeMillis();
+        long delay=ReplyTransport.retryDelay(conn.getHeaderField("Retry-After"),now);
+        if(delay>0)times.edit().putLong("serverUntil",now+delay).apply();
+        else times.edit().putLong("quietUntil",now+61_000).apply();
+        return delay;
+    }
+
+    // A guide exchange contains only its question or approved public snippets.
+    // The guide job owns cancellation and closes its transport in finally.
+    String guide(JSONObject packet,ReplyTransport net,long revision,
+                 java.util.function.BooleanSupplier allowed)throws Exception{
+        java.util.function.BooleanSupplier live=()->revision==DeviceKey.revision()&&allowed.getAsBoolean();
+        net.check(live);
+        Provider provider=DeviceKey.provider(app);
+        if(!Provider.COMMAND.equals(provider.type))
+            packet=provider.request(packet.getJSONArray("messages"),packet.getInt("max_tokens"));
+        byte[] body=provider.wire(packet).toString().getBytes(StandardCharsets.UTF_8);
+        SharedPreferences times=app.getSharedPreferences(provider.window(),Context.MODE_PRIVATE);
+        reserve(times,false,false,false,false,false);
+        java.net.HttpURLConnection conn=net.send(provider,body,live,()->{
+            net.check(live);
+            reserve(times,false,false,false,false,true);
+        });
+        if(net.status==429)throw cooldown(rateLimit(times,conn));
+        if(net.status!=200)throw new IOException("guide unavailable");
+        JSONObject envelope=new JSONObject(read(conn.getInputStream(),65536,net,live));
+        net.check(live);
+        if(!provider.accepts(envelope.optString("model")))throw new IOException("model mismatch");
+        return provider.response(envelope).getJSONArray("choices").getJSONObject(0)
+            .getJSONObject("message").getString("content");
+    }
+
     private static Notice cooldown(long ms) {
         return new Notice(ms>0?"CMD_429:"+((ms+999)/1000):"这会儿有点忙，你的话还在。");
     }
@@ -910,7 +943,7 @@ public final class PocketAgent {
     private JSONArray watching(WatchMoment clip,String query,boolean aside,byte[] frame,byte[] previous,ReplyTransport net) throws Exception {
         String run;
         synchronized(this){if(active!=net)throw new InterruptedIOException();run=sessionId;}
-        WatchQuestion request=WatchQuestion.of(query,aside);
+        WatchQuestion request=clip.intent(query,aside);
         if(!request.image)frame=previous=null;
         if(net.prime&&aside&&frame!=null){
             // No history, identity or performance instructions on a private
@@ -1300,10 +1333,7 @@ public final class PocketAgent {
                     });
                 int status=net.status;
                 if (status == 429) {
-                    long now=System.currentTimeMillis();
-                    long delay=ReplyTransport.retryDelay(conn.getHeaderField("Retry-After"),now);
-                    if(delay>0)times.edit().putLong("serverUntil",now+delay).apply();
-                    else times.edit().putLong("quietUntil",now+61_000).apply();
+                    long delay=rateLimit(times,conn);
                     if((clip!=null||net.atOpening)&&net.retryPinned(delay,live))continue;
                     throw cooldown(delay);
                 }
