@@ -40,6 +40,8 @@ final class GuideLinks {
             source=url.isEmpty()?"":!found?"手动搜索":url.startsWith("https://gl.ali213.net/")?"游侠网":
                 url.startsWith("https://www.gamersky.com/")?"游民星空":
                 url.contains(".3dmgame.com/")?"3DM":
+                url.startsWith("https://www.metroid.retropixel.net/")?"Metroid Recon":
+                url.startsWith("https://wiki.52poke.com/")?"神奇宝贝百科":
                 url.startsWith("https://www.k73.com/")?"K73":Uri.parse(url).getHost();
         }
     }
