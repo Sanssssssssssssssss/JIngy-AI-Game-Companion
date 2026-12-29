@@ -202,11 +202,13 @@ final class DesktopServer implements AutoCloseable {
             case "start": return dialogue.start();
             case "select": return dialogue.select(field(data, "title", 56));
             case "look": dialogue.look(field(data, "skin", 64), field(data, "room", 64)); break;
-            case "ask": return dialogue.ask(number(data), field(data,"question",240), image(field(data,"jpeg",780000)));
+            case "ask": return dialogue.ask(number(data), field(data,"question",240),
+                    image(field(data,"jpeg",780000)), Boolean.TRUE.equals(data.opt("voice")));
             case "cancel": dialogue.cancel(number(data)); break;
             case "stopVoice":
-                if (data.length() != 1) throw new IllegalArgumentException();
-                dialogue.stopVoice(number(data));
+                boolean release = Boolean.TRUE.equals(data.opt("release"));
+                if (data.length() != (release ? 2 : 1)) throw new IllegalArgumentException();
+                dialogue.stopVoice(number(data), release);
                 break;
             case "shown":
                 if (!dialogue.shown(number(data), field(data,"ticket",128))) throw new IOException();

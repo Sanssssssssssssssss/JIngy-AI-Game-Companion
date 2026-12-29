@@ -71,11 +71,11 @@
     async start() { if (!open) throw Error(gone); await open; return post("start"); },
     select: title => ordered("select", {title}),
     look: (skin, room) => ordered("look", {skin, room}),
-    ask: (id, question, jpeg) => barrier.then(() => post("ask", {id, question, jpeg})),
+    ask: (id, question, jpeg, voice = false) => barrier.then(() => post("ask", {id, question, jpeg, voice})),
     shown: (id, ticket) => ordered("shown", {id, ticket}),
     // Reading a stream or stopping a previous id must never hold up the next turn.
     voice: (id, ticket, signal) => post("voice", {id, ticket}, false, signal),
-    stopVoice: id => post("stopVoice", {id}, true),
+    stopVoice: (id, release = false) => post("stopVoice", release ? {id, release} : {id}, true),
     cancel: id => ordered("cancel", {id}),
     close() {
       if (!closing) void post("close", {}, true).catch(() => {});

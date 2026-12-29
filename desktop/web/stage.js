@@ -45,7 +45,10 @@
     el("remaining").hidden=words.value.length<210;
   }
   // A visible reply is acknowledged once. Replaying a line only restarts gestures.
-  const voice=desktopVoice(api,()=>{if(playing?.live)endShow()},inform,voiceUnavailable);
+  const voice=desktopVoice(api,()=>{if(playing?.live)endShow()},inform,voiceUnavailable,()=>{
+    if(active)active.canRead=false;
+    if(nextId&&!closed)void api.stopVoice(nextId,true).catch(()=>{});
+  });
   function voiceUnavailable(show){
     if(closed||mute.hidden)return;
     voice.available(false);
@@ -166,7 +169,7 @@
     let jpeg="";
     try{if(stream)jpeg=frame()}
     catch{inform("还没取到画面，请稍后再发，或先停止分享。");return}
-    const turn=active={id:++nextId,question};
+    const turn=active={id:++nextId,question,canRead:voice.enabled};
     endShow(true);
     words.value="";
     update();
@@ -176,13 +179,13 @@
     reader.layout(plain(question));reader.rewind();
     text("choice","取消");
     try{
-      const response=api.ask(turn.id,question,jpeg);
+      const response=api.ask(turn.id,question,jpeg,turn.canRead);
       jpeg="";
       const reply=await response;
       if(active!==turn||closed)return;
       if(reply.id!==turn.id||!reply.line?.trim())throw Error("没收到这句的回复，请再试试。");
       // DesktopVoice.confirm limits the original line before display whitespace folding.
-      turn.canRead=reply.line.length<=90;
+      turn.canRead=turn.canRead&&reply.line.length<=90;
       turn.reply={...reply,line:plain(reply.line)};
     }catch(e){
       if(active!==turn||closed)return;
@@ -218,7 +221,7 @@
     if(active)cancel();else if(playing)endShow();
   });
   document.addEventListener("visibilitychange",()=>{
-    if(document.hidden)endShow();
+    if(document.hidden){endShow();voice.close()}
     else deliver();
   });
 

@@ -1,6 +1,6 @@
 // Only the speaker button can open an output. One playback owns its HTTP
 // stream, Web Audio sources and portrait clock, including during cold start.
-function desktopVoice(api,finish,inform,unavailable){
+function desktopVoice(api,finish,inform,unavailable,release){
   "use strict";
   let context=null, current=null;
   function close(){
@@ -8,7 +8,10 @@ function desktopVoice(api,finish,inform,unavailable){
     context=null;
     mute.setAttribute("aria-pressed","true");
     mute.title="开启小鲸朗读";
-    if(old)void old.close().catch(()=>{});
+    if(old){
+      release();
+      void old.close().catch(()=>{});
+    }
   }
   mute.onclick=e=>{
     if(!e.isTrusted||mute.hidden)return;

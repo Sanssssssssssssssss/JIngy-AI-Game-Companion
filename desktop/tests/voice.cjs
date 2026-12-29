@@ -2,7 +2,7 @@
 // a fake output clock. The page never creates an actual sound device.
 const assert=require("node:assert/strict");
 function fixture(){
-  const calls=window.calls={shown:[],voice:[],stop:[],bad:[],open:0};
+  const calls=window.calls={ask:[],shown:[],voice:[],stop:[],release:[],bad:[],open:0};
   window.nodes=[];
   window.streams={};
   window.AudioContext=class{
@@ -30,7 +30,11 @@ function fixture(){
     if(name==="events")return new Promise(()=>{});
     if(name==="start"||name==="select")return Response.json({configured:true,voice:data.title!=="小岛",
       title:data.title||"闲聊",titles:["小岛"],skin:"base",room:"den",history:[]});
-    if(name==="ask")return Response.json({id,ticket:"t"+id,line:window.longLine||"第"+id+"颗贝壳捡到了。",mood:"开心"});
+    if(name==="ask"){
+      calls.ask.push(data.voice);
+      if(window.waiting)await new Promise(resolve=>window.answer=resolve);
+      return Response.json({id,ticket:"t"+id,line:window.longLine||"第"+id+"颗贝壳捡到了。",mood:"开心"});
+    }
     if(name==="shown"){
       calls.shown.push([id,el("caption").textContent]);
       init.signal?.addEventListener("abort",()=>calls.expired=id);
@@ -50,7 +54,8 @@ function fixture(){
       return new Response(body,{headers:{"X-JIngy-Rate":String(window.hz||23424)}});
     }
     if(name==="stopVoice"){
-      calls.stop.push(data);
+      if(data.release)calls.release.push(id);
+      else calls.stop.push(data);
       // Never finish this request. A new ask, acknowledgement or select
       // still has to arrive at the mock server.
       return new Promise(()=>{});
@@ -81,6 +86,7 @@ module.exports=async(p,site,{ask,click,key,snap,size,step,sw})=>{
   await p.evaluate(()=>el("mute").click());
   await ask("先用文字。");await step("speak");
   assert.equal((await events()).open,0);
+  assert.deepEqual((await events()).ask,[false]);
   assert.deepEqual((await events()).voice,[]);
   await key("Escape");
   for(const [w,h] of [[390,844],[480,360],[640,480],[1100,695]]){
@@ -95,6 +101,7 @@ module.exports=async(p,site,{ask,click,key,snap,size,step,sw})=>{
   await click("mute");
   await p.evaluate(()=>window.holdAck=true);
   await ask("拿到了吗？");await p.waitForFunction(()=>window.ack);
+  assert.deepEqual((await events()).ask,[false,true]);
   assert.deepEqual((await events()).shown.at(-1),[2,"第2颗贝壳捡到了。"]);
   assert.deepEqual((await events()).voice,[]);
   await p.evaluate(()=>{window.holdAck=false;ack()});
@@ -141,6 +148,7 @@ module.exports=async(p,site,{ask,click,key,snap,size,step,sw})=>{
   await p.waitForFunction(()=>nodes.length===4);
   await click("mute");await step("rest");
   assert.ok(await p.evaluate(()=>ctx.state==="closed"&&volume.off&&nodes[3].off&&calls.aborted===6));
+  assert.deepEqual((await events()).release,[6]);
   await click("mute");
   await send(7);await sw(1);
   await p.waitForSelector("#mute",{state:"hidden"});
@@ -173,6 +181,9 @@ module.exports=async(p,site,{ask,click,key,snap,size,step,sw})=>{
   });
   await p.clock.fastForward(200);
   assert.ok(await p.evaluate(()=>nodes.slice(5).every(node=>node.off)));
+  assert.ok(await p.evaluate(()=>ctx.state==="closed"&&calls.release.at(-1)===12));
+  assert.equal(await p.getAttribute("#mute","aria-pressed"),"true");
+  await click("mute");
   await p.evaluate(()=>window.longLine="贝壳".repeat(46));
   await ask("长回复");await step("speak");
   await p.waitForFunction(()=>!el("game").disabled);
@@ -185,6 +196,21 @@ module.exports=async(p,site,{ask,click,key,snap,size,step,sw})=>{
   assert.deepEqual(log.stop,[5,6,7,8,9,10,11,12,14].map(id=>({id})));
   assert.ok(log.closed);
   assert.deepEqual(log.bad,[]);
+  // Toggle while waiting. A new context cannot speak a previously muted question.
+  await p.goto(site+"/?warm#claim");
+  await p.evaluate(()=>window.waiting=true);
+  await ask("等文字");await p.waitForFunction(()=>window.answer);
+  await click("mute");await p.evaluate(()=>answer());
+  await p.waitForFunction(()=>calls.shown.length===1);
+  await p.evaluate(()=>delete window.answer);
+  await ask("打开后再关闭");await p.waitForFunction(()=>window.answer);
+  await click("mute");await click("mute");
+  await p.evaluate(()=>{window.waiting=false;answer()});
+  await p.waitForFunction(()=>calls.shown.length===2);
+  await send(3);
+  assert.deepEqual((await events()).ask,[false,true,true]);
+  assert.deepEqual((await events()).release,[2]);
+  assert.deepEqual((await events()).voice,[{id:3,ticket:"t3"}]);
   await p.goto(site+"/?receipt#claim");
   await click("mute");
   // A stalled receipt must release the actual adapter's ordering barrier,

@@ -1,7 +1,9 @@
 package cn.xiaojing.duo;
 
 import java.io.*;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Comparator;
 import java.util.concurrent.*;
 import static java.util.concurrent.TimeUnit.SECONDS;
 
@@ -29,6 +31,11 @@ final class DesktopVoice implements AutoCloseable {
 
     boolean enabled() { return enabled; }
 
+    // Loading the engine carries no text and grants no right to read a reply.
+    synchronized void warm() {
+        if (enabled && child == null && current == null) writer.execute(() -> update(true));
+    }
+
     synchronized void confirm(int id, String ticket, PocketAgent.Turn answer) {
         if (!enabled) return;
         int split = answer.spoken.indexOf('|');
@@ -47,7 +54,7 @@ final class DesktopVoice implements AutoCloseable {
         Clip clip = new Clip(permitted);
         permitted = null;
         current = clip;
-        writer.execute(this::update);
+        writer.execute(() -> update(false));
         return clip;
     }
 
@@ -56,7 +63,7 @@ final class DesktopVoice implements AutoCloseable {
         if (current != null && current.line.id == id) {
             current.abort();
             current = null;
-            writer.execute(this::update);
+            writer.execute(() -> update(false));
         }
     }
 
@@ -105,15 +112,24 @@ final class DesktopVoice implements AutoCloseable {
         @Override public void close() { stop(line.id); }
     }
 
+    // ONNX extracts native libraries on startup. A force-stopped worker cannot
+    // delete them itself. Reclaim its private directory after the OS unloads it.
+    private static void cleanup(Path scratch) {
+        try (var files = Files.walk(scratch)) {
+            for (Path file : files.sorted(Comparator.reverseOrder()).toList()) Files.deleteIfExists(file);
+        } catch (IOException ignored) { /* The launcher also removes the session directory. */ }
+    }
+
     private void launch() throws IOException {
         Path dir = Path.of(root);
         Path tmp = Path.of(System.getProperty("java.io.tmpdir")).toAbsolutePath();
         String exe = File.separatorChar == '\\' ? "java.exe" : "java";
         String cp = tmp.resolve("voice") + File.pathSeparator + dir.resolve("onnxruntime-1.32.0.jar");
+        Path scratch = Files.createTempDirectory(tmp, "speech-");
         var build = new ProcessBuilder(dir.resolve("jre/bin").resolve(exe).toString(), "-XX:-UsePerfData",
-                "-Djava.io.tmpdir=" + tmp, "-Duser.home=" + tmp, "-Dfile.encoding=UTF-8", "-cp", cp,
+                "-Djava.io.tmpdir=" + scratch, "-Duser.home=" + scratch, "-Dfile.encoding=UTF-8", "-cp", cp,
                 "cn.xiaojing.duo.VoiceWorker", dir.resolve("models").toString())
-                .directory(tmp.toFile()).redirectError(ProcessBuilder.Redirect.DISCARD);
+                .directory(scratch.toFile()).redirectError(ProcessBuilder.Redirect.DISCARD);
         var env = build.environment();
         env.clear();
         String win = System.getenv("SystemRoot");
@@ -121,8 +137,11 @@ final class DesktopVoice implements AutoCloseable {
             env.put("SystemRoot", win);
             env.put("PATH", Path.of(win, "System32").toString());
         }
-        for (String key : new String[]{"TEMP", "TMP", "TMPDIR"}) env.put(key, tmp.toString());
-        Process process = build.start();
+        for (String key : new String[]{"TEMP", "TMP", "TMPDIR"}) env.put(key, scratch.toString());
+        Process process;
+        try { process = build.start(); }
+        catch (IOException | RuntimeException failed) { cleanup(scratch); throw failed; }
+        process.onExit().thenRunAsync(() -> cleanup(scratch));
         child = process;
         if (!enabled) {
             process.destroyForcibly();
@@ -132,11 +151,11 @@ final class DesktopVoice implements AutoCloseable {
         daemon(() -> read(process), "voice-pcm").start();
     }
 
-    private void update() {
+    private void update(boolean warm) {
         if (!enabled) return;
         try {
             Clip clip = current;
-            if (clip != null && child == null) launch();
+            if ((warm || clip != null) && child == null) launch();
             if (clip == null) {
                 if (sent == 0) return;
                 stdin.writeInt(-sent);

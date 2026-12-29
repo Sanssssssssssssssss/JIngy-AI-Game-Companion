@@ -17,11 +17,11 @@ final class DesktopDialogue implements AutoCloseable {
 
     private final PocketAgent mind;
     private final AgentStore settings;
-    private final DesktopVoice voice = new DesktopVoice();
+    private DesktopVoice voice = new DesktopVoice();
     private final boolean configured;
     private String title;
     private boolean closed;
-    private int latest;
+    private int latest, mutedThrough;
     // The agent checks ownership while holding its own lock. Never take this
     // object's monitor in that callback or cancellation can deadlock.
     private volatile Request active;
@@ -107,6 +107,10 @@ final class DesktopDialogue implements AutoCloseable {
     }
 
     JSONObject ask(int id, String question, byte[] jpeg) throws Exception {
+        return ask(id, question, jpeg, false);
+    }
+
+    JSONObject ask(int id, String question, byte[] jpeg, boolean readAloud) throws Exception {
         String text = question == null ? "" : question.strip();
         if (id <= 0 || text.isEmpty() || text.length() > 240 || !UTF_8.newEncoder().canEncode(text))
             throw new IllegalArgumentException();
@@ -119,6 +123,8 @@ final class DesktopDialogue implements AutoCloseable {
             voice.reset();
             discard();
             active = request = new Request(id, title, text);
+            if (!readAloud) mute(id);
+            if (id > mutedThrough) voice.warm();
         }
         try {
             var transport = new ReplyTransport(false, DialogueContext.recap(text));
@@ -167,21 +173,33 @@ final class DesktopDialogue implements AutoCloseable {
         var turn = request.answer;
         mind.observe(request.title, turn);
         mind.remember(request.title, request.question, turn.spoken, turn.seen);
-        if (!request.stopped) voice.confirm(id, ticket, turn);
+        if (!request.stopped && id > mutedThrough) voice.confirm(id, ticket, turn);
         return true;
     }
 
-    boolean voiceAvailable() { return voice.enabled(); }
+    synchronized boolean voiceAvailable() { return voice.enabled(); }
 
     synchronized DesktopVoice.Clip voice(int id, String ticket) throws IOException {
         requireOpen();
         return voice.claim(id, ticket);
     }
 
-    synchronized void stopVoice(int id) {
+    // Mute may arrive before a large ask, or after a newer voiced question.
+    // Replace the whole worker so late callbacks cannot disable its successor.
+    private void mute(int id) {
+        if (closed || id < latest || id <= mutedThrough) return;
+        mutedThrough = id;
+        if (voice.enabled()) {
+            voice.close();
+            voice = new DesktopVoice();
+        }
+    }
+
+    synchronized void stopVoice(int id, boolean release) {
         // Stop may race the receipt, or arrive before the HTTP stream opens.
         if (active != null && active.id == id) active.stopped = true;
-        voice.stop(id);
+        if (release) mute(id);
+        else voice.stop(id);
     }
 
     @Override public synchronized void close() {

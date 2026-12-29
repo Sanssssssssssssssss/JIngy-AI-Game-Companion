@@ -9,7 +9,7 @@ import java.nio.file.*;
 import java.security.cert.Certificate;
 import java.time.Duration;
 import java.util.Arrays;
-import java.util.concurrent.TimeUnit;
+import java.util.concurrent.*;
 import javax.net.ssl.HttpsURLConnection;
 import org.json.*;
 import static java.nio.charset.StandardCharsets.UTF_8;
@@ -19,6 +19,7 @@ public final class DeskVoiceCheck {
     private static final String SHORT = "等一下，这局我也想玩。";
     private static final String LONG = "我刚才还以为那边只有一堵墙，结果你把灯点亮以后，才看清后头还有条小路，刚好能绕回桥那边。";
     private static volatile String reply = SHORT;
+    private static volatile CountDownLatch gate;
 
     private static void check(boolean ok) {
         if (!ok) throw new AssertionError();
@@ -37,7 +38,13 @@ public final class DeskVoiceCheck {
                     public Certificate[] getLocalCertificates() { return null; }
                     public Certificate[] getServerCertificates() { return null; }
                     public OutputStream getOutputStream() { return OutputStream.nullOutputStream(); }
-                    public int getResponseCode() { return 200; }
+                    public int getResponseCode() {
+                        CountDownLatch blocked = gate;
+                        try {
+                            if (blocked != null) check(blocked.await(8, TimeUnit.SECONDS));
+                        } catch (InterruptedException error) { throw new AssertionError(error); }
+                        return 200;
+                    }
                     public InputStream getInputStream() {
                         var answer = new JSONObject().put("line", reply).put("mood", "开心").put("seen", "");
                         var choice = new JSONObject().put("finish_reason", "stop")
@@ -66,13 +73,31 @@ public final class DeskVoiceCheck {
         return new JSONObject(result.body());
     }
     private JSONObject ask(int id, String line) throws Exception {
+        return ask(id, line, true);
+    }
+    private JSONObject ask(int id, String line, Boolean voice) throws Exception {
         reply = line;
-        var result = post("ask", new JSONObject().put("id", id).put("question", "一起走吗" + id + "？").put("jpeg",""), 200);
+        var result = post("ask", new JSONObject().put("id", id).put("question", "一起走吗" + id + "？")
+                .put("jpeg","").put("voice", voice), 200);
         check(result.getString("line").equals(line));
         return new JSONObject().put("id", id).put("ticket", result.getString("ticket"));
     }
     private void stop(int id) throws Exception {
         check(post("stopVoice", new JSONObject().put("id", id), 200).isEmpty());
+    }
+    private void mute(int id) throws Exception {
+        check(post("stopVoice", new JSONObject().put("id", id).put("release", true), 200).isEmpty());
+    }
+    private static void retired(ProcessHandle worker) throws Exception {
+        worker.onExit().get(4, TimeUnit.SECONDS);
+        Path tmp = Path.of(System.getProperty("java.io.tmpdir"));
+        for (int i = 0; i < 200; i++) {
+            try (var dirs = Files.newDirectoryStream(tmp, "speech-*")) {
+                if (!dirs.iterator().hasNext()) return;
+            }
+            Thread.sleep(15);
+        }
+        throw new AssertionError("Voice scratch directory remained after worker exit");
     }
     private InputStream stream(JSONObject ticket) throws Exception {
         var res = http.send(request("voice", ticket), HttpResponse.BodyHandlers.ofInputStream());
@@ -101,14 +126,19 @@ public final class DeskVoiceCheck {
         token = post("open",new JSONObject(),200).getString("session");
         check(post("start",new JSONObject(),200).getBoolean("voice") == voice);
         check(post("select", new JSONObject().put("title", "驿站"), 200).getBoolean("voice") == voice);
-        var ticket = ask(1, SHORT);
+        var ticket = ask(1, SHORT, null);
         post("voice", ticket, 409);
-        stop(1);
         post("shown", ticket, 200);
         post("voice", ticket, 409);
-        stop(1);
+        check(ProcessHandle.current().children().findAny().isEmpty());
         ticket = ask(2, SHORT);
-        check(post("shown", ticket, 200).getBoolean("voice") == voice);
+        post("voice", ticket, 409);
+        boolean broken = "broken".equals(mode);
+        if (broken) {
+            for (int i = 0; i < 100 && post("start", new JSONObject(), 200).getBoolean("voice"); i++)
+                Thread.sleep(15);
+        }
+        check(post("shown", ticket, 200).getBoolean("voice") == (voice && !broken));
         post("shown", ticket, 409);
         String valid = token;
         token = "wrong-session";
@@ -116,7 +146,7 @@ public final class DeskVoiceCheck {
         token = valid;
         post("voice", new JSONObject(ticket.toString()).put("text", "多余的字"), 400);
         var rejected = post("voice", new JSONObject(ticket.toString()).put("ticket", "wrong"), 409);
-        if (voice) check(!rejected.has("voice"));
+        if (voice && !broken) check(!rejected.has("voice"));
         post("voice", new JSONObject(ticket.toString()).put("id", 1), 409);
         if (!voice) {
             post("voice", ticket, 409);
@@ -124,8 +154,7 @@ public final class DeskVoiceCheck {
             System.out.println("PASS disabled voice and authenticated one-shot protocol");
             return;
         }
-        check(ProcessHandle.current().children().findAny().isEmpty());
-        if ("broken".equals(mode)) {
+        if (broken) {
             check(!post("voice", ticket, 409).getBoolean("voice"));
             check(!post("start", new JSONObject(), 200).getBoolean("voice"));
             var textOnly = ask(3, LONG);
@@ -159,17 +188,48 @@ public final class DeskVoiceCheck {
         check(worker.isAlive());
         check(post("start",new JSONObject(),200).getJSONArray("history").length() == 2);
         ticket = ask(7, LONG);
-        post("shown", ticket, 200);
         stop(7);
+        post("shown", ticket, 200);
         post("voice", ticket, 409);
-        ticket = ask(8, LONG);
+        check(worker.isAlive());
+        ticket = ask(8, SHORT);
+        mute(8);
+        retired(worker);
+        check(post("shown", ticket, 200).getBoolean("voice"));
+        post("voice", ticket, 409);
+        mute(9); // A large request can arrive after its mute.
+        ticket = ask(9, SHORT);
+        post("shown", ticket, 200);
+        post("voice", ticket, 409);
+        check(ProcessHandle.current().children().findAny().isEmpty());
+        // The worker must start before the provider releases any text.
+        gate = new CountDownLatch(1);
+        try (var tasks = Executors.newSingleThreadExecutor()) {
+            var pending = tasks.submit(() -> ask(10, SHORT));
+            try {
+                for (int i = 0; i < 200 && ProcessHandle.current().children().findAny().isEmpty(); i++)
+                    Thread.sleep(15);
+                worker = ProcessHandle.current().children().findFirst().orElseThrow();
+                check(!pending.isDone());
+                mute(9);
+            } finally { gate.countDown(); }
+            ticket = pending.get(4, TimeUnit.SECONDS);
+        }
+        post("shown", ticket, 200);
+        check(Arrays.equals(original, complete(stream(ticket))) && worker.isAlive());
+        ticket = ask(11, SHORT, false);
+        retired(worker);
+        post("shown", ticket, 200);
+        post("voice", ticket, 409);
+        ticket = ask(12, LONG);
         post("shown", ticket, 200);
         try (InputStream pcm = stream(ticket)) {
             check(pcm.read() >= 0);
+            worker = ProcessHandle.current().children().findFirst().orElseThrow();
             server.close();
-            worker.onExit().get(4, TimeUnit.SECONDS);
+            retired(worker);
         }
-        System.out.println("PASS real streamed PCM, one-shot receipts, cancellation, replacement and shutdown");
+        System.out.println("PASS parallel warmup, real PCM, receipts, cancellation, mute, cleanup and shutdown");
     }
 
     public static void main(String[] args) throws Exception {
