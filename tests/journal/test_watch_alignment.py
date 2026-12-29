@@ -17,6 +17,17 @@ def assistant(text, tail=""):
     return dict(role="assistant", content="小鲸说：" + json.dumps(text) + tail)
 
 
+def cited(ms, line, minute=0, question="PRIVATE问题"):
+    at = f"00:{ms // 1000:02}.{ms % 1000:03}"
+    clock = f"[1970-01-01 03:{minute:02}] "
+    if question is None:
+        notice = "[Notice from 掌机上屏, not a message from the owner.]\n"
+        value = "上次旁观时刻" + json.dumps(clock + notice + at + " ·PRIVATE电影")
+    else:
+        value = "朋友说：" + json.dumps(clock + f"[片内 {at}] " + question)
+    return [dict(role="user", content=value), assistant(line)]
+
+
 def fixture(path, *turns):
     """Keep the real test ZIP envelope, replacing history and delivery timings."""
     original = path.with_suffix(".source")
@@ -28,9 +39,12 @@ def fixture(path, *turns):
                 docs = {key: json.loads(child.read(key)) for key in child.namelist()}
             m, t = docs["meta.json"], docs["turn.json"]
             m.update(options.get("meta", {}))
+            t["question"] = options.get("question", t["question"])
             t["answer"] = options.get("line", f"PRIVATE {i}")
             if options.get("scene"):
                 t["watch"]["intent"] = "SCENE"
+            if options.get("untyped"):
+                t["watch"].pop("intent")
             if not m["full"]:
                 docs.pop("request.json", None)
             else:
@@ -51,16 +65,20 @@ class Alignment(unittest.TestCase):
 
     def run_audit(self, *opts, ok=True):
         path = self.archive.with_suffix(".jsonl")
+        requests = self.archive.with_suffix(".requests")
         result = subprocess.run([sys.executable, "-B", scripts / "watch_alignment.py", self.archive,
-                                 "--details", path, *opts], capture_output=True)
+                                 "--details", path, "--requests", requests, *opts], capture_output=True)
         self.assertNotIn(b"PRIVATE", result.stdout + result.stderr)
         self.assertEqual(result.returncode == 0, ok, result.stderr)
         if not ok:
             self.assertFalse(path.exists())
+            self.assertFalse(requests.exists())
             return
         lines = path.read_text(encoding="utf8")
-        self.assertNotIn("PRIVATE", lines)
-        self.assertNotIn("BOUNDARYTEST", lines)
+        evidence = requests.read_text(encoding="utf8")
+        for marker in ("PRIVATE", "BOUNDARYTEST", "1970-01-01"):
+            self.assertNotIn(marker, lines + evidence)
+        self.requests = [json.loads(line) for line in evidence.splitlines()]
         return json.loads(result.stdout), [json.loads(line) for line in lines.splitlines()]
 
     def test_decode_only_attributed_history_and_preserve_quote_order(self):
@@ -137,6 +155,81 @@ class Alignment(unittest.TestCase):
         self.assertEqual((audio["previous"]["sequence"], audio["status"]), (5, "match"))
         self.assertEqual(absent["status"], "noPacket")
         self.assertIsNone(absent["history"])
+        self.assertEqual(len(self.requests), 6)  # no prepared-only cancellation
+        self.assertIsNone(self.requests[-1]["ordered"])
+        self.assertIsNone(self.requests[-1]["current"]["includedDifferent"])
+
+    def test_older_variants_in_export_and_in_sent_pairs_are_distinct(self):
+        old, now, notice = "PRIVATE旧", "PRIVATE新", "PRIVATE插话"
+        earlier = cited(1001, old)
+        current = cited(2001, now, 2)
+        fixture(self.archive, dict(scene=True, pos=1001, line=old),
+                dict(run="PRIVATE-B", seq=1, scene=True, time=121000, pos=2001, line=now),
+                dict(run="PRIVATE-B", seq=2, time=122000, question="PRIVATE追问", history=earlier + current),
+                dict(run="PRIVATE-B", seq=3, time=123000, meta=dict(kind="旁观"), scene=True,
+                     question="", pos=4001, line=notice, history=earlier),
+                dict(run="PRIVATE-B", seq=4, time=124000, history=cited(4001, notice, 2, None)))
+        report, (follow, _) = self.run_audit()
+        source, first, mixed, proactive, last = self.requests
+        self.assertTrue(first["current"]["olderDifferent"])
+        self.assertFalse(first["current"]["includedDifferent"])
+        prior = mixed["prior"]
+        self.assertEqual((prior["occurrences"], prior["answers"]), (2, 2))
+        self.assertTrue(prior["includedDifferent"])
+        self.assertFalse(mixed["current"]["olderDifferent"])
+        self.assertEqual([p["source"]["case"] for p in mixed["ordered"]], [source["case"], first["case"]])
+        self.assertEqual([p["origin"] for p in mixed["ordered"]], ["older", "same"])
+        self.assertEqual(mixed["ordered"][0]["userHash"][:16], follow["history"][0][1])
+        self.assertEqual(mixed["ordered"][1]["questionHash"], first["current"]["questionHash"])
+        self.assertIsNone(proactive["current"])
+        self.assertIsNone(last["prior"])
+        self.assertEqual(last["ordered"][0]["source"]["case"], proactive["case"])
+        stats = report["requests"]["runs"][-1]
+        self.assertEqual(stats["auto"]["olderRequests"], 1)
+        self.assertEqual(stats["followUp"]["previousLast"], 2)
+        self.assertEqual(stats["followUp"]["prior"]["includedDifferent"], 1)
+        self.assertEqual(stats["followUp"]["prior"]["multipleAnswers"], 1)
+        self.assertEqual(stats["first"]["current"]["includedDifferent"], 0)
+
+    def test_identical_replies_need_clip_role_clock_and_unique_receipt(self):
+        line = "PRIVATE共用"
+        history = (cited(1001, line) + cited(1002, line) + cited(1003, line)
+                   + cited(1004, line) + cited(1001, line, 3) + cited(1001, line, question=None)
+                   + cited(1001, line, question="PRIVATE别的问题"))
+        fixture(self.archive, dict(scene=True, pos=1001, line=line),
+                dict(scene=True, pos=1003, line=line),
+                dict(scene=True, pos=1004, line=line, clip="OTHERCLIPKEY"),
+                dict(run="PRIVATE-B", seq=1, scene=True, pos=1002, line=line),
+                dict(run="PRIVATE-B", seq=2, scene=True, pos=1003, line=line),
+                dict(run="PRIVATE-B", seq=3, scene=True, pos=1005, line=line),
+                dict(run="PRIVATE-B", seq=4, history=history + cited(1005, line)))
+        self.run_audit()
+        pairs = self.requests[-1]["ordered"]
+        self.assertEqual([p["origin"] for p in pairs], ["older", "same"] + ["unknown"] * 5 + ["same"])
+        self.assertIsNone(pairs[2]["source"])
+        self.assertFalse(pairs[0]["sameSegment"])
+        self.assertTrue(pairs[1]["sameSegment"])
+        self.assertIs(self.requests[-1]["prior"]["includedDifferent"], False)
+        self.assertIs(self.requests[-1]["current"]["includedDifferent"], True)
+
+    def test_incomplete_or_unverifiable_history_stays_unknown(self):
+        old = "PRIVATE旧"
+        pair = cited(1001, old)
+        fixture(self.archive, dict(untyped=True, pos=1001, line=old),
+                dict(run="PRIVATE-B", seq=1, scene=True, time=121000, history=pair),
+                dict(run="PRIVATE-B", seq=2, time=122000, history=[
+                    pair[0], dict(role="system", content="PRIVATE"), pair[1]]),
+                dict(run="PRIVATE-B", seq=3, time=123000, meta=dict(history=2)))
+        report, _ = self.run_audit()
+        _, first, broken, missing = self.requests
+        self.assertEqual(first["ordered"][0]["origin"], "unknown")  # No clock calibration.
+        self.assertTrue(first["current"]["olderDifferent"])
+        self.assertIsNone(first["current"]["includedDifferent"])
+        self.assertFalse(broken["ordered"])
+        self.assertFalse(missing["complete"])
+        self.assertEqual(report["requests"]["unknown"]["sent"], 1)
+        self.assertEqual(report["requests"]["first"]["sent"], 1)
+        self.assertEqual(report["requests"]["followUp"]["current"]["includedDifferentUnknown"], 2)
 
     def test_delayed_receipt_is_not_yet_visible_and_unknown_answer_blocks_fallback(self):
         fixture(self.archive, dict(scene=True), dict(scene=True, meta=dict(shown=5000)),

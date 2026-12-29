@@ -58,6 +58,30 @@ python -B scripts/watch_cases.py $zip "$out/rated.jsonl" --sha256 $info.sourceSh
 
 新版 `candidates.frameChoice` 记录用图决策。`LIVE`、`CACHE`、`MIC` 分别表示现场、缓存、开口时的画面，`frameAgeMs` 记录被选中的画面有多旧。`playing` 记录取样时的播放状态。没有请求、未授权、没取到、过晚、过期和不可用分开计。旧记录缺字段时不推断原因。是否带图仍以实际请求为准。
 
+## 核对请求中的对话历史
+
+使用同一个累计 ZIP 和新的输出路径。两个 JSONL 的轮次指纹与同包 `watch_cases.py` 一致。保留在本机。
+
+```powershell
+$report = python -B scripts/watch_alignment.py $zip --sha256 $info.sourceSha256 --details "$out/alignment.jsonl" --requests "$out/requests.jsonl" | ConvertFrom-Json
+$report.requests.runs[-1].followUp
+python -B tests/journal/test_watch_alignment.py
+```
+
+`--details` 保留已发送追问的末句文字核对。相同台词可能在多趟重复，`oldSameClip` 只表示同片别段出现过这句话。可选的 `--requests` 逐轮记录已发送的普通提问 `first`、追问 `followUp` 和主动 `auto`。提问类型缺失时另列 `unknown`。本地直读有交付回执时可成为引文来源，未上传的轮次不计入发送次数。
+
+`ordered` 按请求顺序保留历史问答指纹。缺请求体时为 `null`，空数组配合 `complete=true` 表示没有历史。按片源、角色、片内毫秒、原问或旁观标题、答复与交付时间唯一匹配后，`source` 指向原轮次，`origin` 为本趟 `same` 或更早趟 `older`，`sameSegment` 标识同一连续段。校时需要包内至少两条不同的同趟交付回执，且各回执推得的时差一致。缺证或多解标为 `unknown`。`beforeRun` 仅看历史分钟是否早于本趟首条记录的分钟，同分钟或不能校时留空。
+
+汇总 `requests` 可按趟查看。`pairs` 按历史对计，`olderRequests` 按含已核实旧趟历史的请求计，`previousLast` 统计最后一对确实来自同段上一条交付的请求。`current` 和 `prior` 分别检查本题与同段上一条已交付的问题，遇到主动发言留空。
+
+| 字段 | 读法 |
+| --- | --- |
+| `olderDifferent` | 包内更早趟已有同片同问且答复不同 |
+| `includedDifferent` | 这次实际发送的历史中有已核实的上述异答 |
+| `multipleAnswers` | 这次历史中同问出现多种答复，不限来源 |
+
+只比对原文完全相同的问题。明细中证据不足留 `null`，前两项汇总另列 `Unknown` 计数。统计仅说明已留存的请求和交付记录，无法判断模型采信了哪句或答案是否正确。
+
 ## 合并累计导出并按视频留出
 
 每次把要保留的原包一起传入，用新文件名重建索引。下例将第 0 折留作验证，其余已分折的样本用于开发。
