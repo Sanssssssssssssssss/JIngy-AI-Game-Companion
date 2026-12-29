@@ -75,6 +75,12 @@ final class WatchMemory {
         if(log==null||stopped.getAsBoolean())return new ArrayList<>();
         WatchMemory request=new WatchMemory(clip,aside,query);
         List<Backlog.Entry> tail=log.fetch(clip.title,run,0,64,stopped);
+        if(clip.deliveredFrom>0&&!aside&&WatchQuestion.continuation(query)){
+            List<Backlog.Entry> current=new ArrayList<>();
+            for(Backlog.Entry e:tail)if(e.time>=clip.deliveredFrom&&e.seen.startsWith(request.here))
+                current.add(e);
+            return request.select(current,screen,stopped);
+        }
         if(tail.size()<64){
             if(!stopped.getAsBoolean())indexes.remove(log);
             return request.select(tail,screen,stopped);

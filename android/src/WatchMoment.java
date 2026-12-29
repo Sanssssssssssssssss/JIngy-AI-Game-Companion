@@ -8,6 +8,9 @@ final class WatchMoment {
     static final String SERIES="一起追番", VIDEO="一起看视频";
     final String title, name, key, bullet, comment, notes, reactions, target, support, card, forum, chorus, around;
     final long position,bulletMs,commentMs,supportMs;
+    // A short why/how question inherits only exchanges since the described shot.
+    // The journal uses wall time. Never compare this to the playback clock.
+    final long deliveredFrom;
     final int pulse;
     final int generation;
     final boolean playing;
@@ -34,6 +37,7 @@ final class WatchMoment {
     private WatchMoment(boolean series,String name,String item,long ms,boolean playing,int generation,
             String bullet,String comment,long dmAt,long postAt,int pulse,String support,long supportMs,
             String context,String forum,String chorus,String around){
+        deliveredFrom=0;
         this.around=around;
         this.chorus=chorus;
         this.forum=forum;
@@ -51,6 +55,10 @@ final class WatchMoment {
         this.comment=ms<0?"":PlaySessions.safe(comment,72);
     }
     private WatchMoment(WatchMoment clip,String prior,String reactions,String target){
+        this(clip,prior,reactions,target,clip.deliveredFrom);
+    }
+    private WatchMoment(WatchMoment clip,String prior,String reactions,String target,long deliveredFrom){
+        this.deliveredFrom=deliveredFrom;
         this.target=target;
         this.reactions=reactions;around=clip.around;card=clip.card;forum=clip.forum;chorus=clip.chorus;support=clip.support;supportMs=clip.supportMs;
         title=clip.title;name=clip.name;key=clip.key;position=clip.position;playing=clip.playing;
@@ -60,8 +68,11 @@ final class WatchMoment {
     WatchMoment withNotes(String prior){
         return prior.isEmpty()?this:new WatchMoment(this,prior,reactions,target);
     }
+    WatchMoment followDelivery(String prior,long wall){
+        return new WatchMoment(this,prior,"","",wall);
+    }
     WatchMoment withoutContext(){
-        return notes.isEmpty()&&reactions.isEmpty()?this:new WatchMoment(this,"","","");
+        return notes.isEmpty()&&reactions.isEmpty()&&deliveredFrom==0?this:new WatchMoment(this,"","","",0);
     }
     WatchMoment withReactions(String earlier){
         return earlier.isEmpty()?this:new WatchMoment(this,notes,earlier,"");

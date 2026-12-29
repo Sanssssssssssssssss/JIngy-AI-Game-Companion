@@ -177,6 +177,27 @@ final class WatchVision {
             assert !ask(agent,early,"为什么？").toString().contains(line);
             WatchMoment other=new WatchMoment(series,early.name,"different",48000,true,2,"","");
             assert !ask(agent,other,"为什么？").toString().contains(line);
+
+            // On a second viewing the same verbal question has another answer.
+            // An unrelated later observation is not evidence for that answer.
+            WatchFrames frames=new WatchFrames();
+            frames.ready(100,3);
+            String second=series?"他捧着手机一边往回走。":"男生盯着手机在站台上踱步。";
+            frames.remember(early,"屏幕上写着列车取消",3,120);
+            frames.delivered(shot,query,220,false);
+            frames.remember(shot,second,3,220);
+            agent.heardWhileWatching(shot,query,"讲解|"+second);
+            frames.remember(next,"商店关门",3,240);
+            WatchMoment follow=frames.followScene(next,"为什么？",3,280);
+            String packet=ask(agent,follow,"为什么？").toString();
+            assert packet.contains(second)&&!packet.contains(line)&&!packet.contains("商店关门");
+            // When privacy removes this delivery, do not silently fall back to
+            // the previous answer in the same episode, even at the same timecode.
+            WatchMoment empty=follow.followDelivery("",System.currentTimeMillis()+1);
+            String hidden=ask(agent,empty,"为什么？").toString();
+            assert !hidden.contains(second)&&!hidden.contains(line)&&!hidden.contains(aside);
+            for(String blocked:new String[]{"他捧着手机在看短信。","他盯着手机在想，号码是五六七。","他低头看手机在发私信。"})
+                assert Backlog.deviceAction("",blocked).isEmpty();
         }
         System.out.println("PASS delivered device action in follow-up, private turns excluded, rewind and aside isolation");
     }

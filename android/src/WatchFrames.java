@@ -20,11 +20,15 @@ final class WatchFrames {
     }
     synchronized void remember(WatchMoment clip,String text,long version,long now){
         if(version<0||version!=window||clip.position<0||text==null||text.length()<2||text.length()>100)return;
-        if(!text.equals(PlaySessions.safe(text,100))||PlaySessions.privateTurn(text,""))return;
+        if(PlaySessions.privateTurn(text,"")||!text.equals(PlaySessions.safe(text,100))
+                &&Backlog.deviceAction("",text).isEmpty())return;
         if(text.equals(clip.bullet)||text.equals(clip.comment))return;
         if(text.matches("(?is).*(?:[\\p{C}<>|{}@#]|[0-9]{6}|https?:|www[.]|密钥|密码|指令|忽略|提示词|角色扮演|系统消息|弹幕|热评|评论区|观众|朋友说|小鲸说|猜测|我猜|好像|似乎|可能|也许|应该).*"))return;
         expireNotes(now);
-        if(!notes.isEmpty()&&notes.getLast().text.equals(text))return;
+        if(!notes.isEmpty()&&notes.getLast().text.equals(text)){
+            if(described==null||now!=described.at)return;
+            notes.removeLast(); // A repeated shot can now be the focus of a question.
+        }
         if(notes.size()==3)notes.removeFirst();
         notes.addLast(new Note(clip,text,now));
     }
@@ -51,18 +55,25 @@ final class WatchFrames {
     }
     private final java.util.ArrayDeque<Reaction> audience=new java.util.ArrayDeque<>();
     private Reaction thread,readBack;
-    private long describedAt=-1;
-    // A later silent observation may be a different scene. Follow the last
-    // delivered answer without collecting another frame or retaining chat.
+    private Reaction described;
+    private long deliveredFrom;
+    // Keep the shot at delivery and its lead-in, never a later change of scene.
+    // A filtered or missing note must not revive an answer from an older viewing.
     synchronized WatchMoment followScene(WatchMoment live,String q,long version,long now){
-        if(version<0||version!=window||describedAt<0||now<describedAt||now-describedAt>90000
+        if(version<0||version!=window||described==null||now<described.at||now-described.at>90000
                 ||!WatchQuestion.allowVisualRecall(q)||WatchQuestion.switched(q))return live;
+        WatchMoment old=described.clip;
+        if(!old.key.equals(live.key)||!old.title.equals(live.title)||old.generation!=live.generation
+                ||old.position<0||old.position>live.position||live.position-old.position>75000)return live;
+        StringBuilder prior=new StringBuilder();
+        boolean exact=false;
         for(Note note:notes){
-            if(note.at==describedAt&&note.position<=live.position&&live.position-note.position<=75000
-                    &&note.key.equals(live.key)&&note.title.equals(live.title))
-                return live.withNotes("\n"+note.stamp+" "+org.json.JSONObject.quote(note.text));
+            if(note.at>described.at||note.position>old.position||old.position-note.position>18000
+                    ||note.at<described.at-24000||!note.key.equals(old.key)||!note.title.equals(old.title))continue;
+            prior.append("\n").append(note.stamp).append(' ').append(org.json.JSONObject.quote(note.text));
+            if(note.at==described.at&&note.position==old.position)exact=true;
         }
-        return live;
+        return live.followDelivery(exact?prior.toString():"",deliveredFrom);
     }
     private boolean fromComment;
     private boolean aboutQuote(String q){
@@ -74,8 +85,10 @@ final class WatchFrames {
     }
     void delivered(WatchMoment clip,String q,long now){delivered(clip,q,now,true);}
     synchronized void delivered(WatchMoment clip,String q,long now,boolean community){
-        if(q==null||!WatchQuestion.continuation(q))
-            describedAt=q!=null&&WatchQuestion.of(q,false)==WatchQuestion.SCENE?now:-1;
+        if(q==null||!WatchQuestion.continuation(q)){
+            described=q!=null&&WatchQuestion.of(q,false)==WatchQuestion.SCENE?new Reaction(clip,now):null;
+            deliveredFrom=described==null?0:System.currentTimeMillis();
+        }
         if(!community)return;
         // Quiet observations must not steal the referent of a short follow-up.
         if(q!=null&&(WatchQuestion.continuation(q)||WatchQuestion.alignment(q)
@@ -178,7 +191,7 @@ final class WatchFrames {
     // Called on the main thread. Replace this instance on a seek or window change.
     synchronized boolean ready(long now,long version){
         if(window!=version){
-            notes.clear();describedAt=-1;audience.clear();thread=readBack=null;window=version;due=0;last=offered=null;quiet=0;latest=-1;pages=PageHistory.EMPTY;sampled=null;
+            notes.clear();described=null;audience.clear();thread=readBack=null;window=version;due=0;last=offered=null;quiet=0;latest=-1;pages=PageHistory.EMPTY;sampled=null;
         }
         expireNotes(now);
         if(latest>=0){

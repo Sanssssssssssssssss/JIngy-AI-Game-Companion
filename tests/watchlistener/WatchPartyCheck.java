@@ -580,6 +580,7 @@ public final class WatchPartyCheck {
             WatchFrames history=new WatchFrames();
             history.ready(1000,8);
             WatchMoment old=moment("ep17","门诊",12000),now=moment("ep17","门诊",18000);
+            history.remember(moment("ep17","门诊",5000),"杯底有裂纹",8,1200);
             history.delivered(old,"桌上那两个人在做什么？",1500,community);
             history.remember(old,"小齐拿走了空杯，阿四刚伸出手。",8,1500);
             history.remember(now,"风筝飞上了房顶。",8,2000);
@@ -587,7 +588,7 @@ public final class WatchPartyCheck {
             WatchMoment recalled=history.followScene(now,q,8,4000);
             if(community)recalled=history.recall(recalled,q,4000);
             String evidence=recalled.evidence(q,false);
-            assert evidence.contains("空杯")&&!evidence.contains("风筝")&&!evidence.contains("观众")&&!evidence.contains("门诊"):evidence;
+            assert evidence.contains("裂纹")&&evidence.contains("空杯")&&!evidence.contains("风筝")&&!evidence.contains("观众")&&!evidence.contains("门诊"):evidence;
             assert !recalled.focus(q,false,WatchQuestion.FOLLOW_UP).contains("谐音");
             assert history.followScene(now,"别看画面，为什么？",8,4010).notes.isEmpty();
             assert history.followScene(moment("ep18","门诊",19000),q,8,4020).notes.isEmpty();
