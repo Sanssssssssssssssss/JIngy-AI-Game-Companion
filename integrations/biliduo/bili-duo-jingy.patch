@@ -197,6 +197,18 @@ index dd8b54f3f71443a923c18f1f2e015d47e3f3ccbf..13de165c2b2b8249eca6ca0c8d17a04d
      private var singleScreenHostState by androidx.compose.runtime.mutableStateOf(
          SingleScreenHost.TOP
      )
+diff --git a/app/src/main/java/cn/xfangfang/biliduo/data/model/Models.kt b/app/src/main/java/cn/xfangfang/biliduo/data/model/Models.kt
+index 7eb3ffcac61f03fdab44f06a29abb5a68c50dc83..b3ae19418729ae78d1c5abbdff1ca2e16bb22a63 100644
+--- a/app/src/main/java/cn/xfangfang/biliduo/data/model/Models.kt
++++ b/app/src/main/java/cn/xfangfang/biliduo/data/model/Models.kt
+@@ -210,6 +210,7 @@ data class VideoInfo(
+     @SerializedName("is_upower_exclusive") val isUpowerExclusive: Boolean = false,
+     /** Uploader-defined opening/ending markers; absent for most videos. */
+     @SerializedName("view_points") val viewPoints: List<VideoViewPoint>? = null,
++    @SerializedName("redirect_url") val redirectUrl: String? = null,
+ )
+ 
+ /** 1 = 片头, 2 = 片尾; times are seconds from the start. */
 diff --git a/app/src/main/java/cn/xfangfang/biliduo/ui/player/PlayerController.kt b/app/src/main/java/cn/xfangfang/biliduo/ui/player/PlayerController.kt
 index 2b62643ae5afb5d50102bee2f59bbd100967da47..db4a377743cdaca2a1903a2eaeea71a986f96405 100644
 --- a/app/src/main/java/cn/xfangfang/biliduo/ui/player/PlayerController.kt
@@ -325,10 +337,10 @@ index 2b62643ae5afb5d50102bee2f59bbd100967da47..db4a377743cdaca2a1903a2eaeea71a9
      /**
 diff --git a/app/src/main/java/cn/xfangfang/biliduo/ui/player/WatchPlayback.kt b/app/src/main/java/cn/xfangfang/biliduo/ui/player/WatchPlayback.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..cae0f5a7aaaf9d3ade0854113269e0ee34bd4b4f
+index 0000000000000000000000000000000000000000..1f6ea3634329ac25f8ddd73247df6201cea30b47
 --- /dev/null
 +++ b/app/src/main/java/cn/xfangfang/biliduo/ui/player/WatchPlayback.kt
-@@ -0,0 +1,451 @@
+@@ -0,0 +1,477 @@
 +package cn.xfangfang.biliduo.ui.player
 +
 +import android.app.BroadcastOptions
@@ -386,6 +398,7 @@ index 0000000000000000000000000000000000000000..cae0f5a7aaaf9d3ade0854113269e0ee
 +    private var boundAid = 0L
 +    private var source: Bundle? = null
 +    private var last: Bundle? = null
++    private var changing = false
 +    private var rendered = false
 +    private var seeking = false
 +    private var epoch = 0L
@@ -520,6 +533,7 @@ index 0000000000000000000000000000000000000000..cae0f5a7aaaf9d3ade0854113269e0ee
 +        subscription = 0L
 +        images = false
 +        last = null
++        changing = false
 +        source = null
 +    }
 +
@@ -533,9 +547,23 @@ index 0000000000000000000000000000000000000000..cae0f5a7aaaf9d3ade0854113269e0ee
 +        }
 +    }
 +
++    // A replacement may spend seconds loading. Invalidate the old scene
++    // immediately, without dismissing the subscription or exposing the next ID.
++    private fun suspendSource() {
++        val previous = last ?: return
++        if (changing || !subscribed()) return
++        changing = true
++        send(Bundle().apply {
++            putLong("subscription", subscription)
++            putLong("cid", previous.getLong("cid"))
++            putLong("stamp", SystemClock.elapsedRealtime())
++            putBoolean("changing", true)
++        })
++    }
++
 +    fun detachSource() {
 +        // Invalidate the last quiet acknowledgement before another source can sound.
-+        if (savedVolume != null) finish()
++        if (savedVolume != null) finish() else suspendSource()
 +        endListening()
 +        epoch++
 +        boundCid = 0L
@@ -566,7 +594,8 @@ index 0000000000000000000000000000000000000000..cae0f5a7aaaf9d3ade0854113269e0ee
 +            putLong("aid", boundAid)
 +            putLong("cid", boundCid)
 +            putLong("ep", ep ?: 0L)
-+            putBoolean("series", ui.isPgc)
++            // Opening an episode via BV bypasses the PGC player. Keep its BV and part for history.
++            putBoolean("series", ui.isPgc || EPISODE_REDIRECT.matches(info?.redirectUrl.orEmpty()))
 +            putInt("part", ui.currentPage?.page?.coerceAtLeast(0) ?: 0)
 +        }
 +    }
@@ -583,7 +612,10 @@ index 0000000000000000000000000000000000000000..cae0f5a7aaaf9d3ade0854113269e0ee
 +        reason: Int,
 +    ) {
 +        epoch++
-+        if (reason == Player.DISCONTINUITY_REASON_SEEK) seeking = true
++        if (reason == Player.DISCONTINUITY_REASON_SEEK) {
++            seeking = true
++            suspendSource()
++        }
 +        tick(true)
 +    }
 +
@@ -602,7 +634,7 @@ index 0000000000000000000000000000000000000000..cae0f5a7aaaf9d3ade0854113269e0ee
 +    private fun matches(ui: PlayerUiState) = sameSource(ui) && ui.videoUrl != null && ready()
 +
 +    fun tick(force: Boolean = false) {
-+        if (!visible || !registered || !rendered || boundCid <= 0L) return
++        if (!visible || !registered || !rendered || seeking || boundCid <= 0L) return
 +        if (!subscribed()) {
 +            if (subscription != 0L) {
 +                revoke()
@@ -630,6 +662,7 @@ index 0000000000000000000000000000000000000000..cae0f5a7aaaf9d3ade0854113269e0ee
 +        val now = SystemClock.elapsedRealtime()
 +        if (!force && !lostQuiet && now - (last?.getLong("stamp") ?: -1000L) < 1000L) return
 +        val ui = current()
++        if (!sameSource(ui)) return suspendSource()
 +        if (!matches(ui) || player.playbackState == Player.STATE_IDLE) return
 +        val item = source ?: metadata(ui).also { source = it }
 +        val data = Bundle(item).apply {
@@ -647,12 +680,14 @@ index 0000000000000000000000000000000000000000..cae0f5a7aaaf9d3ade0854113269e0ee
 +            }
 +            if (images) putParcelable("reader", reader)
 +        }
++        changing = false
 +        last = data
 +        send(data)
 +    }
 +
 +    private fun send(data: Bundle) {
 +        if (Build.VERSION.SDK_INT < 34) return
++        if (data.containsKey("stamp")) data.putLong("eventNanos", SystemClock.elapsedRealtimeNanos())
 +        // Both JIngy builds register the same action. Only the selected package may receive it.
 +        val intent = Intent("cn.xiaojing.duo.WATCH_PLAYBACK")
 +            .setPackage(TARGET)
@@ -678,8 +713,8 @@ index 0000000000000000000000000000000000000000..cae0f5a7aaaf9d3ade0854113269e0ee
 +    }
 +
 +    fun exit() {
-+        detachSource()
 +        finish()
++        detachSource()
 +    }
 +
 +    fun release() {
@@ -775,6 +810,9 @@ index 0000000000000000000000000000000000000000..cae0f5a7aaaf9d3ade0854113269e0ee
 +    }
 +
 +    private companion object {
++        val EPISODE_REDIRECT = Regex(
++            """https?://(?:(?:www|m)\.)?bilibili\.com/bangumi/play/ep[1-9][0-9]{0,15}/?(?:[?#].*)?"""
++        )
 +        const val TARGET = BuildConfig.JINGY_TARGET_PACKAGE
 +        const val CONTROL = "cn.xiaojing.duo.WATCH_SUBSCRIBE"
 +        const val LEASE_NS = 3_500_000_000L

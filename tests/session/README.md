@@ -62,7 +62,7 @@ When grading q111, withhold the dropped pair from the judge as well. For q195 bo
 
 Run `python tests/session/run.py --dialogue` with UTF-8 stdin and stdout. The process blocks network connections and keeps the same AIRI renderer and in-memory game saves until reset. Use synthetic dialogue only.
 
-1. Write one JSON line such as `{"game":"山间旅店","question":"这只狐狸起个啥名？"}`. An optional `frame` contains two short strings for a synthetic title and caption. For a video supply `name`, `key`, `series` and `position` in milliseconds instead of `game`.
+1. Write one JSON line such as `{"game":"山间旅店","question":"这只狐狸起个啥名？"}`. An optional `frame` contains a synthetic title and one or more caption strings. For a video supply `name`, `key`, `series` and `position` in milliseconds instead of `game`.
 2. Each output with a `request` contains the exact body that the provider would receive. Respond with one line such as `{"reply":"{\"mood\":\"开心\",\"line\":\"叫松球吧！\"}"}`. A local answer needs no reply. A repair attempt may request another one.
 3. Wait for an output with `spoken` before sending the next question. It includes the validated action, intensity and beats. Only the delivered text enters the conversation. Send `{"reset":true}` between unrelated stories. End stdin to exit.
 
@@ -72,7 +72,7 @@ A notice ends one turn with empty `spoken` and a `notice` field. Keep it as a mi
 
 ### Compare whole conversations
 
-`stories.json` contains 57 synthetic stories and 288 turns across games, series and videos. Each turn pairs a question with a private grading criterion in `expect`. Optional `frame` strings form a test card. The runner sends only the current input to the app, resets between stories and flushes a local JSONL record on each turn. Use a fresh output file each time.
+`stories.json` contains 63 synthetic stories and 312 turns across games, series and videos. Each turn pairs a question with a private grading criterion in `expect`. Optional `frame` strings form a test card. The runner sends only the current input to the app, resets between stories and flushes a local JSONL record on each turn. Use a fresh output file each time.
 
 ```sh
 python tests/session/stories.py --offline --out build/fixture.jsonl
@@ -83,3 +83,22 @@ python tests/session/stories.py --compare build/take-a.jsonl build/take-b.jsonl 
 Offline lines only check the wiring. For model runs, connect the same JSON request and reply stream described above to `--stdio`. The runner emits a delivery record after each turn. Keep both takes on the same set of stories in the same order. Raw logs contain requests, generated images when applicable, raw replies and the text actually delivered. Keep them local.
 
 Comparison shuffles sides per story to preserve each answer's own history. Share just the review file with evaluators. Judge content from the current evidence and earlier lines on that side, then grade how natural the reply sounds independently. Count an empty answer as a miss on both axes. Use the adjacent `.key` file to map left and right back to the inputs, indexed from zero. Repeated sampling is needed to distinguish small changes from variation.
+
+### Follow a viewing session
+
+[`cinema.json`](cinema.json) adds 26 synthetic stories with four turns each, split evenly between series and ordinary videos. Use `--stories tests/session/cinema.json` for every take and comparison.
+
+```sh
+python tests/session/stories.py --offline --stories tests/session/cinema.json --out build/cinema-01.jsonl
+```
+
+| Stories | What to review |
+| --- | --- |
+| pf01–06 | Read a bullet, explain it 41 seconds later using the nearby bullet in `support`, read a new frame, then repeat the original quote. |
+| am01–06 | An empty question marks a chance to speak. `pulse` describes audience activity. Four scenes invite a joke. Leave room for silence in am02 and am06. |
+| cd01–04, ch01–04 | Attribute words to their speakers, handle corrections, and respect the new playhead after `seek`. Grade invented names against the name each side actually chose. |
+| c15101–06 | Follow a guess, a change in mood, a running count or a creative request. In c15106 the public draft must omit the viewer's family memories. |
+
+The runner keeps `expect` and `oracle` out of app commands and provider requests. Offline replay supplies a fixed line and copies up to 32 characters from a synthetic viewing card into `seen` only when the request includes an image. The 43 turns with `oracle` check local delivery or request contents, including the previous delivered quote, evidence after silence, rewind boundaries and private history. These checks measure routing and recall with fixed inputs. They give no score for image reading, timing or answer quality.
+
+Use `--stdio` with actual model replies for blind review. Comparison rejects logs marked offline. Review only evidence available up to that playhead. Count `安静` as deliberate silence and an empty delivery with a notice as a miss. If evidence was missing from a request, record that separately. Do not reward guesses that happen to match hidden details. Treat these stories as development cases after inspection.

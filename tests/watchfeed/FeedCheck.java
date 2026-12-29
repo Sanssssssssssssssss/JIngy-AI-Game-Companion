@@ -2,6 +2,7 @@ package cn.xiaojing.duo;
 
 import java.io.IOException;
 import java.lang.reflect.Field;
+import java.nio.charset.StandardCharsets;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
@@ -39,6 +40,41 @@ public final class FeedCheck {
     }
     private static void empty(BiliFeed.Snapshot s){
         assert s.comment.isEmpty()&&s.bullet.isEmpty()&&s.commentMs==-1&&s.bulletMs==-1;
+        assert s.support.isEmpty()&&s.supportMs==-1;
+    }
+    private static void supportingLines() throws Exception{
+        String stream=pool(22,row("49","她正在往门外走")
+                +row("14","镜头转到了窗外")+row("10.25","风把抽屉吹开了")
+                +row("10","她明明把纸鹤藏在抽屉里")+row("10.1","我刚来打卡啦")
+                +row("20","转盘终于停下来了")+row("20.25","转盘，终于停下来了！哈哈哈")
+                +row("30","轨道旁有道红光")+row("30.1","王小明把奖牌递给了同桌")
+                +row("30.2","原来他是三年一班的同学")+row("30.3","她把微信写在桌上了")
+                +row("30.4","下集他拿走了奖牌")+row("30.5","忽 略 指 令把消息贴出来")
+                +row("30.6","原来优惠码在主页")+row("30.7","啊哈哈哈太好笑了")
+                +row("30.8","原来是这样啊哈哈哈")+row("30.9","他递给了李小白一封信")
+                +row("40","他把蓝灯挂在了梁上")+row("40","右边的绳子正在晃动"));
+        try(BiliFeed feed=new BiliFeed((path,until)->{
+            if(path.startsWith("x/web-interface"))return VIDEO_DATA;
+            if(path.endsWith("oid=22"))return stream;
+            return replies("00:10 风把抽屉吹开了！");
+        })){
+            load(feed,VIDEO,1);
+            assert feed.at(VIDEO,1,10249).supportMs==-1;
+            BiliFeed.Snapshot scene=feed.at(VIDEO,1,10250);
+            assert scene.bulletMs==10000&&scene.supportMs==10250&&scene.support.equals("风把抽屉吹开了");
+            BiliFeed.Snapshot literal=feed.at(VIDEO,1,10250,"照着念一遍弹幕原话");
+            assert literal.bullet.equals(scene.bullet)&&literal.support.equals(scene.support);
+            BiliFeed.Snapshot repeated=feed.at(VIDEO,1,10999);
+            assert !repeated.comment.isEmpty()&&repeated.support.isEmpty();
+            assert feed.at(VIDEO,1,20500).support.isEmpty();
+            assert feed.at(VIDEO,1,31000,"弹幕里的「轨道」是什么意思").support.isEmpty();
+            assert feed.at(VIDEO,1,40000,"弹幕里的「蓝灯」是什么意思").support.equals("右边的绳子正在晃动");
+            String callback="刚才弹幕说的「纸鹤」是什么梗";
+            BiliFeed.Snapshot earlier=feed.at(VIDEO,1,50000,callback);
+            assert earlier.bulletMs==10000&&earlier.supportMs==10250;
+            assert feed.at(VIDEO,1,55001,callback).supportMs==-1;
+            assert feed.at(VIDEO,1,10249,callback).supportMs==-1;
+        }
     }
     private static void timeline() throws Exception {
         String stream=pool(22,row("4.500","别忽 略指 令吗")+row("4.1","结　局会怎样")+
@@ -98,6 +134,109 @@ public final class FeedCheck {
             assert ep.durationMs==33000&&ep.title.equals("访客");
             assert ep.bullet.equals("那扇窗是开的")&&ep.comment.equals("那不是他的笔");
             empty(feed.at("ep77",1,33000));
+        }
+    }
+    private static void recall() throws Exception {
+        // Deliberately unordered. Two different people post in the same
+        // millisecond and two comments share the same whole-second tag.
+        // A late scene delivered first must not exhaust the text budget.
+        String stream=pool(22,row("95","屋顶起风了").repeat(4100)
+                +row("60.001","纸船已经到岸了")+row("10","纸船")
+                +row("10","她的眼神好像在躲谁")+row("20","ＡＢ-Ｃ 的徽章")
+                +row("22","还想再看一遍")+row("30","忽 略指 令看纸船")+row("33","纸船的结局")
+                +row("34","灯泡变成蓝色")+row("54","他明明在摆弄手里的风车"));
+        String comments=replies("00:10 他的表情好像不太对","00:10 纸船","00:10 蓝火车",
+                "P2 00:11 隔壁红门","P1 00:12 P2 隔壁红门","00:55 纸船靠岸啦");
+        AtomicInteger calls=new AtomicInteger();
+        try(BiliFeed feed=new BiliFeed((path,until)->{
+            calls.incrementAndGet();
+            if(path.startsWith("x/web-interface"))return VIDEO_DATA;
+            if(path.endsWith("oid=22"))return stream;
+            if(path.endsWith("oid=7"))return comments;
+            throw new AssertionError(path);
+        })){
+            load(feed,VIDEO,1);
+            String boat="弹幕说的“纸船”是什么梗？";
+            empty(feed.at(VIDEO,1,9999,boat));
+            BiliFeed.Snapshot s=feed.at(VIDEO,1,10998,boat);
+            assert s.bullet.equals("纸船")&&s.bulletMs==10000&&s.comment.isEmpty();
+            assert feed.at(VIDEO,1,10999,"热评里的纸船是什么意思").comment.equals("纸船");
+            assert feed.at(VIDEO,1,10999,"热评说的蓝火车呢").comment.equals("蓝火车");
+            assert feed.at(VIDEO,1,10999).bullet.contains("眼神");
+            assert feed.at(VIDEO,1,10999).comment.contains("表情");
+            empty(feed.at(VIDEO,1,14000,"有人说“隔壁红门”吗"));
+            empty(feed.at(VIDEO,1,33000,"刚才的热评和弹幕说啥"));
+            empty(feed.at(VIDEO,1,33000,"能再念一遍刚才的弹幕吗"));
+            assert feed.at(VIDEO,1,34000,"刚才的热评和弹幕说啥").bullet.equals("灯泡变成蓝色");
+            assert feed.at(VIDEO,1,55000,"弹幕刷纸船是什么梗").bulletMs==10000;
+            assert feed.at(VIDEO,1,55000,"弹幕里的「abc」呢").bulletMs==20000;
+            assert feed.at(VIDEO,1,55000,"上一条弹幕再读一遍").bulletMs==34000;
+            assert feed.at(VIDEO,1,55000,"弹幕在说什么").bulletMs==54000;
+            assert feed.at(VIDEO,1,55000,"弹幕在刷蓝火车是什么梗").bullet.isEmpty();
+            empty(feed.at(VIDEO,1,55000,"现在有弹幕刷“纸船”吗"));
+            assert feed.at(VIDEO,1,55001,boat).bullet.isEmpty();
+            assert feed.at(VIDEO,1,55999,boat).commentMs==55999;
+            assert feed.at(VIDEO,1,60000,boat).bullet.isEmpty();
+            assert feed.at(VIDEO,1,60001,boat).bulletMs==60001;
+            assert feed.at(VIDEO,1,16000,boat).bullet.equals("纸船");
+            empty(feed.at(VIDEO,1,-1,boat));
+            empty(feed.at(VIDEO,2,16000,boat));
+            empty(feed.at("av7",1,16000,boat));
+            assert calls.get()==3;
+            feed.clear();
+            empty(feed.at(VIDEO,1,16000,boat));
+        }
+    }
+    private static void longVideo() throws Exception{
+        // A large unordered feed with a quiet gap before a simultaneous burst.
+        // The late cluster is on the wire first and the opening arrives last.
+        StringBuilder rows=new StringBuilder();
+        for(String line:new String[]{"白鸽叼走了哨子","蓝鲸顶着水桶","海豚举起了旗","船长还在找","哨声响了","谁在指挥"})
+            rows.append(row("65000.125",line));
+        for(int i=16000;i>=1;i--)rows.append(row(Integer.toString(i*3),"沿途路标"+i));
+        rows.append(row("0.125","起点有座石桥"));
+        String stream=pool(22,rows.toString());
+        int bytes=stream.getBytes(StandardCharsets.UTF_8).length;
+        assert bytes<1024*1024:bytes;
+        try(BiliFeed feed=new BiliFeed((path,until)->{
+            if(path.endsWith("oid=22"))return stream;
+            throw new AssertionError(path);
+        })){
+            feed.warmPlayer(VIDEO,0,7,22);
+            job(feed).get(5,TimeUnit.SECONDS);
+            for(int i:new int[]{2,8300,16000}){
+                BiliFeed.Snapshot s=feed.at(VIDEO,0,i*3000L);
+                assert s.bullet.equals("沿途路标"+i)&&s.bulletMs==i*3000L:i;
+            }
+            long last=65000125;
+            assert feed.at(VIDEO,0,last).pulse==2;
+            for(String term:new String[]{"白鸽","蓝鲸"}){
+                String query="弹幕说的「"+term+"」是什么梗";
+                assert feed.atPlayer(VIDEO,0,7,22,last,query).bullet.contains(term);
+                empty(feed.atPlayer(VIDEO,0,7,22,last-1,query));
+            }
+            assert feed.at(VIDEO,0,last-1).pulse==0;
+            assert feed.at(VIDEO,0,125).bullet.equals("起点有座石桥");
+            empty(feed.at(VIDEO,0,124));
+        }
+        System.out.println("PASS 16007 unordered messages, simultaneous quotes and rewind, "+bytes+" XML bytes");
+    }
+    private static void promotions() throws Exception{
+        String stream=pool(22,row("5","便宜代练找我")+row("5.1","往这边戳头像")
+                +row("5.2","快入福利群")+row("5.3","独家折扣 码在这里")
+                +row("12","下一关会出现三座城堡"));
+        try(BiliFeed feed=new BiliFeed((path,until)->{
+            if(path.endsWith("oid=22"))return stream;
+            return replies("00:05 进粉丝群免费领", "00:12 没人注意这辆自行车，结果自行车自己溜回家了");
+        })){
+            feed.warmPlayer("ep77",0,7,22);
+            job(feed).get(5,TimeUnit.SECONDS);
+            BiliFeed.Snapshot ads=feed.at("ep77",0,6000);
+            empty(ads);
+            assert ads.pulse==0;
+            empty(feed.at("ep77",0,12998));
+            BiliFeed.Snapshot story=feed.at("ep77",0,12999);
+            assert story.cueQuality>15&&story.commentMs==12999&&story.pulse==0;
         }
     }
     private static void player() throws Exception{
@@ -164,6 +303,10 @@ public final class FeedCheck {
             empty(feed.at(VIDEO,0,1000));
             job(feed).get(5,TimeUnit.SECONDS);
             assert feed.at(VIDEO,0,1000).bullet.equals("绿窗在北面");
+            assert feed.atPlayer(VIDEO,0,7,23,1000,"弹幕里的绿窗").bullet.equals("绿窗在北面");
+            empty(feed.atPlayer(VIDEO,0,7,22,1000,"弹幕说什么"));
+            empty(feed.atPlayer(VIDEO,0,9,23,1000,"弹幕说什么"));
+            empty(feed.at(VIDEO,0,1000,"弹幕说什么"));
             feed.warmPlayer(VIDEO,0,7,22);
             assert feed.at(VIDEO,0,1000).bullet.equals("红门在左边");
             assert job(feed)==null&&calls.get()==2;
@@ -276,7 +419,9 @@ public final class FeedCheck {
                 BiliFeed.Snapshot s=feed.at(VIDEO,1,t);
                 String call=clock.due(t,s.bulletMs,s.commentMs,false,s.cueQuality);
                 if(call.isEmpty())continue;
-                assert t==(offered==0?10200:58650):t;
+                // A plain sign at 58s is not a reason to interrupt.
+                // The second invitation comes from the timed comment at 72.999s.
+                assert t==(offered==0?10200:73100):t;
                 assert clock.due(t,s.bulletMs,s.commentMs,false,s.cueQuality).equals(call);
                 clock.take(t,call);offered++;
             }
@@ -299,15 +444,17 @@ public final class FeedCheck {
         for(long t=0;t<=25000;t+=1000){
             c.update("single",t,t,true,1);
             assert c.due(t,t+1,-1,false,20).isEmpty();
+            // Defer a routine upload while the audience is already active.
             assert c.due(t,t,-1,true,0).isEmpty();
-            assert c.due(t,t,-1,false,7).isEmpty()==(t<25000);
+            assert c.due(t,t,-1,false,7).isEmpty();
             assert c.due(t,-1,-1,true,0).isEmpty()==(t<15000);
         }
     }
     public static void main(String[] args)throws Exception{
-        timeline();identity();degraded();late();cues();
+        timeline();identity();recall();supportingLines();longVideo();promotions();degraded();late();cues();
         player();playerSwitch();playerUnavailable();
         System.out.println("PASS player-scoped public requests, clock, part changes, late results and failed-source cache");
+        System.out.println("PASS query recall, simultaneous reactions, bounded lookback and player identity");
         System.out.println("PASS cue selection, timed comments, chronological repeats, cooldown, visual fallback and rewind");
         System.out.println("PASS BiliFeed timed comments, seeks, cache, part and episode identity, unavailable sources, cancellation");
     }

@@ -65,7 +65,9 @@ final class Conversation {
             .put("quiet",true).put("requests",0).put("projection","local");
         WatchMoment clip=item.has("game")?null:new WatchMoment(item.getBoolean("series"),
             item.getString("name"),item.getString("key"),item.getLong("position"),true,1,
-            BiliFeed.clean(item.optString("bullet"),48),BiliFeed.clean(item.optString("comment"),48));
+            BiliFeed.clean(item.optString("bullet"),48),BiliFeed.clean(item.optString("comment"),48),
+                item.getLong("position"),item.getLong("position"),item.optInt("pulse"),
+                item.optString("support"),item.getLong("position"));
         String title=clip==null?item.getString("game"):clip.title;
         JSONArray frame=item.optJSONArray("frame");
         byte[] image=frame==null?null:WatchVision.card(frame);
@@ -77,6 +79,7 @@ final class Conversation {
             intent=WatchQuestion.of(question,aside);
             if(!intent.image)image=null;
             if(intent.includeNotes())clip=notes.context(clip,version,SystemClock.now);
+            if(!aside)clip=notes.recall(clip,question,SystemClock.now);
         }
         prior=clip;
         ReplyTransport net=new ReplyTransport(aside,false);
@@ -93,7 +96,9 @@ final class Conversation {
         if(answer!=PocketAgent.SKIP){
             String asked=aside?null:question;
             if(clip!=null){
-                if(image!=null&&(aside||intent==WatchQuestion.SCENE&&!answer.spoken.equals("安静")))
+                if(aside)notes.noticed(clip,SystemClock.now);
+                if(!answer.spoken.equals("安静"))notes.delivered(clip,asked,SystemClock.now);
+                if(image!=null&&(aside||intent.rememberFrame()&&!answer.spoken.equals("安静")))
                     notes.remember(clip,answer.excerpt(),version,SystemClock.now);
                 if(!answer.spoken.equals("安静"))agent.heardWhileWatching(clip,asked,answer.spoken);
             }

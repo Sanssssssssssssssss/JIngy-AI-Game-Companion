@@ -84,6 +84,13 @@ public class TransportCheck {
         }
         assert ReplyTransport.waitFor(true,now+13999,now,0,0)==1;
         assert ReplyTransport.waitFor(true,now+14000,now,0,0)==0;
+        // A crowd reaction can follow a quiet upload. It cannot exceed
+        // the rolling limit, a real Retry-After, or delay the human.
+        assert ReplyTransport.waitFor(true,true,now+4599,now,0,0)==1;
+        assert ReplyTransport.waitFor(true,true,now+4600,now,0,0)==0;
+        assert ReplyTransport.waitFor(true,true,now+5000,now,now-5000,0)==51000;
+        assert ReplyTransport.waitFor(true,true,now+6500,now,0,now+16000)==9500;
+        assert ReplyTransport.waitFor(false,false,now+1,now,now-5000,0)==0;
         assert ReplyTransport.waitFor(true,now+31000,now,now-5000,0)==25000;
         assert ReplyTransport.waitFor(true,now+56000,now,now-5000,0)==0;
         assert ReplyTransport.waitFor(true,now+62000,now,now-5000,now+72000)==10000;

@@ -98,7 +98,7 @@ window.stageAct=(()=>{
   // A short visual cooldown, never a copy of the dialogue. Only a cue that
   // reached its syllable counts. Interrupting the setup doesn't consume it.
   const recentAccents=[];
-  let waitAccent,glanceAccent,careUntil=0,lingering=false;
+  let noticing=false,waitAccent,glanceAccent,careUntil=0,lingering=false;
   // The editor emits a stream of changing hypotheses. Ack the first words,
   // then require a stable emotional cue before changing pose, once per phrase.
   document.addEventListener("input",e=>{
@@ -133,6 +133,7 @@ window.stageAct=(()=>{
     delete portrait.dataset.gesture;
   }
   function cancel(hold=false){
+    noticing=false;
     delete touch.dataset.dream;
     delete touch.dataset.focus;
     delete touch.dataset.slow;
@@ -774,15 +775,31 @@ window.stageAct=(()=>{
       cancel();acting.cancel(true);standby();
     }
   }
+  function leaveNotice(){
+    if(!noticing)return;
+    cancel();acting.cancel(true);standby();
+    glanced=-Infinity;glanceKind="";
+  }
   // The native side sends a small cue after rechecking the current frame.
   function glance(kind="read"){
     if(!available(kind!=="start")||!el("watch")?.hasAttribute("data-video")&&el("watch")?.getAttribute("aria-pressed")!=="true")return;
     const now=performance.now(),important=kind!=="read"&&kind!=="start";
     if(now-glanced<((important||glanceKind==="start")&&kind!==glanceKind?1700:18000))return;
+    if(kind==="notice"&&(careUntil>now||portrait.hasAttribute("data-gesture")))return;
     if(!important&&(motions.size||portrait.hasAttribute("data-gesture")||portrait.dataset.pose!=="倾听"))return;
     cancel();standby();
     glanced=now;glanceKind=kind;glanceAccent=null;
     if(kind==="start"){lookUp();return}
+    if(kind==="notice"){
+      noticing=true;
+      later(2600,()=>{noticing=false});
+      // Look towards the upper screen now. Let the actual reply decide
+      // whether the moment was funny, surprising, or best left alone.
+      if(reduced.matches){acting.start("","思考");acting.finish();return}
+      lookUp();
+      listeningCel(1,180,()=>available(true));
+      return;
+    }
     if(kind==="read"){
       // Let the first real excerpt visibly register after the initial look up.
       if(!reduced.matches&&portrait.dataset.skin==="base")gesturePose(1);
@@ -1386,7 +1403,7 @@ window.stageAct=(()=>{
     if(document.hidden){if(take)freeze();else cancel()}
     else if(take)resume();else if(available())standby();
   });
-  return {beat,play,plan,glance,watch,mouth,align,markTurn,daydream,get speaking(){return !!take},timeFor:offset=>take?take.at(offset)/1000:null};
+  return {beat,play,plan,glance,leaveNotice,watch,mouth,align,markTurn,daydream,get speaking(){return !!take},timeFor:offset=>take?take.at(offset)/1000:null};
 })();
 
 function direct(beat,m={}){

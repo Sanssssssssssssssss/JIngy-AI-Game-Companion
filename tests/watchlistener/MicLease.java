@@ -8,7 +8,8 @@ import static android.os.SystemClock.now;
 
 /** Synthetic player. No playback ticks after connection, only replies to control broadcasts. */
 public class MicLease extends MainActivity {
-    final DuoLink link=new DuoLink(this,new Companion());
+    final Companion companion=new Companion();
+    final DuoLink link=new DuoLink(this,companion);
     Intent request;
     boolean reply=true;
     int mutes;
@@ -113,7 +114,69 @@ public class MicLease extends MainActivity {
         assert !listening(request) && !link.available();
         noRenewals();
     }
+    private Intent event(long cid,long stamp){
+        return new Intent("cn.xiaojing.duo.WATCH_PLAYBACK")
+                .putExtra("subscription",request.getLongExtra("subscription",0))
+                .putExtra("stamp",stamp).putExtra("cid",cid);
+    }
+    void switchAndSeek(){
+        for(long next:new long[]{1,2}){
+            advance(100);
+            Intent old=event(1,now).putExtra("eventNanos",SystemClock.elapsedRealtimeNanos())
+                    .putExtra("aid",7L).putExtra("position",1000L).putExtra("playing",true);
+            Intent detach=event(1,now).putExtra("eventNanos",SystemClock.elapsedRealtimeNanos())
+                    .putExtra("changing",true);
+            link.onReceive(this,event(2,now).putExtra("changing",true));
+            link.onReceive(this,event(1,now).putExtra("changing",true).putExtra("subscription",0L));
+            assert link.fresh()&&companion.suspends==next-1;
+            link.onReceive(this,detach);
+            link.onReceive(this,old);
+            assert !link.available()&&!link.fresh()&&link.changing()&&companion.ends==0;
+            assert companion.suspends==next&&companion.plays==next;
+            Intent first=event(next,now).putExtra("eventNanos",SystemClock.elapsedRealtimeNanos())
+                    .putExtra("aid",7L).putExtra("position",1000L).putExtra("playing",true);
+            link.onReceive(this,first);
+            link.onReceive(this,detach);
+            assert link.available()&&link.fresh()&&!link.changing()&&companion.plays==next+1;
+        }
+        advance(2200);
+        link.onReceive(this,event(2,now).putExtra("changing",true));
+        advance(1999);
+        assert link.changing()&&companion.ends==0;
+        advance(1);
+        assert !link.changing()&&!link.available()&&companion.ends==1;
+        link.pause();
+    }
+    void freshness(){
+        // A legacy playback event has only a millisecond stamp. Network or
+        // main-loop delay must count against both freshness and disconnection.
+        assert link.fresh();
+        advance(2499);
+        assert link.fresh();
+        advance(1);
+        assert !link.fresh()&&link.available();
+        link.onReceive(this,event(1,now).putExtra("aid",7L).putExtra("position",3000L)
+                .putExtra("playing",false));
+        assert !link.fresh()&&link.available();
+        link.onReceive(this,event(1,now).putExtra("aid",7L).putExtra("position",3000L)
+                .putExtra("duration",3200L).putExtra("speed",2f).putExtra("playing",true));
+        assert link.fresh();
+        advance(100);
+        assert !link.fresh();
+        advance(2000);
+        link.onReceive(this,event(1,now-2000).putExtra("aid",7L).putExtra("position",0L)
+                .putExtra("playing",true));
+        assert link.fresh();
+        advance(500);
+        assert !link.fresh()&&link.available();
+        advance(1700);
+        assert !link.available()&&companion.ends==1;
+        link.pause();
+    }
     public static void main(String[] args){
+        new MicLease().switchAndSeek();
+        new MicLease().freshness();
+        System.out.println("PASS DuoLink switch, seek, delayed ticks, pause, natural end and timeout");
         new MicLease().overlap();
         new MicLease().longHold();
         new MicLease().quickRelease();
@@ -133,8 +196,10 @@ abstract class MainActivity extends Context {
     abstract void sendBroadcast(Intent request,String permission,Bundle options);
 }
 class Companion {
-    void playback(WatchSnapshot p,long aid,long cid,boolean series){}
-    void endLinkedPlayer(){}
+    int plays,suspends,ends;
+    void playback(WatchSnapshot p,long aid,long cid,boolean series){plays++;}
+    void suspendLinkedPlayer(){suspends++;}
+    void endLinkedPlayer(){ends++;}
 }
 class GameProjection {
     static class Frame {

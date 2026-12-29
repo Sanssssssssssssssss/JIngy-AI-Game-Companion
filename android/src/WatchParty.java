@@ -43,6 +43,8 @@ final class WatchParty implements AutoCloseable {
     private String unknown;
     private String mode="", bound="", last="";
     private int percent=100,cueQuality;
+    private String mediaId="",mediaItem="";
+    private int mediaPage;
     private long start,base,bullet=-1,comment=-1;
     volatile WatchMoment current;
     WatchParty(MainActivity host){this(host,new BiliFeed());}
@@ -146,7 +148,8 @@ final class WatchParty implements AutoCloseable {
             if(linked()&&aid>0)feed.warmPlayer(id,page,aid,cid);
             else if(page==0)feed.warmSingle(id);else feed.warm(id,page);
         }
-        BiliFeed.Snapshot data=feed.at(community?id:"",page,ms);
+        BiliFeed.Snapshot data=community&&linked()&&aid>0?feed.atPlayer(id,page,aid,cid,ms,""):
+            feed.at(community?id:"",page,ms,"");
         if(manual&&data.durationMs>0&&ms>=data.durationMs){base=ms=data.durationMs;running=playing=false;}
         String name=media.title.isEmpty()?data.title:media.title;
         if(name.isEmpty())name=id;
@@ -163,7 +166,8 @@ final class WatchParty implements AutoCloseable {
         // second. Reuse its content history but invalidate the pending delivery.
         boolean jumped=clock.update(PlaySessions.watchKey(item),now,ms,playing,manual?percent/100f:media.speed);
         if(changedSource&&!jumped)clock.disconnect();
-        current=new WatchMoment(series,name,item,ms,playing,clock.generation,data.bullet,data.comment);
+        mediaId=id;mediaPage=page;mediaItem=item;
+        current=new WatchMoment(series,name,item,ms,playing,clock.generation,data);
         bullet=data.bulletMs;comment=data.commentMs;cueQuality=data.cueQuality;
         return jumped||changedSource;
     }
@@ -172,15 +176,20 @@ final class WatchParty implements AutoCloseable {
     // playback. In particular it must not borrow the next episode's CID.
     java.util.function.LongFunction<WatchMoment> frameClock(WatchMoment sample){
         if(!linked())return ms->null;
-        WatchSnapshot source=duo;
-        String item=source.mediaId+"/cid"+cid;
-        String feedId=community?source.mediaId:"";
+        return lookup(sample,"");
+    }
+    // Capture the media identity before dispatch. Ranking happens on the
+    // worker at the original playhead, never the time the transcript arrives.
+    java.util.function.LongFunction<WatchMoment> lookup(WatchMoment sample,String query){
+        String item=mediaItem,id=community?mediaId:"";
+        int page=mediaPage;
+        long video=aid,part=cid,duration=duo==null?-1:duo.durationMs;
         if(!sample.key.equals(PlaySessions.watchKey(item)))return ms->null;
         return ms->{
-            if(ms<0||source.durationMs>0&&ms>source.durationMs)return null;
-            BiliFeed.Snapshot at=feed.at(feedId,source.page,ms);
+            if(ms<0||duration>0&&ms>duration||!clock.sameScene(sample.generation))return null;
+            BiliFeed.Snapshot at=part>0&&video>0?feed.atPlayer(id,page,video,part,ms,query):feed.at(id,page,ms,query);
             return new WatchMoment(WatchMoment.SERIES.equals(sample.title),sample.name,item,ms,
-                    sample.playing,sample.generation,at.bullet,at.comment);
+                    sample.playing,sample.generation,at);
         };
     }
     // A new frame can predate the next player tick. Read the same
@@ -194,7 +203,15 @@ final class WatchParty implements AutoCloseable {
         WatchMoment projected=frameClock(live).apply(ms);
         return projected==null?live:projected;
     }
-    String cue(boolean visual){return clock.due(SystemClock.elapsedRealtime(),bullet,comment,visual,cueQuality);}
+    boolean glance(String slot){
+        return current!=null&&clock.glance(SystemClock.elapsedRealtime(),slot,current.pulse,cueQuality);
+    }
+    boolean routineScan(){
+        return community&&current!=null&&current.pulse==0&&cueQuality<=15;
+    }
+    String cue(boolean visual){
+        return current==null?"":clock.due(SystemClock.elapsedRealtime(),bullet,comment,visual,cueQuality,current.pulse);
+    }
     // The UI can still show the previous episode after a player callback.
     // A pause advances generation without leaving the scene.
     boolean acceptsQuestion(String title,String item,int generation){

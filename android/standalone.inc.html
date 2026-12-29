@@ -1051,6 +1051,7 @@ window.whaleReceive=m=>{
     return;
   }
   if(m.type==="mediaChange"){
+    stageAct.leaveNotice();
     sendPress=null;
     if(sheet.open&&!el("logbook").hidden){dialogueLog.leave();sheet.close()}
     const why=m.seek?"进度变了":"换片了";
@@ -1190,7 +1191,7 @@ window.whaleReceive=m=>{
       if(waiting&&!document.hidden)play({line:m.line,mood:m.found?"讲解":"思考",via:m.via+" ↗"});
       break;
     case "glance":
-      if(window.whaleSampleMode()===2)stageAct.glance(m.text);
+      if((m.text!=="notice"||film?.playing)&&window.whaleSampleMode()===2)stageAct.glance(m.text);
       break;
     case "readerHelp":
       showWatchOptions(m.text);
@@ -2160,6 +2161,7 @@ function openFilm(requestedShelf){
 function mediaState(state){
   const changed=!film||current!==state.group||film.item!==state.item;
   if(!film&&state.duo)duoGame=current;
+  if(changed||!state.playing)stageAct.leaveNotice();
   film=state;watch.dataset.video=state.playing?"playing":"paused";
   if(!el("duoSettings").hidden)syncLinkControls();
   if(!el("filmLive").hidden)el("audience").checked=!!film.publicData;

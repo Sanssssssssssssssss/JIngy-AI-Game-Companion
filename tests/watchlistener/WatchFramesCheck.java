@@ -52,7 +52,58 @@ public final class WatchFramesCheck {
         cache.ready(260001,-1);
         assert cache.context(after,8,260002).notes.isEmpty();
     }
+    private static void discussion(){
+        WatchFrames f=new WatchFrames();
+        f.ready(10,-1); // Public comments with no screen-share permission.
+        WatchMoment m=new WatchMoment(true,"月台","west",25000,true,1,"行李买座了","箱子才是头等舱");
+        f.noticed(m.withNotes("这条画面记录不可借给观众"),20);
+        WatchMoment next=new WatchMoment(true,"月台","west",38500,true,1,"路灯亮了","");
+        String ask="他们说的那个买座的是谁？";
+        WatchMoment recalled=f.recall(next,ask,13520);
+        assert recalled.reactions.contains("行李买座")&&!recalled.reactions.contains("记录");
+        assert recalled.evidence(ask,false).contains("行李买座");
+        String text=f.recall(next,"刚才评论说了啥",13520).reactions;
+        assert text.contains("头等舱")&&!text.contains("行李买座");
+        assert f.recall(next,"别看弹幕，那个座位是谁的？",13520)==next;
+        assert f.recall(next,"我今天真的很难受",13520)==next;
+        WatchMoment line=new WatchMoment(true,"月台","west",26000,true,1,"荣升检票员","",26000,-1,0,"猫在闸口给人按爪印",25000);
+        String query="弹幕说什么？";
+        assert line.quote(query).equals("荣升检票员");
+        assert !line.evidence(query,false).contains("按爪印");
+        f.delivered(line,query,1000);
+        f.noticed(next,13520); // another quiet scan cannot change the subject.
+        WatchMoment cut=new WatchMoment(true,"月台","west",67000,true,1,"列车进站了","新车来了");
+        for(String probe:new String[]{"啥意思？","那是啥梗","这句什么意思","你说的是什么意思啊？","为啥","这门神是夸人？","那他在阴阳谁呀"}){
+            assert WatchQuestion.of(probe,false)==WatchQuestion.FOLLOW_UP:probe;
+            String packet=f.recall(cut,probe,42000).evidence(probe,false);
+            assert packet.contains("荣升检票员")&&packet.contains("按爪印")&&!packet.contains("列车进站")&&!packet.contains("路灯"):packet;
+            f.delivered(cut,probe,42000);
+        }
+        assert f.recall(cut,"现在弹幕说什么",42000)==cut;
+        assert WatchQuestion.of("现在屏幕这句什么意思？",false).image;
+        assert WatchQuestion.of("这句字幕是在骂人吗？",false).image;
+        assert WatchQuestion.of("我想发条弹幕，帮我配一句",false)==WatchQuestion.SCENE;
+        assert WatchQuestion.of("有人发了条弹幕，啥意思",false).crowd;
+        assert f.recall(cut,"啥意思",92000)==cut;
+        f.delivered(cut,"你昨天在干嘛",43000);
+        assert f.recall(cut,"为啥",44000)==cut;
+        String again="你刚刚念的弹幕再说一遍，这个不用解释。";
+        assert f.recall(cut,again,54000).quote(again).equals("荣升检票员");
+        assert f.recall(cut,again,92000).quote(again).isEmpty();
+        assert f.recall(cut,"你刚才念的评论再说一遍",54000)==cut;
+
+        assert f.recall(next,"刚才还在笑，看这句字幕突然想我家小狗了。",13520)==next;
+        assert f.recall(next,"所以你现在有空吗？",13520)==next;
+        assert f.recall(next,"现在弹幕说了啥？",13520)==next;
+        assert f.recall(next,ask,19)==next&&f.recall(next,ask,90021)==next;
+        assert f.recall(scene("east",35000),ask,15000).reactions.isEmpty();
+        WatchMoment before=new WatchMoment(true,"月台","west",24999,true,1,"","");
+        assert f.recall(before,ask,15000)==before;
+        f.ready(15001,7);
+        assert f.recall(next,ask,15001)==next;
+    }
     private static void opening(){
+        discussion();
         WatchFrames f=new WatchFrames();
         byte[] a={1},b={2};
         f.ready(1000,7);
@@ -60,6 +111,14 @@ public final class WatchFramesCheck {
         WatchMoment later=new WatchMoment(true,"花房","west",42200,true,1,"后来的弹幕","后来的评论");
         f.remember(scene("west",38500),"桌子上有信",7,950);
         f.retain(a,key(300),7,1000,start);
+        WatchMoment near=scene("west",40500);
+        assert f.justSampled(near,7,1500).image==a;
+        assert f.justSampled(near,7,1501)==null;
+        assert f.justSampled(scene("other",40500),7,1400)==null;
+        assert f.justSampled(scene("west",39800),7,1400)==null;
+        assert f.justSampled(near,8,1400)==null;
+        assert f.novel(key(300))&&f.novel(key(300));
+        assert f.offer(key(300))&&!f.novel(key(300));
         f.remember(scene("west",40500),"她收起信封",7,1200);
         f.retain(b,key(450),7,990,later);
         PageHistory.Page page=f.openingFrame(later,7,2200);

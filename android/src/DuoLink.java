@@ -15,9 +15,15 @@ final class DuoLink extends BroadcastReceiver {
     private final Handler main=new Handler(Looper.getMainLooper());
     private final SharedPreferences prefs;
     private boolean registered;
-    private long stamp,skipped,renewed;
+    private long stamp,eventNanos,skipped,renewed;
     private volatile long subscription;
-    boolean available(){return connected;}
+    private volatile long playingUntil;
+    private volatile boolean changing;
+    boolean available(){return connected&&!changing;}
+    boolean changing(){return changing;}
+    // Only a report from the actual player can extend this window. Polling
+    // the projected playhead on the lower screen is not a heartbeat.
+    boolean fresh(){return available()&&SystemClock.elapsedRealtime()<playingUntil;}
     // Main thread only. The video app mutes its own player, never the shared media stream.
     private long listeningCid,listeningSince,lastQuiet,quietUntil;
     // Earliest sound eligible for automatic sending in the player's monotonic clock. Zero means unconfirmed.
@@ -35,7 +41,7 @@ final class DuoLink extends BroadcastReceiver {
     };
     CompletableFuture<Long> startListening(){
         stopListening();
-        if(!connected||cid<=0||subscription==0)return CompletableFuture.completedFuture(0L);
+        if(!available()||cid<=0||subscription==0)return CompletableFuture.completedFuture(0L);
         CompletableFuture<Long> result=quiet=new CompletableFuture<>();
         listeningCid=cid;listeningSince=SystemClock.elapsedRealtimeNanos();
         renewMic.run();
@@ -90,7 +96,7 @@ final class DuoLink extends BroadcastReceiver {
     boolean enabled(){return supported()&&prefs.getBoolean("enabled",false);}
     boolean audience(){return prefs.getBoolean("audience",false);}
     int flags(){return supported()?(enabled()?1:0)|(images?2:0)|(audience()?4:0):-1;}
-    boolean active(){return connected&&images&&reader!=null;}
+    boolean active(){return available()&&images&&reader!=null;}
     long version(){return active()?revision:-1;}
     void configure(boolean enable,boolean frames,boolean discussion){
         if(!supported())return;
@@ -145,7 +151,7 @@ final class DuoLink extends BroadcastReceiver {
     private void disconnect(){
         main.removeCallbacks(timeout);
         clearListening();
-        connected=false;reader=null;cid=0;revision++;
+        connected=false;changing=false;playingUntil=0;reader=null;cid=0;revision++;
     }
     private final Runnable timeout=this::finish;
     private void finish(){
@@ -163,11 +169,23 @@ final class DuoLink extends BroadcastReceiver {
             }
             if(subscription==0||source.getLongExtra("subscription",0)!=subscription)return;
             long t=source.getLongExtra("stamp",0),age=SystemClock.elapsedRealtime()-t;
-            if(t<stamp||age<0||age>3000)return;
+            // The last old frame, detach and next first frame can share a
+            // millisecond. Older players have no finer ordering information.
+            long order=source.getLongExtra("eventNanos",0);
+            if(t<stamp||age<0||age>3000||t==stamp&&order>0&&order<=eventNanos)return;
             long part=source.getLongExtra("cid",0);
+            if(source.getBooleanExtra("changing",false)){
+                if(!connected||part!=cid||changing)return;
+                stamp=t;eventNanos=order;changing=true;playingUntil=0;reader=null;revision++;
+                // Keep the subscription and the original disconnect deadline.
+                // Only the next rendered frame can restore the channel.
+                stopListening();
+                companion.suspendLinkedPlayer();
+                return;
+            }
             if(source.getBooleanExtra("ended",false)){
                 if(part==0||part==skipped)skipped=0;
-                if(part==0||part==cid){stamp=t;finish();}
+                if(part==0||part==cid){stamp=t;eventNanos=order;finish();}
                 return;
             }
             if(part>0&&part==skipped){revoke();return;}
@@ -192,8 +210,12 @@ final class DuoLink extends BroadcastReceiver {
             skipped=0;
             Messenger next=images?source.getParcelableExtra("reader",Messenger.class):null;
             if(!connected||part!=cid||!java.util.Objects.equals(reader,next))revision++;
-            stamp=t;cid=part;reader=next;connected=true;
-            main.removeCallbacks(timeout);main.postDelayed(timeout,4200);
+            stamp=t;eventNanos=order;cid=part;reader=next;
+            long remaining=player.durationMs<=0||!player.playing?2500:
+                    (long)Math.ceil((player.durationMs-player.positionMs)/(double)player.speed);
+            playingUntil=player.playing?t+Math.min(2500,remaining):0;
+            changing=false;connected=true;
+            main.removeCallbacks(timeout);main.postDelayed(timeout,4200-age);
             companion.playback(player,aid,part,source.getBooleanExtra("series",false)||player.mediaId.startsWith("ep"));
         }catch(BadParcelableException|ClassCastException bad){finish();}
     }

@@ -39,6 +39,72 @@ final class WatchFrames {
         return clip.withNotes(prior.toString());
     }
     private PageHistory pages=PageHistory.EMPTY;
+    // Reactions that were actually in a completed turn, even when the
+    // model chose silence. No user text, frames or saved chat history.
+    private static final class Reaction {
+        final WatchMoment clip;
+        final long at;
+        Reaction(WatchMoment m,long now){
+            clip=m.withoutContext();
+            at=now;
+        }
+    }
+    private final java.util.ArrayDeque<Reaction> audience=new java.util.ArrayDeque<>();
+    private Reaction thread,readBack;
+    private boolean fromComment;
+    synchronized void delivered(WatchMoment clip,String q,long now){
+        // Quiet observations must not steal the referent of a short follow-up.
+        if(q!=null&&WatchQuestion.continuation(q))return;
+        if(q!=null&&WatchQuestion.repeatQuote(q)){
+            thread=readBack;
+            return;
+        }
+        if(q!=null&&WatchQuestion.quoteOnly(q)&&!clip.quote(q).isEmpty()){
+            readBack=new Reaction(clip,now);
+            fromComment=WatchQuestion.comments(q);
+        }
+        if(q!=null&&!WatchQuestion.of(q,false).crowd){thread=null;return;}
+        thread=clip.bullet.isEmpty()&&clip.comment.isEmpty()?null:new Reaction(clip,now);
+        if(q!=null)noticed(clip,now);
+    }
+    synchronized void noticed(WatchMoment m,long now){
+        if(m.position<0||m.bullet.isEmpty()&&m.comment.isEmpty())return;
+        if(audience.size()==3)audience.removeFirst();
+        audience.addLast(new Reaction(m,now));
+    }
+    synchronized WatchMoment recall(WatchMoment live,String q,long now){
+        if(live.position<0||WatchQuestion.ignoreCrowd(q)||WatchQuestion.drafting(q))return live;
+        if(WatchQuestion.repeatQuote(q)){
+            if(readBack==null||!relevant(live,readBack,now)
+                    ||(fromComment?WatchQuestion.bullets(q):WatchQuestion.comments(q)))return live;
+            WatchMoment read=readBack.clip;
+            return live.withReactions("「"+(fromComment?read.comment:read.bullet)+"」");
+        }
+        boolean follow=WatchQuestion.continuation(q);
+        if(follow){
+            if(thread==null||!relevant(live,thread,now))return live;
+            WatchMoment old=thread.clip;
+            String text=old.audience(q,false);
+            return text.isEmpty()?live:live.withReactions("\n"+old.playhead()+text);
+        }
+        if(audience.isEmpty()
+                ||!WatchQuestion.refersBack(q))return live;
+        for(java.util.Iterator<Reaction> it=audience.descendingIterator();it.hasNext();){
+            Reaction entry=it.next();
+            WatchMoment old=entry.clip;
+            if(!relevant(live,entry,now))continue;
+            String excerpt=old.audience(q,false);
+            if(excerpt.isEmpty())continue;
+            if(excerpt.equals(live.audience(q,false)))return live;
+            return live.withReactions("\n"+old.playhead()+excerpt);
+        }
+        return live;
+    }
+    private static boolean relevant(WatchMoment live,Reaction entry,long now){
+        WatchMoment old=entry.clip;
+        return now>=entry.at&&now-entry.at<=90000&&old.key.equals(live.key)&&old.title.equals(live.title)
+            &&old.position<=live.position&&live.position-old.position<=75000;
+    }
     private long due,latest=-1,window=Long.MIN_VALUE;
     private WatchMoment sampled;
     private int[] last,offered;
@@ -47,7 +113,7 @@ final class WatchFrames {
     // Called on the main thread. Replace this instance on a seek or window change.
     synchronized boolean ready(long now,long version){
         if(window!=version){
-            notes.clear();window=version;due=0;last=offered=null;quiet=0;latest=-1;pages=PageHistory.EMPTY;sampled=null;
+            notes.clear();audience.clear();thread=readBack=null;window=version;due=0;last=offered=null;quiet=0;latest=-1;pages=PageHistory.EMPTY;sampled=null;
         }
         expireNotes(now);
         if(latest>=0){
@@ -94,6 +160,12 @@ final class WatchFrames {
         PageHistory.Page page=pages.latestBefore(version,now,OPENING_MS);
         return page!=null&&page.at==latest&&timely(sampled,live,page.at,now)?page:null;
     }
+    // BiliDuo grants at most one pixel copy per 500 ms. A background
+    // sample may have just acquired it. Reuse only that same scene.
+    synchronized PageHistory.Page justSampled(WatchMoment live,long version,long requested){
+        PageHistory.Page page=openingFrame(live,version,requested);
+        return page!=null&&requested-page.at<=500?page:null;
+    }
     PageHistory snapshot(){return pages;}
 
     // The signature uses a 0..1020 luma scale. Blank protected surfaces are not evidence.
@@ -112,8 +184,11 @@ final class WatchFrames {
         }
         return false;
     }
+    synchronized boolean novel(int[] key){
+        return usable(key)&&!PageHistory.sameLine(key,offered);
+    }
     synchronized boolean offer(int[] key){
-        if(!usable(key)||PageHistory.sameLine(key,offered))return false;
+        if(!novel(key))return false;
         offered=key;
         return true;
     }

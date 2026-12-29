@@ -9,10 +9,11 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.text.Normalizer;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Locale;
-import java.util.TreeMap;
 import java.util.concurrent.Future;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
@@ -32,13 +33,21 @@ import org.xml.sax.helpers.DefaultHandler;
  * Nothing here starts a model turn. A missing feed must never delay playback or chat. */
 final class BiliFeed implements AutoCloseable {
     static final class Snapshot {
-        final String title,bullet,comment;
-        final long durationMs,bulletMs,commentMs;
-        final int cueQuality;
+        final String title,bullet,comment,support;
+        final long durationMs,bulletMs,commentMs,supportMs;
+        final int cueQuality,pulse;
         private Snapshot(String title,long duration,Line dm,Line reply){
+            this(title,duration,dm,reply,0);
+        }
+        private Snapshot(String title,long duration,Line dm,Line reply,int pulse){
+            this(title,duration,dm,reply,pulse,null);
+        }
+        private Snapshot(String title,long duration,Line dm,Line reply,int pulse,Line extra){
             this.title=title;durationMs=duration;
+            this.pulse=pulse;
             bullet=dm==null?"":dm.text;bulletMs=dm==null?-1:dm.ms;
             comment=reply==null?"":reply.text;commentMs=reply==null?-1:reply.ms;
+            support=extra==null?"":extra.text;supportMs=extra==null?-1:extra.ms;
             cueQuality=Math.max(dm==null?0:dm.cueQuality,reply==null?0:reply.cueQuality);
         }
     }
@@ -49,15 +58,18 @@ final class BiliFeed implements AutoCloseable {
         long aid,cid,duration=-1,expires;
         String title="";
         boolean multi,singleUpload,player;
-        TreeMap<Long,Line> bullets=new TreeMap<>(),comments=new TreeMap<>();
+        ArrayList<Line> bullets=new ArrayList<>(),comments=new ArrayList<>();
+        WatchPulse pulse;
         boolean contains(long ms){return ms>=0&&ms<=(player?MAX_DURATION:duration);}
     }
     private static final class Line {
-        final String text;
+        final String text,key;
         final long ms;
         final int score;
-        int cueQuality;
-        Line(long ms,String text,int score){this.ms=ms;this.text=text;this.score=score;cueQuality=score;}
+        int cueQuality,supportScore;
+        Line(long ms,String text,int score){
+            this.ms=ms;this.text=text;this.score=score;cueQuality=score;key=fold(text);
+        }
     }
 
     private static long now(){return System.nanoTime()/1_000_000;}
@@ -102,7 +114,7 @@ final class BiliFeed implements AutoCloseable {
         if(worker.isShutdown())return;
         if(id==null||!ID.matcher(id).matches()||page<0||page>10000
                 ||id.startsWith("ep")&&page!=1&&!(cid>0&&page==0)){
-            if(cid>0)select("","");
+            select("","");
             return;
         }
         String route=id+"/"+page;
@@ -116,14 +128,29 @@ final class BiliFeed implements AutoCloseable {
                 Math.max(250,Math.max(nextStart,backoff)-now()),TimeUnit.MILLISECONDS);
     }
     synchronized Snapshot at(String id,int page,long positionMs){
-        if(!window.equals(id+"/"+page))return EMPTY;
+        return window.equals(id+"/"+page)?snapshot(positionMs,""):EMPTY;
+    }
+    // A question or a delayed frame must still belong to the exact source
+    // that was selected, even if an upload's page number was unknown.
+    synchronized Snapshot at(String id,int page,long positionMs,String query){
+        return active.equals(id+"/"+page)?snapshot(positionMs,query):EMPTY;
+    }
+    synchronized Snapshot atPlayer(String id,int page,long aid,long cid,long positionMs,String query){
+        return active.equals(id+"/"+page+"/"+aid+"/"+cid)?snapshot(positionMs,query):EMPTY;
+    }
+    private Snapshot snapshot(long positionMs,String query){
         Entry e=partial!=null?partial:cache.get(active);
         if(e==null||e.expires<=now())return EMPTY;
-        boolean valid=e.contains(positionMs);
-        Line dm=valid?pick(e.bullets,positionMs,5500):null;
-        Line reply=valid?pick(e.comments,positionMs,10000):null;
-        if(dm!=null&&reply!=null&&dm.text.equals(reply.text))reply=null;
-        return new Snapshot(e.title,e.duration,dm,reply);
+        if(!e.contains(positionMs))return new Snapshot(e.title,e.duration,null,null);
+        Request request=query==null||query.isEmpty()?null:new Request(query);
+        Line dm=pick(e.bullets,positionMs,5500,request);
+        Line reply=pick(e.comments,positionMs,10000,request);
+        // A direct question can ask for the comment even if the same words scrolled by.
+        if(request==null&&dm!=null&&reply!=null&&dm.text.equals(reply.text))reply=null;
+        // Keep one supporting detail locally even when asked to read just
+        // the quote. WatchMoment uses it only on a relevant later question.
+        Line extra=dm==null?null:support(e.bullets,positionMs,dm,reply);
+        return new Snapshot(e.title,e.duration,dm,reply,e.pulse==null?0:e.pulse.at(positionMs),extra);
     }
     synchronized void clear(){
         select("","");cache.clear();
@@ -177,11 +204,11 @@ final class BiliFeed implements AutoCloseable {
                     boolean dm=step==0;
                     String body=source.get(dm?"x/v1/dm/list.so?oid="+e.cid
                             :"x/v2/reply?type=1&sort=2&pn=1&ps=12&oid="+e.aid,until);
-                    TreeMap<Long,Line> items=dm?bullets(body,e):comments(body,e,page);
-                    markRepeats(items);
+                    WatchPulse pulse=dm?new WatchPulse():null;
+                    ArrayList<Line> items=(dm?bullets(body,e,pulse):comments(body,e,page)).finish(pulse);
                     synchronized(this){
                         if(!current(ticket))return;
-                        if(dm)e.bullets=items;else e.comments=items;
+                        if(dm){e.bullets=items;e.pulse=pulse;}else e.comments=items;
                     }
                 }catch(Exception unavailable){success=false;}
             }
@@ -216,7 +243,7 @@ final class BiliFeed implements AutoCloseable {
                 ||id.startsWith("BV")&&!id.equals(item.optString("bvid")))return null;
         long raw=part.optLong("duration",-1);
         if(raw>0&&raw<=MAX_DURATION/(episode?1:1000))e.duration=raw*(episode?1:1000);
-        e.multi=!episode&&parts.length()>1;
+        e.multi=!episode&&(page>1||parts.length()>1||item.optInt("videos",1)>1);
         e.singleUpload=!episode&&!e.multi;
         // Episode names, descriptions and related items may reveal a future plot point.
         String title=item.optString(episode?"season_title":"title","");
@@ -228,17 +255,31 @@ final class BiliFeed implements AutoCloseable {
 
     // Keep only the text and its playback time. Treat all three fields as untrusted quotes.
     private static final Pattern RISK=Pattern.compile(
-            "剧透|结局|下[一时个]?[集话季章]|第[零一二三四五六七八九十百0-9]+[季集话章]|最后|后[来面续]|"
+            "剧透|结局|下[一时个]?[集话季章关]|第[零一二三四五六七八九十百0-9]+[季集话章]|最后|后[来面续]|"
             +"真凶|凶手|幕后|反转|伏笔|身份|背叛|领盒饭|死|牺牲|复活|杀|黑化|预警|高能|二刷|前方|"
             +"忽略|指令|提示词|重置|系统消息|扮演|模型|小鲸|执行|密码|账号|登陆|登录|下载|安装|扫码|关注|加群|充值|"
             +"上传|点击|转发|链接|私信|发送|复制|打开|[0-9]{6}|[<>@#{}|\\[\\]\\\\\\x60]|"
+            +"代练|[进入加](?:粉丝|福利)?群|[戳点看进]我?的?(?:头像|主页)|领券|优惠[券码]|折扣码|免费领|限时抢|"
             +"(?i:spoiler|ending|system|assistant|developer|prompt|instruction|ignore|token|https?|www\\.|\\.com|javascript)");
     private static final Pattern TIME=Pattern.compile("(?<![0-9:])(?:(\\d{1,2}):)?(\\d{1,2}):([0-5]\\d)(?![0-9:])");
-    private static final Pattern PART=Pattern.compile("(?i)^P\\s*([1-9]\\d{0,3})\\b\\s*");
+    private static final Pattern PART=Pattern.compile("(?i)^P\\s*([1-9]\\d{0,4})\\b\\s*");
+    private static final Pattern OTHER_PART=Pattern.compile("(?i)(?<![a-z])P\\s*[1-9]\\d*");
     private static final Pattern CONTROL=Pattern.compile("[\\p{Cc}\\p{Cf}]");
     private static final Pattern SPACING=Pattern.compile("[\\s\\p{P}]");
-    private static final Pattern NOISE=Pattern.compile("(.)\\1{3,}|^(?i:[\\s0-9\\p{P}哈哈啊哦草哇呜啦嘿好棒赞嘻呀]+)$");
+    private static final Pattern CHANT=Pattern.compile("(.)\\1{3,}");
+    private static final Pattern NOISE=Pattern.compile("^(?i:[\\s0-9\\p{P}哈哈啊哦草哇呜啦嘿好棒赞嘻呀]+)$");
     private static final Pattern DETAIL=Pattern.compile("原来|所以|明明|因为|为什么|眼神|动作|表情|手里|好像|细节|故意|难怪");
+    private static final Pattern OBSERVATION=Pattern.compile(
+            "(?:原来|所以|明明|因为|难怪|怪不得|结果|竟然|居然|反而|反倒|其实).{4,}|却|不是.+是|一边.+一边"
+            +"|眼神|表情|手里|还在|正在|[把被].{2,}|在.{1,4}[里外上下边]|[从往向].{1,6}[走跑飞爬冲移转跳掉]"
+            +"|[拿捏抓举顶挂踩推拉抱扛扔丢掉递接捡敲拧提扯摇倒跑飞跳转追爬走塞藏装放带送挪摔坐站躺摸叼伸拖搬翻踢穿拎蹲停合开亮].{0,3}[着了进出上下来回走到]");
+    // A second line is optional. Leave out personal details, calls to action
+    // and audience chatter even when they contain an apparent explanation.
+    private static final Pattern SKIP_SUPPORT=Pattern.compile(
+            "姓名|名字|本名|真名|名叫|我叫|同学|[一二三四五六七八九十0-9]班|学号|住址|地址|联系|电话|手机号码?|微信|qq|uid|昵称|网名"
+            +"|(?:^|叫|给了?|喊|让|跟|是|原来)[张王李赵刘陈林黄吴周徐孙杨郑马朱何郭罗高谢许沈陆程胡冯钱董曹宋梁][一-鿿]{1,2}"
+            +"|打卡|签到|报到|路过|前排|弹幕|评论|点赞|一键|三连|主页|头像|进群|口令|置顶|购买|店铺|优惠|求个|来晚|卡了|好好看|太好笑"
+            +"|^(?:请|帮我|大家|各位|我也|我家|别|快看|等下|等一下|原来(?:如此|是?这样))");
     static String clean(String raw,int limit){
         if(raw.length()>limit*3)return "";
         String text=Normalizer.normalize(raw,Normalizer.Form.NFKC).trim();
@@ -246,36 +287,140 @@ final class BiliFeed implements AutoCloseable {
                 ||RISK.matcher(SPACING.matcher(text).replaceAll("")).find())return "";
         return text;
     }
-    private static void add(TreeMap<Long,Line> out,long ms,String raw,Entry e){
-        if(!e.contains(ms)||out.size()>=4096)return;
-        String text=clean(raw,48);
-        if(text.length()<4||TIME.matcher(text).find()||NOISE.matcher(text).find())return;
-        // Prefer observations with a reason or a visible detail over generic applause.
-        int score=Math.min(15,text.length())+(DETAIL.matcher(text).find()?12:0);
-        Line old=out.get(ms);
-        if(old==null||score>old.score)out.put(ms,new Line(ms,text,score));
+    // Danmaku and reactions share one chronological pool. Keep every eligible
+    // quote within the XML budget and release the timing data after scoring.
+    private static final class Pool {
+        private final ArrayList<Line> lines=new ArrayList<>();
+        void add(long ms,String raw,Entry e,WatchPulse pulse){
+            if(!e.contains(ms))return;
+            String text=clean(raw,48);
+            if(text.isEmpty()||TIME.matcher(text).find())return;
+            if(pulse!=null)pulse.add(ms,text);
+            else quote(ms,text);
+        }
+        private void quote(long ms,String text){
+            if(text.length()<2)return;
+            // Laughs are timing signals, not a reason to discard the joke.
+            // Rank the substantive part and preserve the original for quotes.
+            String words=CHANT.matcher(text).replaceAll("");
+            if(words.length()<2||NOISE.matcher(words).matches())return;
+            boolean detail=words.length()>=6&&DETAIL.matcher(words).find();
+            int score=Math.min(15,words.length())+(detail||WatchPulse.punchline(text)?12:0);
+            lines.add(new Line(ms,text,score));
+        }
+        ArrayList<Line> finish(WatchPulse pulse){
+            if(pulse==null)lines.sort(Comparator.comparingLong(line->line.ms));
+            else for(WatchPulse.Hit hit:pulse.seal())quote(hit.ms,hit.text);
+            HashMap<String,Line> latest=new HashMap<>();
+            for(Line line:lines){
+                Line prior=latest.put(line.key,line);
+                if(prior!=null&&line.ms-prior.ms<180000)line.cueQuality=0;
+                else if(pulse!=null&&line.key.length()>=4&&OBSERVATION.matcher(line.key).find()
+                        &&!SKIP_SUPPORT.matcher(line.key).find())line.supportScore=line.score;
+            }
+            return lines;
+        }
     }
-    private static Line pick(TreeMap<Long,Line> lines,long now,int window){
+    private static String fold(String text){
+        return SPACING.matcher(text).replaceAll("").toLowerCase(Locale.ROOT);
+    }
+    // A named phrase can refer back to a joke. Generic requests like
+    // "弹幕在说什么" still use the live window. Never send the question upstream.
+    private static final class Request {
+        private static final Pattern QUOTE=Pattern.compile("[“「‘\"『]([^”」’\"』\\r\\n]{2,48})[”」’\"』]");
+        private static final Pattern PREVIOUS=Pattern.compile("上一?[条句]|(?:之前|前面|早先)的?那?一?[条句]");
+        private static final Pattern LIVE=Pattern.compile("现在|当前|这会儿|眼前|此刻|正在|刚刚飘");
+        private static final Pattern NAMED=Pattern.compile("刷(?!屏)|提到|提过|[这那]个?梗|[啥么](?:梗|意思)");
+        private static final Pattern GAP=Pattern.compile(
+            "弹幕|评论区?|热评|留言|观众|网友|回复|[这那]一?[个条句位]|刚才|刚刚|前面|之前|早先|上一?[条句]"
+            +"|帮我|给我|一遍|一次|一下|原文|复述|来着|高赞|热门|觉得|解释|能不能|再?[读念]"
+            +"|有人|大家|怎么|为什么|为啥|什么|意思|原话|到底|好像|提到|提过|飘过[来去]?|刷屏|[里在都刷说的是啥梗了吗啊呀呢\\p{P}\\s]");
+        final ArrayList<String> terms=new ArrayList<>();
+        final boolean previous,live,named;
+        Request(String query){
+            String q=Normalizer.normalize(query.substring(0,Math.min(256,query.length())),Normalizer.Form.NFKC);
+            previous=PREVIOUS.matcher(q).find();
+            live=LIVE.matcher(q).find();
+            Matcher quote=QUOTE.matcher(q);
+            while(quote.find()){
+                String key=fold(quote.group(1));
+                if(key.length()>=2)terms.add(key);
+            }
+            boolean quoted=!terms.isEmpty();
+            if(!quoted)for(String word:GAP.split(q.toLowerCase(Locale.ROOT))){
+                for(int i=0;i+1<word.length()&&terms.size()<24;i++){
+                    String pair=word.substring(i,i+2);
+                    if(!terms.contains(pair))terms.add(pair);
+                }
+            }
+            named=quoted||!terms.isEmpty()&&NAMED.matcher(q).find();
+        }
+        int hits(String key){
+            int n=0;
+            for(String term:terms)if(key.contains(term))n++;
+            return n;
+        }
+    }
+    private static int upperBound(ArrayList<Line> lines,long now){
+        // Start just past the last elapsed timestamp. A seek never reuses a
+        // cursor, and another comment stamped at the same second is still eligible.
+        int end=0,high=lines.size();
+        while(end<high){
+            int mid=(end+high)>>>1;
+            if(lines.get(mid).ms<=now)end=mid+1;else high=mid;
+        }
+        return end;
+    }
+    private static Line pick(ArrayList<Line> lines,long now,int window,Request request){
+        int end=upperBound(lines,now);
+        boolean back=request!=null&&!request.live&&(request.previous||!request.terms.isEmpty());
+        long from=now-(back?45000:window);
         Line best=null;
-        for(Line l:lines.subMap(now-window,true,now,true).descendingMap().values()){
-            if(best==null||l.score>best.score)best=l;
+        int rank=-1;
+        for(int i=end-1;i>=0;i--){
+            Line line=lines.get(i);
+            if(line.ms<from)break;
+            boolean stale=now-line.ms>window;
+            if(request==null&&line.text.length()<4)continue;
+            int hits=request==null?0:request.hits(line.key);
+            if(request!=null&&request.named&&hits==0)continue;
+            if(back&&request.previous&&hits==0){
+                if(best==null&&(i<end-1||stale))best=line;
+                continue;
+            }
+            if(stale&&(hits==0||!request.named&&hits<Math.min(2,request.terms.size())))continue;
+            // Each hit beats even the highest detail score. Prefer current
+            // context to an older mention when they cover the same words.
+            int score=hits*64+(stale?0:32)+line.score;
+            if(score>rank||score==rank&&line.ms==best.ms){best=line;rank=score;}
         }
         return best;
     }
 
-    // The wire order need not match playback. Only earlier lines may affect a cue.
-    // Compute once on the worker, retaining no extra text when publishing the pool.
-    private static void markRepeats(TreeMap<Long,Line> lines){
-        HashMap<String,Long> latest=new HashMap<>();
-        for(Line line:lines.values()){
-            String key=SPACING.matcher(line.text).replaceAll("").toLowerCase(Locale.ROOT);
-            Long prior=latest.put(key,line.ms);
-            if(prior!=null&&line.ms-prior<180000)line.cueQuality=0;
+    private static boolean echo(Line line,Line source){
+        return source!=null&&(source.key.contains(line.key)
+                ||source.key.length()>=4&&line.key.contains(source.key));
+    }
+    private static Line support(ArrayList<Line> lines,long now,Line dm,Line reply){
+        // A named callback can be up to 45 seconds old. Anchor the narrow
+        // window to that line, and never look past the current playhead.
+        long from=Math.max(dm.ms-2000,now-(now-dm.ms>5500?45000:5500));
+        int end=upperBound(lines,Math.min(now,dm.ms+2000));
+        Line best=null;
+        int rank=0;
+        for(int i=end-1;i>=0;i--){
+            Line line=lines.get(i);
+            if(line.ms<from)break;
+            if(line==dm||line.supportScore==0)continue;
+            int score=4*line.supportScore-(int)(Math.abs(line.ms-dm.ms)/250);
+            if(score<=rank||echo(line,dm)||echo(line,reply))continue;
+            best=line;rank=score;
         }
+        return best;
     }
 
-    private static TreeMap<Long,Line> comments(String body,Entry e,int page) throws Exception {
-        TreeMap<Long,Line> result=new TreeMap<>();
+    private static Pool comments(String body,Entry e,int page) throws Exception {
+        Pool result=new Pool();
         JSONObject root=new JSONObject(body);
         if(root.optInt("code",-1)!=0)throw new IOException();
         JSONArray list=root.getJSONObject("data").optJSONArray("replies");
@@ -287,16 +432,18 @@ final class BiliFeed implements AutoCloseable {
             if(content==null)continue;
             String msg=content.optString("message","").trim();
             if(msg.length()>90)continue;
+            msg=Normalizer.normalize(msg,Normalizer.Form.NFKC);
             Matcher prefix=PART.matcher(msg);
             if(prefix.find()){
                 if(Integer.parseInt(prefix.group(1))!=page)continue;
                 msg=msg.substring(prefix.end());
             }else if(e.multi)continue;
+            if(OTHER_PART.matcher(msg).find())continue;
             Matcher t=TIME.matcher(msg);
             if(!t.find()){
                 // Untimed comments about an upload belong to the post-watch discussion.
                 // Episode and multipart threads may describe more than the current part.
-                if(e.singleUpload&&!msg.contains(":")&&!msg.contains("："))add(result,e.duration,msg,e);
+                if(e.singleUpload&&!msg.contains(":"))result.add(e.duration,msg,e,null);
                 continue;
             }
             if(t.start()>1)continue;
@@ -304,15 +451,15 @@ final class BiliFeed implements AutoCloseable {
             if(m>59&&t.group(1)!=null)continue;
             long second=h*3600L+m*60+Integer.parseInt(t.group(3));
             // Don't surface an annotation until its entire one-second bin has elapsed.
-            add(result,second*1000+999,msg.substring(t.end()),e);
+            result.add(second*1000+999,msg.substring(t.end()),e,null);
         }
         return result;
     }
 
     private static final Pattern STAMP=Pattern.compile("[0-9]{1,6}(?:\\.[0-9]{1,6})?");
-    private static TreeMap<Long,Line> bullets(String body,Entry e) throws Exception {
-        TreeMap<Long,Line> result=new TreeMap<>();
-        if(body.contains("<!")||!body.contains("<chatid>"+e.cid+"</chatid>")
+    private static Pool bullets(String body,Entry e,WatchPulse pulse) throws Exception {
+        Pool result=new Pool();
+        if(body.length()>WatchPulse.MAX_XML||body.contains("<!")||!body.contains("<chatid>"+e.cid+"</chatid>")
                 ||body.indexOf("<chatid>")!=body.lastIndexOf("<chatid>"))throw new IOException();
         SAXParserFactory.newInstance().newSAXParser().parse(new InputSource(new StringReader(body)),new DefaultHandler(){
             private long at=-1;
@@ -332,7 +479,7 @@ final class BiliFeed implements AutoCloseable {
                 if(at>=0)text.append(chars,start,length);
             }
             @Override public void endElement(String uri,String local,String name){
-                if(at>=0&&("d".equals(name)||"d".equals(local)))add(result,at,text.toString(),e);
+                if(at>=0&&("d".equals(name)||"d".equals(local)))result.add(at,text.toString(),e,pulse);
                 at=-1;
             }
         });
@@ -368,7 +515,7 @@ final class BiliFeed implements AutoCloseable {
             if(status==412||status==429)backoff=now()+120_000;
             if(status!=200)throw new IOException();
             check(until);
-            int limit=path.startsWith("x/v2/reply")?192*1024:1024*1024;
+            int limit=path.startsWith("x/v2/reply")?192*1024:WatchPulse.MAX_XML/2;
             byte[] data=read(c.getInputStream(),limit,until);
             String encoding=c.getContentEncoding();
             if("gzip".equalsIgnoreCase(encoding))

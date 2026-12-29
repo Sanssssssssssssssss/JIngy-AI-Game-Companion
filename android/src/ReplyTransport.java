@@ -107,9 +107,12 @@ final class ReplyTransport {
     // limit for background uploads without spending it on player questions.
     static final long AUTO_GAP=14_000;
     static long waitFor(boolean aside,long now,long last,long previous,long serverUntil){
+        return waitFor(aside,false,now,last,previous,serverUntil);
+    }
+    static long waitFor(boolean aside,boolean peak,long now,long last,long previous,long serverUntil){
         long until=serverUntil;
         if(aside){
-            if(last>0&&last<=now)until=Math.max(until,last+AUTO_GAP);
+            if(last>0&&last<=now)until=Math.max(until,last+(peak?4600:AUTO_GAP));
             // Don't take a third slot in the rolling minute. Leave room for follow-ups.
             if(previous>0&&previous<=now)until=Math.max(until,previous+61_000);
         }

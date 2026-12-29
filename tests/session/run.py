@@ -4,15 +4,18 @@ import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import subprocess
+import sys
 
 here = Path(__file__).resolve().parent
 root = here.parents[1]
 src = root / 'android/src'
 out = root / 'build/session'
 out.mkdir(parents=True, exist_ok=True)
+sys.path.insert(0, str(root / 'android'))
+from build import COMMAND_MODELS, select_command_model
 
 
-def agent(work, trace, watch_only=False, conversation=None, dialogue=False):
+def agent(work, trace, watch_only=False, conversation=None, dialogue=False, command_model=None):
     # Stub only the Android process boundary. Test the same session and prompt code as on-device.
     files = {
         'SystemClock': '''package android.os;
@@ -59,9 +62,10 @@ final class MainActivity {
     (work / 'pinyin.js').write_bytes((root / 'android/pinyin/pinyin.js').read_bytes())
     android = Path(os.environ['ANDROID_HOME']) / 'platforms/android-35/android.jar'
     cp = os.pathsep.join(map(str, (work, Path(os.environ['JSON_JAR']).resolve(), android.resolve())))
-    names = 'SceneMemory PlaySessions AiriSession Backlog DialogueContext Performance BiliFeed WatchMoment WatchMemory WatchNames WatchQuestion PocketAgent WhaleBook Provider ReplyTransport ScreenSource'.split()
+    names = 'SceneMemory PlaySessions AiriSession Backlog DialogueContext Performance BiliFeed WatchPulse WatchMoment WatchMemory WatchNames WatchQuestion PocketAgent WhaleBook Provider ReplyTransport ScreenSource'.split()
     sources = [src / (name+'.java') for name in names] + list(work.glob('*.java')) + [here/'SessionMemory.java',here/'Observations.java',
         here/'ArchiveCapacity.java',here/'ContextWindow.java',here/'TurnOwnership.java',here/'LateFrames.java',here/'ProviderCheck.java']
+    select_command_model(sources, work, command_model or COMMAND_MODELS[0])
     if trace or dialogue:
         sources.extend([here/'Conversation.java',here/'WatchReplay.java',here/'WatchVision.java',here/'WatchRecall.java',src/'WatchFrames.java',src/'PageHistory.java'])
     flags = ['-XX:-UsePerfData', '-Dfile.encoding=UTF-8', '-Djava.io.tmpdir='+str(work)]
@@ -82,7 +86,8 @@ final class MainActivity {
     if watch_only:
         return
     for check in ('ProviderCheck','TurnOwnership','LateFrames','SessionMemory'):
-        subprocess.run(['java', *flags, '-ea', '-cp', cp, 'cn.xiaojing.duo.'+check], check=True, cwd=work)
+        params = [command_model] if command_model and check == 'ProviderCheck' else []
+        subprocess.run(['java', *flags, '-ea', '-cp', cp, 'cn.xiaojing.duo.'+check, *params], check=True, cwd=work)
 
 
 def stage(work, waits_only):
@@ -102,12 +107,13 @@ if __name__ == '__main__':
     mode.add_argument('--dialogue',action='store_true',help='Offline JSONL conversation with replies supplied on stdin')
     mode.add_argument('--watch-only',action='store_true',help='Only build and replay viewing requests')
     parser.add_argument('--trace-dir',type=Path,help='New output folder for the three synthetic campaign traces')
+    parser.add_argument('--command-model',choices=COMMAND_MODELS,help='Compile the same model selection as android/build.py')
     parser.add_argument('--conversation',type=Path,help='Replay an alternative synthetic viewing suite with --watch-only')
     args=parser.parse_args()
     if args.conversation and not args.watch_only:
         parser.error('--conversation requires --watch-only')
     with TemporaryDirectory(dir=out) as temp:
         if not args.web and not args.wait:
-            agent(Path(temp),args.trace_dir or (Path(temp) if args.watch_only else None),args.watch_only,args.conversation,args.dialogue)
+            agent(Path(temp),args.trace_dir or (Path(temp) if args.watch_only else None),args.watch_only,args.conversation,args.dialogue,args.command_model)
         if not args.jvm and not args.watch_only and not args.dialogue:
             stage(Path(temp),args.wait)

@@ -610,7 +610,7 @@ public final class Companion {
                     result("倾听|"+(watching?"画面还没连上，我这边读不到字幕。":"我这边没开画面，读不到字幕。"));
                     return;
                 }
-                videoTurn(query,false,retry,spoken);return;
+                videoTurn(query,"",retry,spoken);return;
             }
             if(!watching && (retry&&retryVersion!=0 || PocketAgent.readAloud(query) || PocketAgent.readPrevious(query))){
                 finish("未开看屏");send("error","先点「看上屏」，我才能读这句。");return;
@@ -1029,6 +1029,14 @@ public final class Companion {
         }else refreshVideo(false);
         syncSharing();
     }
+    void suspendLinkedPlayer(){
+        if(!party.linked())return;
+        // A seek can land on the same CID and even the same reported second.
+        // Retire that scene without sending the WebView back to the game.
+        party.clock.disconnect();
+        abort();clearFrames();syncSharing();
+        host.js("window.whaleReceive?.({type:'mediaChange',seek:true})");
+    }
     void endLinkedPlayer(){
         if(!party.linked())return;
         leaveDuo();
@@ -1207,11 +1215,12 @@ public final class Companion {
         final boolean collect=sample&&current.playing&&current.position>=0;
         if(!collect&&(!autoAllowed||party.cue(version>=0).isEmpty()))return;
         host.sampleMode(false,automatic->{
-            if(party.current!=current||answering||waitingForPlayer||guideJob!=null)return;
-            String slot=automatic&&autoAllowed?party.cue(watching&&filmVersion()>=0):"";
-            if(!slot.isEmpty()){
-                party.clock.take(SystemClock.elapsedRealtime(),slot);
-                videoTurn("",true,false,null);
+            if(!party.matches(current,true)||answering||waitingForPlayer||guideJob!=null)return;
+            String slot=automatic&&autoAllowed&&(!party.linked()||link.fresh())
+                ?party.cue(watching&&filmVersion()>=0):"";
+            if(party.glance(slot))send("glance","notice");
+            if(!slot.isEmpty()&&mind.canWatch(party.current.pulse>0,party.routineScan())){
+                videoTurn("",slot,false,null);
             }else if(collect&&!sampling&&watching&&version==filmVersion()){
                 sampleFilm(current,version,requested);
             }
@@ -1252,18 +1261,22 @@ public final class Companion {
             });
         });
     }
-    private void videoTurn(String query,boolean aside,boolean retry,SpeechScene voice){
+    private void videoTurn(String query,String slot,boolean retry,SpeechScene voice){
+        final boolean aside=!slot.isEmpty();
         final int id=turn;
         final long start=SystemClock.elapsedRealtime();
         final long version=filmVersion();
         WatchQuestion request=WatchQuestion.of(query,aside);
         boolean picture=version>=0&&request.image;
         PageHistory.Page anchored=picture&&voice!=null?voice.page:null;
-        final WatchMoment clip=anchored!=null?voice.video:
-            voice!=null&&request==WatchQuestion.DISCUSSION?voice.audience:party.current;
+        final WatchMoment clip=voice!=null&&request.crowd?voice.audience:
+            anchored!=null?voice.video:party.current;
+        java.util.function.LongFunction<WatchMoment> audience=!aside&&request.crowd&&party.community()
+                ?party.lookup(clip,query):null;
         WatchFrames cache=filmFrames;
         cache.ready(start,version);
         PageHistory history=cache.snapshot();
+        boolean recall=!aside&&party.community();
         java.util.function.LongFunction<WatchMoment> clock=party.frameClock(clip);
         WatchMoment prior=version>=0&&request.includeNotes()
             ?cache.context(clip,version,anchored==null?start:anchored.at):clip;
@@ -1282,54 +1295,72 @@ public final class Companion {
         if(!aside)send("waitLimit",Integer.toString(deadline));
         work.execute(()->{
             try{
-                GameProjection.Frame shot=picture&&anchored==null?filmShot(version,false,clip,start):null;
+                boolean capture=picture&&anchored==null;
+                PageHistory.Page shared=capture&&party.linked()?cache.justSampled(clip,version,start):null;
+                GameProjection.Frame shot=capture&&shared==null?filmShot(version,false,clip,start):null;
                 long now=SystemClock.elapsedRealtime();
                 WatchMoment observed=observed(shot,clip,start,clock);
                 boolean missed=picture&&anchored==null&&(observed==null||!WatchFrames.timely(clip,party.current,start,now));
-                int[] key=anchored!=null?anchored.key:shot!=null&&shot.version==version
+                int[] key=anchored!=null?anchored.key:shared!=null&&!missed?shared.key:shot!=null&&shot.version==version
                     &&!missed&&now>=shot.captured&&now-shot.captured<1800?signature(shot.jpeg):null;
-                byte[] jpg=anchored!=null?anchored.image:WatchFrames.usable(key)?shot.jpeg:null;
+                byte[] jpg=anchored!=null?anchored.image:shared!=null&&!missed?shared.image:WatchFrames.usable(key)?shot.jpeg:null;
                 // The player can explicitly point to an earlier comment. Keep
                 // their reference, including the frame frozen at speech onset.
-                WatchMoment moment=jpg!=null&&anchored==null&&(aside||!request.crowd)?observed:clip;
-                WatchMoment evidence=moment==clip?prior:moment.withNotes(prior.notes);
+                WatchMoment selected=audience==null?null:audience.apply(clip.position);
+                WatchMoment moment=selected!=null?selected:
+                        jpg!=null&&anchored==null&&(aside||!request.crowd)?observed:clip;
+                WatchMoment context=moment==clip?prior:moment.withNotes(prior.notes);
+                WatchMoment evidence=recall?cache.recall(context,query,start):context;
                 if(!aside&&picture&&jpg==null&&!missed&&!party.linked()&&GameReader.biliDuoActive()){
                     post(id,()->{answering=false;main.removeCallbacks(watchdog);send("error","请在上屏展开全屏控件，再问一次。");});return;
                 }
-                if(aside&&moment.bullet.isEmpty()&&moment.comment.isEmpty()&&!cache.offer(key)){
+                if(aside&&moment.bullet.isEmpty()&&moment.comment.isEmpty()&&!cache.novel(key)){
                     post(id,()->{answering=false;main.removeCallbacks(watchdog);finish("主动安静");});return;
                 }
-                byte[] previous=aside||jpg==null||anchored!=null?null:WatchFrames.previous(history,query,key,version,shot.captured);
+                // A skipped or throttled upload never consumes a visual or
+                // audience opportunity. A late result cannot revive it.
+                if(aside)net.afterUpload=()->post(id,()->{
+                    if(event!=row||!autoAllowed||!party.matches(clip,true))return;
+                    party.clock.probe(SystemClock.elapsedRealtime(),slot);
+                    if(jpg!=null&&cache==filmFrames)cache.offer(key);
+                });
+                byte[] previous=aside||jpg==null||anchored!=null?null:WatchFrames.previous(history,query,key,version,shared==null?shot.captured:shared.at);
                 PocketAgent.Turn value=mind.reply(clip.title,query,jpg,previous,null,null,aside,net,
-                    ()->current(id)&&party.matches(clip,aside)&&(!aside||autoAllowed)
+                    ()->current(id)&&party.matches(clip,aside)&&(!aside||autoAllowed&&(!party.linked()||link.fresh()))
                         &&(jpg==null&&evidence.notes.isEmpty()||filmVersion()==version&&GameReader.stillVisible(version)),evidence);
                 post(id,()->{
                     if(refreshVideo(false)||!current(id))return;
                     answering=false;main.removeCallbacks(watchdog);
-                    if(value==PocketAgent.SKIP||!party.accepts(clip,aside,start)||
+                    if(value==PocketAgent.SKIP||aside&&party.linked()&&!link.fresh()||!party.accepts(clip,aside,start)||
                             (jpg!=null||!evidence.notes.isEmpty())&&filmVersion()!=version){
                         finish("错过时机");if(!aside)send("error","这句没跟上，原话留着了。");return;
                     }
-                    if(aside&&jpg!=null&&cache==filmFrames)cache.remember(moment,value.excerpt(),version,start);
+                    if(aside&&cache==filmFrames){
+                        if(party.community())cache.noticed(moment,start);
+                        if(jpg!=null)cache.remember(moment,value.excerpt(),version,start);
+                    }
                     event.seen(moment.stamp());timing(net,"视频");
                     String line=value.spoken;
                     if("安静".equals(line)){finish("主动安静");return;}
                     Runnable show=()->result(line,()->{
+                        if(party.community()&&cache==filmFrames)cache.delivered(moment,aside?null:query,start);
                         // A manually inspected detail is useful on the next cut too.
                         // Commit it only after delivery, never from a comparison.
                         if(!aside&&jpg!=null&&previous==null&&cache==filmFrames&&filmVersion()==version
-                                &&request==WatchQuestion.SCENE)
+                                &&request.rememberFrame())
                             cache.remember(moment,value.excerpt(),version,start);
+                        if(aside)party.clock.take(SystemClock.elapsedRealtime(),slot);
                         mind.heardWhileWatching(moment,aside?null:query,line);event.remembered();
                     },false,value.performance);
                     if(!aside){show.run();return;}
                     host.ambientDelivery(mode->{
                         if(!current(id)||event!=row||refreshVideo(false)||!current(id))return;
-                        if(!autoAllowed||waitingForPlayer||!party.accepts(clip,true,start)||mode==MainActivity.Delivery.BUSY
+                        if(!autoAllowed||waitingForPlayer||!party.accepts(clip,true,start)||party.linked()&&!link.fresh()||mode==MainActivity.Delivery.BUSY
                                 ||(jpg!=null||!evidence.notes.isEmpty())&&version!=filmVersion()){
                             finish("避免打扰");return;
                         }
                         if(mode==MainActivity.Delivery.REACT){
+                            party.clock.take(SystemClock.elapsedRealtime(),slot);
                             send("glance",line.substring(0,line.indexOf('|')));finish("只做表情");return;
                         }
                         show.run();
@@ -1353,7 +1384,7 @@ public final class Companion {
         link.resume();
         syncSharing();
         if(party.linked()&&!link.available()){
-            if(SystemClock.elapsedRealtime()>=resumeDeadline)leaveDuo();
+            if(!link.changing()&&SystemClock.elapsedRealtime()>=resumeDeadline)leaveDuo();
             else schedule(400);
             return;
         }

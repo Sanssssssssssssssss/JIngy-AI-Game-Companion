@@ -17,6 +17,33 @@ OUTPUT = HERE.parent / "build/android"
 PACKAGE = "cn.xiaojing.open"
 NS = "http://schemas.android.com/apk/res/android"
 EXE = ".exe" if os.name == "nt" else ""
+COMMAND_MODELS = ("deepseek/deepseek-v4.1-flash", "deepseek/deepseek-v4-flash-vision-exp")
+
+
+def select_command_model(sources, work, model):
+    """Pin one model in the compiler inputs for both requests and response checks."""
+    if model not in COMMAND_MODELS:
+        raise ValueError("Unknown Command Code model")
+    source = HERE / "src/ReplyTransport.java"
+    text = source.read_text("utf-8")
+    default = f'static final String MODEL="{COMMAND_MODELS[0]}";'
+    if text.count(default) != 1:
+        raise ValueError("Check the default model in ReplyTransport.java")
+    if model != COMMAND_MODELS[0]:
+        selected = work / source.name
+        selected.write_text(text.replace(default, f'static final String MODEL="{model}";'), "utf-8")
+        sources[sources.index(source)] = selected
+
+
+def apk_command_model(archive):
+    found = set()
+    for path in archive.namelist():
+        if path.startswith("classes") and path.endswith(".dex"):
+            dex = archive.read(path)
+            found.update(model for model in COMMAND_MODELS if model.encode("ascii") + b"\0" in dex)
+    if len(found) != 1:
+        raise ValueError("Expected a single Command Code model in the APK")
+    return found.pop()
 
 
 def manifest(path, voice):
@@ -43,7 +70,7 @@ def manifest(path, voice):
     ET.ElementTree(root).write(path, encoding="utf-8")
 
 
-def build(pack):
+def build(pack, *, command_model=COMMAND_MODELS[0]):
     sdk = os.getenv("ANDROID_HOME") or os.getenv("ANDROID_SDK_ROOT")
     jdk = os.getenv("JAVA_HOME")
     if not sdk or not jdk:
@@ -73,6 +100,7 @@ def build(pack):
             subprocess.run([str(a) for a in args], cwd=work, env=env, check=True)
 
         sources = sorted((HERE / "src").glob("*.java"))
+        select_command_model(sources, work, command_model)
         jars, entries = [], {}
         if pack:
             jars, entries = prepare_voice(pack.resolve(), work)
@@ -112,14 +140,19 @@ def build(pack):
             missing = required.difference(z.namelist())
             if missing or z.testzip():
                 raise ValueError(f"APK integrity check failed, missing {sorted(missing)}")
+            if apk_command_model(z) != command_model:
+                raise ValueError("Compiled Command Code model differs from the selected model")
         (work / "aligned.apk").replace(target)
-    print(f"{target} ({target.stat().st_size:,} bytes)")
+    print(f"{target} ({target.stat().st_size:,} bytes) Command Code model={command_model}")
 
 
 if __name__ == "__main__":
     args = argparse.ArgumentParser(description=__doc__)
     args.add_argument("--voice-pack", type=Path, help="Local offline speech dependencies described in docs/android.md")
+    args.add_argument("--command-model", choices=COMMAND_MODELS, default=COMMAND_MODELS[0],
+                      help="Pin the built-in Command Code model for this APK (default: %(default)s)")
     try:
-        build(args.parse_args().voice_pack)
+        options = args.parse_args()
+        build(options.voice_pack, command_model=options.command_model)
     except (OSError, ValueError, zipfile.BadZipFile, subprocess.CalledProcessError) as exc:
         sys.exit(f"Build failed: {exc}")

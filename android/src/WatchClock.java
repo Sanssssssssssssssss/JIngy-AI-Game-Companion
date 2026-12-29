@@ -5,6 +5,9 @@ final class WatchClock {
     private String key="";
     private long wall=-1, pos=-1, settle, next, visualAt;
     private float rate;
+    private long earliest, probeAt, burstAt, glanceAt, scanBy;
+    private final java.util.LinkedHashSet<String> noticed=new java.util.LinkedHashSet<>();
+    private String lastProbe="";
     private boolean playing;
     private final java.util.LinkedHashSet<String> used=new java.util.LinkedHashSet<>();
     int generation;
@@ -24,6 +27,7 @@ final class WatchClock {
             if(jump)disconnect();else generation++;
             settle=now+(item?4200:2500);
             visualAt=now+15000;
+            scanBy=now+36000;
             if(item)next=Math.max(next,now+4200);
         }
         key=id;wall=now;pos=ms;playing=running;rate=speed;
@@ -36,24 +40,55 @@ final class WatchClock {
         return due(now,bullet,comment,visual,16);
     }
     String due(long now,long bullet,long comment,boolean visual,int quality){
-        if(!playing||pos<0||now<settle||now<next||now-wall>2500)return "";
+        return due(now,bullet,comment,visual,quality,0);
+    }
+    String due(long now,long bullet,long comment,boolean visual,int quality,int pulse){
+        boolean burst=pulse>0;
+        if(!playing||pos<0||now<settle||now<earliest||now-wall>2500)return "";
+        if(burst?now<burstAt:now<next||now<probeAt)return "";
         long stamp=Math.max(valid(bullet,5500),valid(comment,10000));
-        if(stamp<0&&(!visual||now<visualAt))return "";
-        if(stamp>=0){
-            // Leave room for a more specific reaction after cooldown. Never queue
-            // a weak line for later: every poll still needs fresh evidence.
-            long elapsed=now-Math.max(settle,next);
-            if(quality<=0||quality<10&&elapsed<20000||quality<=15&&elapsed<9000)return "";
+        // Length, greetings and repeated lines must not become a punchline
+        // just because the player has been quiet. A visual check is independent.
+        if(!burst&&quality<=15){
+            // If the crowd is talking, let an actual event lead. A silent
+            // picture check can otherwise occupy the upcoming laugh's slot.
+            if(stamp>=0&&now<scanBy)return "";
+            stamp=-1;
         }
+        if(stamp<0&&(!visual||!burst&&now<visualAt))return "";
         String slot=key+"#"+(stamp<0?pos:stamp)/15000;
-        return used.contains(slot)?"":slot;
+        if(used.contains(slot))return "";
+        String probe=burst?slot+"!":slot;
+        return probe.equals(lastProbe)?"":probe;
     }
     private long valid(long at,int span){return at>=0&&at<=pos&&pos-at<=span?at:-1;}
-    void take(long now,String slot){
-        used.add(slot);
-        if(used.size()>256)used.remove(used.iterator().next());
-        next=now+38000;
-        visualAt=now+85000;
+    // Meter attempts even on silence, but reserve the long cooldown for a
+    // delivered reaction. A newly arriving burst can displace a quiet scan.
+    void probe(long now,String slot){
+        lastProbe=slot;
+        probeAt=now+13500;
+        burstAt=now+(slot.endsWith("!")?12000:4600);
+        visualAt=now+28000;scanBy=now+60000;
     }
-    void player(long now){next=Math.max(next,now+24000);}
+    // Attention is local and silent. It never marks a line as spoken,
+    // consumes an upload, or replays the same glance after a seek.
+    boolean glance(long now,String slot,int pulse,int quality){
+        if(slot.isEmpty()||!playing||now<earliest||now<glanceAt||now-wall>2500||pulse==0&&quality<22)return false;
+        String beat=slot.endsWith("!")?slot.substring(0,slot.length()-1):slot;
+        if(!noticed.add(beat))return false;
+        if(noticed.size()>128)noticed.remove(noticed.iterator().next());
+        glanceAt=now+15000;
+        return true;
+    }
+    void take(long now,String slot){
+        used.add(slot.endsWith("!")?slot.substring(0,slot.length()-1):slot);
+        if(used.size()>256)used.remove(used.iterator().next());
+        earliest=now+20000;
+        next=now+Math.max(20000,Math.round(38000/Math.max(1f,rate)));
+        visualAt=now+85000;scanBy=visualAt+15000;
+    }
+    void player(long now){
+        earliest=Math.max(earliest,now+24000);
+        next=Math.max(next,earliest);
+    }
 }

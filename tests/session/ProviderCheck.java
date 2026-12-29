@@ -278,6 +278,10 @@ final class ProviderCheck extends Context {
                 assert !error.contains("Command Code")&&!error.contains(host.credential):mode;
             }
             assert mode.equals("rate")==error.startsWith("CMD_429:"):mode;
+            if(mode.equals("denied")){
+                assert !error.contains("密钥")&&!agent.canWatch(true,false);
+            }
+            if(mode.equals("unauthorized"))assert error.contains("密钥");
             assert repaired==(turn!=null&&turn!=PocketAgent.SKIP):mode;
             if(repaired)assert turn.spoken.equals("关心|陪你坐会儿。"):mode;
             int attempts=repaired||List.of("twice","empty-then-gateway","reconnect-then-empty","gateway-then-busy").contains(mode)?2:1;
@@ -293,6 +297,9 @@ final class ProviderCheck extends Context {
     }
     public static void main(String[] args)throws Exception{
         offline();
+        String primary="deepseek/deepseek-v4.1-flash",vision="deepseek/deepseek-v4-flash-vision-exp";
+        String selected=args.length==0?primary:args[0];
+        String other=selected.equals(primary)?vision:primary;
         // Malformed or conflicting gestures never swallow a valid spoken line.
         for(String cue:List.of("5","0","4","-1","8","5.5","true","null","\"5\"")){
             var host=new ProviderCheck();
@@ -347,7 +354,7 @@ final class ProviderCheck extends Context {
                 case "empty" -> {replies.add(answer("{ }"));replies.add(line);}
                 case "format-echo" -> {replies.add(answer("{\"type\":\"json_object\"}"));replies.add(line);}
                 case "twice" -> {replies.add(answer("{}"));replies.add(answer(""));}
-                case "wrong-model" -> replies.add(line.replace(ReplyTransport.MODEL,"unexpected"));
+                case "wrong-model" -> replies.add(line.replace(ReplyTransport.MODEL,other));
                 case "old-key" -> host.credential="rc-offline-test-value";
                 case "filtered" -> replies.add(answer("{}").replace("stop","content_filter"));
                 case "refusal" -> replies.add(answer("{}").replace("\"content\":","\"refusal\":\"no\",\"content\":"));
@@ -373,12 +380,12 @@ final class ProviderCheck extends Context {
             else assert turn==null:mode;
             for(Fake post:sent){
                 JSONObject packet=post.packet();
-                assert packet.getString("model").equals("deepseek/deepseek-v4.1-flash");
+                assert packet.getString("model").equals(selected);
                 assert packet.getJSONArray("messages").getJSONObject(0).getString("content").contains("JSON");
                 assert !packet.toString().contains(host.credential);
             }
         }
-        System.out.println("PASS provider: credentials, request, response model, empty retry, refusal and silence");
+        System.out.println("PASS provider "+selected+" credentials, request, response model, empty retry, refusal and silence");
         repairs(line);
         endpoints();
         compatible(Provider.OPENAI);

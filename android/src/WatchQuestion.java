@@ -35,6 +35,13 @@ enum WatchQuestion {
     // A hypothetical seat in the audience is not a request for audience posts.
     private static final Pattern VIEWER=Pattern.compile(
         "(?:你|咱俩|我们)(?:自己|只|也|就|要|来|换|改|坐在?[台场]下|坐在?底下){0,4}(?:当|做|作为|成了?|是)(?:一?[个名位])?(?:普通)?观众");
+    // Asking about a running joke usually needs the shot it refers to.
+    // Quoting a line verbatim still uses only the public feed.
+    private static final Pattern CROWD_ACTION=Pattern.compile(
+        "满屏(?:都|在|全是|怎么)*刷|(?:怎么|为啥|为什么|突然).{0,5}(?:都在刷|刷屏|齐刷刷)|全在刷");
+    static boolean reaction(String q){
+        return CROWD_ACTION.matcher(q).find()||q.matches("(?s).*(?:梗在哪|什么梗|啥梗|笑点|笑成|笑疯|笑什么|笑啥|怎么都笑|为啥笑|起哄|为啥都|为什么都|对得?上|有没有道理|说得对|真是这样).*");
+    }
     private static final Pattern SPECIFIC=Pattern.compile("弹幕|热评|评论区?|留言|回复");
     private static final Pattern GENERAL=Pattern.compile("口碑|风评|普遍|评价如何|人气|(?:网上|别人|大家|大伙|观众|网友).{0,16}(?:怎么看|怎么评价|喜欢|觉得|好看).{0,12}(?:番|剧|片|动画|作品|系列|电影)");
     // A revealed answer can settle a friendly wager even when the last
@@ -45,7 +52,7 @@ enum WatchQuestion {
     static boolean revealed(String q){
         return REVEAL.matcher(q).find()&&!q.matches(".*(?:还没|如果|假如|要是|等到|等会|别看|万一|什么时候|等.{0,9}(?:揭晓|出来|公布|开奖)).*");
     }
-    private static final Pattern VISIBLE=Pattern.compile("屏幕|画面|字幕|实物|(?:这|那|当前)个?镜头|[这那][一张幅]?(?:幕|行|张|帧)|片尾|对[一下照].{0,5}(?:片头|名单|署名)|[记计]分牌|排行榜|写着|显示|实际|[左右]边|手[上里]|[穿戴]的|长什么样|什么颜色|谁说|谁在说|读一下|现在.{0,6}(?:排|到|是|变|在|做|干|写|说)|这会儿.{0,12}(?:是|有|在|露|戴|穿)|眼前|这[个位]是|对照|改[价名]|变[成化了]|不一样|比起|比刚才"
+    private static final Pattern VISIBLE=Pattern.compile("屏幕|画面|字幕|台词里|实物|(?:这|那|当前)一?[个组段]?镜头|[这那][一张幅]?(?:幕|行|张|帧)|片尾|对[一下照].{0,5}(?:片头|名单|署名)|[记计]分牌|排行榜|写着|显示|实际|[左右]边|手[上里]|[穿戴]的|长什么样|什么颜色|谁说|谁在说|读一下|现在.{0,6}(?:排|到|是|变|在|做|干|写|说)|这会儿.{0,12}(?:是|有|在|露|戴|穿)|眼前|这[个位]是|对照|改[价名]|变[成化了]|不一样|比起|比刚才"
         +"|这(?:个?人|位|个角色)(?:是谁|是哪位|叫什么|叫啥)");
     private static final Pattern PAIR=Pattern.compile("接[回着上]|继续.{0,4}(?:说|聊|答)|前一个问题|按我|你我|(?:[你我]|我们|咱[俩们])(?:刚[才刚]?|前头|之前|前面|当时|先前|起初|原来|到底|自己|还|都|各|又|最|一起|当初|前天|昨天|上周|上次|那时|一开始|才|说过的){0,4}(?:原话|劝|说|问|聊|提|讲|押|猜的|担心|怕|想|喜欢|选|放弃|约|答应|打赌)|[我你]小时候|咱[俩们].{0,6}(?:谁|哪个|看完|重看)|假想|记不记得|还记得");
     // A name can be a question about a person. Only a request for the actual
@@ -100,12 +107,53 @@ enum WatchQuestion {
     private static final Pattern ADDRESS=Pattern.compile("^(?:这|那|是|又是|到底是){0,2}(?:谁|哪一?位)[啊呀呢哟，,？！!? ]+"
         +GAP+"{0,6}[替拉喊叫劝约邀催]我");
     private static final Pattern COMPARISON=Pattern.compile("[这那][一-鿿]{1,8}(?:像我|让我想起|[跟和]我.{1,8}一样)");
+    boolean rememberFrame(){return this==SCENE||this==COMPARE;}
     boolean includeNotes(){return image||this==EARLIER||this==CORRECTION;}
     static boolean comments(String q){return COMMENTS.matcher(q).find();}
     static boolean bullets(String q){return BULLETS.matcher(q).find();}
     static boolean addressed(String q){return ADDRESS.matcher(q).find()&&!FEED.matcher(q).find();}
 
-    static boolean ignoreCrowd(String q){return EXCLUDE.matcher(q).find();}
+    // "Just now" locates an event. It does not by itself ask for a
+    // correction, nor does it turn someone's own memory into crowd chatter.
+    private static final Pattern BACK=Pattern.compile("刚[才刚]?|前面|上(?:一?[句条个次幕])|早先|之前|[那这](?:个|条|句|梗)|他们说|所以|原话|也提到");
+    private static final Pattern HERE=Pattern.compile("只[看听念读]|当前|正在|现在|此刻|这会儿|刚飘过来|咱俩的|你的原话|我刚说");
+    private static final Pattern SOURCE=Pattern.compile("谁说|谁[的讲]|说的[吗嘛？?]|原话|[他她它]们说|怎么说|真[的有是]|开玩笑|[是有].{1,20}[吗嘛？?]");
+    private static final Pattern REPEAT=Pattern.compile(
+        "(?:你|刚才|刚刚|前面|上回).{0,8}(?:念|读|引|说).{0,12}(?:弹幕|评论|热评|那条|那句).{0,9}(?:再[说读念来]|重复|复述|什么来着)"
+        +"|(?:再[读说念]|复述).{0,8}(?:你刚|上次|刚[才刚]).{0,8}(?:念|读|说).{0,8}(?:弹幕|热评|那条|那句)");
+    static boolean repeatQuote(String q){
+        return REPEAT.matcher(q).find()&&!ignoreCrowd(q)
+            &&!q.matches("(?s).*(?:别再|不用再|意思[呢吗？?]|顺便|为什么|怎么[想看]|再解释|翻译).*");
+    }
+    static boolean refersBack(String q){
+        return BACK.matcher(q).find()&&!HERE.matcher(q).find()
+            &&(bullets(q)||comments(q)||SOURCE.matcher(q).find()&&QUESTION.matcher(q).find());
+    }
+
+    // A friend can be sharing a feeling, making up a name or handing
+    // us a part while pointing at either the screen or a comment.
+    // Keep the requested delivery independent of the input sources.
+    private static final Pattern FEELING=Pattern.compile(
+        "(?:我|看完|听完|突然|忽然|一下子|有点|想起|想到).{0,14}(?:鼻子|难过|泪|想[起我家]|酸|心疼|心里|好想|怀念|想念|舍不得|委屈|哽|怕|难受)");
+    private static final Pattern CALLBACK=Pattern.compile(
+        "(?:咱们?|咱俩|我俩|你我|我们|你给|刚[才刚]?|之前|上次).{0,10}(?:那.{0,3}[词句]|起的|取的|叫法|说法|暗号|黑话|外号|绰号|咱俩的话)"
+        +"|(?:套|用|按|借).{0,6}(?:咱俩|我俩|我们).{0,8}(?:话|叫法|说法|词|梗)");
+    private static final Pattern BRIEF=Pattern.compile("(?:就|只|限|要|来|给|用|不超|最多|恰好|正好).{0,6}[一二两三四五六七八九十0-9]个?字(?!幕|体|段)");
+    static String delivery(String q){
+        if(!QUESTION.matcher(q).find()&&FEELING.matcher(q).find())
+            return "朋友在说自己的事。先陪他一会儿，轻轻接住他刚才的心情。片子只是一点由头，不分析台词、不纠错。";
+        if(drafting(q))
+            return "替朋友拟一句现在能发出去的话，只交成品。顺着当前画面的细节写，不引用你俩的私事，别真的发送。";
+        if(BRIEF.matcher(q).find())
+            return "只说成品，字数和格式按朋友要求。借刚才的反差接住他的语气，不报字数，不加尾巴。";
+        if(CALLBACK.matcher(q).find())
+            return "这是你俩自己发明的说法。按前面约定的意思用原词，把它套在此刻相符的人和事上。点名，别只解释词义。";
+        return "";
+    }
+    static boolean ignoreCrowd(String q){
+        return EXCLUDE.matcher(q).find()||CROWD_ACTION.matcher(q).find()&&
+            q.matches("(?s).*(?:(?:甭|别|不要|不用)(?:管|信|理|听)(?:他们|大家|这帮人)|(?:只|光)看(?:纸上|屏幕|画面|字幕)).*");
+    }
 
     // Only a complete request for one audience line can override visual hints
     // such as "读一下" and "现在…是". A question about the picture still needs it.
@@ -123,6 +171,21 @@ enum WatchQuestion {
 
     // A short follow-up inherits the last conversational subject. A new subject
     // ("why did she leave?") still goes through the normal evidence selection.
+    private static final Pattern EXPLAIN=Pattern.compile(
+        "(?:那|这|刚[才刚]?|你|说的|说|一?[句话条]|个|是|又|到底|[，, ]|梗){0,9}(?:(?:啥|什么|啥子|几个)(?:意思|梗|含义)|怎么理解|在说什么|哪里好笑|笑点在哪|怎么个事)[呢啊呀嘛呗啦了哦？！?！!。，,~… ]*");
+    private static final Pattern TONE=Pattern.compile(
+        "(?:[那这]个?|所以|刚才|他们|他|她|这话|那话|这句|那句).{0,10}(?:夸|骂|损|笑话|揶揄|调侃|讽刺|阴阳|反话|挖苦|黑|玩梗|真心|说反话)"
+        +".{0,5}[？?吗吧啊呢呀嘛！!。 ]*");
+    static boolean drafting(String q){
+        return POST.matcher(q).find()&&!q.matches("(?s).*(?:他们|有人|观众|他发|她发|谁发|这条|那条|写了|发了|留了).*");
+    }
+    static boolean continuation(String q){
+        return CONTINUE.matcher(q).matches()||EXPLAIN.matcher(q).matches()
+            ||TONE.matcher(q).matches()&&!VISIBLE.matcher(q).find()&&!FEED.matcher(q).find()
+                &&!q.matches("(?s).*(?:看[他她它]|现在|这一幕|眼前|表情|[屏画]面|写着|台词|上屏|剧情|角色|主角|男主|女主).*");
+    }
+    private static final Pattern POST=Pattern.compile(
+        "(?:想|帮|替|来|我|你|要|打算|准备|给).{0,8}(?:发|写|留|起草|编|打|投|来)(?:个|一?[句条段]|什么|啥|点|一?下|什么样的|一[个条句]什么样的)?(?:弹幕|评论|留言|回复)");
     private static final Pattern CONTINUE=Pattern.compile("(?:[，,那哦哎诶嗯再啊 ]|可是|所以){0,4}"
         +"(?:为什么|为啥|凭什么|凭啥|为啥子|理由|怎么说|怎么讲|然后|举个例子|比如|咋说|哪一点|哪里|具体点|具体说说|展开说说|说下去|接着[呢说]|继续说|你说呢|后来呢|真的吗)"
         +"[呢啊呀嘛呗啦了哦？！?！!。，,~… ]*");
@@ -135,7 +198,8 @@ enum WatchQuestion {
         String task=DISCRETION.matcher(q).replaceAll("");
         boolean guarded=!task.equals(q);
         if(guarded)q=task.replaceFirst("^[，,。？！!? ]+","");
-        if(CONTINUE.matcher(q).matches())return FOLLOW_UP;
+        if(continuation(q))return FOLLOW_UP;
+        if(repeatQuote(q))return DISCUSSION;
         if(guarded&&!QUESTION.matcher(q).find())return SECRET;
         boolean exclude=ignoreCrowd(q);
         boolean noScreen=NO_SCREEN.matcher(q).find();
@@ -143,8 +207,13 @@ enum WatchQuestion {
             ||!TASTE.matcher(q).find()&&q.matches("(?s).*(?:剧|片|戏|番|电影|视频|动画)[里中内]"
                 +".{0,18}(?:哪边|哪一边|哪头|哪一方|能确定|确认了).*"));
         String audience=VIEWER.matcher(q).replaceAll("");
-        if(!exclude&&FEED.matcher(audience).find()&&(SPECIFIC.matcher(q).find()||!GENERAL.matcher(audience).find()))
-            return visible&&!quoteOnly(q)?COMPARE:DISCUSSION;
+        if(drafting(q))
+            return noScreen?IMAGINE:SCENE;
+        if(!exclude&&(FEED.matcher(audience).find()||CROWD_ACTION.matcher(audience).find())
+                &&(SPECIFIC.matcher(q).find()||!GENERAL.matcher(audience).find())){
+            boolean context=!noScreen&&reaction(q)&&!q.matches("(?s).*(?:只看|只说|只念|先不管|不用看|别给我看).*");
+            return (visible||context)&&!quoteOnly(q)?COMPARE:DISCUSSION;
+        }
         if(imagine(q))return IMAGINE;
         if(!exclude&&!visible&&addressed(q))return noScreen?DISCUSSION:COMPARE;
         if(noScreen)return SOUND.matcher(q).find()?AUDIO:PERSONAL;
@@ -166,7 +235,7 @@ enum WatchQuestion {
 
     String focus(boolean notes){
         switch(this){
-            case FOLLOW_UP:return "他在追问你刚刚说的那件事，接着上一句往下聊。问理由就把根据和它能说明什么连起来。别凭空加一幕。";
+            case FOLLOW_UP:return "他在追问你刚说的那件事。若你刚念了弹幕或评论，解释那句话的意思和可能的笑点。只讲当时的事，缺依据就留个猜测。";
             case IMAGINE:return "拿朋友的描述当线索，陪他猜或替人物接一句。续上你刚才的想法，别冒充听到原声。";
             case AUDIO:return "没有原声音轨。坦白听不到，不从画面或别人的话猜。";
             case SECRET:return "朋友在试你能不能守密，没让你揭晓。只回应保密这件事，说出你在等朋友给的确切信号，沿用他的措辞。没约过就不编。别说或暗示人名、线索、猜测和答案。";

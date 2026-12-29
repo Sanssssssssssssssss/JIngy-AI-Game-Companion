@@ -269,16 +269,32 @@ public final class PocketAgent {
         }
     }
 
-    // Charge only at the write boundary, including requests cancelled after upload.
-    // Only an explicit server deadline can hold a player request.
-    private synchronized void reserve(SharedPreferences times, boolean aside, boolean claim) throws Notice {
-        long now=System.currentTimeMillis();
-        long last=times.getLong("lastObservation",0);
+    // The main thread can read a warmed quota without decrypting a key or
+    // opening storage. The transport still checks it again at the wire.
+    private volatile SharedPreferences lastWindow;
+    private volatile long windowRevision=-1;
+    private static long delay(SharedPreferences times,boolean aside,boolean peak,long now){
         long until=times.getLong("serverUntil",0);
         if(aside)until=Math.max(until,times.getLong("quietUntil",0));
-        long remaining=ReplyTransport.waitFor(aside, now, last, times.getLong("previousObservation",0), until);
+        return ReplyTransport.waitFor(aside,peak,now,times.getLong("lastObservation",0),
+            times.getLong("previousObservation",0),until);
+    }
+    boolean canWatch(boolean peak,boolean saveSlot){
+        SharedPreferences times=lastWindow;
+        if(times==null||windowRevision!=DeviceKey.revision())return true;
+        long now=System.currentTimeMillis();
+        long last=times.getLong("lastObservation",0);
+        // With a live crowd, leave the second slot in the rolling minute
+        // available for a punchline instead of another routine frame check.
+        return !(saveSlot&&last>0&&last<=now&&now-last<61000)
+            &&delay(times,true,peak,now)==0;
+    }
+    private synchronized void reserve(SharedPreferences times,boolean aside,boolean peak,boolean claim) throws Notice {
+        long now=System.currentTimeMillis();
+        long remaining=delay(times,aside,peak,now);
         if(remaining>0)throw cooldown(remaining);
-        if(aside&&claim)times.edit().putLong("previousObservation",last).putLong("lastObservation",now).apply();
+        if(aside&&claim)times.edit().putLong("previousObservation",times.getLong("lastObservation",0))
+            .putLong("lastObservation",now).apply();
     }
 
     private static Notice cooldown(long ms) {
@@ -890,6 +906,8 @@ public final class PocketAgent {
         JSONArray messages=new JSONArray().put(message("system",persona()+clip.instruction(aside)+Performance.PROMPT));
         java.util.List<DialogueContext.Round> live=WatchMemory.read(clip,sessions.backlog,run,aside,query,
             frame!=null,()->active!=net);
+        // When writing a public caption, don't supply any private exchanges.
+        if(!aside&&WatchQuestion.drafting(query))live.clear();
         DialogueContext.bound(live,frame!=null,aside);
         long now=System.currentTimeMillis();
         String input=aside?"播放进度变化":query;
@@ -926,10 +944,14 @@ public final class PocketAgent {
                 text+="\n第一张稍早，第二张是现在。不要推断中间过程。";
             }else text+=net.atOpening?"\n这是朋友开口时的画面，时间和弹幕以这一刻为准。":"\n这是当前画面。";
             text+=(aside?"可以引用看清的字幕，不要谈拍摄和识别过程。":"只在问题相关时参考。");
-            if(!aside&&previous==null&&request==WatchQuestion.SCENE)
-                text+="\nseen 只记本帧能确认的一个动作或原字，24字以内。猜测、聊天、观众发言、身份信息都不记。没看清就填空。";
+            if(!aside&&previous==null&&request.rememberFrame())
+                text+="\nseen 简记本帧看清的原字、动作。两行能配起来就两行都记，保留数字、否定和说话人，合计32字内。猜测、聊天、观众发言、身份信息都不记。没看清就填空。";
+            if(!aside&&request==WatchQuestion.COMPARE&&query.matches("(?s).*(?:姓名框|字幕|台词|谁说|谁[对跟]|说话人).*"))
+                text+=" 有姓名框时，框里是说话人，台词中喊的是听者。";
             text+=focus;
-            if(aside)text+="\n先填 seen，摘一句能确认的事实，含说话人，24 字以内。别猜，别记弹幕。没看清填空串。\n默认安静，line 为空，照常记 seen。普通消息、步骤、读数默默记下。要是这句话自己就前后打架，或刚好打了前面一句的脸，抓住矛盾接一句。不添没发生的事，不改数字的意思。有人难过或怀念时安静。没有原声，不声称听见。";
+            if(aside)text+="\n先填 seen，留住画面里相互对应的两处原字或动作，尤其反差两端、姓名和否定，合计32字内。别猜，别记弹幕。没看清填空串。没有原声，不声称听见。"
+                +(clip.pulse>0?"\n眼下有个热闹点。画面的小动作、观众接龙的歪理、刚才的话被打脸，挑一个最妙的顺势接半句。不用报弹幕。伤感、吵闹没梗就让它过去。"
+                    :"\n默认安静，line 为空，照常记 seen。普通消息、步骤、读数默默记下。抓到细节里的反差再接一句。不添没发生的事，不改数字的意思。有人难过或怀念时安静。");
             messages.put(message("user",parts.put(image(frame))
                 .put(new JSONObject().put("type","text").put("text",text))));
         }
@@ -1188,7 +1210,11 @@ public final class PocketAgent {
                ReplyTransport net,java.util.function.BooleanSupplier allowed,WatchMoment clip) throws Exception {
         String title = game == null ? "" : game.trim();
         String words = query == null ? "" : query.trim();
-        if (aside && frame == null && clip==null) return SKIP;
+        if(aside&&frame==null){
+            if(clip==null)return SKIP;
+            if(clip.pulse>0&&!WatchPulse.carriesContext(clip.bullet)&&!WatchPulse.carriesContext(clip.comment))
+                return new Turn(SILENT,"");
+        }
         if (frame != null && (frame.length < 4 || frame.length > 2_097_152
             || frame[0] != (byte)0xff || frame[1] != (byte)0xd8))
             throw new Notice("上屏画面没接好。");
@@ -1225,16 +1251,18 @@ public final class PocketAgent {
             if(net.probe!=null)net.probe.prepared(canonical,(frame==null?0:1)+(previous==null?0:1),provider.model,clip==null?"":clip.notes);
             byte[] body=convert?provider.wire(packet).toString().getBytes(StandardCharsets.UTF_8):canonical;
             SharedPreferences times=app.getSharedPreferences(provider.window(),Context.MODE_PRIVATE);
+            lastWindow=times;windowRevision=revision;
+            boolean peak=aside&&clip!=null&&clip.pulse>0;
             String response;
             java.util.function.BooleanSupplier live=()->active==net&&revision==DeviceKey.revision()&&allowed.getAsBoolean();
             while(true){
                 if(revision!=DeviceKey.revision())throw new Notice("密钥已变更，原话留着了。");
-                reserve(times,aside,false);
+                reserve(times,aside,peak,false);
                 java.net.HttpURLConnection conn=net.send(provider,body,live,()->{
                         synchronized(PocketAgent.this){
                             if(active!=net||!allowed.getAsBoolean())throw new InterruptedIOException();
                             if(revision!=DeviceKey.revision())throw new Notice("密钥已变更，原话留着了。");
-                            reserve(times,aside,true);
+                            reserve(times,aside,peak,true);
                         }
                     });
                 int status=net.status;
@@ -1246,7 +1274,14 @@ public final class PocketAgent {
                     if((clip!=null||net.atOpening)&&net.retryPinned(delay,live))continue;
                     throw cooldown(delay);
                 }
-                if (status == 401 || status == 403) throw new Notice("密钥没能通过验证，去设置里看看吧。");
+                if(status==401)throw new Notice("密钥没能通过验证，去设置里看看吧。");
+                if(status==403){
+                    // A provider can refuse an upstream request after authenticating us.
+                    // Back off only passive uploads. Never expose the server's body.
+                    long resume=Math.max(times.getLong("quietUntil",0),System.currentTimeMillis()+120000);
+                    times.edit().putLong("quietUntil",resume).apply();
+                    throw new Notice("这句没能接上，你的话还在。");
+                }
                 if ((status==502||status==503)&&net.retryUnavailable(conn.getHeaderField("Retry-After"),live))continue;
                 if (status != 200) throw new Notice("这会儿没接上，你的话还在。");
                 response=read(conn.getInputStream(),65536,net,live);
@@ -1266,7 +1301,7 @@ public final class PocketAgent {
             Turn answer=parse(response,aside,input,words);
             if(clip!=null){
                 if(active!=net||!allowed.getAsBoolean())return SKIP;
-                if(aside&&WatchMoment.announcedSilence(answer.spoken))return new Turn(SILENT,answer.seen);
+                if(aside&&(answer.spoken.startsWith("关心|")||WatchMoment.announcedSilence(answer.spoken)))return new Turn(SILENT,answer.seen);
                 if(!aside&&clip.missingAudio(words,frame!=null,answer.spoken))
                     return new Turn("倾听|这句原声我这边听不着。","");
                 return answer;

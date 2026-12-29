@@ -224,6 +224,62 @@ async function reviewMic(browser){
   }finally{await p.close()}
  }
 }
+// A video cue can land before the model replies, even with screen sharing off.
+async function notice(browser,width){
+ const errors=[]
+ for(const event of ['rest','reply','mic','draft','typing','reduce','paused','pause','seek','pauseVisible','seekVisible']){
+  const p=await pageFor(browser,'base',width,errors,{reducedMotion:event==='reduce'?'reduce':'no-preference'})
+  p.setDefaultTimeout(2500)
+  try{
+   const before=await p.evaluate(event=>{
+    whaleReceive({type:'watch',on:false});hint('')
+    whaleReceive({type:'media',state:{internal:true,duo:true,item:'pond',group:'一起看视频',
+     name:'水边',playing:event!=='paused',ms:9000}})
+    const caption=el('talk').innerText
+    if(event==='draft')fill('桥下的是谁')
+    whaleReceive({type:'glance',text:'notice',rid})
+    // Interrupt in the same task, before the delayed drawing can appear.
+    if(event==='typing'){words.focus();fill('桥下的是谁')}
+    if(event==='pause')whaleReceive({type:'media',state:{...film,playing:false}})
+    if(event==='seek')whaleReceive({type:'mediaChange',seek:true})
+    return caption
+   },event)
+   if(['rest','reply','mic','pauseVisible','seekVisible'].includes(event)){
+    await p.waitForFunction(()=>portrait.dataset.gesture==='chat-1'&&el('gesture').checkVisibility())
+   }else await p.waitForTimeout(350)
+   assert.deepEqual(await p.evaluate(()=>[el('talk').innerText,portrait.dataset.mouth,speaking,window.spokenMood]),
+    [before,'0',false,undefined],event)
+   if(event==='rest'){
+    await p.screenshot({path:path.join(out,'notice'+width+'.png')})
+    await p.waitForFunction(()=>!portrait.dataset.gesture&&portrait.dataset.pose==='倾听')
+   }else if(event==='reply'){
+    await p.evaluate(()=>{
+     whaleReceive({type:'reply',rid,line:'啊？！又来？！',mood:'惊讶'})
+     whaleReceive({type:'mouth',rid,shape:'2'})
+    })
+    await p.waitForFunction(()=>portrait.dataset.pose==='惊讶'&&speaking)
+    assert.match(await p.innerText('#talk'),/又来/)
+   }else if(event==='mic'){
+    await p.click('#mic')
+    assert.equal(await p.getAttribute('#stage','data-beat'),'mic')
+   }else if(event==='draft'||event==='typing'){
+    assert.equal(await p.inputValue('#words'),'桥下的是谁')
+   }else if(event==='reduce'){
+    assert.equal(await p.getAttribute('#portrait','data-pose'),'思考')
+   }else if(event==='pauseVisible'){
+    await p.evaluate(()=>whaleReceive({type:'media',state:{...film,playing:false}}))
+   }else if(event==='seekVisible'){
+    await p.evaluate(()=>whaleReceive({type:'mediaChange',seek:true}))
+   }
+   assert.equal(await p.isVisible('#gesture'),false,event)
+   if(!['reply','mic','typing'].includes(event))
+    assert.equal(await p.evaluate(()=>el('touch').getAnimations().length),0,event)
+   if(event==='reduce')await p.waitForFunction(()=>portrait.dataset.pose==='倾听')
+   assert.deepEqual(errors,[],event)
+  }finally{await p.close()}
+ }
+ console.log('PASS video notice',width,'silent look, reply, mic, typing, pause, seek and reduced motion')
+}
 async function duo(browser,width){
  const errors=[],p=await pageFor(browser,'base',width,errors)
  p.setDefaultTimeout(2500)
@@ -341,6 +397,7 @@ async function duo(browser,width){
 ;(async()=>{
  const browser=await chromium.launch()
  try{
+ for(const width of [480,640])await notice(browser,width)
  await dictation(browser)
  await reviewMic(browser)
  for(const width of [480,640])await duo(browser,width)

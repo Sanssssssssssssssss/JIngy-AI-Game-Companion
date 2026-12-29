@@ -555,7 +555,11 @@ public final class WatchPartyCheck {
         assert WatchQuestion.of("为什么？先别剧透。",false)==WatchQuestion.FOLLOW_UP;
         assert WatchQuestion.of("别剧透，为什么？",false)==WatchQuestion.FOLLOW_UP;
         assert WatchQuestion.of("别剧透，接着说。",false)==WatchQuestion.FOLLOW_UP;
-        assert WatchQuestion.of("弹幕在笑啥？别剧透。",false)==WatchQuestion.DISCUSSION;
+        // Interpreting a joke can use a shot. Repeating the actual post cannot.
+        for(String q:new String[]{"弹幕在笑啥？别剧透。","满屏都在刷空调，啥梗？","这一个镜头大家笑成这样？"})
+            assert WatchQuestion.of(q,false)==WatchQuestion.COMPARE:q;
+        for(String q:new String[]{"弹幕在笑啥？别截屏。","只说弹幕在笑什么。","刚才的弹幕怎么说的？"})
+            assert WatchQuestion.of(q,false)==WatchQuestion.DISCUSSION:q;
         assert !WatchQuestion.of("别看屏幕，谁答对了？别剧透。",false).image;
         assert WatchQuestion.of("评论里是怎么说保密这件事的？",false).crowd;
     }
@@ -617,8 +621,43 @@ public final class WatchPartyCheck {
         for(String q:new String[]{"配音太有趣了，哈哈哈","我听见她在喊人，为什么没人答？","这句台词谁说的？"})
             assert !clip.missingAudio(q,false,"可能都在楼上。"):q;
     }
+    private static void peakAfterScan(){
+        WatchClock c=new WatchClock();
+        for(long t=0;t<=15000;t+=1000)c.update("a",t,t,true,1);
+        String scan=c.due(15000,-1,-1,true,0,0);
+        assert !scan.isEmpty();
+        c.probe(15000,scan);
+        for(long t=16000;t<=19000;t+=1000)c.update("a",t,t,true,1);
+        assert c.due(19599,19000,-1,true,14,1).isEmpty();
+        c.update("a",19600,19600,true,1);
+        String burst=c.due(19600,19000,-1,true,14,1);
+        assert burst.equals(scan+"!");
+        assert c.glance(19600,burst,1,14);
+        assert !c.glance(19680,burst,1,14);
+        assert c.due(19680,19000,-1,true,14,1).equals(burst);
+        WatchClock busy=new WatchClock();
+        for(long t=0;t<36000;t+=1000){
+            busy.update("a",t,t,true,1);
+            assert busy.due(t,t,-1,true,8,0).isEmpty();
+        }
+        busy.update("a",36000,36000,true,1);
+        String check=busy.due(36000,36000,-1,true,8,0);
+        assert !check.isEmpty()&&!busy.glance(36000,check,0,8);
+        c.probe(19600,burst);
+        c.take(21800,burst);
+        for(long t=20000;t<=40000;t+=1000)c.update("a",t,t,true,1);
+        assert c.due(40000,39500,-1,true,27,2).isEmpty();
+        c.player(40500);
+        for(long t=41000;t<=64000;t+=1000)c.update("a",t,t,true,1);
+        assert c.due(64000,63500,-1,true,27,2).isEmpty();
+        assert !c.due(64500,63500,-1,true,27,2).isEmpty();
+        int prior=c.generation;
+        c.update("a",65000,65000,false,1);
+        assert !c.fresh(prior,64500,65000)&&c.due(65000,64500,-1,true,27,2).isEmpty();
+    }
     public static void main(String[] args) throws Exception {
         viewpoint();references();discretion();dialogueRecap();missingTrack();
+        peakAfterScan();
         if(!WatchPartyCheck.class.desiredAssertionStatus())throw new IllegalStateException("run with -ea");
         timing();silence();manual();calibration();sources();automatic();history();limits();
         rewind();sameSecond();episodeOrder();uncertainOrder();combined();callbacks();identity();longRun(true);longRun(false);

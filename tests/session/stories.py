@@ -7,6 +7,7 @@ import subprocess
 import sys
 
 here = Path(__file__).resolve().parent
+inputs = {'position', 'question', 'bullet', 'comment', 'support', 'pulse', 'frame', 'advance', 'seek', 'opening'}
 
 
 def encode(item):
@@ -26,12 +27,36 @@ def turns(stories, only):
         if not story['turns'] or (('game' in scene) == ('key' in scene)):
             raise ValueError(name)
         for n, item in enumerate(story['turns'], 1):
-            command = dict(item)
-            goal = command.pop('expect')
-            if not command.get('question') or not goal or command.keys() - {
-                    'position', 'question', 'bullet', 'comment', 'frame', 'advance', 'seek', 'opening'}:
+            goal = item['expect']
+            oracle = item.get('oracle', {})
+            question = item.get('question')
+            if (not isinstance(question, str) or (not question and 'key' not in scene)
+                    or not goal or item.keys() - inputs - {'expect', 'oracle'}
+                    or oracle.keys() - {'local', 'image', 'previous', 'has', 'lacks'}):
                 raise ValueError((name, n))
-            yield name, n, {**scene, **command}, goal
+            command = {k: v for k, v in item.items() if k in inputs}
+            yield name, n, {**scene, **command}, goal, oracle
+
+
+def has_image(request):
+    return any(part.get('type') == 'image_url' for m in request['messages']
+               if isinstance(m['content'], list) for part in m['content'])
+
+
+def check_packet(oracle, calls, delivered, previous):
+    if 'local' in oracle:
+        return not calls and delivered['spoken'] == oracle['local']
+    if len(calls) != 1 or not delivered['spoken']:
+        return False
+    request = calls[0]['request']
+    body = encode(request)
+    if oracle.get('previous'):
+        history = [m['content'] for m in request['messages'] if m['role'] == 'assistant']
+        if not previous or not history or previous not in history[-1]:
+            return False
+    return (('image' not in oracle or has_image(request) == oracle['image'])
+            and all(s in body for s in oracle.get('has', []))
+            and not any(s in body for s in oracle.get('lacks', [])))
 
 
 def play(steps, output, stdio):
@@ -44,25 +69,36 @@ def play(steps, output, stdio):
         child.stdin.flush()
         return json.loads(child.stdout.readline())
 
+    failures = []
     try:
-        for story, n, command, goal in steps:
-            if n == 1 and ask({'reset': True}) != {'reset': True}:
-                raise RuntimeError('Could not isolate story ' + story)
+        for story, n, command, goal, oracle in steps:
+            if n == 1:
+                previous = ''
+                if ask({'reset': True}) != {'reset': True}:
+                    raise RuntimeError('Could not isolate story ' + story)
             key = f'{story}-{n}'
             row = ask(command)
             calls = []
             while 'request' in row:
                 # Send only the prompt. The rubric and subsequent turns stay out of the request.
                 if stdio:
-                    print(encode(row), flush=True)
+                    print(encode({'request': row['request']}), flush=True)
                     text = json.loads(input())['reply']
                 else:
-                    text = encode({'mood': '倾听', 'line': '我在听呢。'})
+                    stub = {'mood': '倾听', 'line': '我在听呢。'}
+                    if 'frame' in command and 'series' in command and has_image(row['request']):
+                        # Simulate a card transcription only if this request actually received it.
+                        stub['seen'] = ' '.join(command['frame'])[:32]
+                    text = encode(stub)
                 calls.append({'request': row['request'], 'reply': text})
                 row = ask({'reply': text})
             if row['requests'] != len(calls):
                 raise RuntimeError('Request count mismatch at ' + key)
-            output.write(encode(dict(id=key, input=command, expect=goal, calls=calls, delivered=row)) + '\n')
+            if not stdio and oracle and not check_packet(oracle, calls, row, previous):
+                failures.append(key)
+            previous = row['spoken'].partition('|')[2]
+            output.write(encode(dict(id=key, input=command, expect=goal, calls=calls, delivered=row,
+                                     offline=not stdio)) + '\n')
             output.flush()
             if stdio:
                 print(encode({'id': key, **row}), flush=True)
@@ -70,6 +106,8 @@ def play(steps, output, stdio):
         child.stdin.close()
         if child.wait():
             raise RuntimeError('Conversation fixture failed')
+    if failures:
+        raise ValueError('Offline packet checks failed at ' + ', '.join(failures))
 
 
 def load(path):
@@ -83,12 +121,14 @@ def load(path):
 
 def compare(paths, steps, output):
     a, b = map(load, paths)
-    expected = [f'{name}-{n}' for name, n, _, _ in steps]
+    expected = [f'{name}-{n}' for name, n, *_ in steps]
     if list(a) != expected or list(b) != expected:
         raise ValueError('Both logs must contain the complete selection in order')
+    if any(r.get('offline') for take in (a, b) for r in take.values()):
+        raise ValueError('Offline stubs cannot be used in a blind review')
     key = {}
     rng = random.SystemRandom()
-    for story, n, command, goal in steps:
+    for story, n, command, goal, _ in steps:
         k = f'{story}-{n}'
         if n == 1:
             key[story] = rng.sample([0, 1], 2)
@@ -118,7 +158,8 @@ def main():
             compare(args.compare, steps, output)
         else:
             play(steps, output, args.stdio)
-    print(f'{len(steps)} turns', file=sys.stderr)
+    checks = sum(bool(oracle) for *_, oracle in steps) if args.offline else 0
+    print(f'{len(steps)} turns' + (f', {checks} offline packet checks' if checks else ''), file=sys.stderr)
 
 
 if __name__ == '__main__':
