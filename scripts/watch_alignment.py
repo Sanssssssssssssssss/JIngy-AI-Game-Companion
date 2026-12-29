@@ -15,8 +15,8 @@ import json
 from pathlib import Path
 import re
 
-from watch_cases import cases, fingerprint, write
-from watch_library import records_from
+from watch_cases import STAMP, cases, fingerprint, write
+from watch_library import records_from, unique_keys
 
 
 def quoted(message):
@@ -51,7 +51,46 @@ PLAYER = re.compile(r"\[片内 " + PLAYHEAD + r"\] (.+)", re.S)
 ASIDE = re.compile(re.escape(NOTICE) + PLAYHEAD + r" ·(.+)", re.S)
 
 
-def citation(salt, user, answer):
+def airi_text(message):
+    # The native provider can wrap a single text field in a content block.
+    if "tool_calls" in message or "tool_call_id" in message:
+        return None
+    text = message.get("content")
+    if isinstance(text, list):
+        if len(text) != 1 or not isinstance(text[0], dict) or text[0].get("type") != "text":
+            return None
+        text = text[0].get("text")
+    if isinstance(text, str) and text.strip():
+        return text
+
+
+def airi_pair(user, assistant):
+    """AIRI history consists of adjacent timestamped turns, before the live prompt."""
+    if user.get("role") != "user" or assistant.get("role") != "assistant":
+        return None
+    text, line = airi_text(user), airi_text(assistant)
+    clock = text and CLOCK.match(text)
+    if not clock or not line:
+        return None
+    question = text[clock.end():]
+    notice = STAMP.fullmatch(question[len(NOTICE):]) if question.startswith(NOTICE) else None
+    if not notice and (not question.strip() or "\n" in question or "\r" in question):
+        return None
+    # Before staged history the assistant field was the delivered line itself.
+    if line.lstrip().startswith("{"):
+        try:
+            caption = json.loads(line, object_pairs_hook=unique_keys)
+        except (ValueError, RecursionError):
+            return None
+        if caption.keys() - {"line", "mood", "cue", "intensity"}:
+            return None
+        line = caption.get("line")
+        if not isinstance(line, str) or not line.strip():
+            return None
+    return ("n" if notice else "u", text), line, notice
+
+
+def citation(salt, user, answer, *, airi=False, notice=None, game=""):
     """Parse AIRI metadata only at the start of an attributed historical pair."""
     role, text = user
     clock = CLOCK.match(text)
@@ -63,24 +102,46 @@ def citation(salt, user, answer):
         except ValueError:
             pass
         text = text[clock.end():]
-    mark = (PLAYER if role == "u" else ASIDE).fullmatch(text)
-    position = value = None
-    if mark:
-        position = (int(mark[1]) * 60 + int(mark[2])) * 1000 + int(mark[3] or 0)
-        value = fingerprint(salt, "text", mark[4])
+    position = value = clip = fields = None
+    if notice:
+        clip = fingerprint(salt, "clip", game + "\0" + notice[1])
+        fields = notice.groups()[1:]
+    elif airi:
+        # A player's own text does not establish a playback position.
+        value = fingerprint(salt, "text", text)
+    else:
+        mark = (PLAYER if role == "u" else ASIDE).fullmatch(text)
+        if mark:
+            fields = mark.groups()
+    if fields:
+        minutes, seconds, millis, quote = fields
+        if minutes:
+            position = (int(minutes) * 60 + int(seconds)) * 1000 + int(millis or 0)
+        value = fingerprint(salt, "text", quote)
     return dict(role=role, userHash=fingerprint(salt, "text", user[1]),
                 questionHash=value if role == "u" else None,
                 title=value if role == "n" else None, answerHash=answer,
-                minute=minute, position=position)
+                minute=minute, position=position, clip=clip)
 
 
-def read_history(packet, salt, count):
+def read_history(packet, salt, count, game=""):
     messages = (packet or {}).get("messages")
     if not messages or messages[-1].get("role") != "user":
         return None, None, False
     trail, pairs = [], []
     pending, complete = None, True
-    for message in messages[:-1]:
+    prior = iter(enumerate(messages[:-1]))
+    for index, message in prior:
+        if pending is None:
+            raw = airi_pair(message, messages[index + 1])
+            if raw:
+                user, line, notice = raw
+                digest = fingerprint(salt, "text", line)
+                pair = citation(salt, user, digest, airi=True, notice=notice, game=game)
+                trail.extend([(user[0], pair["userHash"]), ("a", digest)])
+                pairs.append(pair)
+                next(prior)
+                continue
         pair = quoted(message)
         if pair:
             role, value = pair
@@ -173,6 +234,8 @@ def compare(row, previous, by_text):
 def candidates(row, pair, by_text):
     # A previous notice supplies a title, a manual turn its exact question.
     # Both must also agree on clip, media millisecond, role and visible answer.
+    if pair["clip"] and pair["clip"] != row["clip"]:
+        return
     if row["clip"] and pair["position"] is not None and row["sentAt"] is not None:
         notice = pair["role"] == "n"
         for hit in by_text.get(pair["answerHash"], ()):
@@ -267,7 +330,7 @@ def audit(source, expected=None, *, requests=None):
             sha.update(chunk)
         if sha.hexdigest() != salt:
             raise ValueError("changed archive")
-        for meta, _, packet, _, _ in records_from(file):
+        for meta, turn, packet, _, _ in records_from(file):
             run = fingerprint(salt, "run", meta["journey"])
             if run not in starts or meta["sequence"] < starts[run][0]:
                 now = meta.get("time")
@@ -284,7 +347,8 @@ def audit(source, expected=None, *, requests=None):
                 if not row["auto"] and row["question"]:
                     by_question[row["clip"], row["question"]].append(row)
             if row["request"]["sent"]:
-                row["trail"], row["pairs"], row["complete"] = read_history(packet, salt, meta.get("history"))
+                row["trail"], row["pairs"], row["complete"] = read_history(
+                    packet, salt, meta.get("history"), turn.get("game", ""))
                 row["sentAt"] = stamp(meta, "sent")
 
     # Segment identity is supplied by watch_cases.connect, including gaps,

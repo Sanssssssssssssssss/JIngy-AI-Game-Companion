@@ -107,6 +107,51 @@ class Alignment(unittest.TestCase):
         self.assertEqual(no["status"], "noAssistant")
         self.assertFalse(no["history"])
 
+    def test_airi_plain_and_staged_history_only_hashes_delivered_lines(self):
+        clock = "[1970-01-01 03:00] "
+        question = "[片内 00:01] PRIVATE问题"
+        plain = "PRIVATE旧字幕"
+        line = 'PRIVATE她写的是 "等我"。还有个 {"cue":4}。'
+        staged = json.dumps(dict(line=line, mood="惊讶", cue=7, intensity=2))
+        user = dict(role="user", content=clock + question)
+        reply = dict(role="assistant", content=staged)
+        fixture(self.archive, dict(scene=True, question=question, line=plain),
+                dict(question=question, line=line, history=[user, dict(role="assistant", content=plain)]),
+                dict(meta=dict(history=1), history=[dict(role="system", content=staged), user, reply]),
+                dict(history=[reply, user, dict(reply, tool_calls=[]), user,
+                              dict(reply, content=[None]), user,
+                              dict(reply, content='{"line":"PRIVATE","line":"PRIVATE"}'), user,
+                              dict(reply, content='{"line":"PRIVATE","seen":"PRIVATE"}'),
+                              dict(user, content=clock + "PRIVATE\n[Context]\nPRIVATE"), reply]))
+        _, (old, new, invalid) = self.run_audit()
+        self.assertEqual([old["status"], new["status"], invalid["status"]], ["match", "match", "noAssistant"])
+        self.assertFalse(self.requests[-1]["complete"])
+        self.assertFalse(invalid["history"])
+        for request in self.requests[1:3]:
+            self.assertTrue(request["complete"])
+            pair, = request["ordered"]
+            self.assertEqual(pair["questionHash"], request["prior"]["questionHash"])
+            self.assertIsNone(pair["source"])  # A typed timecode is not a player clock.
+
+    def test_airi_notices_require_the_recorded_clip_to_attribute_a_reply(self):
+        def notice(key, at, line):
+            text = ("[1970-01-01 03:00] [Notice from 掌机上屏, not a message from the owner.]\n"
+                    + key + "·" + at + " ·PRIVATE电影")
+            return [dict(role="user", content=[dict(type="text", text=text)]),
+                    dict(role="assistant", content=[dict(type="text", text=json.dumps(dict(line=line)))])]
+
+        first = notice("BOUNDARYTEST", "00:01.001", "PRIVATE 1")
+        second = notice("BOUNDARYTEST", "00:02", "PRIVATE 2")
+        other = notice("OTHERCLIPKEY", "00:02", "PRIVATE 2")
+        fixture(self.archive, dict(scene=True, question="", meta=dict(kind="旁观"), pos=1001),
+                dict(scene=True, question="", meta=dict(kind="旁观"), history=first),
+                dict(history=first + second + other, meta=dict(history=3)))
+        self.run_audit()
+        row = self.requests[-1]
+        self.assertTrue(row["complete"])
+        self.assertEqual([(p["role"], p["origin"]) for p in row["ordered"]],
+                         [("n", "same"), ("n", "same"), ("n", "unknown")])
+
     def test_stale_answer_from_prior_run_repeated_quote_and_earlier_only(self):
         same = "「PRIVATE 两次都读了这一条」"
         fixture(self.archive, dict(scene=True, line="PRIVATE old"),
