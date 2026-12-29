@@ -72,7 +72,7 @@ final class ReplyTransport {
     volatile boolean reconnected;
     volatile int retrySeconds;
     volatile int connected=-1, sent=-1, headers=-1, received=-1, shown=-1, audio=-1, status;
-    static final String MODEL="deepseek/deepseek-v4.1-flash-ultrafast";
+    static final String MODEL="deepseek/deepseek-v4.1-flash";
     static final String ENDPOINT="https://api.commandcode.ai/provider/v1/chat/completions";
     // A fresh request scope keeps memory in the local, game-specific projection.
     private final String requestId=java.util.UUID.randomUUID().toString();
@@ -159,6 +159,25 @@ final class ReplyTransport {
                     .toInstant().toEpochMilli()-now;
             return Math.min(86_400_000L,Math.max(0,ms));
         }catch(java.time.DateTimeException|ArithmeticException invalid){return 0;}
+    }
+    // Command Code can return a quota window in the error body alone.
+    // Only accept its UTC timestamp. No server message reaches the stage.
+    static long commandDelay(String error,long now){
+        java.util.regex.Matcher reset=java.util.regex.Pattern.compile(
+            "\\bresets at (\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(?:\\.\\d{1,9})?Z)\\b").matcher(error);
+        if(!reset.find())return 0;
+        try{
+            long ms=java.time.Instant.parse(reset.group(1)).toEpochMilli()-now;
+            return ms>0&&ms<=86_400_000L?ms:0;
+        }catch(java.time.DateTimeException invalid){return 0;}
+    }
+    static String busyMessage(long delay){
+        if(delay<=0)return "暂时连不上，你的话还在。";
+        if(delay<60000)return "这句先留着，过一会儿再聊。";
+        java.time.ZonedDateTime now=java.time.ZonedDateTime.now(),then=now.plusNanos(delay*1_000_000L);
+        if(then.getSecond()!=0||then.getNano()!=0)then=then.plusMinutes(1).withSecond(0).withNano(0);
+        String day=now.toLocalDate().equals(then.toLocalDate())?"":"明天 ";
+        return "这句先留着，预计 "+day+then.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm",java.util.Locale.ROOT))+" 能接着聊。";
     }
     final boolean recap;
     ReplyTransport(boolean aside,boolean recap){this(aside,recap,false);}

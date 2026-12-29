@@ -137,7 +137,8 @@ final class DesktopServer implements AutoCloseable {
             } catch (Exception unavailable) {
                 if (ex.getResponseCode() >= 0) return; // Interrupted stream, never append JSON to PCM.
                 status = 409;
-                result = new JSONObject().put("error", "这句没接上，你的话还在。");
+                result = new JSONObject().put("error", unavailable instanceof PocketAgent.Notice
+                    ? PocketAgent.publicMessage(unavailable) : "这句没接上，你的话还在。");
                 if ("/api/voice".equals(path) && !dialogue.voiceAvailable())
                     result = new JSONObject().put("error", "本地朗读暂不可用。").put("voice", false);
             }

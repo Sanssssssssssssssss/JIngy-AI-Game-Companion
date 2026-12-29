@@ -99,6 +99,11 @@ public class TransportCheck {
         assert ReplyTransport.retryDelay(null,now)==0;
         assert ReplyTransport.retryDelay("unknown",now)==0;
         assert ReplyTransport.retryDelay(" 7 ",now)==7000;
+        long start=java.time.Instant.parse("2026-12-29T19:45:00Z").toEpochMilli();
+        assert ReplyTransport.commandDelay("5-hour window resets at 2026-12-29T23:00:01.093Z.",start)==11701093;
+        assert ReplyTransport.commandDelay("resets at 2026-12-29T10:00:00Z",start)==0;
+        assert ReplyTransport.commandDelay("resets at 2026-12-30T72:00:00Z",start)==0;
+        assert ReplyTransport.commandDelay("unknown 2026-12-29T23:00:01.093Z",start)==0;
         assert ReplyTransport.retryDelay("Tue, 14 Nov 2023 22:13:30 GMT",now)==10000;
         System.out.println("PASS manual foreground priority, server deadline, HTTP date, background restraint");
         for(String mode:new String[]{"ok","connect","tls","send","read","busy","quota","early","cancel"})run(mode,false);

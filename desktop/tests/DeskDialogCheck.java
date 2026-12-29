@@ -31,6 +31,7 @@ public final class DeskDialogCheck {
     private static final class Exchange {
         final CountDownLatch entered = new CountDownLatch(1), release = new CountDownLatch(1);
         final ByteArrayOutputStream packet = new ByteArrayOutputStream();
+        String retryAfter;
         final String line;
         Exchange() { this(LINE); release.countDown(); }
         Exchange(String delayed) { line = delayed; queue.add(this); }
@@ -69,7 +70,10 @@ public final class DeskDialogCheck {
                     public Certificate[] getLocalCertificates() { return null; }
                     public Certificate[] getServerCertificates() { return null; }
                     public OutputStream getOutputStream() { return exchange.packet; }
-                    public int getResponseCode() { return 200; }
+                    public int getResponseCode() { return exchange.retryAfter == null ? 200 : 429; }
+                    public String getHeaderField(String key) {
+                        return "Retry-After".equals(key) ? exchange.retryAfter : null;
+                    }
                     public InputStream getInputStream() throws IOException { return exchange.reply(); }
                 };
             }
@@ -178,6 +182,8 @@ public final class DeskDialogCheck {
         var tool = new Exchange();
         var follow = new Exchange();
         var frame = new Exchange();
+        var limited = new Exchange();
+        limited.retryAfter = "3600";
         try (var host = new DesktopHost(site.resolveSibling("browser-check"), site, provider);
              var server = new DesktopServer(host, site, true)) {
             System.out.println(server.begin());

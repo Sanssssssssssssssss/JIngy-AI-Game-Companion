@@ -174,7 +174,6 @@ function reserve(request: { messages: Wire[] }, images: number, left: number) {
 }
 
 export function provider(context: Context, exchange: Exchange) {
-  const ultrafast = context.model === 'deepseek/deepseek-v4.1-flash-ultrafast'
   let consumed = 0
   let research = false
   const reported = new Set<string>()
@@ -198,7 +197,7 @@ export function provider(context: Context, exchange: Exchange) {
     const packet = {
       ...request, model: context.model, stream: false,
       max_tokens: Math.min(research ? 8192 : 2048, allowance),
-      reasoning_effort: research ? 'high' : ultrafast ? 'low' : 'off',
+      reasoning_effort: research ? 'high' : 'off',
     }
     const reply = allowance ? await exchange({ op: 'model', packet }) : null
     const choice = reply?.choices?.[0]

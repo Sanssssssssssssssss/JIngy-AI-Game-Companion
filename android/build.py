@@ -18,7 +18,6 @@ PACKAGE = "cn.xiaojing.open"
 NS = "http://schemas.android.com/apk/res/android"
 EXE = ".exe" if os.name == "nt" else ""
 COMMAND_MODELS = (
-    "deepseek/deepseek-v4.1-flash-ultrafast",
     "deepseek/deepseek-v4.1-flash",
     "deepseek/deepseek-v4-flash-vision-exp",
 )

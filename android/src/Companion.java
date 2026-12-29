@@ -640,6 +640,12 @@ public final class Companion {
             waitingForPlayer=false;
             row.question(title,query);
             if(!retry){retryVersion=0;retryKey=null;retryWindow="";}
+            long delay=mind.retryIn(false);
+            if(delay>0){
+                finish("等待限流解除");
+                send("error",ReplyTransport.busyMessage(delay));
+                return;
+            }
             if(party.on()){videoTurn(query,"",retry,spoken);return;}
             run(query,null,false,retry,spoken,page);
         });
@@ -823,7 +829,8 @@ public final class Companion {
                     if(aside&&value==PocketAgent.SKIP){
                         if(net.sent<0){
                             attempt=0;
-                            next=SystemClock.elapsedRealtime()+(net.retrySeconds>0?net.retrySeconds*1000L:9000L);
+                            // Account deadlines already live on the agent and expire on key change.
+                            if(net.retrySeconds==0)next=SystemClock.elapsedRealtime()+9000L;
                         }
                         mode=net.sent<0?"auto_unsent":net.headers<0?"auto_wait":net.status!=200?"auto_http_"+net.status:
                             net.received<0?"auto_read":"auto_parse";
@@ -1197,7 +1204,7 @@ public final class Companion {
             boolean early=scheduled>0;
             if(early&&(scheduled!=watchDue||SystemClock.elapsedRealtime()>=scheduled||current!=party.current
                     ||!party.linked()||!party.community()||sampling||version!=filmVersion()))return;
-            String slot=automatic&&autoAllowed&&(!party.linked()||link.fresh())
+            String slot=automatic&&autoAllowed&&mind.retryIn(true)==0&&(!party.linked()||link.fresh())
                 ?party.cue(watching&&filmVersion()>=0):"";
             if(early&&!slot.endsWith("!"))return;
             if(party.glance(slot))send("glance","notice");
@@ -1473,7 +1480,7 @@ public final class Companion {
         host.sampleMode(duo,observable->{
             if(!current(id)||session!=cadence||!canSample(duo)||revision!=Recorder.revision(host))return;
             sampling=true;
-            boolean candidate=observable&&autoAllowed&&!waitingForPlayer&&!answering;
+            boolean candidate=observable&&autoAllowed&&!waitingForPlayer&&!answering&&mind.retryIn(true)==0;
             work.execute(()->{
                 GameProjection.Frame shot=null;
                 int[] pixels=null;

@@ -58,6 +58,62 @@ final class AgentRoundTrip {
             assert msgs().contains("交换信物0"):"early turn missing from recall";
         }
     }
+    private static String refused(PocketAgent a,ReplyTransport request)throws Exception{
+        try{
+            a.reply("风铃岛","原话保留",null,null,null,null,false,request,()->true);
+            throw new AssertionError("missing quota notice");
+        }catch(PocketAgent.Notice expected){return PocketAgent.publicMessage(expected);}
+    }
+    private static void pause(PocketAgent a)throws Exception{
+        var reset=java.time.Instant.now().plusSeconds(3600);
+        ProviderCheck.refusal="{\"error\":\"private_marker, window resets at "+reset+".\"}";
+        ProviderCheck.retryAfter=null;
+        ProviderCheck.codes.add(429);
+        var first=net();
+        String message=refused(a,first);
+        assert first.status==429&&first.retrySeconds>3500&&first.retrySeconds<=3600;
+        assert message.matches(".*\\d\\d:\\d\\d.*")&&!message.contains("private_marker");
+        int count=ProviderCheck.sent.size();
+        var clip=new WatchMoment(true,"剧院","episode",21000,true,1,"","");
+        assert a.reply(clip.title,"",null,null,null,null,true,new ReplyTransport(true,false),()->true,clip)==PocketAgent.SKIP;
+        var repeat=net();
+        assert refused(a,repeat).contains("预计")&&repeat.status==0&&repeat.retrySeconds>0;
+        assert ProviderCheck.sent.size()==count;
+        ProviderCheck.changeConnection();
+        assert a.retryIn(true)==0;
+        ask(a,"风铃岛","换好了",null,"回来啦。",net());
+        assert !msgs().contains("原话保留");
+
+        ProviderCheck.retryAfter="60";
+        ProviderCheck.codes.add(429);
+        var server=net();
+        refused(a,server);
+        assert server.retrySeconds==60;
+        SessionHost.now+=60001;
+        assert a.retryIn(false)==0;
+        ProviderCheck.refusal="private_marker window resets at 2099-01-01T00:00:00Z.";
+        ProviderCheck.retryAfter=null;
+        ProviderCheck.codes.add(429);
+        assert !refused(a,net()).contains("private_marker")&&a.retryIn(false)==0&&a.retryIn(true)>0;
+        ProviderCheck.retryAfter="1";
+        ProviderCheck.codes.add(429);
+        var retry=net();
+        ask(a,"风铃岛","再试一下",null,"嗯。",retry);
+        assert retry.retriedStatus==429&&a.retryIn(true)==0;
+        // Simulate a player replacing the question as the short retry starts.
+        var interrupted=net();
+        ProviderCheck.codes.add(429);
+        assert a.reply("风铃岛","打断",null,null,null,null,false,interrupted,
+            ()->interrupted.retriedStatus==0)==PocketAgent.SKIP;
+        a.cancel();
+        int attempts=ProviderCheck.sent.size();
+        assert interrupted.retriedStatus==429&&a.retryIn(false)>0;
+        refused(a,net());
+        assert ProviderCheck.sent.size()==attempts;
+        SessionHost.now+=1001;
+        assert a.retryIn(false)==0;
+        ProviderCheck.refusal="";
+    }
     public static void main(String[] args)throws Exception{
         ProviderCheck.offline();
         try(var bridge=new SessionBridge(Path.of(args[0]),args[1])){
@@ -135,6 +191,8 @@ final class AgentRoundTrip {
             ask(a,game,"新的",null,"我在。",net());
             assert !msgs().contains("过期回答");
             windows(a);
+            pause(a);
+            System.out.println("PASS rate limit recovery, one short retry, local deadline, account changes and draft isolation");
             System.out.println("PASS AIRI native round trips, 8 tools advertised, progress, quiet/speak, recall, rewind, isolation, cancellation, 3 x 60 turns");
         }
     }

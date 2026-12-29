@@ -41,6 +41,23 @@ public final class PocketAgent {
     private final ArrayDeque<String[]> recent = new ArrayDeque<>();
     private String game="";
     private volatile ReplyTransport active;
+    private static final class Pause {
+        final long revision,until;
+        final boolean explicit;
+        Pause(long revision,long now,long wait){
+            this.revision=revision;
+            explicit=wait>0;
+            until=now+(explicit?wait:30000);
+        }
+    }
+    private volatile Pause pause;
+    // One account spans game and video sessions. Only a server deadline
+    // can hold a player question. A bare 429 backs off background traffic.
+    long retryIn(boolean ambient){
+        Pause p=pause;
+        if(p==null||!ambient&&!p.explicit||app.revision()!=p.revision)return 0;
+        return Math.max(0,p.until-app.elapsedRealtime());
+    }
     private String quoteRun="",quotePrefix="";
     private long quoteId;
     synchronized void quoteLine(String title,String run,long id,String prefix){
@@ -335,11 +352,31 @@ public final class PocketAgent {
             int status=net.status;
             if((status==502||status==503)&&net.retryUnavailable(conn.getHeaderField("Retry-After"),valid))continue;
             if(status==429){
-                long wait=ReplyTransport.retryDelay(conn.getHeaderField("Retry-After"),System.currentTimeMillis());
+                long config=app.revision();
+                String header=conn.getHeaderField("Retry-After");
+                long wait=ReplyTransport.retryDelay(header,System.currentTimeMillis());
+                if(wait==0&&Provider.COMMAND.equals(provider.type)){
+                    InputStream error=conn.getErrorStream();
+                    if(error!=null)try{
+                        String text=read(error,4096,net,valid);
+                        wait=ReplyTransport.commandDelay(text,System.currentTimeMillis());
+                    }catch(IOException ignored){ /* The HTTP status alone is sufficient. */ }
+                }
+                // A replacement turn can cancel the sleep inside retryPinned.
+                // Record the deadline before sleeping so it survives that cancellation.
+                synchronized(this){
+                    net.check(valid);
+                    pause=new Pause(config,app.elapsedRealtime(),wait);
+                }
+                if(net.retryPinned(wait,valid))continue;
                 net.retrySeconds=(int)((wait+999)/1000);
-                throw new Notice("这会儿有点忙，你的话还在。");
+                throw new Notice(ReplyTransport.busyMessage(wait));
             }
             if(status!=200)throw new IOException("model HTTP "+status);
+            synchronized(this){
+                net.check(valid);
+                pause=null;
+            }
             JSONObject raw=new JSONObject(read(conn.getInputStream(),524288,net,valid));
             net.received=net.elapsed();
             net.close();
@@ -367,6 +404,12 @@ public final class PocketAgent {
         final long anchor;
         synchronized(this){
             if(!allowed.getAsBoolean()||active!=null&&ambient)return SKIP;
+            long delay=retryIn(ambient);
+            if(delay>0){
+                net.retrySeconds=(int)((delay+999)/1000);
+                if(ambient)return SKIP;
+                throw new Notice(ReplyTransport.busyMessage(delay));
+            }
             cancel();
             if(!game.equals(title)||sessionId.isEmpty())openSession(title);
             run=sessionId;

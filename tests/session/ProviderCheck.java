@@ -20,6 +20,8 @@ final class ProviderCheck extends SessionHost {
     static final Queue<String> replies=new ArrayDeque<>();
     static final Queue<Integer> codes=new ArrayDeque<>();
     static String retryAfter="1";
+    static String refusal="";
+    static void changeConnection(){version++;}
     static Runnable discarded=()->{};
 
     static class Fake extends HttpsURLConnection {
@@ -55,6 +57,7 @@ final class ProviderCheck extends SessionHost {
             return codes.isEmpty()?(limited&&sent.size()==2?429:200):codes.remove();
         }
         public String getHeaderField(String key){return "Retry-After".equals(key)?retryAfter:null;}
+        public InputStream getErrorStream(){return new ByteArrayInputStream(refusal.getBytes(UTF_8));}
         public InputStream getInputStream(){return new ByteArrayInputStream(replies.remove().getBytes(UTF_8));}
         JSONObject packet()throws Exception{return new JSONObject(data.toString(UTF_8));}
     }

@@ -491,14 +491,14 @@ test('recover a single caption from malformed model output without reading the s
 })
 
 test('stage history quotes only delivered speech and keeps tool results separate', { timeout: 3000 }, async t => {
-  const config = { ...context, stage: '字幕与动作', model: 'deepseek/deepseek-v4.1-flash-ultrafast' }
+  const config = { ...context, stage: '字幕与动作', model: 'deepseek/deepseek-v4.1-flash' }
   const { start, model, resume } = driver(t, config)
   const prior = '她写的是 "等我"。\n还有个 {"cue":4}。'
   const { done, packet } = await start(1540, false, [[now, '纸上写什么？', prior, '', '惊讶']])
   const [user, answer] = packet.packet.messages.filter(m => m.role !== 'system')
   assert.ok(user.content.endsWith('纸上写什么？'))
   assert.deepEqual(JSON.parse(answer.content), { line: prior, mood: '惊讶' })
-  assert.equal(packet.packet.reasoning_effort, 'low')
+  assert.equal(packet.packet.reasoning_effort, 'off')
   const search = await model(packet, { tool_calls: [call('pass', 'search', { query: '西门' })] })
   const next = await resume(search, '西门要钥匙。')
   assert.equal(next.packet.reasoning_effort, 'high')

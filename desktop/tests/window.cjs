@@ -135,12 +135,26 @@ async function run() {
       });
       process.stdout.write(JSON.stringify({ms:Date.now()-t,...result})+"\n");
       assert.deepEqual((await page.evaluate(()=>jingy.start())).history,state.history);
+      if (fixture) {
+        const errors=await page.evaluate(async()=>{
+          const lines=[];
+          for (const id of [4,5]) {
+            try { await jingy.ask(id,"现在能听见吗？",""); }
+            catch(e){lines.push(e.message);}
+          }
+          return lines;
+        });
+        assert.equal(errors.length,2);
+        for (const error of errors) assert.match(error,/^这句先留着，预计 (?:明天 )?\d\d:\d\d 能接着聊。$/);
+        assert.deepEqual(failures.splice(0),[["/api/ask",409],["/api/ask",409]]);
+        assert.deepEqual((await page.evaluate(()=>jingy.start())).history,state.history);
+      }
     }
     assert.deepEqual(blocked,[]);
     assert.equal(seen.filter(([name])=>name==="voice").length,voice?2:0);
     assert.deepEqual(failures,[]);
     const steps=seen.filter(e=>e[0]==="agentStep").length;
-    if (fixture) assert.equal(steps,8);
+    if (fixture) assert.equal(steps,9); // Only the first of the two refused turns goes to AIRI.
     console.log("PASS", preview?"preview":fixture?"offline":"live", "AIRI steps", steps);
     await page.goto("about:blank");
     await page.waitForTimeout(350);

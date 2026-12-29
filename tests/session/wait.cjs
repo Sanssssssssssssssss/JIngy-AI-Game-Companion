@@ -549,6 +549,24 @@ async function exercise(p){
   })
   const film={group:'一起追番',name:'纸伞巷',item:'rain',generation:7,playing:true,ms:15000}
   const questions=state=>state.calls.filter(c=>['ask','retry','askVideo'].includes(c.method))
+  await test('service-429-shows-recovery-time-and-keeps-draft',async()=>{
+    const original='船什么时候到？',notice='这句先留着，预计 07:00 能接着聊。'
+    const id=await submit(original)
+    await send('error',{rid:id,text:notice})
+    const s=await read()
+    assert.equal(s.waiting,false)
+    assert(await p.isVisible('#caption'))
+    assert.equal(s.caption,notice)
+    assert.doesNotMatch(await p.innerText('body'),/没听清/)
+    assert.equal(s.words,original)
+    await p.clock.runFor(7200)
+    await p.focus('#words')
+    await p.keyboard.press('End')
+    await p.keyboard.insertText('我在码头。')
+    const edited=await read()
+    assert.equal(edited.words,original+'我在码头。')
+    assert.deepEqual(questions(edited).map(c=>c.method),['ask'])
+  })
   await test('video-watchdog-retires-late-answer',async()=>{
     await send('media',{state:film})
     const text='那条热评说了什么？',id=await submit(text)
