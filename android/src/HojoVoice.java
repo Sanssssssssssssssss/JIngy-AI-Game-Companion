@@ -14,6 +14,10 @@ import java.nio.*;
 import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
@@ -43,6 +47,11 @@ public final class HojoVoice implements AutoCloseable {
     private final InverseFFT fft = new InverseFFT();
     private final double[] sorted = new double[END+1];
     private final double[] prob = new double[END+1];
+    private final ExecutorService renderer=Executors.newSingleThreadExecutor(r->{
+        Thread t=new Thread(r,"hojo-pcm");
+        t.setDaemon(true);
+        return t;
+    });
 
     public interface Source { ByteBuffer map(String name) throws IOException; }
 
@@ -156,7 +165,10 @@ public final class HojoVoice implements AutoCloseable {
         for (int j=0; j<prob.length; j++) {
             double p = prob[j] < max-24 ? 0 : Math.exp((prob[j]-max)/0.8);
             prob[j] = p;
-            if (p>0) { sorted[count++]=p; sum+=p; }
+            sum+=p;
+            // The omitted tail weighs at most 4% of the final sum, so it
+            // cannot reach the 95% nucleus. Keep the exact cutoff and draw.
+            if (p>0 && p>=sum*(.04/prob.length)) sorted[count++]=p;
         }
         if (count==0) throw new IllegalStateException("Empty speech distribution");
         Arrays.sort(sorted,0,count);
@@ -198,14 +210,21 @@ public final class HojoVoice implements AutoCloseable {
     /** Both presets share the language model and the token table. Only the conditioning differs. */
     public void stream(String text, int tone, BooleanSupplier active, Consumer<float[]> sink)
             throws IOException, OrtException {
+        stream(text,tone,active,sink,false);
+    }
+
+    // Speech's PCM sink can run on the render worker. Blocks are still delivered
+    // in order, with no callback outstanding when stream returns or throws.
+    void stream(String text,int tone,BooleanSupplier active,Consumer<float[]> sink,boolean pipeline)
+            throws IOException, OrtException {
         if (tone != 105) {
-            stream(text, active, sink);
+            generate(text,active,sink,true,FIRST,pipeline);
             return;
         }
         if (alternate == null) alternate = files.map(SECOND).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer();
         try {
             select(alternate);
-            stream(text, active, sink);
+            generate(text,active,sink,true,FIRST,pipeline);
         } finally {
             select(table);
         }
@@ -219,14 +238,33 @@ public final class HojoVoice implements AutoCloseable {
 
     // Only the primary preset was profiled for short, time-sensitive asides.
     void aside(String text,BooleanSupplier active,Consumer<float[]> sink) throws OrtException {
-        generate(text,active,sink,true,48);
+        generate(text,active,sink,true,48,false);
     }
 
     void generate(String text, BooleanSupplier active, Consumer<float[]> sink, boolean streaming) throws OrtException {
-        generate(text,active,sink,streaming,FIRST);
+        generate(text,active,sink,streaming,FIRST,false);
     }
 
-    private void generate(String text, BooleanSupplier active, Consumer<float[]> sink, boolean streaming,int initial) throws OrtException {
+    // An interrupted waiter must still drain the only outstanding decoder job
+    // before the next sentence can switch speaker or close the native sessions.
+    private static float[] drain(Future<float[]> task) throws OrtException {
+        boolean interrupted=false;
+        try {
+            for(;;)try{return task.get();}
+            catch(InterruptedException e){interrupted=true;}
+        } catch(ExecutionException e){
+            Throwable cause=e.getCause();
+            if(cause instanceof OrtException)throw (OrtException)cause;
+            if(cause instanceof RuntimeException)throw (RuntimeException)cause;
+            if(cause instanceof Error)throw (Error)cause;
+            throw new IllegalStateException(cause);
+        } finally {
+            if(interrupted)Thread.currentThread().interrupt();
+        }
+    }
+
+    private void generate(String text, BooleanSupplier active, Consumer<float[]> sink, boolean streaming,
+                          int initial,boolean pipeline) throws OrtException {
         if (!active.getAsBoolean()) return;
         if (lm==null) throw new IllegalStateException("Voice is closed");
         int[] ids=prompt(text);
@@ -237,6 +275,7 @@ public final class HojoVoice implements AutoCloseable {
         float[] embeddings=new float[limit*H], states=new float[limit*H], step=new float[H];
         int sent=0, count=0, target=initial;
         float[] overlap=null;
+        Future<float[]> pending=null;
         OrtSession.Result result=null;
         try (OnnxTensor empty=floats(new float[0],1,1,0,128)) {
             for (int i=0; i<limit && active.getAsBoolean(); i++) {
@@ -254,13 +293,26 @@ public final class HojoVoice implements AutoCloseable {
                 hidden.get(states,count*H,H);
                 count++;
                 if (streaming && count==target+OVERLAP+AHEAD && active.getAsBoolean()) {
-                    overlap=emit(states,embeddings,sent,target,count,overlap,active,sink);
+                    if(pending!=null){
+                        Future<float[]> job=pending;
+                        pending=null;
+                        overlap=drain(job);
+                        if(!active.getAsBoolean())return;
+                    }
+                    if(pipeline&&sent!=0){
+                        // The decoder reads only the completed prefix. The LM
+                        // writes new states after it, using a separate session.
+                        int from=sent,to=target,limitFrames=count;
+                        float[] carry=overlap;
+                        pending=renderer.submit(()->emit(states,embeddings,from,to,limitFrames,carry,active,sink));
+                    }else overlap=emit(states,embeddings,sent,target,count,overlap,active,sink);
                     sent=target;
                     target+=36;
                 }
             }
         } finally {
-            if (result!=null) result.close();
+            try {if (result!=null) result.close();}
+            finally {if(pending!=null)overlap=drain(pending);}
         }
         if (!active.getAsBoolean()) return;
         if (count==0) throw new IllegalStateException("No speech tokens");
@@ -309,6 +361,7 @@ public final class HojoVoice implements AutoCloseable {
     }
 
     @Override public void close() {
+        renderer.shutdown();
         for (OrtSession s : new OrtSession[]{decoder,fine,lm}) {
             if (s!=null) try { s.close(); } catch (OrtException ignored) {}
         }

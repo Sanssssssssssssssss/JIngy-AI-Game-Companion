@@ -59,7 +59,7 @@ final class Speech {
                 if(curve==null)sample.frames=frames;
                 else sample.append(pcm);
                 sample.finish();
-                play(id,sample,rate,false,0,null);
+                play(id,sample,rate,0,0,null);
             }catch(java.io.IOException e){owner.post(id,()->owner.send("error","试听没播出来。"));}
         });
     }
@@ -101,12 +101,24 @@ final class Speech {
             default: return 1.10f;
         }
     }
-    // One writer, one reader. Audio becomes visible only after the block has been copied.
+    // A long sentence can need extra headroom when synthesis approaches real
+    // time. Exclude model loading and worker queueing. Stop waiting as soon
+    // as a second block is available, even on a very slow first block.
+    static int reserveMs(int chars,long firstMs,int frames,int rate){
+        if(chars<27)return 0;
+        long slow=Math.max(0,firstMs-frames*900L/rate);
+        int weight=Math.max(0,Math.min(20,chars-32));
+        return 240+(int)Math.min(360,slow*weight/10);
+    }
+
+    // One writer at a time. Audio becomes visible only after the block has been copied.
     private static final class Utterance {
         final float[] pcm;
         final long requested=SystemClock.elapsedRealtime();
         volatile int frames;
         volatile long requiredLead;
+        long synthesizing,firstMs;
+        int firstFrames,trim;
         final VoiceCurve curve;
         TurnLog.Row timing;
         boolean quickAside;
@@ -121,8 +133,15 @@ final class Speech {
         int available(){return done?end:frames;}
         void append(float[] samples){
             if(timing!=null&&frames==0&&samples.length>0)timing.firstPcm();
-            requiredLead=Math.max(requiredLead,SystemClock.elapsedRealtime()-requested-frames*1000L/rate);
-            frames=curve.append(samples,pcm,frames);
+            int prior=frames,ready=curve.append(samples,pcm,prior);
+            if(prior==0&&ready>0){
+                firstFrames=ready;
+                trim=VoiceCurve.start(pcm,ready,rate);
+                firstMs=SystemClock.elapsedRealtime()-synthesizing;
+            }
+            // Only trimmed, fully processed samples can cover the next decode.
+            requiredLead=Math.max(requiredLead,SystemClock.elapsedRealtime()-requested-Math.max(0,prior-trim)*1000L/rate);
+            frames=ready;
         }
     }
     void say(int id,String text,String mood){
@@ -151,8 +170,10 @@ final class Speech {
                 if(!owner.current(id)||line.failed)return;
                 prepare(speaker);
                 if(!owner.current(id)||line.failed)return;
+                line.synthesizing=SystemClock.elapsedRealtime();
                 if(line.quickAside)hojo.aside(VoiceCurve.prompt(text),()->owner.current(id)&&!line.failed,line::append);
-                else if(expressive)hojo.stream(VoiceCurve.prompt(text),speaker,()->owner.current(id)&&!line.failed,line::append);
+                else if(expressive)hojo.stream(VoiceCurve.prompt(text),speaker,()->owner.current(id)&&!line.failed,
+                        line::append,text.length()>=36);
                 else line.append(voice.synthesize(text.replace("等会儿","等一下").replace("欸","诶"),mood,speaker));
             }catch(Exception|LinkageError e){
                 failMetric(id,"synth",e,line.requested);
@@ -160,7 +181,7 @@ final class Speech {
             }
             finally{line.finish();}
         });
-        player.execute(()->play(id,line,rate,expressive&&text.length()>=27,cut,canStart));
+        player.execute(()->play(id,line,rate,expressive?text.length():0,cut,canStart));
     }
     private void failMetric(int id,String phase,Throwable e,long since){
         StackTraceElement[] trace=e.getStackTrace();
@@ -168,7 +189,7 @@ final class Speech {
         String code=e.getClass().getSimpleName().replaceAll("[^A-Za-z0-9_]","");
         owner.post(id,()->owner.speechMetric(phase+"_"+code+"_"+location,since));
     }
-    private void play(int id,Utterance line,int rate,boolean longLine,int cut,BooleanSupplier canStart){
+    private void play(int id,Utterance line,int rate,int chars,int cut,BooleanSupplier canStart){
         AudioTrack track=null;
         try{
             // Wait for the first contiguous block.
@@ -178,10 +199,14 @@ final class Speech {
                 if(SystemClock.elapsedRealtime()-line.requested>7000)throw new IllegalStateException();
                 Thread.sleep(10);
             }
-            // Let synthesis get ahead on long lines without holding short replies.
+            if(!owner.current(id))return;
             long queuedAt=SystemClock.elapsedRealtime();
-            while(longLine&&owner.current(id)&&!line.done&&line.frames<rate*3/2
-                    &&SystemClock.elapsedRealtime()-queuedAt<240)Thread.sleep(10);
+            int reserve=reserveMs(chars,line.firstMs,line.firstFrames,rate);
+            while(owner.current(id)&&!line.done&&line.frames<rate*3/2
+                    &&SystemClock.elapsedRealtime()-queuedAt<reserve){
+                if(canStart!=null&&!canStart.getAsBoolean()){line.failed=true;return;}
+                Thread.sleep(10);
+            }
             if(!owner.current(id))return;
             if(line.failed||line.frames<320)throw new IllegalStateException();
             // The playback head starts at zero. Translate it back to the same
@@ -203,6 +228,9 @@ final class Speech {
             boolean playing=false,pending=false;
             while(owner.current(id)){
                 if(line.failed||SystemClock.elapsedRealtime()-line.requested>32500)throw new IllegalStateException();
+                // Read the native cumulative count before refilling, including
+                // the last block. Ignore the normal drain after the final write.
+                if(playing&&(!line.done||written<line.available()))dropouts=track.getUnderrunCount();
                 int available=line.available();
                 if(written<available){
                     int n=track.write(line.pcm,written,available-written,AudioTrack.WRITE_NON_BLOCKING);
@@ -211,6 +239,7 @@ final class Speech {
                 }
                 if(!owner.current(id))return;
                 if(!playing){
+                    if(written==first){Thread.sleep(8);continue;}
                     // Never cut a sentence short just because its start window closed.
                     if(canStart!=null&&!canStart.getAsBoolean()){line.failed=true;return;}
                     track.play();playing=true;
@@ -225,7 +254,6 @@ final class Speech {
                     }
                     Thread.sleep(8);continue;
                 }
-                if(!line.done||written<line.available())dropouts=track.getUnderrunCount();
                 if(last<0&&id>=0){
                     if(line.timing!=null)line.timing.playhead();
                     origin=pos;
