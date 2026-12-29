@@ -1,5 +1,9 @@
 package cn.xiaojing.duo;
 
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
 /** Two recent, visibly different samples from a single approved window. No disk writes. */
 final class WatchFrames {
     // This cache is replaced on source changes and seeks. The persistent
@@ -85,35 +89,60 @@ final class WatchFrames {
         if(q!=null)paused=!clip.playing&&clip.comment.isEmpty()&&!clip.forum.isEmpty()?new Reaction(clip,now):null;
     }
     synchronized void noticed(WatchMoment m,long now){
-        if(m.position<0||m.bullet.isEmpty()&&m.comment.isEmpty()&&m.forum.isEmpty())return;
+        if(m.position<0||m.bullet.isEmpty()&&m.comment.isEmpty()&&m.forum.isEmpty()&&m.around.isEmpty())return;
         Reaction last=audience.peekLast();
         if(last!=null&&last.clip.key.equals(m.key)&&last.clip.title.equals(m.title)
                 &&last.clip.generation==m.generation&&last.clip.bullet.equals(m.bullet)
                 &&last.clip.comment.equals(m.comment)&&last.clip.support.equals(m.support)
-                &&last.clip.forum.equals(m.forum))audience.removeLast();
+                &&last.clip.forum.equals(m.forum)&&last.clip.around.equals(m.around))audience.removeLast();
         if(audience.size()==6)audience.removeFirst();
         audience.addLast(new Reaction(m,now));
     }
     // Keep source and playback time on every quote. Relevance belongs to the model.
     synchronized WatchMoment recentAudience(WatchMoment live,long now){
-        StringBuilder quotes=new StringBuilder();
-        java.util.Set<String> seen=new java.util.HashSet<>();
-        java.util.Collections.addAll(seen,"",live.bullet,live.comment,live.support,live.forum);
+        Map<String,Long> prior=new LinkedHashMap<>();
         for(Reaction reaction:audience){
             WatchMoment old=reaction.clip;
             if(now<reaction.at||now-reaction.at>90000||!old.key.equals(live.key)||!old.title.equals(live.title)
                     ||old.generation!=live.generation||old.position>live.position||live.position-old.position>75000)continue;
-            append(quotes,seen,live.position,old.bulletMs,"弹幕",old.bullet);
-            append(quotes,seen,live.position,old.supportMs,"弹幕",old.support);
-            append(quotes,seen,live.position,old.commentMs,"评论",old.comment);
-            append(quotes,seen,live.position,old.position,"看到的无时间戳评论",old.forum);
+            collect(prior,live.position,old);
+        }
+        if(prior.isEmpty())return live.withReactions("");
+        Map<String,Long> current=new LinkedHashMap<>();
+        collect(current,live.position,live);
+        prior.keySet().removeAll(current.keySet());
+        ArrayList<Map.Entry<String,Long>> rows=new ArrayList<>(prior.entrySet());
+        rows.sort(Map.Entry.comparingByValue());
+        StringBuilder quotes=new StringBuilder();
+        for(Map.Entry<String,Long> row:rows){
+            if(quotes.length()>0)quotes.append('\n');
+            quotes.append(row.getValue()).append("ms ").append(row.getKey());
         }
         return live.withReactions(quotes.toString());
     }
-    private static void append(StringBuilder out,java.util.Set<String> seen,long live,long at,String source,String quote){
-        if(at<0||at>live||live-at>75000||!seen.add(quote))return;
-        if(out.length()>0)out.append('\n');
-        out.append(at).append("ms ").append(source).append(' ').append(org.json.JSONObject.quote(quote));
+    private static void collect(Map<String,Long> rows,long live,WatchMoment m){
+        add(rows,live,m.bulletMs,"弹幕",m.bullet);
+        add(rows,live,m.supportMs,"弹幕",m.support);
+        add(rows,live,m.commentMs,"评论",m.comment);
+        add(rows,live,m.position,"看到的无时间戳评论",m.forum);
+        if(m.around.isEmpty())return;
+        // BiliFeed.around is the already filtered, bounded player window.
+        // Expire rows by their own timestamps, not by the time we read them.
+        try{
+            org.json.JSONArray window=new org.json.JSONArray(m.around);
+            for(int i=0;i<window.length();i++){
+                org.json.JSONArray row=window.optJSONArray(i);
+                if(row==null)continue;
+                long at=row.optLong(0,-1);
+                String line=row.optString(1,"");
+                if(at<=m.position&&(line.startsWith("弹幕：")||line.startsWith("评论：")))
+                    add(rows,live,at,line.substring(0,2),line.substring(3));
+            }
+        }catch(org.json.JSONException ignored){ /* Keep the primary quotes. */ }
+    }
+    private static void add(Map<String,Long> rows,long live,long at,String source,String quote){
+        if(!quote.isEmpty()&&at>=0&&at<=live&&live-at<=75000)
+            rows.merge(source+" "+org.json.JSONObject.quote(quote),at,Math::max);
     }
     private long due,latest=-1,window=Long.MIN_VALUE;
     private WatchMoment sampled;

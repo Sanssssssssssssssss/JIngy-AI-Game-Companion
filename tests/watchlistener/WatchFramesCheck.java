@@ -64,6 +64,7 @@ public final class WatchFramesCheck {
         assert text.contains("34500ms 弹幕")&&text.contains("荣升检票员");
         assert text.contains("34400ms 弹幕")&&text.contains("那是折叠椅");
         assert text.contains("34300ms 评论")&&text.contains("她买了座票");
+        assert text.indexOf("34300ms")<text.indexOf("34400ms")&&text.indexOf("34400ms")<text.indexOf("34500ms");
         assert !text.contains("旁白")&&!text.contains("旧镜头");
         assert text.indexOf("检票员")==text.lastIndexOf("检票员");
         assert f.recentAudience(first,1520).reactions.isEmpty();
@@ -84,6 +85,32 @@ public final class WatchFramesCheck {
         assert recent.contains("留言3")&&recent.contains("留言8")&&!recent.contains("留言2");
         f.ready(2600,8);
         assert f.recentAudience(live,2650).reactions.isEmpty();
+    }
+    private static WatchMoment playerMoment(BiliFeed feed,long at){
+        feed.playerWindow("ep7",1,7,22,at,false,null,
+            new long[]{11000,23000},new String[]{"蓝信封里是车票","窗边那只纸鹤"});
+        return new WatchMoment(true,"花房","ep7",at,true,1,feed.atPlayer("ep7",1,7,22,at));
+    }
+    private static void earlierDanmaku(){
+        try(BiliFeed feed=new BiliFeed((path,until)->"")){
+            WatchFrames f=new WatchFrames();
+            WatchMoment first=playerMoment(feed,32000),next=playerMoment(feed,41000);
+            assert first.bullet.isEmpty()&&first.around.contains("蓝信封里是车票")&&first.around.contains("纸鹤");
+            assert next.around.contains("纸鹤")&&!next.around.contains("车票");
+            f.delivered(first,null,1000);
+            String prior=f.recentAudience(next,10000).reactions;
+            assert prior.contains("蓝信封里是车票")&&prior.contains("11000")&&prior.contains("弹幕"):prior;
+            assert !prior.contains("纸鹤");
+            f.delivered(next,null,10000);
+            WatchMoment later=playerMoment(feed,52000);
+            String both=f.recentAudience(later,21000).reactions;
+            assert both.contains("蓝信封里是车票")&&both.contains("窗边那只纸鹤")&&both.contains("23000"):both;
+            assert both.indexOf("纸鹤")==both.lastIndexOf("纸鹤");
+            assert f.recentAudience(scene("ep8",52000),21000).reactions.isEmpty();
+            assert f.recentAudience(scene("ep7",31000),21000).reactions.isEmpty();
+            assert f.recentAudience(scene("ep7",98001),67001).reactions.isEmpty();
+            assert f.recentAudience(later,100001).reactions.isEmpty();
+        }
     }
     private static WatchMoment post(String id,long position,boolean playing,String text){
         return new WatchMoment(false,"月台",id,position,playing,2,"","",-1,-1,0,"",-1,"",text,"");
@@ -107,7 +134,7 @@ public final class WatchFramesCheck {
         assert cache.suspendPost(2001)==null;
     }
     private static void opening(){
-        discussion();pausedPost();
+        discussion();earlierDanmaku();pausedPost();
         WatchFrames f=new WatchFrames();
         byte[] a={1},b={2};
         f.ready(1000,7);
