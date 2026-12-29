@@ -1045,6 +1045,7 @@ public final class Companion {
             if(answering){boolean notify=manual;abort();if(notify)send("error","分享设置已更新，原话留着了。");}
             clearFrames();
         }
+        if(!frames)party.hideSubtitles();
         syncSharing();
         party.audience(audience);party.notifyPage();
     }
@@ -1326,6 +1327,8 @@ public final class Companion {
         ReplyTransport net=new ReplyTransport(aside,false,retry);
         trace=net;answering=true;manual=!aside;frameTurn=companyOnly=false;
         net.atOpening=anchored!=null;
+        net.prime=slot.endsWith("~");
+        net.routine=aside&&party.routineScan();
         event.attachVideo(net);event.mark("组织上下文");
         if(anchored!=null)event.source("开口画面");
         else if(voice!=null&&clip==voice.audience)event.source("开口弹幕");
@@ -1353,7 +1356,7 @@ public final class Companion {
                 if(!aside&&picture&&jpg==null&&!missed&&!party.linked()&&GameReader.biliDuoActive()){
                     post(id,()->{answering=false;main.removeCallbacks(watchdog);send("error","请在上屏展开全屏控件，再问一次。");});return;
                 }
-                if(aside&&moment.bullet.isEmpty()&&moment.comment.isEmpty()&&!cache.novel(key)){
+                if(aside&&(net.prime&&jpg==null||moment.bullet.isEmpty()&&moment.comment.isEmpty()&&!cache.novel(key))){
                     post(id,()->{answering=false;main.removeCallbacks(watchdog);finish("主动安静");});return;
                 }
                 // A skipped or throttled upload never consumes a visual or

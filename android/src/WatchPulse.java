@@ -73,6 +73,19 @@ final class WatchPulse {
             support=length==0&&(laugh||text.indexOf('?')>=0||text.indexOf('？')>=0);
         }
     }
+    // Quick observations need some overlap beyond timing. Ignore copies,
+    // including a shorter line repeated inside a longer one. Short reactions
+    // need two distinct letters in common before they can support each other.
+    private static boolean related(String a,String b){
+        if(a.contains(b)||b.contains(a))return false;
+        int needed=a.length()+b.length()>=20?1:2;
+        for(int i=0;i<a.length();){
+            int ch=a.codePointAt(i);
+            if(a.indexOf(ch)==i&&b.indexOf(ch)>=0&&--needed==0)return true;
+            i+=Character.charCount(ch);
+        }
+        return false;
+    }
     private ArrayList<Hit> pending=new ArrayList<>();
     private long[] bursts=new long[0],peaks=new long[0],pauses=new long[0];
 
@@ -101,6 +114,7 @@ final class WatchPulse {
         }
         HashMap<String,Hit> latest=new HashMap<>();
         long[] warm=new long[hits.length],hot=new long[hits.length],pause=new long[hits.length];
+        Hit priorDetail=null;
         long anchor=-WINDOW,laughing=-WINDOW;
         int size=0,left=0,base=0,count=0,details=0,reactions=0,w=0,h=0,p=0;
         for(Hit hit:hits){
@@ -138,17 +152,31 @@ final class WatchPulse {
                 if(length>=4)details--;
             }
             while(base<size&&hits[base].ms<=cutoff-HISTORY)base++;
-            // A pair of details can suffice if one is already laughing at
-            // what happened. Count each reaction type at most once, even
-            // during a flood, and reserve peaks for actual observations.
-            if(support){
-                if(anchor<=cutoff)continue;
-            }else if(details<2||count<4&&laughing<=cutoff)continue;
-            int signals=count+(support?2:laughing>cutoff?1:0);
             long span=Math.max(1,Math.min(HISTORY,cutoff));
             double usual=(left-base)*(double)window/span;
-            if(signals<2.5*usual)continue;
-            if(count>=6&&count>=4*usual)hot[h++]=hit.ms;
+            boolean peak=count>=6&&count>=4*usual;
+            // Two related details within half a second can corroborate a
+            // third observation. Wait for a full window in the opening.
+            boolean close=false,rising=false;
+            if(hit.length>=4){
+                if(priorDetail!=null){
+                    long gap=hit.ms-priorDetail.ms;
+                    close=gap<=WINDOW/4;
+                    rising=window==WINDOW&&count>=3&&gap<=500&&related(priorDetail.key,hit.key);
+                }
+                priorDetail=hit;
+            }
+            if(support){
+                if(anchor<=cutoff)continue;
+            }else if(details<2)continue;
+            if(support||rising||laughing>cutoff){
+                if(count+(support||rising?2:1)<2.5*usual)continue;
+            }else if(!peak){
+                // Density alone needs a recent pair at the four-per-window
+                // pace. Let at most one terse remark count toward the rise.
+                if(!close||count<4||Math.min(count,details+1)<3*usual)continue;
+            }
+            if(peak)hot[h++]=hit.ms;
             else warm[w++]=hit.ms;
         }
         bursts=Arrays.copyOf(warm,w);

@@ -37,6 +37,30 @@ public final class WatchPulseCheck {
         assert pool.at(4799)==0&&pool.at(4800)==1;
     }
 
+    private static void onset(){
+        WatchPulse scene=new WatchPulse(),chat=new WatchPulse(),echo=new WatchPulse();
+        for(WatchPulse pool:new WatchPulse[]{scene,chat,echo}){
+            pool.add(16000,"桌上有动静");
+            pool.add(17400,"盘子在跳");
+        }
+        scene.add(17650,"盘子跑了");
+        scene.add(18500,"叉子也跟着跑了");
+        chat.add(17650,"这首歌好听");
+        echo.add(17650,"快看盘子在跳");
+        scene.seal();chat.seal();echo.seal();
+        assert scene.at(17649)==0&&scene.at(17650)==1;
+        assert scene.at(18500)>0&&scene.at(17649)==0;
+        assert chat.at(17650)==0&&echo.at(17650)==0;
+
+        WatchPulse slow=new WatchPulse();
+        slow.add(30000,"我带了水");
+        slow.add(30900,"风吹得凉");
+        slow.add(31800,"那边有树");
+        slow.add(32700,"路面挺平");
+        slow.seal();
+        assert slow.at(32700)==0;
+    }
+
     private static void spam(){
         WatchPulse pool=new WatchPulse();
         for(int i=0;i<150;i++)pool.add(5000+i,"快 看 这 里"+i+(i%2==0?"！":"..."));
@@ -108,7 +132,7 @@ public final class WatchPulseCheck {
 
     public static void main(String[] args) throws Exception {
         if(!WatchPulseCheck.class.desiredAssertionStatus())throw new IllegalStateException("use -ea");
-        density();ordering();spam();reactions();sparse();feed();
+        density();ordering();onset();spam();reactions();sparse();feed();
         System.out.println("PASS audience bursts, local baseline, sparse scenes, reactions, spam, rewind and feed isolation");
     }
 }

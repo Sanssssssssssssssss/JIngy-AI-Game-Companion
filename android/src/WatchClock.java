@@ -5,6 +5,8 @@ final class WatchClock {
     private String key="";
     private long wall=-1, pos=-1, settle, next, visualAt;
     private float rate;
+    private static final long AWAITING_FRAME=-2;
+    private long learn=-1;
     private long earliest, probeAt, burstAt, glanceAt, scanBy;
     private final java.util.LinkedHashSet<String> noticed=new java.util.LinkedHashSet<>();
     private String lastProbe="";
@@ -28,7 +30,10 @@ final class WatchClock {
             settle=now+(item?4200:2500);
             visualAt=now+15000;
             scanBy=now+36000;
-            if(item)next=Math.max(next,now+4200);
+            if(item){
+                learn=AWAITING_FRAME;
+                next=Math.max(next,now+4200);
+            }else if(learn>=0)learn=AWAITING_FRAME;
         }
         key=id;wall=now;pos=ms;playing=running;rate=speed;
         return jump;
@@ -36,6 +41,15 @@ final class WatchClock {
     // Audio can become ready on the player thread between two main-thread ticks.
     synchronized boolean fresh(int version,long start,long now){
         return generation==version&&playing&&now>=start&&now-start<=5200&&now-wall<3000;
+    }
+    // An entry read learns the scene but never takes a speaking slot.
+    // Keep it separate from ordinary clock users and manual-only mode.
+    String watch(long now,long bullet,long comment,boolean visual,int quality,int pulse){
+        if(learn!=-1&&(!visual||!playing||pos<0))learn=AWAITING_FRAME;
+        if(learn==AWAITING_FRAME&&visual&&playing&&pos>=0&&now-wall<=2500)learn=now+1200;
+        if(learn>=0&&visual&&playing&&pos>=0&&now-wall<=2500&&now>=learn&&now-learn<10000
+                &&quality<=15&&pulse==0&&now>=earliest)return key+"~";
+        return due(now,bullet,comment,visual,quality,pulse);
     }
     String due(long now,long bullet,long comment,boolean visual){
         return due(now,bullet,comment,visual,16);
@@ -66,6 +80,8 @@ final class WatchClock {
     // Meter attempts even on silence, but reserve the long cooldown for a
     // delivered reaction. A newly arriving burst can displace a quiet scan.
     void probe(long now,String slot){
+        learn=-1;
+        if(slot.endsWith("~"))return;
         lastProbe=slot;
         probeAt=now+13500;
         burstAt=now+(slot.endsWith("!")?12000:4600);

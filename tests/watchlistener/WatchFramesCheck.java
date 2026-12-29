@@ -52,7 +52,32 @@ public final class WatchFramesCheck {
         cache.ready(260001,-1);
         assert cache.context(after,8,260002).notes.isEmpty();
     }
+    private static void quoteThread(){
+        WatchFrames f=new WatchFrames();
+        f.ready(100,1);
+        WatchMoment lead=new WatchMoment(false,"巷口","lane",82000,true,1,
+            "店长工资算小鱼干","",81500,-1,1,"每天一条小鱼干",80100,"","","[\"招一只店长\"]");
+        f.noticed(lead,100);
+        // Six seconds passed after the quoted line, then a cut before the follow-up.
+        WatchMoment line=new WatchMoment(false,"巷口","lane",102000,true,1,
+            "我的也给它吧","另一条评论",96000,99900,0);
+        f.delivered(line,"弹幕说什么？",20000);
+        WatchMoment live=new WatchMoment(false,"巷口","lane",119000,true,1,
+            "今天吃面","新来的",119000,119000,0,"",-1,
+            "\n分区=\"动物\"\n屏上字幕=\"去隔壁点碗面\"\n投稿标签（只作题材线索）=[\"流浪猫\"]","","");
+        String q="啥意思？";
+        String preview=f.recall(live,q,37000).evidence(q,false);
+        assert preview.contains("给它吧")&&preview.contains("小鱼干")&&preview.contains("流浪猫"):preview;
+        assert !preview.contains("去隔壁")&&!preview.contains("另一条评论")&&!preview.contains("今天吃面"):preview;
+        String meta="这个投稿打了哪些标签？";
+        assert WatchQuestion.of(meta,false)==WatchQuestion.METADATA;
+        assert live.evidence(meta,false).contains("流浪猫")&&!live.evidence(meta,false).contains("隔壁");
+        assert f.recall(live,"别看弹幕，什么情况",38000)==live;
+        f.ready(40000,2);
+        assert f.recall(live,q,40100)==live;
+    }
     private static void discussion(){
+        quoteThread();
         WatchFrames f=new WatchFrames();
         f.ready(10,-1); // Public comments with no screen-share permission.
         WatchMoment m=new WatchMoment(true,"月台","west",25000,true,1,"行李买座了","箱子才是头等舱");

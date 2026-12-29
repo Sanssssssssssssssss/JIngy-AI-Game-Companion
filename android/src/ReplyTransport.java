@@ -20,7 +20,7 @@ final class ReplyTransport {
     }
     Probe probe;
     Runnable afterUpload;
-    boolean atOpening;
+    boolean atOpening,prime,routine;
     String pendingName="";
     volatile String projection="";
     volatile String provider="";
@@ -113,7 +113,7 @@ final class ReplyTransport {
         long until=serverUntil;
         if(aside){
             if(last>0&&last<=now)until=Math.max(until,last+(peak?4600:AUTO_GAP));
-            // Don't take a third slot in the rolling minute. Leave room for follow-ups.
+            // The caller supplies the oldest slot for this activity.
             if(previous>0&&previous<=now)until=Math.max(until,previous+61_000);
         }
         return Math.max(0,until-now);

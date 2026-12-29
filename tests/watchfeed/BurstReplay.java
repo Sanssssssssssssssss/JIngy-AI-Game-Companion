@@ -76,7 +76,8 @@ final class BurstReplay {
         final boolean visual;
         private JSONObject pending;
         private int generation;
-        private long last,previous,finish;
+        private long last,finish;
+        private final java.util.ArrayDeque<Long> history=new java.util.ArrayDeque<>();
 
         Delivery(WatchClock clock,float speed,int latency,boolean visual) {
             this.clock=clock;
@@ -91,11 +92,13 @@ final class BurstReplay {
             // displayed during a visual check is still a silent frame scan.
             boolean scan=!peak&&s.cueQuality<=15;
             row.put("source",scan?"scan":peak?"peak":"cue");
+            while(!history.isEmpty()&&now-history.peekFirst()>=61000)history.removeFirst();
+            long previous=history.size()>=4?history.peekFirst():0;
             long wait=ReplyTransport.waitFor(true,peak,now,last,previous,0);
             String block="";
             if(pending!=null)block="busy";
             else if(wait>0)block=wait==ReplyTransport.waitFor(true,peak,now,0,previous,0)?"rolling":"gap";
-            else if(scan&&last>0&&now-last<61000)block="reserved"; // PocketAgent.canWatch
+            else if(scan&&history.size()>=3)block="reserved"; // PocketAgent.canWatch
             else if(!visual&&peak&&!WatchPulse.carriesContext(s.bullet)
                     &&!WatchPulse.carriesContext(s.comment))block="noContext";
             if(!block.isEmpty()){
@@ -104,7 +107,7 @@ final class BurstReplay {
             }
             // Record dispatch now, independently of any subsequent silence or expiry.
             row.put("requestWall",now);
-            previous=last;
+            history.addLast(now);
             last=now;
             clock.probe(now,slot);
             pending=row;
@@ -132,7 +135,8 @@ final class BurstReplay {
     private void sample(JSONArray samples,BiliFeed feed,WatchClock clock,long now,long pos,Delivery delivery) {
         BiliFeed.Snapshot s=feed.at(video,1,pos);
         if(s.durationMs!=duration||s.bulletMs>pos||s.commentMs>pos)throw new AssertionError(key+" at "+pos);
-        String slot=clock.due(now,s.bulletMs,s.commentMs,delivery!=null&&delivery.visual,s.cueQuality,s.pulse);
+        String slot=delivery==null?clock.due(now,s.bulletMs,s.commentMs,false,s.cueQuality,s.pulse)
+            :clock.watch(now,s.bulletMs,s.commentMs,delivery.visual,s.cueQuality,s.pulse);
         JSONObject row=new JSONObject().put("wall",now).put("position",pos).put("slot",slot)
             .put("bulletMs",s.bulletMs).put("bullet",s.bullet).put("commentMs",s.commentMs)
             .put("comment",s.comment).put("quality",s.cueQuality).put("pulse",s.pulse);

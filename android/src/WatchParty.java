@@ -102,6 +102,10 @@ final class WatchParty implements AutoCloseable {
         base=at(now);start=now;percent=value;
         return sample();
     }
+    void hideSubtitles(){
+        feed.forgetCaption();
+        if(enabled)sample();
+    }
     boolean audience(boolean allow){
         if(!enabled||community==allow)return false;
         community=allow;
@@ -216,7 +220,7 @@ final class WatchParty implements AutoCloseable {
         return community&&current!=null&&current.pulse==0&&cueQuality<=15;
     }
     String cue(boolean visual){
-        return current==null?"":clock.due(SystemClock.elapsedRealtime(),bullet,comment,visual,cueQuality,current.pulse);
+        return current==null?"":clock.watch(SystemClock.elapsedRealtime(),bullet,comment,visual,cueQuality,current.pulse);
     }
     // The UI can still show the previous episode after a player callback.
     // A pause advances generation without leaving the scene.

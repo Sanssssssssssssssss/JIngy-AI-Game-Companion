@@ -478,16 +478,58 @@ final class TurnLog {
         }
     }
     JSONObject preview(String id,boolean pin)throws Exception{
-        byte[] text=null;
+        byte[] text=null,packet=null;
         if(pin&&!known(id))return null;
         Snapshot snap=pin?null:freeze(id,"");
         if(!pin&&snap==null)return null;
-        if(!pin&&!snap.archived)text=snap.turn;
+        JSONObject meta=pin?null:snap.meta;
+        if(!pin&&!snap.archived){text=snap.turn;packet=snap.body;}
         else try(ZipFile zip=new ZipFile(pin?file(id):rollingFile(id))){
             if(zip.getEntry("turn.json")!=null)text=read(zip,"turn.json",256*1024);
+            if(meta==null)meta=new JSONObject(new String(read(zip,"meta.json",8192),UTF_8));
+            if("视频".equals(meta.optString("route"))&&zip.getEntry("request.json")!=null)
+                packet=read(zip,"request.json",MAX_BODY);
         }
         if(text==null)return null;
-        return new JSONObject(new String(text,UTF_8));
+        JSONObject view=new JSONObject(new String(text,UTF_8));
+        if("视频".equals(meta.optString("route"))&&packet!=null){
+            String card=watchPreview(packet,meta.optInt("frames",0));
+            if(!card.isEmpty())view.put("context",card);
+        }
+        return view;
+    }
+
+    // Use the actual last request, including older records. Never forward a
+    // whole prompt, prior chats, a frame or the private observation to the UI.
+    private static String watchPreview(byte[] packet,int frames){
+        try{
+            JSONArray all=new JSONObject(new String(packet,UTF_8)).getJSONArray("messages");
+            JSONObject last=all.getJSONObject(all.length()-1);
+            if(!"user".equals(last.optString("role")))return "";
+            Object body=last.get("content");
+            String raw=body instanceof String?(String)body:"";
+            if(body instanceof JSONArray){
+                JSONArray parts=(JSONArray)body;
+                for(int i=0;i<parts.length();i++){
+                    JSONObject part=parts.getJSONObject(i);
+                    if("text".equals(part.optString("type")))raw=part.getString("text");
+                }
+            }
+            if(raw.length()>16384||SECRET.matcher(raw).find())return "";
+            StringBuilder out=new StringBuilder(frames==0?"这一句没带画面":frames==1?"带了当时的画面":"带了前后两张画面");
+            for(String line:raw.split("\n")){
+                int eq=line.indexOf('=');
+                if(eq<1||eq>85||line.length()>440)continue;
+                String key=line.substring(0,eq);
+                if(key.matches("(?:早先 [0-9]{2,4}:[0-9]{2} )?(?:观众弹幕|邻近另一条弹幕|到点评论|这几秒里接同一个话头的其他弹幕|投稿下有一条相关评论（[^）]+）|分区|当前分集|投稿简介（[^）]+）|投稿标签（[^）]+）|屏上字幕)")){
+                    String quote=line.substring(eq+1);
+                    if(!quote.startsWith("\"")&&!quote.startsWith("["))continue;
+                    out.append('\n').append(key).append("  ").append(quote);
+                    if(out.length()>=2000)break;
+                }
+            }
+            return out.toString();
+        }catch(JSONException malformed){return "";}
     }
     private static byte[] read(ZipFile zip,String key,int limit)throws IOException{
         ZipEntry entry=zip.getEntry(key);

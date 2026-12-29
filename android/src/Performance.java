@@ -55,9 +55,10 @@ final class Performance {
         "(?:^|[。！!，,、]) *(?:请|现在|这回|那|小鲸)?(?:你(?:就|来|先|也)?(?:扮|演[个一两]|当(?:一回|个)|装(?:个|作|成))"
         +"|(?:你来|你|试着)?(?:念|读|演|说)出(?!了|来|什么|哪|怎样|啥)[^，。！？]{1,22}(?:劲儿?|口吻|语气|感觉|腔调)"
         +"|(?:该|换|轮到)你(?:来)?(?:演|当|扮)|(?:你)?(?:给|替|帮).{1,7}(?:配个?音|编.{0,2}台词|回.{0,5}一句|开个?麦))");
+    static boolean recall(String query){return query.matches("(?s).*(刚刚|刚才|之前|前面|先前|记得|上回|上一句|来着|那时候).*");}
     static boolean cast(String query){
         String player=unquoted(query);
-        return CAST.matcher(player).find()&&!PocketAgent.recall(player)
+        return CAST.matcher(player).find()&&!recall(player)
             &&!player.matches("(?s).*(?:别演|不用演|别扮|不让你|原声|核实|真实|原话|照读|收工|出戏|演过|扮过|(?:时|那会儿|那次).{0,5}(?:说|讲|叫|干|唱)了).*");
     }
     static final String IN_CHARACTER="朋友给你分了角色。按最后的分工，从那家伙嘴里直接说出一句，别抢朋友的角色。line 只放说出口的台词。";

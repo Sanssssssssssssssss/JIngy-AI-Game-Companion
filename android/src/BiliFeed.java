@@ -61,7 +61,7 @@ final class BiliFeed implements AutoCloseable {
     private static final long MAX_DURATION=48*60*60*1000L;
     private static final class Entry {
         long aid,cid,duration=-1,expires;
-        String title="";
+        String title="",tags="";
         boolean multi,singleUpload,player;
         ArrayList<Line> bullets=new ArrayList<>(),comments=new ArrayList<>();
         WatchPulse pulse;
@@ -151,6 +151,26 @@ final class BiliFeed implements AutoCloseable {
                 +(part.isEmpty()?"":"\n当前分集="+JSONObject.quote(part))
                 +(about.isEmpty()?"":"\n投稿简介（只作背景，未必播到）="+JSONObject.quote(about));
     }
+    private static final Pattern CAMPAIGN=Pattern.compile(
+        "(?i)征集|挑战赛|创作(?:激励|大赛|计划)|公开赛|大赏|必剪|有奖|活动|推广|广告|补贴|商业|品牌|联名|公益|[微星]光计划|打卡|粉丝|同款|赞助|特惠|特价|热卖|促销|会员|招募");
+    static String labels(String raw) throws Exception{
+        if(raw==null||raw.length()>65536)return "";
+        JSONObject root=new JSONObject(raw);
+        JSONArray data=root.optJSONArray("data");
+        if(root.optInt("code",-1)!=0||data==null)return "";
+        java.util.LinkedHashSet<String> labels=new java.util.LinkedHashSet<>();
+        for(int i=0;i<Math.min(32,data.length())&&labels.size()<8;i++){
+            JSONObject t=data.optJSONObject(i);
+            if(t==null||!(t.opt("tag_name") instanceof String))continue;
+            String kind=t.optString("tag_type");
+            if(!"old_channel".equals(kind)&&!"channel".equals(kind))continue;
+            String label=safe(t.getString("tag_name"),22);
+            if(label.isEmpty()||CAMPAIGN.matcher(label).find()||SKIP_SUPPORT.matcher(label).find()
+                    ||NOISE.matcher(label).matches())continue;
+            labels.add(label);
+        }
+        return labels.isEmpty()?"":"\n投稿标签（可能含推广，只作题材线索）="+new JSONArray(labels);
+    }
     static String caption(String text){
         String value=safe(text,96);
         return value.isEmpty()?"":"\n屏上字幕="+JSONObject.quote(value);
@@ -215,7 +235,7 @@ final class BiliFeed implements AutoCloseable {
         // Keep one supporting detail locally even when asked to read just
         // the quote. WatchMoment uses it only on a relevant later question.
         Line extra=dm==null?null:support(e.bullets,positionMs,dm,reply);
-        String card=cardAt(positionMs);
+        String card=cardAt(positionMs)+(remote!=null&&single?remote.tags:"");
         return new Snapshot(e.title,e.duration,dm,reply,e.pulse==null?0:e.pulse.at(positionMs),extra,card,
                 request==null||remote==null||reply!=null?"":discussion(remote,request,query),
                 dm==null||positionMs-dm.ms>5500?"":chorus(e.bullets,positionMs,dm,extra));
@@ -223,6 +243,7 @@ final class BiliFeed implements AutoCloseable {
     private String cardAt(long ms){
         return !caption.isEmpty()&&anchor>=0&&ms>=anchor&&ms-anchor<1300?intro+caption(caption):intro;
     }
+    synchronized void forgetCaption(){caption="";}
     synchronized void clear(){
         select("","");cache.clear();
     }
@@ -270,7 +291,7 @@ final class BiliFeed implements AutoCloseable {
                 e.expires=now()+900_000;
                 partial=e;
             }
-            // Publish metadata, then danmaku, then comments. Neither source depends on the other.
+            // Publish each remaining source as soon as it is ready.
             int steps=e.multi&&page==0?1:2;
             boolean success=true;
             for(int step=nativeFeed?1:0;step<steps;step++){
@@ -286,6 +307,18 @@ final class BiliFeed implements AutoCloseable {
                         if(dm){e.bullets=items;e.pulse=pulse;}else e.comments=items;
                     }
                 }catch(Exception unavailable){success=false;}
+            }
+            // The player's own window is already available. A tag lookup uses
+            // only the public aid and cannot hold up playback or a manual turn.
+            if(nativeFeed&&onePart&&!episode&&current(ticket)&&now()<until&&backoff<=now()){
+                try{
+                    long deadline=Math.min(until,now()+1300);
+                    String labels=labels(source.get("x/web-interface/view/detail/tag?aid="+aid,deadline));
+                    synchronized(this){
+                        if(!current(ticket))return;
+                        e.tags=labels;
+                    }
+                }catch(Exception ignored){/* Optional. Leave the rest of the card intact. */}
             }
             complete=success;
         }catch(Exception unavailable){/* A stale, removed or private item carries no context. */}
@@ -653,7 +686,8 @@ final class BiliFeed implements AutoCloseable {
             if(status==412||status==429)backoff=now()+120_000;
             if(status!=200)throw new IOException();
             check(until);
-            int limit=path.startsWith("x/v2/reply")?192*1024:WatchPulse.MAX_XML/2;
+            int limit=path.startsWith("x/web-interface/view/detail/tag")?65536:
+                path.startsWith("x/v2/reply")?192*1024:WatchPulse.MAX_XML/2;
             byte[] data=read(c.getInputStream(),limit,until);
             String encoding=c.getContentEncoding();
             if("gzip".equalsIgnoreCase(encoding))

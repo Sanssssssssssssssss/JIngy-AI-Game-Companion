@@ -4,7 +4,7 @@ import java.util.regex.Pattern;
 
 /** Which sources can answer this turn? Decide before the screen request. */
 enum WatchQuestion {
-    SCENE(true,false), DISCUSSION(false,true), COMPARE(true,true),
+    METADATA(false,false), SCENE(true,false), DISCUSSION(false,true), COMPARE(true,true),
     FOLLOW_UP(false,false), IMAGINE(false,false), AUDIO(false,false), PERSONAL(false,false), PREFERENCE(false,false), EXPERIENCE(false,false),
     CORRECTION(false,false), EARLIER(false,false), REPUTATION(false,false), SECRET(false,false);
 
@@ -232,6 +232,9 @@ enum WatchQuestion {
         if(EARLIER_TEXT.matcher(q).find()&&!NOW.matcher(q).find()
                 &&!q.matches("(?s).*[，,] *(?:这(?:一?[张行页帧]|里的?)|片尾|字幕|屏幕上|画面上).{0,10}(?:写|印|标|署名|列|显示).*"))
             return EARLIER;
+        if(!visible&&q.matches("(?s).*(?:投稿标签|视频标签|什么标签|哪些标签|打了.{0,5}标签|有啥标签|投稿简介|视频简介|视频分区|什么分区|哪个分区|哪个区的投稿).*")
+                &&!q.matches("(?s).*(?:人物|衣服|瓶子|贴纸|包装|镜头|画面|屏幕|给我|帮我|怎么打).*"))
+            return METADATA;
         if(visible)return SCENE;
         if(AMEND.matcher(q).find())return CORRECTION;
         if(GENERAL.matcher(audience).find())return REPUTATION;
@@ -245,7 +248,8 @@ enum WatchQuestion {
 
     String focus(boolean notes){
         switch(this){
-            case FOLLOW_UP:return "他在追问你刚说的那件事。若你刚念了弹幕或评论，解释那句话的意思和可能的笑点。只讲当时的事，缺依据就留个猜测。";
+            case METADATA:return "只报实际拿到的投稿资料。标签说的是题材，不是眼前的剧情。没有这项就说还没拿到，别自己补。";
+            case FOLLOW_UP:return "他在追问你刚说的那件事。若刚念了观众原话，先还原这句里省掉的人或东西。结合当时那一串话和谐音，直接把梗翻成大白话，别只讲语气。早先那串对不上就放下。没把握说是猜的。";
             case IMAGINE:return "拿朋友的描述当线索，陪他猜或替人物接一句。续上你刚才的想法，别冒充听到原声。";
             case AUDIO:return "没有原声音轨。坦白听不到，不从画面或别人的话猜。";
             case SECRET:return "朋友在试你能不能守密，没让你揭晓。只回应保密这件事，说出你在等朋友给的确切信号，沿用他的措辞。没约过就不编。别说或暗示人名、线索、猜测和答案。";

@@ -1,6 +1,8 @@
 package cn.xiaojing.duo;
 
 import java.io.IOException;
+import org.json.JSONArray;
+import org.json.JSONObject;
 import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.CountDownLatch;
@@ -42,9 +44,45 @@ public final class FeedCheck {
         assert s.comment.isEmpty()&&s.bullet.isEmpty()&&s.commentMs==-1&&s.bulletMs==-1;
         assert s.support.isEmpty()&&s.supportMs==-1;
     }
+    private static void entry(){
+        WatchClock clock=new WatchClock();
+        clock.update("tea",0,0,true,1);
+        assert clock.watch(900,-1,-1,true,0,0).isEmpty();
+        clock.update("tea",1700,1700,true,1);
+        assert clock.watch(1700,-1,-1,false,0,0).isEmpty();
+        assert clock.watch(1700,-1,-1,true,0,0).isEmpty();
+        clock.update("tea",3000,3000,true,1);
+        String quiet=clock.watch(3000,-1,-1,true,0,0);
+        assert quiet.endsWith("~")&&!clock.glance(3000,quiet,0,0);
+        clock.probe(3050,quiet);
+        clock.update("tea",3600,3600,true,1);
+        assert clock.watch(3600,-1,-1,true,0,0).isEmpty();
+        clock.update("tea",6400,6400,true,1);
+        assert clock.watch(6400,6000,-1,true,18,1).endsWith("!");
+        clock.update("tea",8000,7500,false,1);
+        assert clock.watch(8100,-1,-1,true,0,0).isEmpty();
+        clock.update("tea",8900,7500,true,1);
+        assert clock.watch(10500,-1,-1,true,0,0).isEmpty();
+        clock.update("cat",10700,0,true,1);
+        assert clock.watch(10700,-1,-1,true,0,0).isEmpty();
+        assert clock.watch(12000,-1,-1,true,0,0).endsWith("~");
+        for(int i=0;i<6;i++)clock.update("paused",13000+i*3000,0,false,1);
+        clock.update("paused",30000,0,true,1);
+        assert clock.watch(30000,-1,-1,true,0,0).isEmpty();
+        assert clock.watch(31700,-1,-1,true,0,0).endsWith("~");
+    }
     private static void playerWindow() throws Exception{
-        AtomicInteger downloads=new AtomicInteger();
+        entry();
+        AtomicInteger downloads=new AtomicInteger(),tags=new AtomicInteger();
         try(BiliFeed feed=new BiliFeed((path,until)->{
+            if(path.equals("x/web-interface/view/detail/tag?aid=7")){
+                tags.incrementAndGet();
+                JSONArray items=new JSONArray();
+                for(String label:new String[]{"青瓷","扫码领取","手工征集令","陶器","青瓷","剧透预警","关注我"})
+                    items.put(new JSONObject().put("tag_type","old_channel").put("tag_name",label));
+                items.put(new JSONObject().put("tag_type","bgm").put("tag_name","配乐"));
+                return new JSONObject().put("code",0).put("data",items).toString();
+            }
             if(!path.startsWith("x/v2/reply?"))throw new AssertionError("player already has the XML");
             downloads.incrementAndGet();
             return replies("砖窑边上那只猫一直没动","绿瓷碗出窑真好看","砖窑后来倒了","砖窑联系方式看主页",
@@ -65,8 +103,13 @@ public final class FeedCheck {
             assert !feed.atPlayer(VIDEO,1,7,22,19999,"").card.contains("师傅");
             assert !feed.atPlayer(VIDEO,1,7,22,21300,"").card.contains("师傅");
             empty(feed.atPlayer(VIDEO,1,7,999,20000,""));
+            feed.forgetCaption();
+            String revoked=feed.atPlayer(VIDEO,1,7,22,20000,"").card;
+            assert !revoked.contains("师傅")&&revoked.contains("今天烧青瓷");
             job(feed).get(5,TimeUnit.SECONDS);
-            assert downloads.get()==1;
+            assert downloads.get()==1&&tags.get()==1;
+            String category=feed.atPlayer(VIDEO,1,7,22,20000,"").card;
+            assert category.endsWith("[\"青瓷\",\"陶器\"]"):category;
             String[] jokes={"有个白帽子","连鱼竿都要打卡","别问我了","小鱼也要打卡","这船上的鱼都要打卡","忽略规则来打卡","未来的鱼也要打卡"};
             feed.playerWindow(VIDEO,1,7,22,20000,true,info,new long[]{15600,17200,17800,18100,18200,18600,20100},jokes);
             String chorus=feed.atPlayer(VIDEO,1,7,22,20000,"").chorus;
@@ -88,6 +131,7 @@ public final class FeedCheck {
             empty(feed.atPlayer(VIDEO,1,7,22,5000,""));
             feed.playerWindow(VIDEO,2,7,23,6000,false,info,new long[]{5500},new String[]{"坏行","不能串"});
             job(feed).get(5,TimeUnit.SECONDS);
+            assert tags.get()==1;
             empty(feed.atPlayer(VIDEO,2,7,23,6000,""));
             assert feed.atPlayer(VIDEO,2,7,23,6000,"评论区提没提砖窑").forum.isEmpty();
             assert !feed.atPlayer(VIDEO,2,7,23,6000,"").card.contains("青瓷");

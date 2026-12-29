@@ -413,11 +413,15 @@ public final class JournalCheck {
         row.attachVideo(new ReplyTransport(false,false));
         row.question("一起追番","台阶旁边呢？");
         String prior="\n01:15 "+JSONObject.quote("短记专用标记，纸船写着「东」");
-        String text="早先画面"+prior+"\n朋友说台阶旁边呢？";
+        String text="早先画面"+prior+"\n观众弹幕=\"我投绿队\"\n朋友说台阶旁边呢？";
         var parts=new org.json.JSONArray().put(new JSONObject().put("type","text").put("text",text));
         var msg=new JSONObject().put("role","user").put("content",test==0?text:parts);
         var body=new JSONObject().put("messages",new org.json.JSONArray().put(msg));
         row.prepared(body.toString().getBytes(UTF_8),test==0?0:1,"synthetic",test==2?"位置改变":prior);
+        if(test!=2){
+            String card=log.preview(row.id,false).getString("context");
+            check(card.contains("我投绿队")&&!card.contains("短记专用")&&!card.contains("台阶旁边"),"mixed watch context");
+        }
         var turn=new JSONObject().put("mood","安静").put("line","").put("seen","模型观察专用标记")
                 .put("extra","未识别字段专用标记");
         row.answered(new JSONObject().put("choices",new org.json.JSONArray().put(new JSONObject()

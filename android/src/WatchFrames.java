@@ -72,7 +72,7 @@ final class WatchFrames {
     }
     synchronized void noticed(WatchMoment m,long now){
         if(m.position<0||m.bullet.isEmpty()&&m.comment.isEmpty())return;
-        if(audience.size()==3)audience.removeFirst();
+        if(audience.size()==6)audience.removeFirst();
         audience.addLast(new Reaction(m,now));
     }
     synchronized WatchMoment recall(WatchMoment live,String q,long now){
@@ -88,7 +88,9 @@ final class WatchFrames {
             if(thread==null||!relevant(live,thread,now))return live;
             WatchMoment old=thread.clip;
             String text=old.audience(q,false,thread==readBack,fromComment);
-            return text.isEmpty()?live:live.withReactions("\n"+old.playhead()+text);
+            if(text.isEmpty())return live;
+            String prior=thread==readBack&&!fromComment?leadIn(old,now):"";
+            return live.withReactions("\n"+old.playhead()+text+prior);
         }
         if(audience.isEmpty()
                 ||!WatchQuestion.refersBack(q))return live;
@@ -102,6 +104,23 @@ final class WatchFrames {
             return live.withReactions("\n"+old.playhead()+excerpt);
         }
         return live;
+    }
+    // A short quote may be the payoff to a joke begun in an earlier
+    // burst. Prefer that burst over chat that arrived as the viewer spoke.
+    // Use the quoted line's media time, not when we finished reading it.
+    private String leadIn(WatchMoment quote,long now){
+        if(quote.bulletMs<0)return "";
+        for(java.util.Iterator<Reaction> it=audience.descendingIterator();it.hasNext();){
+            Reaction r=it.next();
+            WatchMoment old=r.clip;
+            if(!relevant(quote,r,now)||old.position>quote.bulletMs
+                    ||quote.bulletMs-old.position>18000||old.bullet.isEmpty()
+                    ||old.bullet.equals(quote.bullet)||old.bullet.equals(quote.support)
+                    ||old.chorus.isEmpty()&&old.support.isEmpty())continue;
+            String voices=old.audience("弹幕",false);
+            if(!voices.isEmpty())return "\n更早的弹幕在聊（可能无关） "+old.playhead()+voices;
+        }
+        return "";
     }
     private static boolean relevant(WatchMoment live,Reaction entry,long now){
         WatchMoment old=entry.clip;
@@ -214,7 +233,7 @@ final class WatchFrames {
     }
     static byte[] previous(PageHistory saved,String question,int[] current,long version,long now){
         if(!usable(current)||question==null)return null;
-        boolean direct=question.matches("(?s).*(?:只看这|只看现在|别看前|当前这|眼前这|哪些字|什么颜色|念一下|读一下|写着什么|写的什么).*");
+        boolean direct=question.matches("(?s).*(?:只看这|只看现在|别看前|当前|现在屏幕|现在画面|这会儿|眼前这|哪些字|什么颜色|念一下|读一下|写着什么|写的什么).*");
         boolean compare=question.matches("(?s).*(?:刚|之前|方才|前一|上一|上句|上次|前后|开始|先前|原来|本来|为什|怎么|咋|为啥|变化|变了|不同|对比|比起|突然|又|还记得).*");
         if(direct&&!compare||WatchQuestion.drafting(question))return null;
         // A voice turn may finish on a later shot. The reference time is
