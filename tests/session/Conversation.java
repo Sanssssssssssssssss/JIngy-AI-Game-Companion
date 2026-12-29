@@ -133,7 +133,7 @@ final class Conversation {
             clip=notes.subject(clip,question,aside,version,SessionHost.now);
             intent=clip.intent(question,aside);
             if(!intent.image)image=null;
-            if(intent==WatchQuestion.FOLLOW_UP&&!clip.sceneReply)clip=notes.followScene(clip,question,version,SessionHost.now);
+            if(intent==WatchQuestion.FOLLOW_UP&&!clip.sceneReply())clip=notes.followScene(clip,question,version,SessionHost.now);
             else if(intent.includeNotes())clip=notes.context(clip,version,SessionHost.now);
             if(!aside)clip=notes.recall(clip,question,SessionHost.now);
             clip=clip.inViewing(notes.openedAt);

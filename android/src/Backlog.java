@@ -54,7 +54,7 @@ final class Backlog {
 
     // A scene answer can describe a handset as a physical object. Exempt just
     // that noun in the privacy check, never a number, the question or an aside.
-    private static final Pattern HANDSET=Pattern.compile("([看盯刷玩拿举捧]着?|拿起|举起|放下|掏出)手机(?=[，。！？、；,.!?;]|$|(?:正在|在|一边|却|又|还在|就|正要|往)[一-鿿])");
+    private static final Pattern HANDSET=Pattern.compile("((?:[看盯刷玩拿举捧握翻]|摆弄|把玩|翻看|端详|举起|拿起|放下|掏出)着?)手机(?=[，。！？、；,.!?;]|$|(?:正在|在|一边|却|又|还在|就|正要|往)[一-鿿])");
     private static final Pattern CONTACT=Pattern.compile(
         "(?i)[\\p{N}号#]|[零〇幺一二两三四五六七八九壹贰叁肆伍陆柒捌玖]{3}|联系|通讯录|通话|拨打|短信|收件|私信|姓名|QQ|隐私|签名|好友|信箱|主页|住在|定位|账户|账号|二维码|验证码|微信|手机号|号码");
     private static String safeAnswer(String title,String q,String answer){
@@ -73,6 +73,10 @@ final class Backlog {
     }
 
     void append(String title,String id,String question,String mood,String answer,String seen){
+        append(title,id,question,mood,answer,seen,null);
+    }
+    // Notify a viewing trace only after the privacy checks and append both succeed.
+    void append(String title,String id,String question,String mood,String answer,String seen,Runnable stored){
         File dir=directory(title,id);
         if(dir==null||answer==null||answer.length()>240||"安静".equals(answer)
                 ||question!=null&&question.length()>240||mood==null||!PlaySessions.MOODS.matcher(mood).matches())return;
@@ -85,7 +89,8 @@ final class Backlog {
             if(line.isEmpty()&&excerpt.isEmpty()&&q.isEmpty())return;
             JSONArray data=new JSONArray().put(time).put(q).put(mood).put(line).put(excerpt);
             try{write(dir,(data.toString()+"\n").getBytes(UTF_8));}
-            catch(IOException ignored){/* Storage failure must not interrupt live speech. */}
+            catch(IOException ignored){return;}
+            if(stored!=null)stored.run();
         });
     }
 

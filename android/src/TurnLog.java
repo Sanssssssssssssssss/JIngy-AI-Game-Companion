@@ -392,6 +392,9 @@ final class TurnLog {
             }catch(JSONException ignored){/* A malformed envelope never becomes a raw dump. */}
         }
         void screenMemory(String reason){synchronized(TurnLog.this){memory=reason;}}
+        // The journal runs on another queue. A late receipt must never
+        // reopen a finalized row or overwrite its frozen request.
+        void savedWhileWatching(){synchronized(TurnLog.this){if(!terminal)remembered();}}
         void remembered(){synchronized(TurnLog.this){remembered=true;schedule();}}
         void mark(String state){
             synchronized(TurnLog.this){

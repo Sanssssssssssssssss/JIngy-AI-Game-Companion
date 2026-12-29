@@ -57,7 +57,7 @@ final class WatchFrames {
         }
     }
     private final java.util.ArrayDeque<Reaction> audience=new java.util.ArrayDeque<>();
-    private Reaction thread,readBack;
+    private Reaction thread,readBack,missed;
     private long quoteFrom;
     private Reaction described;
     private long deliveredFrom;
@@ -100,7 +100,8 @@ final class WatchFrames {
             described=q!=null&&WatchQuestion.of(q,false)==WatchQuestion.SCENE?new Reaction(clip,now):null;
             deliveredFrom=described==null?0:System.currentTimeMillis();
         }
-        if(!community){audience.clear();thread=readBack=null;return;}
+        if(!community){audience.clear();thread=readBack=missed=null;return;}
+        missed=null;
         // Quiet observations must not steal the referent of a short follow-up.
         if(q!=null&&(WatchQuestion.continuation(q)||WatchQuestion.alignment(q)
                 ||aboutQuote(q)))return;
@@ -109,7 +110,12 @@ final class WatchFrames {
             return;
         }
         if(q!=null&&WatchQuestion.quoteOnly(q)){
-            if(clip.quote(q).isEmpty()){thread=readBack=null;return;}
+            if(clip.quote(q).isEmpty()){
+                thread=readBack=null;
+                missed=new Reaction(clip,now);
+                quoteFrom=System.currentTimeMillis();
+                return;
+            }
             readBack=new Reaction(clip,now);
             quoteFrom=System.currentTimeMillis();
             thread=readBack;
@@ -155,6 +161,8 @@ final class WatchFrames {
         boolean follow=WatchQuestion.continuation(q)||WatchQuestion.alignment(q)
             ||aboutQuote(q);
         if(follow){
+            if(missed!=null&&WatchQuestion.continuation(q)&&relevant(live,missed,now))
+                return live.missingQuote(quoteFrom);
             if(thread==null||!relevant(live,thread,now))return live;
             WatchMoment old=thread.clip;
             String text=old.audience(q,false,thread==readBack,fromComment);
@@ -162,7 +170,7 @@ final class WatchFrames {
             // An upload-level comment has no scene. Do not attach the
             // playhead, a visual memory or other on-screen lines to it.
             if(thread==readBack&&fromComment&&old.comment.isEmpty())
-                return live.withoutContext().withQuote(text,old.forum,quoteFrom);
+                return live.postReply(text,old.forum,quoteFrom);
             String prior=thread==readBack&&!fromComment&&old.around.isEmpty()?leadIn(old,now):"";
             String threadText="\n"+old.playhead()+text+prior;
             if(thread==readBack){
@@ -226,7 +234,7 @@ final class WatchFrames {
     // Called on the main thread. Replace this instance on a seek or window change.
     synchronized boolean ready(long now,long version){
         if(window!=version){
-            notes.clear();described=null;audience.clear();thread=readBack=null;window=version;due=0;last=offered=null;quiet=0;latest=-1;pages=PageHistory.EMPTY;sampled=null;
+            notes.clear();described=null;audience.clear();thread=readBack=missed=null;window=version;due=0;last=offered=null;quiet=0;latest=-1;pages=PageHistory.EMPTY;sampled=null;
         }
         expireNotes(now);
         if(latest>=0){

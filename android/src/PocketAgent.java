@@ -1011,12 +1011,15 @@ public final class PocketAgent {
         }
         return messages;
     }
-    synchronized void heardWhileWatching(WatchMoment clip,String question,String spoken){
+    void heardWhileWatching(WatchMoment clip,String question,String spoken){
+        heardWhileWatching(clip,question,spoken,null);
+    }
+    synchronized void heardWhileWatching(WatchMoment clip,String question,String spoken,Runnable stored){
         if(!game.equals(clip.title)||spoken.indexOf('|')<0)return;
         int split=spoken.indexOf('|');
         String line=spoken.substring(split+1);
         if(session!=null)session.finish(line);
-        sessions.append(game,sessionId,question==null?"":question,spoken.substring(0,split),line,clip.stamp());
+        sessions.append(game,sessionId,question==null?"":question,spoken.substring(0,split),line,clip.stamp(),stored);
     }
 
     private byte[] request(String title, String query, byte[] frame, byte[] previous, String review, String caption, boolean aside) throws Exception {

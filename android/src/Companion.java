@@ -1082,7 +1082,8 @@ public final class Companion {
         if(!host.active())return;
         long arrived=SystemClock.elapsedRealtime();
         boolean first=!party.linked();
-        WatchMoment before=!first&&party.community()?party.current:null;
+        boolean window=times!=null&&lines!=null&&times.length>0&&times.length==lines.length;
+        WatchMoment before=!first&&window&&party.community()?party.current:null;
         if(first){
             stop();mind.reset();
             host.js("window.whaleReceive?.({type:'duoPlayer',on:false})");
@@ -1381,7 +1382,7 @@ public final class Companion {
         PageHistory history=cache.snapshot();
         boolean recall=!aside&&party.community();
         java.util.function.LongFunction<WatchMoment> clock=party.frameClock(clip);
-        WatchMoment prior=clip.sceneReply?clip:request==WatchQuestion.FOLLOW_UP
+        WatchMoment prior=clip.sceneReply()?clip:request==WatchQuestion.FOLLOW_UP
                 ?cache.followScene(clip,query,version,anchored==null?start:anchored.at)
                 :version>=0&&request.includeNotes()
             ?cache.context(clip,version,anchored==null?start:anchored.at):clip;
@@ -1472,7 +1473,7 @@ public final class Companion {
                                 &&request.rememberFrame())
                             cache.remember(moment,value.excerpt(),version,start);
                         if(aside)party.clock.take(SystemClock.elapsedRealtime(),slot);
-                        mind.heardWhileWatching(moment,aside?null:query,line);event.remembered();
+                        mind.heardWhileWatching(moment,aside?null:query,line,event::savedWhileWatching);
                     },false,value.performance,aside?moment:null,start,jpg!=null||!evidence.notes.isEmpty()?version:-1);
                     if(!aside){show.run();return;}
                     host.ambientDelivery(mode->{

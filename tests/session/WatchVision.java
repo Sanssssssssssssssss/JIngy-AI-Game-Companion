@@ -190,11 +190,17 @@ final class WatchVision {
             // An unrelated later observation is not evidence for that answer.
             WatchFrames frames=new WatchFrames();
             frames.ready(100,3);
-            String second=series?"他捧着手机一边往回走。":"男生盯着手机在站台上踱步。";
+            String second=series?"他捧着手机一边往回走。":"他低头摆弄手机，像在翻以前的补全方式。";
             frames.remember(early,"屏幕上写着列车取消",3,120);
             frames.delivered(shot,query,220,false);
-            frames.remember(shot,second,3,220);
-            agent.heardWhileWatching(shot,query,"讲解|"+second);
+            java.util.concurrent.atomic.AtomicInteger delivered=new java.util.concurrent.atomic.AtomicInteger();
+            String observed=series?second:"他低头摆弄着手机。";
+            frames.remember(shot,observed,3,220);
+            agent.heardWhileWatching(shot,query,"讲解|"+second,delivered::incrementAndGet);
+            for(String blocked:new String[]{"他摆弄手机，点开私信。","他握着手机，验证码亮了。","她把玩手机，号码一三八。"})
+                agent.heardWhileWatching(shot,query,"讲解|"+blocked,delivered::incrementAndGet);
+            Backlog.barrier();
+            assert delivered.get()==1;
             frames.remember(next,"商店关门",3,240);
             WatchMoment follow=frames.followScene(next,"为什么？",3,280);
             for(String role:new String[]{"你替它说一句呗","那帮她接半句","给他们配个旁白"}){
@@ -208,6 +214,7 @@ final class WatchVision {
             }
             for(String fresh:new String[]{"给门口那个人配一句","替他写一条弹幕","现在替她说一句","替我问一句"})
                 assert frames.subject(next,fresh,false,3,280)==next;
+            assert follow.notes.contains(observed);
             String packet=ask(agent,follow,"为什么？").toString();
             assert packet.contains(second)&&!packet.contains(line)&&!packet.contains("商店关门");
             // When privacy removes this delivery, do not silently fall back to
@@ -345,7 +352,18 @@ final class WatchVision {
         local=agent.reply(empty.title,read,null,null,null,null,false,net,()->true,empty);
         assert ProviderCheck.sent.isEmpty()&&"未取到引文".equals(net.projection)&&!local.spoken.contains(bullet);
         cache.delivered(empty,read,48000);
-        assert cache.recall(empty,q,49000).reactions.isEmpty();
+        agent.heardWhileWatching(empty,read,local.spoken);
+        Backlog.barrier();
+        WatchMoment unanswered=cache.recall(empty,q,49000);
+        assert unanswered.reactions.isEmpty();
+        JSONArray retry=ask(agent,unanswered,q);
+        String manual=retry.toString();
+        assert !manual.contains(post)&&!manual.contains(bullet)&&!manual.contains(future):manual;
+        assert unanswered.deliveredFrom>0;
+        assert cache.recall(empty,q,140000)==empty;
+        assert cache.recall(now,"灯笼是什么颜色？",49000)==now;
+        cache.ready(49000,4);
+        assert cache.recall(empty,q,49000)==empty;
         System.out.println("PASS untimed forum readback, source-bound follow-up, rejection and empty reply");
     }
     private static void delayedQuote(AiriSession airi)throws Exception{

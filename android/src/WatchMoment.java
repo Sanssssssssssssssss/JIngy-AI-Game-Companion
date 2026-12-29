@@ -13,7 +13,10 @@ final class WatchMoment {
     final long deliveredFrom;
     final int pulse;
     final int generation;
-    final boolean playing,sceneReply;
+    final boolean playing;
+    private enum Anchor { NONE, SCENE, POST, MISSING }
+    private final Anchor anchor;
+    boolean sceneReply(){return anchor==Anchor.SCENE;}
     WatchMoment(boolean series,String name,String item,long ms,boolean playing,int generation,String bullet,String comment){
         this(series,name,item,ms,playing,generation,bullet,comment,ms,ms,0);
     }
@@ -37,7 +40,7 @@ final class WatchMoment {
     private WatchMoment(boolean series,String name,String item,long ms,boolean playing,int generation,
             String bullet,String comment,long dmAt,long postAt,int pulse,String support,long supportMs,
             String context,String forum,String chorus,String around){
-        deliveredFrom=0;sceneReply=false;
+        deliveredFrom=0;anchor=Anchor.NONE;
         this.around=around;
         this.chorus=chorus;
         this.forum=series||ms<0?"":PlaySessions.safe(BiliFeed.clean(forum,48),48);
@@ -58,10 +61,10 @@ final class WatchMoment {
         this(clip,prior,reactions,target,clip.deliveredFrom);
     }
     private WatchMoment(WatchMoment clip,String prior,String reactions,String target,long deliveredFrom){
-        this(clip,prior,reactions,target,deliveredFrom,clip.sceneReply);
+        this(clip,prior,reactions,target,deliveredFrom,clip.anchor);
     }
-    private WatchMoment(WatchMoment clip,String prior,String reactions,String target,long deliveredFrom,boolean sceneReply){
-        this.sceneReply=sceneReply;
+    private WatchMoment(WatchMoment clip,String prior,String reactions,String target,long deliveredFrom,Anchor anchor){
+        this.anchor=anchor;
         this.deliveredFrom=deliveredFrom;
         this.target=target;
         this.reactions=reactions;around=clip.around;card=clip.card;forum=clip.forum;chorus=clip.chorus;support=clip.support;supportMs=clip.supportMs;
@@ -73,16 +76,22 @@ final class WatchMoment {
         return prior.isEmpty()?this:new WatchMoment(this,prior,reactions,target);
     }
     WatchMoment followDelivery(String prior,long wall){
-        return new WatchMoment(this,prior,"","",wall,true);
+        return new WatchMoment(this,prior,"","",wall,Anchor.SCENE);
     }
     WatchMoment inViewing(long start){
         return deliveredFrom>=start?this:new WatchMoment(this,notes,reactions,target,start);
     }
     WatchMoment withoutContext(){
-        return notes.isEmpty()&&reactions.isEmpty()&&deliveredFrom==0?this:new WatchMoment(this,"","","",0,false);
+        return notes.isEmpty()&&reactions.isEmpty()&&deliveredFrom==0?this:new WatchMoment(this,"","","",0,Anchor.NONE);
     }
     WatchMoment withReactions(String earlier){
         return earlier.isEmpty()?this:new WatchMoment(this,notes,earlier,"");
+    }
+    WatchMoment postReply(String earlier,String text,long wall){
+        return new WatchMoment(this,"",earlier,text,wall,Anchor.POST);
+    }
+    WatchMoment missingQuote(long wall){
+        return new WatchMoment(this,"","","",wall,Anchor.MISSING);
     }
     WatchMoment withQuote(String earlier,String target,long wall){
         return new WatchMoment(this,notes,earlier,target,wall);
@@ -173,7 +182,7 @@ final class WatchMoment {
         return "这轮没有画面和原声，进度只做定位。只有问现场才需要这些。\n"+evidence;
     }
     WatchQuestion intent(String query,boolean aside){
-        if(!aside&&sceneReply&&WatchQuestion.voiceOver(query))return WatchQuestion.FOLLOW_UP;
+        if(!aside&&sceneReply()&&WatchQuestion.voiceOver(query))return WatchQuestion.FOLLOW_UP;
         if(!aside&&!target.isEmpty()&&WatchQuestion.aboutQuote(query,target))
             return WatchQuestion.FOLLOW_UP;
         if(!aside&&!reactions.isEmpty()&&WatchQuestion.inference(query))return WatchQuestion.FOLLOW_UP;
@@ -202,10 +211,14 @@ final class WatchMoment {
         if(!image&&request==WatchQuestion.SCENE)
             return "这个时刻没有图。需要看画面的部分要明说没看到。可以聊朋友提供的线索，引用旧事时说清是之前的，别当作现在。";
         String subject="从同一段发言找谁做了哪件事，哪一点正好对上这句。线索一致就说更像谁和理由；只有一句空泛评价、多个人都符合就别挑。";
+        if(request==WatchQuestion.FOLLOW_UP&&anchor==Anchor.MISSING)
+            return "上次想读的观众原话没拿到。别解释自己的提示或断定没人留言。像朋友一样，请他递个关键词，你俩一起琢磨。";
         if(request==WatchQuestion.FOLLOW_UP&&!target.isEmpty()){
             String ask="朋友在问我刚念的观众原话 "+JSONObject.quote(target)+"。其他发言只用来找它的前因，别跑去讲旁边的梗。";
             if(query.matches("(?s).*(?:听成|听错|听岔|是哪个字|听写|同音|没听清).*(?:写|字|拼|读).*"))
                 return ask+"对照朋友听到的词，逐字核对哪一个字不同，指出原字并说明词义，再回答他问的事。";
+            if(anchor==Anchor.POST)
+                return ask+"这是视频下的评论。照它的用词和语气聊聊那个人想说什么。没标时间，和哪段有关还不知道，别断定有关系或没关系。";
             if(WatchQuestion.quotedSubject(query))return ask+subject;
             if(WatchQuestion.quotedSource(query))
                 return ask+"明确说出这是评论还是弹幕，分清在替谁配话、猜测还是打趣，结合动作解释。不能从中断定人物说过或没说过，别杜撰台词。";
