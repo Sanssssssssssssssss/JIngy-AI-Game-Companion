@@ -1080,7 +1080,9 @@ public final class Companion {
     void playback(WatchSnapshot player,long aid,long cid,boolean series,boolean onePart,
                   String[] info,long[] times,String[] lines){
         if(!host.active())return;
+        long arrived=SystemClock.elapsedRealtime();
         boolean first=!party.linked();
+        WatchMoment before=!first&&party.community()?party.current:null;
         if(first){
             stop();mind.reset();
             host.js("window.whaleReceive?.({type:'duoPlayer',on:false})");
@@ -1092,6 +1094,13 @@ public final class Companion {
             party.notifyPage();schedule(100);
         }else refreshVideo(false);
         syncSharing();
+        if(before!=null&&before.playing&&party.community()&&party.matches(before,true)
+                &&autoAllowed&&!answering&&!waitingForPlayer&&!sampling&&guideJob==null&&turn!=advancedTurn&&link.fresh()){
+            WatchMoment live=party.current;
+            if(party.clock.burstAdvance(SystemClock.elapsedRealtime(),watchDue,before.generation,
+                    before.pulse,live.pulse)>0)
+                considerVideo(live,filmVersion(),arrived,false,watchDue);
+        }
     }
     void suspendLinkedPlayer(){
         if(!party.linked())return;
@@ -1267,10 +1276,16 @@ public final class Companion {
         party.notifyPage();
         return changed;
     }
+    private int advancedTurn=-1;
     private void followVideo(){
         if(!party.duo())checkReturnToGame();
         else if(!party.linked()&&!GameReader.biliDuoActive()){leaveDuo();return;}
         refreshVideo(false);
+        // The scheduled poll still checks playback, even when its offer was
+        // moved forward. A fast local rejection must not request a second frame.
+        boolean consumed=advancedTurn==turn;
+        advancedTurn=-1;
+        if(consumed)return;
         WatchMoment current=party.current;
         long version=filmVersion();
         long requested=SystemClock.elapsedRealtime();
@@ -1278,17 +1293,32 @@ public final class Companion {
         if(answering||waitingForPlayer||guideJob!=null||current==null)return;
         final boolean collect=sample&&current.playing&&current.position>=0;
         if(!collect&&(!autoAllowed||party.cue(version>=0).isEmpty()))return;
+        considerVideo(current,version,requested,collect,0);
+    }
+    private void considerVideo(WatchMoment current,long version,long requested,boolean collect,long scheduled){
         int id=turn;
         host.sampleMode(false,automatic->{
             if(!current(id)||!party.matches(current,true)||answering||waitingForPlayer||guideJob!=null)return;
+            // A later player update or the ordinary timer supersedes the early check.
+            boolean early=scheduled>0;
+            if(early&&(scheduled!=watchDue||SystemClock.elapsedRealtime()>=scheduled||current!=party.current
+                    ||!party.linked()||!party.community()||sampling||version!=filmVersion()))return;
             String slot=automatic&&autoAllowed&&(!party.linked()||link.fresh())
                 ?party.cue(watching&&filmVersion()>=0):"";
+            if(early&&!slot.endsWith("!"))return;
             if(party.glance(slot))send("glance","notice");
             boolean opening=slot.endsWith("~");
             if(!slot.isEmpty()&&mind.canWatch(!opening&&party.current.pulse>0,opening||party.routineScan())){
-                // The WebView may confirm automatic mode after the poll was scheduled.
-                schedule(WatchClock.POLL);
+                // Keep the original tick for playback and cancellation checks.
+                // videoTurn claims the turn before returning to the main loop.
+                long now=SystemClock.elapsedRealtime();
+                if(!early)schedule(WatchClock.POLL);
+                else if(now>=scheduled)return;
                 videoTurn("",slot,false,null);
+                if(early){
+                    advancedTurn=turn;
+                    metric("burst_advance_"+(now-requested),scheduled-now,false,false);
+                }
             }else if(collect&&!sampling&&watching&&version==filmVersion()){
                 sampleFilm(current,version,requested);
             }
@@ -1465,7 +1495,9 @@ public final class Companion {
         });
     }
 
+    private long watchDue;
     private void schedule(int interval){
+        watchDue=SystemClock.elapsedRealtime()+interval;
         main.removeCallbacks(watchTick);
         main.postDelayed(watchTick,interval);
     }

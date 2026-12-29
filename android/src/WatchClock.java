@@ -41,10 +41,22 @@ final class WatchClock {
         key=id;wall=now;pos=ms;playing=running;rate=speed;
         return jump;
     }
+    private boolean burstReady(long now){
+        return playing&&pos>=0&&now>=earliest&&now>=settle&&now>=burstAt&&now-wall<=2500;
+    }
+    // The linked player already delivered a new elapsed window between ticks.
+    // At higher speeds a burst may disappear before the scheduled poll, so
+    // sampling it early could spend another upload. Keep the normal timer there.
+    int burstAdvance(long now,long scheduled,int priorGeneration,int previous,int pulse){
+        if(priorGeneration!=generation||previous!=0||pulse<=0||!(rate>0&&rate<=1)
+                ||now<wall||!burstReady(now))return 0;
+        long lead=scheduled-now;
+        return lead>0&&lead<=POLL?(int)lead:0;
+    }
     // Poll briefly after a new line, in wall time even at double speed.
     // Re-reading the same line must not start another interval.
     int nextPoll(long now,long bullet,long comment,int quality){
-        if(!playing||pos<0||now<earliest||now<settle||now<burstAt||now-wall>2500)return POLL;
+        if(!burstReady(now))return POLL;
         long latest=Math.max(valid(bullet,1800),valid(comment,1800));
         if(quality>=4&&latest>lastActivity&&rate>0){
             lastActivity=latest;

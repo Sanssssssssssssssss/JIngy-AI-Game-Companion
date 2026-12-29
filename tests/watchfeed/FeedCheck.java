@@ -422,6 +422,35 @@ public final class FeedCheck {
         assert c.nextPoll(9950,17700,-1,27)==WatchClock.POLL;
         assert c.watch(9950,17700,-1,true,27,2).isEmpty();
     }
+    private static void betweenPolls(){
+        WatchClock c=new WatchClock();
+        for(long now=0;now<=5000;now+=1000)c.update("linked",now,now,true,1);
+        int same=c.generation;
+        assert c.burstAdvance(5000,5520,same,0,1)==520;
+        assert c.burstAdvance(5000,5520,same,1,2)==0; // same rising burst
+        assert c.burstAdvance(5520,5520,same,0,1)==0;
+        String slot=c.watch(5000,4700,-1,true,25,1);
+        assert slot.endsWith("!");
+        c.probe(5150,slot);
+        c.update("linked",5520,5520,true,1);
+        assert c.watch(5520,4700,-1,true,25,1).isEmpty(); // the regular tick still runs
+        assert c.burstAdvance(5520,6370,same,0,1)==0;
+        for(long now=6000;now<=18000;now+=1000)c.update("linked",now,now,true,1);
+        c.player(18000);
+        assert c.burstAdvance(18010,18400,same,0,2)==0;
+        assert c.watch(18010,18000,-1,true,25,2).isEmpty();
+        WatchClock other=new WatchClock();
+        for(long now=0;now<=5000;now+=1000)other.update("film",now,now/2,true,.5f);
+        int start=other.generation;
+        assert other.burstAdvance(5000,5500,start,0,2)==500;
+        other.update("film",5100,2550,true,2);
+        assert other.burstAdvance(5100,5500,start,0,2)==0;
+        other.update("film",5200,2750,false,1);
+        assert other.burstAdvance(5200,5500,start,0,2)==0;
+        for(long now=5300;now<=10300;now+=1000)other.update("next",now,now-5300,true,1);
+        assert other.burstAdvance(10300,10900,start,0,2)==0;
+        assert other.burstAdvance(10300,10900,other.generation,0,2)==600;
+    }
     private static void player() throws Exception{
         AtomicInteger calls=new AtomicInteger();
         try(BiliFeed feed=new BiliFeed((path,until)->{
@@ -634,7 +663,7 @@ public final class FeedCheck {
         }
     }
     public static void main(String[] args)throws Exception{
-        cadence();
+        cadence();betweenPolls();
         neighborhood();playerWindow();timeline();identity();recall();supportingLines();longVideo();promotions();degraded();late();cues();
         player();playerSwitch();playerUnavailable();postScope();
         System.out.println("PASS player-scoped public requests, clock, part changes, late results and failed-source cache");
