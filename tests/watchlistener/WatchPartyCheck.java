@@ -699,7 +699,30 @@ public final class WatchPartyCheck {
         c.update("a",65000,65000,false,1);
         assert !c.fresh(prior,64500,65000)&&c.due(65000,64500,-1,true,27,2).isEmpty();
     }
+    private static void voiceAfterSubtitle(){
+        for(float speed:new float[]{1f,1.25f,2f}){
+            WatchClock c=new WatchClock();
+            c.update("a",0,12000,true,speed);
+            int v=c.generation;
+            for(int ms=1000;ms<=5000;ms+=1000)c.update("a",ms,12000+Math.round(speed*ms),true,speed);
+            assert !c.fresh(v,0,5300);
+            assert c.voice(v,0,5300,4343,10582,12000)==(speed==1);
+            assert c.voice(v,0,5200,-1,-1,12000);
+            assert !c.voice(v,0,5300,-1,10582,12000);
+            assert !c.voice(v,0,5300,4300,12001,12000);
+            assert !c.voice(v,0,5300,4300,9400,12000);
+            assert !c.voice(v,0,5300,4100,10582,12000);
+            assert !c.voice(v,0,5421,4600,10582,12000);
+            c.update("a",5300,17300,false,speed);
+            assert !c.voice(v,0,5320,4343,10582,12000);
+            c.update("a",5310,17300,true,speed);
+            assert !c.voice(v,0,5320,4343,10582,12000);
+            c.update("b",5320,17300,true,speed);
+            assert !c.voice(v,0,5330,4343,10582,12000);
+        }
+    }
     public static void main(String[] args) throws Exception {
+        voiceAfterSubtitle();
         viewpoint();references();discretion();dialogueRecap();missingTrack();
         peakAfterScan();
         if(!WatchPartyCheck.class.desiredAssertionStatus())throw new IllegalStateException("run with -ea");

@@ -8,8 +8,8 @@ import zipfile
 
 here = Path(__file__).resolve().parent
 android = here.parents[2] / "android"
-guard = here.parent / "DuplexGuard.java"
-bridge = here / "PcmBridge.java"
+guard = android / "src" / "DuplexGuard.java"
+bridge = android / "src" / "PcmBridge.java"
 lab = here.parent / "android-lab"
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--voice-pack", type=Path, help="Local Android voice pack with both AARs")
@@ -24,7 +24,7 @@ with TemporaryDirectory(prefix="bridge-") as tmp:
     flags = ["-Dfile.encoding=UTF-8", "-XX:-UsePerfData", "-Djava.io.tmpdir=" + tmp]
     javac = ["javac", *["-J" + f for f in flags], "-encoding", "UTF-8", "--release", "8", "-Xlint:-options"]
     run(*javac, "-d", out, guard, bridge, here / "BridgeCheck.java",
-        lab / "TrialPermit.java", lab / "HandoffReplay.java", lab / "DisconnectCheck.java")
+        android / "src/TrialPermit.java", lab / "HandoffReplay.java", lab / "DisconnectCheck.java")
     run("java", *flags, "-ea", "-cp", out, "cn.xiaojing.duo.BridgeCheck")
     run("java", *flags, "-ea", "-cp", out, "cn.xiaojing.duo.DisconnectCheck")
     if args.voice_pack:
@@ -41,7 +41,7 @@ with TemporaryDirectory(prefix="bridge-") as tmp:
         sources = sorted((android / "src").glob("*.java"))
         classes = out / "android"
         run(*javac, "-classpath", os.pathsep.join(map(str, [platform, *jars])), "-d", classes,
-            *sources, guard, bridge, here / "AndroidTrial.java")
+            *sources)
         with zipfile.ZipFile(out / "bridge.jar", "w") as archive:
             for f in classes.rglob("*.class"):
                 archive.write(f, f.relative_to(classes))

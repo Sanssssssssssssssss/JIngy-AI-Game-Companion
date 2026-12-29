@@ -48,7 +48,8 @@ final class TrialPermit {
         private boolean probing;
         private PcmBridge.Action action=PcmBridge.Action.HOLD;
         Playback(Output output,LongSupplier now){this.output=output;this.now=now;}
-        private int heard(){
+        int queued(){return written;}
+        int heard(){
             return Math.min(written,base+Math.max(0,output.head()-silence));
         }
         @Override public void pause(){
@@ -66,7 +67,10 @@ final class TrialPermit {
             probing=true;
         }
         boolean start(boolean connected){
-            return use(connected,()->{resume();action=PcmBridge.Action.PLAY;});
+            return start(connected,0);
+        }
+        boolean start(boolean connected,int first){
+            return use(connected,()->{base=written=first;resume();action=PcmBridge.Action.PLAY;});
         }
         private boolean verified(){
             int id=output.routed();
@@ -82,6 +86,10 @@ final class TrialPermit {
             synchronized(TrialPermit.this){return allowed()&&verified();}
         }
         boolean step(boolean connected,Supplier<PcmBridge.Action> poll,float[] samples){
+            return step(connected,poll,samples,samples.length,441);
+        }
+        // Only the contiguous prefix published by the synthesizer is readable.
+        boolean step(boolean connected,Supplier<PcmBridge.Action> poll,float[] samples,int available,int block){
             synchronized(TrialPermit.this){
                 if(!connected||!allowed()){cancel();return false;}
                 // Don't let an onset on this tick hide a route change by pausing first.
@@ -89,8 +97,8 @@ final class TrialPermit {
                     cancel();return false;
                 }
                 action=poll.get();
-                if(action==PcmBridge.Action.PLAY&&verified()&&written<samples.length){
-                    int n=output.write(samples,written,Math.min(441,samples.length-written));
+                if(action==PcmBridge.Action.PLAY&&verified()&&written<available){
+                    int n=output.write(samples,written,Math.min(block,available-written));
                     if(n<0)throw new IllegalStateException();
                     written+=n;
                 }
@@ -113,6 +121,7 @@ final class TrialPermit {
             cancel();
             return null;
         }
+        boolean audible(){return output.head()>silence;}
         boolean probing(){return probing;}
         boolean finished(int frames){return action==PcmBridge.Action.PLAY&&!probing&&heard()>=frames;}
     }

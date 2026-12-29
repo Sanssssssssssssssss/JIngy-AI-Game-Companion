@@ -220,8 +220,8 @@ def main():
     rng = np.random.default_rng(20207 if short else 8271 if test else 723)
     with TemporaryDirectory(prefix="verdict-") as work:
         subprocess.run(["javac", "-encoding", "UTF-8", "--release", "8", "-Xlint:-options", "-d", work,
-                        HERE / "Decision.java", HERE.parent / "DuplexGuard.java",
-                        HERE.parent / "bridge/PcmBridge.java"], check=True, cwd=work)
+                        HERE / "Decision.java", HERE.parents[2] / "android/src/DuplexGuard.java",
+                        HERE.parents[2] / "android/src/PcmBridge.java"], check=True, cwd=work)
         with subprocess.Popen(["java", "-cp", work, "cn.xiaojing.duo.Decision"], cwd=work,
                               stdin=subprocess.PIPE, stdout=subprocess.PIPE) as judge:
             retries = []

@@ -11,7 +11,7 @@
 
 ## 数据和边界
 
-使用 [AndroidTrial](../bridge/AndroidTrial.java) 和 [PcmBridge](../bridge/PcmBridge.java) 的 EARLY_ACK 策略。复用 [PocketVoice](../../../android/src/PocketVoice.java)、[Listen](../../../android/src/Listen.java) 及语音包里的 Suxin、Silero 和 SenseVoice。实验版 [Recorder](Recorder.java) 仅使用麦克风。识别结果仅在本页显示，录音和文字都不落盘。应用没有联网权限、后台服务或屏幕采集组件。
+使用 [AndroidTrial](../../../android/src/AndroidTrial.java) 和 [PcmBridge](../../../android/src/PcmBridge.java) 的 EARLY_ACK 策略。复用 [PocketVoice](../../../android/src/PocketVoice.java)、[Listen](../../../android/src/Listen.java) 及语音包里的 Suxin、Silero 和 SenseVoice。实验版 [Recorder](Recorder.java) 仅使用麦克风。识别结果仅在本页显示，录音和文字都不落盘。应用没有联网权限、后台服务或屏幕采集组件。
 
 播放前发现有别的媒体在播，先用「日常按键」。示例中途出现声音时，小鲸先暂停。等自己的播放状态消退后，收音线程才检查系统的媒体活动。有其他媒体在播或信号不稳定时，放弃本轮录音，继续原句。系统状态无法识别说话人，有可能漏掉跟视频同时说话的玩家。260 毫秒起采样的参数来自一台 RP Duo 的静音测试。
 
@@ -35,7 +35,7 @@ python -B experiments/duplex/android-lab/build.py --voice-pack /path/to/pack --o
 
 ## 无声回放
 
-[SilentReplay](SilentReplay.java) 是独立的无权限应用 `cn.xiaojing.skydive.replay`。它把本地合成语音按 20 毫秒一帧实时送进 Silero、SenseVoice 和 [PcmBridge](../bridge/PcmBridge.java)，用模拟播放头记录暂停、终止、续播和草稿。两套策略共用每条音频，逐条交替先后顺序。没有麦克风、音频输出或网络请求。只保存用例编号、布尔结果、次数和耗时。
+[SilentReplay](SilentReplay.java) 是独立的无权限应用 `cn.xiaojing.skydive.replay`。它把本地合成语音按 20 毫秒一帧实时送进 Silero、SenseVoice 和 [PcmBridge](../../../android/src/PcmBridge.java)，用模拟播放头记录暂停、终止、续播和草稿。两套策略共用每条音频，逐条交替先后顺序。没有麦克风、音频输出或网络请求。只保存用例编号、布尔结果、次数和耗时。
 
 ```sh
 python -B experiments/duplex/android-lab/build.py --replay --voice-pack /path/to/pack --output /path/to/new-directory

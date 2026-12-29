@@ -331,15 +331,19 @@ public final class Companion {
         if(split<0){send("error","这次没收到回话。");return;}
         TurnLog.Row offered=row;
         if(offered!=null){offered.reply(value.substring(split+1),value.substring(0,split),act);offered.mark("待显示");}
+        java.util.concurrent.atomic.AtomicLong visible=aside!=null&&value.length()-split-1<27?
+            new java.util.concurrent.atomic.AtomicLong(-1):null;
         onDisplay=()->{
+            if(visible!=null)visible.set(SystemClock.elapsedRealtime());
             if(offered!=null)offered.mark("已显示");
             if(shown!=null)shown.run();
             if(offered!=null)offered.folded(mind.folds());
         };
-        // A subtitle can be read immediately. Its optional voice has only the
-        // remainder of the original scene's window, including synthesis time.
         boolean linked=party.linked();
-        watchVoice=aside==null?null:()->autoAllowed&&party.accepts(aside,true,start)
+        watchVoice=aside==null?null:()->autoAllowed&&party.matches(aside,true)
+            &&party.clock.voice(aside.generation,start,SystemClock.elapsedRealtime(),
+                visible==null?-1:visible.get(),!aside.bullet.isEmpty()?aside.bulletMs:
+                    !aside.comment.isEmpty()?aside.commentMs:-1,aside.position)
             &&(!linked||link.fresh())&&(version<0||filmVersion()==version);
         String video=aside==null?"":",watchGeneration:"+aside.generation;
         host.js("window.whaleReceive?.({rid:"+client+",ticket:"+(++receipt)+video+",type:'reply',cue:"+act.cue+",intensity:"+act.intensity+",beats:"+act.beats+",reading:"+reading+",mood:"+JSONObject.quote(value.substring(0,split))
@@ -457,6 +461,18 @@ public final class Companion {
         if(level<0||level>100)return;
         host.getSharedPreferences("voice",0).edit().putInt("volume",level).apply();
         speech.setVolume(level);
+    }
+    @JavascriptInterface public void setInterruption(boolean chosen){
+        main.post(()->{if(!chosen||host.active())speech.interruption.choose(chosen);});
+    }
+    boolean foreground(){return host.foreground();}
+    void resetInterruption(){speech.interruption.choose(false);}
+    void interruption(String event){
+        if("cut".equals(event)||"stopped".equals(event)){
+            if(row!=null)row.cut();
+            if(onDisplay!=null){onDisplay=null;watchVoice=null;session.finish(null);}
+        }
+        send("interruption",event);
     }
     @JavascriptInterface public void finishMic(){main.post(()->{if(host.active())speech.finish();});}
     @JavascriptInterface public void guide(String title){main.post(()->{
@@ -1428,7 +1444,7 @@ public final class Companion {
                             cache.remember(moment,value.excerpt(),version,start);
                         if(aside)party.clock.take(SystemClock.elapsedRealtime(),slot);
                         mind.heardWhileWatching(moment,aside?null:query,line);event.remembered();
-                    },false,value.performance,aside?clip:null,start,jpg!=null||!evidence.notes.isEmpty()?version:-1);
+                    },false,value.performance,aside?moment:null,start,jpg!=null||!evidence.notes.isEmpty()?version:-1);
                     if(!aside){show.run();return;}
                     host.ambientDelivery(mode->{
                         if(!current(id)||event!=row||refreshVideo(false)||!current(id))return;
@@ -1606,8 +1622,9 @@ public final class Companion {
         watching=false;clearFrames();
         host.js("window.whaleReceive?.({type:'watch',on:false})");
     }
-    void stop(){endShare();abort();waitingForPlayer=false;guideSource=null;guideThread.clear();}
+    void stop(){speech.interruption.choose(false);endShare();abort();waitingForPlayer=false;guideSource=null;guideThread.clear();}
     void pause(boolean requestingMic){
+        speech.interruption.choose(false);
         dropMicScene();
         turn++;answering=false;
         endListening();link.pause();

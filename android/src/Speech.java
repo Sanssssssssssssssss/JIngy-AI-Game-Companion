@@ -18,6 +18,7 @@ final class Speech {
     private final PocketVoice voice;
     private volatile AudioTrack output;
     private final Listen listener;
+    final Interruption interruption;
     private final LiveDraft live;
     private final ExecutorService capture=Executors.newSingleThreadExecutor();
 
@@ -27,6 +28,7 @@ final class Speech {
         listener=new Listen(context);
         live=new LiveDraft(context);
         voice=new PocketVoice(context);
+        interruption=new Interruption(context,owner,listener,voice,capture);
         live.prepare();
         worker.execute(()->{
             try{prepare(owner.currentVoice());}catch(Exception|LinkageError ignored){ /* Retry when the user speaks. */ }
@@ -64,11 +66,12 @@ final class Speech {
         });
     }
     void stop(){
-        listener.stop();live.cancel();
+        interruption.stop();listener.stop();live.cancel();
         AudioTrack audio=output;
         try{if(audio!=null){audio.pause();audio.flush();}}catch(IllegalStateException ignored){}
     }
     void setVolume(int percent){
+        if(percent==0)interruption.stop();
         AudioTrack track=output;
         if(track!=null)try{track.setVolume(percent/100f);}catch(IllegalStateException ignored){}
     }
@@ -86,7 +89,7 @@ final class Speech {
         }
     }
     void close(){
-        stop();capture.shutdownNow();live.close();player.shutdownNow();
+        stop();interruption.close();capture.shutdownNow();live.close();player.shutdownNow();
         worker.execute(()->{voice.close();if(hojo!=null)hojo.close();});
         worker.shutdown();
     }
@@ -121,7 +124,7 @@ final class Speech {
         int firstFrames,trim;
         final VoiceCurve curve;
         TurnLog.Row timing;
-        boolean quickAside;
+        boolean quickAside,reply;
         Utterance(VoiceCurve curve,int size){this.curve=curve;pcm=new float[size];}
         int rate;
         volatile boolean done,failed;
@@ -162,6 +165,7 @@ final class Speech {
         // Pair the smaller first block with a shorter player prebuffer. At
         // 48 tokens the first block alone is slightly under a second.
         line.quickAside=canStart!=null&&speaker==104&&expressive&&text.length()<27;
+        line.reply=id>=0;
         line.timing=owner.speechRow(id);
         if(line.timing!=null)line.timing.synthesis();
         line.rate=rate;
@@ -191,6 +195,7 @@ final class Speech {
     }
     private void play(int id,Utterance line,int rate,int chars,int cut,BooleanSupplier canStart){
         AudioTrack track=null;
+        Interruption.Reply duplex=null;
         try{
             // Wait for the first contiguous block.
             int prebuffer=line.quickAside?rate*4/5:rate;
@@ -223,6 +228,10 @@ final class Speech {
                 .setBufferSizeInBytes(buffer).setTransferMode(AudioTrack.MODE_STREAM).build();
             if(android.os.Build.VERSION.SDK_INT>=31)track.setStartThresholdInFrames(Math.min(rate/10,line.available()-first));
             output=track;
+            if(line.reply){
+                if(canStart!=null&&!canStart.getAsBoolean()){line.failed=true;return;}
+                duplex=interruption.bind(id,track,rate,first);
+            }
             setVolume(owner.currentVolume());
             int written=first,last=-1,dropouts=0,origin=-1;
             boolean playing=false,pending=false;
@@ -232,7 +241,12 @@ final class Speech {
                 // the last block. Ignore the normal drain after the final write.
                 if(playing&&(!line.done||written<line.available()))dropouts=track.getUnderrunCount();
                 int available=line.available();
-                if(written<available){
+                if(duplex!=null){
+                    if(!duplex.advance(line.pcm,available)){line.failed=true;duplex.cut();return;}
+                    if(duplex.waiting()){Thread.sleep(10);continue;}
+                    written=duplex.queued();
+                    playing=true;
+                }else if(written<available){
                     int n=track.write(line.pcm,written,available-written,AudioTrack.WRITE_NON_BLOCKING);
                     if(n<0)throw new IllegalStateException();
                     written+=n;
@@ -244,7 +258,7 @@ final class Speech {
                     if(canStart!=null&&!canStart.getAsBoolean()){line.failed=true;return;}
                     track.play();playing=true;
                 }
-                int pos=first+track.getPlaybackHeadPosition();
+                int pos=duplex==null?first+track.getPlaybackHeadPosition():duplex.heard();
                 if(line.done&&pos>=line.available()-10)break;
                 if(pos==first){
                     if(SystemClock.elapsedRealtime()-line.requested>8000)throw new IllegalStateException();
@@ -260,6 +274,7 @@ final class Speech {
                     String cadence=line.done?VoiceCurve.cadence(line.pcm,pos,line.available(),rate):"";
                     pending=cadence.isEmpty();
                     owner.post(id,()->{owner.speechMetric("tts",line.requested);owner.started(cadence);});
+                    if(duplex!=null)duplex.start();
                 }
                 // Share one measured turn as soon as its block is ready. A
                 // long sentence can still be synthesizing when the face moves.
@@ -284,8 +299,9 @@ final class Speech {
                 double rms=Math.sqrt(energy/Math.max(1,end-pos));
                 int shape=rms<.007?0:rms<.045?1:rms<.11?2:3;
                 if(shape!=last){last=shape;owner.post(id,()->{if(id<0)owner.send("ackMouth",String.valueOf(shape));else owner.mouth(String.valueOf(shape));});}
-                Thread.sleep(!line.done&&written-pos<rate/7?10:42);
+                Thread.sleep(duplex!=null?12:!line.done&&written-pos<rate/7?10:42);
             }
+            if(duplex!=null)duplex.done();
             int gaps=dropouts;
             owner.post(id,()->{
                 if(id<0){owner.send("ackMouth","0");return;}
@@ -299,6 +315,7 @@ final class Speech {
             if(id<0)owner.post(id,()->owner.send("ackMouth","0"));
             else owner.post(id,()->owner.send("error","声音中断了，点台词可以重听。"));
         }finally{
+            if(duplex!=null)duplex.done();
             output=null;
             if(track!=null){try{track.pause();track.flush();}catch(IllegalStateException ignored){}track.release();}
         }

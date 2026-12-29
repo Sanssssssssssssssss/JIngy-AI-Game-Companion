@@ -38,8 +38,8 @@
 python experiments/duplex/compare.py /path/to/speech/sense/silero_vad_16k_op15.onnx /path/to/synth > compare.json
 python experiments/duplex/compare.py /path/to/speech/sense/silero_vad_16k_op15.onnx /path/to/synth --preroll > preroll.json
 python experiments/duplex/commands.py /path/to/speech /path/to/synth > commands.json
-javac -encoding UTF-8 -d build/duplex experiments/duplex/DuplexGuard.java experiments/duplex/GuardReplay.java
+javac -encoding UTF-8 -d build/duplex android/src/DuplexGuard.java experiments/duplex/GuardReplay.java
 java -cp build/duplex cn.xiaojing.duo.GuardReplay
 ```
 
-[DuplexGuard](DuplexGuard.java) 的 JVM 回放验证默认关闭、试用确认、失去隔离条件、手动按键和过期回调。宿主需在撤权、换路、换片和退出时调用 `stop()`。仅用模拟回调检查队列清空。麦克风、Android 播放、移动功耗和联网延迟仍待验证。[Android 回声消除](https://developer.android.com/reference/android/media/audiofx/AcousticEchoCanceler)须检查设备支持。[获取上屏播放音频](https://developer.android.com/media/platform/av-capture)还受用户授权和来源应用策略限制。
+[DuplexGuard](../../android/src/DuplexGuard.java) 的 JVM 回放验证默认关闭、试用确认、失去隔离条件、手动按键和过期回调。宿主需在撤权、换路、换片和退出时调用 `stop()`。仅用模拟回调检查队列清空。麦克风、Android 播放、移动功耗和联网延迟仍待验证。[Android 回声消除](https://developer.android.com/reference/android/media/audiofx/AcousticEchoCanceler)须检查设备支持。[获取上屏播放音频](https://developer.android.com/media/platform/av-capture)还受用户授权和来源应用策略限制。

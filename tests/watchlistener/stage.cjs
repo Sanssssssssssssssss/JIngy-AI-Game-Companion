@@ -574,9 +574,171 @@ async function betweenFilms(browser,width){
   console.log('PASS between films',width,'expiry, reconnect, stale reply, draft isolation, chat, mic, explicit exit')
  }finally{await p.close()}
 }
+// Use only the synthetic bridge. The headset listener never owns the regular
+// mic, the player's editor or the normal quick-send pathway.
+async function headset(browser,width){
+ const errors=[],p=await pageFor(browser,'base',width,errors)
+ const shot=async key=>{await p.waitForTimeout(220);await p.screenshot({path:path.join(out,'headset-'+key+width+'.png')})}
+ try{
+  await p.click('#extra');await p.click('#options')
+  assert.equal(await p.isVisible('#headsetMode'),false) // Older bridge.
+  await p.evaluate(()=>{
+   window.toggles=[];window.sent=[]
+   Object.assign(Pocket,{setInterruption(on){toggles.push(on)},ask(g,text){sent.push(text)},quickMic(){}})
+   window.signal=(text,id=rid)=>whaleReceive({rid:id,type:'interruption',text})
+   window.heard=(text,id=rid)=>whaleReceive({rid:id,type:'interruptionDraft',text})
+   window.lineStart=(base='')=>{
+    interrupt();fill(base);play({line:'海风真凉快，我们在岸边歇一会儿吧。',mood:'关心'})
+    whaleReceive({type:'pcm',rid,track:'11223300'.repeat(9)})
+    whaleReceive({type:'mouth',rid,shape:'3'});signal('listening')
+    return rid
+   }
+   openSheet('prefs','偏好设置')
+  })
+  assert.equal(await p.getAttribute('#dailyMode','aria-pressed'),'true')
+  assert.deepEqual(await p.evaluate(()=>toggles),[])
+  assert.equal(await p.evaluate(()=>sheet.scrollHeight<=sheet.clientHeight+1),true)
+  await shot('daily')
+  for(const [event,why] of [['denied',/说话.*授权麦克风/],['wired',/耳机/]]){
+   await p.click('#headsetMode')
+   assert.equal(await p.getAttribute('#dailyMode','aria-pressed'),'true')
+   await p.evaluate(e=>signal(e),event)
+   assert.match(await p.textContent('#network'),why)
+  }
+  await p.click('[data-end=quick]');await p.click('#headsetMode')
+  // A page-wide mode acknowledgement can race a new request.
+  await p.evaluate(()=>signal('on',rid-1))
+  assert.equal(await p.getAttribute('#headsetMode','aria-pressed'),'true')
+  await shot('on')
+  await p.click('#fold')
+  const original=await p.evaluate(()=>lineStart('等一下'))
+  const at=await p.evaluate(()=>{
+   signal('held');whaleReceive({type:'mouth',rid,shape:'2'})
+   return audio.currentTime
+  })
+  await shot('held')
+  assert.deepEqual(await p.evaluate(()=>[audio.currentTime,audio.paused,portrait.dataset.mouth,speaking]),
+   [at,true,'0',true])
+  assert.deepEqual(await p.evaluate(at=>{
+   signal('resumed');whaleReceive({type:'mouth',rid,shape:'2'})
+   return [audio.paused,portrait.dataset.mouth,speaking,audio.currentTime-at<.1]
+  },at),[false,'2',true,true])
+  assert.deepEqual(await p.evaluate(()=>{
+   signal('held');signal('cut')
+   whaleReceive({type:'reply',rid,line:'迟到的旁观',mood:'开心'})
+   return [rid,speaking,audio.paused,stageAct.speaking,words.value,whaleBusy()]
+  }),[original,false,true,false,'等一下',true])
+  assert.deepEqual(await p.evaluate(()=>{
+   heard('走这边');heard('重复回调');signal('done');heard('迟到的字')
+   return [words.value,words.readOnly,mic.disabled,sendButton.disabled,sent]
+  }),['等一下 走这边',false,false,false,[]])
+  await shot('draft')
+  assert.deepEqual(await p.evaluate(()=>{
+   const busy=whaleBusy()
+   whaleReceive({type:'reply',rid,line:'还在编辑',mood:'开心'})
+   const quiet=!speaking
+   editAt=performance.now()-31000
+   whaleReceive({type:'reply',rid,line:'海鸥飞远了。',mood:'开心'})
+   const resumed=speaking&&last.line==='海鸥飞远了。'
+   whaleReceive({rid,type:'end'})
+   return [busy,quiet,resumed,words.value,sent]
+  }),[true,true,true,'等一下 走这边',[]])
+  await p.fill('#words','换条路');await p.click('#ask button[type=submit]')
+  assert.deepEqual(await p.evaluate(()=>sent.splice(0)),['换条路'])
+  assert.deepEqual(await p.evaluate(()=>{
+   const previous=lineStart()
+   signal('done')
+   const tail=speaking&&!audio.paused&&!mic.hasAttribute('data-interruption')
+   whaleReceive({rid,type:'end'})
+   const ended=!speaking
+   lineStart();signal('held',previous);signal('cut',previous);signal('stopped',previous)
+   const live=speaking&&!audio.paused
+   signal('cut');heard('再讲几句');signal('done')
+   return [tail,ended,live,words.value,sent]
+  }),[true,true,true,'再讲几句',[]])
+  await p.evaluate(()=>{lineStart('原先的草稿');openSheet('prefs','偏好设置')})
+  const marker=()=>p.evaluate(()=>getComputedStyle(el('fold'),'::after').content!=='none')
+  assert.equal(await marker(),true)
+  await shot('panel')
+  await p.evaluate(()=>{signal('held');signal('cut');signal('missed');signal('done');heard('过期结果')})
+  assert.equal(await marker(),false)
+  assert.match(await p.textContent('#network'),/话筒.*再说/)
+  await p.click('#fold')
+  assert.deepEqual(await p.evaluate(()=>{
+   lineStart('原先的草稿');signal('cut');signal('missed');signal('done')
+   return [words.value,sent]
+  }),['原先的草稿',[]])
+  assert.match(await p.innerText('#notice'),/没听清.*再说/)
+  await shot('missed')
+  assert.deepEqual(await p.evaluate(async()=>{
+   hint('');lineStart('原先的草稿');closet.showModal()
+   const dot=getComputedStyle(el('close'),'::after').content!=='none'
+   signal('cut');signal('missed');signal('done')
+   const closed=new Promise(resolve=>closet.addEventListener('close',()=>resolve(),{once:true}))
+   closet.close();await closed
+   return [dot,!el('notice').hidden,words.value,sent]
+  }),[true,true,'原先的草稿',[]])
+  // A reply covered by the settings sheet was never seen. An unplug after
+  // its first PCM must not claim full delivery when this sheet closes.
+  for(const event of ['off','wired','stopped','end']){
+   assert.deepEqual(await p.evaluate(async event=>{
+    const seen=[]
+    Pocket.delivered=(_id,ticket,muted,audible)=>seen.push([ticket,audible])
+    ask('听听海浪的声音');sent.length=0
+    openSheet('prefs','偏好设置')
+    whaleReceive({rid,type:'reply',line:'海浪轻轻地拍着石头。',mood:'倾听',ticket:65})
+    whaleReceive({rid,type:'pcm',track:'11100011'})
+    signal('listening')
+    if(event==='end'){signal('done');whaleReceive({rid,type:'end'})}
+    else{
+     if(event!=='stopped')signal(event)
+     signal('stopped');signal('done');heard('旧句')
+    }
+    sheet.close()
+    await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)))
+    if(event==='wired'||event==='off'){el('headsetMode').click();signal('on')}
+    return [speaking,audio.paused,stageAct.speaking,words.value,seen]
+   },event),[false,true,false,'原先的草稿',event==='end'?[[65,true]]:[]],event)
+  }
+  for(const event of ['edited','composing','manual','expired','done','cancel','unplug','off','paused']){
+   const result=await p.evaluate(event=>{
+    const id=lineStart()
+    signal('held')
+    if(event==='manual'){mic.click();whaleReceive({rid,type:'listening'});whaleReceive({rid,type:'partial',text:'新的听写'})}
+    else if(event==='cancel')cancelCurrent()
+    else if(event==='unplug')signal('wired')
+    else if(event==='off')el('dailyMode').click()
+    else if(event==='paused')whaleReceive({rid,type:'paused'})
+    else{
+     signal('cut')
+     if(event==='edited')fill('正在打字')
+     if(event==='composing')words.dispatchEvent(new Event('compositionstart'))
+     if(event==='done')signal('done')
+    }
+    const restored=!speaking||!audio.paused
+    heard('过期的插话',event==='expired'?id-1:id)
+    signal('done',id)
+    if(event==='composing')words.dispatchEvent(new Event('compositionend'))
+    const draft=words.value
+    if(event==='unplug'||event==='off'){el('headsetMode').click();signal('on')}
+    return [draft,capturing,restored,sent]
+   },event)
+   assert.deepEqual(result,[({edited:'正在打字',manual:'新的听写'})[event]||'',event==='manual',true,[]],event)
+  }
+  assert.equal(await p.getAttribute('#dailyMode','aria-pressed'),'true')
+  assert.deepEqual(await p.evaluate(()=>{
+   signal('on');lineStart();signal('cut');heard('旧授权')
+   const before=speaking;signal('done');whaleReceive({type:'end',rid})
+   return [toggles.at(-1),before,speaking,words.value]
+  }),[false,true,false,''])
+  assert.deepEqual(errors,[])
+  console.log('PASS headset',width,'consent, hold, resume, cut, review, manual mic, editing and stale callbacks')
+ }finally{await p.close()}
+}
 ;(async()=>{
  const browser=await chromium.launch()
  try{
+ for(const width of [480,640])await headset(browser,width)
  for(const width of [480,640])await queuedSpeech(browser,width)
  for(const width of [480,640])await notice(browser,width)
  await dictation(browser)

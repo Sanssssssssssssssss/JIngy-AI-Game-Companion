@@ -73,6 +73,11 @@
 #stage[data-beat=guide] #talk::after{content:"小鲸"}
 #ask button:disabled{opacity:.62}
 #mic{-webkit-user-select:none;touch-action:none}
+#mic[data-interruption],body:has(#mic[data-interruption]) :is(#fold,#close){position:relative}
+#mic[data-interruption]::after,body:has(#mic[data-interruption]) :is(#fold,#close)::after{
+ content:"";position:absolute;right:6px;top:5px;width:7px;height:7px;
+ border-radius:50%;background:#ffac83;box-shadow:0 0 0 2px #ffb79b25}
+body:has(#mic[data-interruption]) #fold::after{background:#c94639;box-shadow:0 0 0 2px #ffb79b48}
 #ask{display:flex;gap:1cqw;width:100%;height:100%}
 #ask button[type=submit]{background:#ffe2ad;color:#482b30}
 #stage #origin{position:absolute;right:0;bottom:calc(100% + 3px);max-width:46%;padding:.9cqw 2.2cqw;z-index:2;
@@ -171,6 +176,11 @@ body:has(#sheet[open]:not([data-returning]) #logbook:not([hidden])) :is(#stage >
 #sheet #network:empty{display:none}
 #sheet #network{color:#635675;margin-top:1.5cqw;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 #sheet #prefs .row{margin:1.4cqw 0}
+#sheet #prefs #interruptNote{color:#574c68;font-size:max(13px,2.55cqw);line-height:1.45;text-wrap:pretty}
+@container (max-width:520px){
+ #sheet:has(#prefs:not([hidden]) #interruptOptions:not([hidden])){padding-block:1cqw}
+ #sheet #prefs:has(#interruptOptions:not([hidden])) .row{margin:1cqw 0}
+}
 #sheet #company button{padding:0 .45cqw;white-space:nowrap}
 #sheet #prefs #network{line-height:1.28}
 #sheet .row .primary,#sheet .row [aria-pressed=true]{background:#38476c;color:#fff8ec}
@@ -429,8 +439,12 @@ body:has(#sheet[open]:not([data-returning]) #logbook:not([hidden])) :is(#stage >
  <section id="prefs" hidden>
   <div class="row" id="company">看屏时<button data-company="talk">一起聊</button><button data-company="react">只做表情</button><button data-company="local">等我问</button></div>
   <div class="row" id="endings">收音方式<button data-end="manual">手动结束</button><button data-end="auto">停顿留稿</button><button data-end="quick">说完即发</button></div>
+  <div id="interruptOptions" hidden>
+   <div class="row" role="group" aria-label="对话模式">对话模式<button id="dailyMode" aria-pressed="true">日常</button><button id="headsetMode" aria-pressed="false" aria-describedby="interruptNote">耳机插话</button></div>
+   <small id="interruptNote">仅在小鲸说话时用麦克风，插话先放进输入框。本次有效，随时可关。</small>
+  </div>
   <div class="row" id="sizes">对白字号<button data-size="book">标准</button><button data-size="large">大字</button><button data-size="huge">特大</button></div>
-  <small id="network"></small>
+  <small id="network" role="status"></small>
   <details id="privacy">
    <summary>隐私与数据</summary>
    <small id="turnPrivacy">小鲸会把对话和允许分享的内容发到云端。语音在掌机上转成文字。</small>
@@ -558,13 +572,15 @@ audio.pause=()=>{
   audio.paused=true;
   audio.dispatchEvent(new Event("pause"));
 };
+let voiceStart,voiceTrackNow;
 function voiceClock(track,position=0){
-  const start=performance.now()-position;
+  voiceStart=performance.now()-position;
+  voiceTrackNow=track;
   audio.duration=track.length*.08;
-  Object.defineProperty(audio,"currentTime",{configurable:true,get:()=>Math.min(audio.duration,(performance.now()-start)/1000)});
+  Object.defineProperty(audio,"currentTime",{configurable:true,get:()=>Math.min(audio.duration,((interruption?.held??performance.now())-voiceStart)/1000)});
 }
 function animateLine(voiceTrack){
-  if(!speaking||!audio.paused)return;
+  if(!speaking||!audio.paused||interruption?.held!=null)return;
   const track=voiceTrack||Array.from(last.line,c=>/[。？！…]/.test(c)?"000":/[，、]/.test(c)?"00":"11").join("");
   voiceClock(track);
   audio.paused=false;
@@ -621,7 +637,120 @@ for(const type of ["pointerup","pointercancel"])document.addEventListener(type,e
 window.addEventListener("blur",()=>{handsFree=false;touching.clear()});
 let preview="",candidate="",separated="",lateStart=false,alternate=null;
 const letters=text=>text.replace(/[^\p{L}\p{N}]/gu,"");
-const appendSpeech=text=>beforeMic+(beforeMic&&text&&!/\s$/.test(beforeMic)?" ":"")+text;
+const appendSpeech=(text,base=beforeMic)=>base+(base&&text&&!/\s$/.test(base)?" ":"")+text;
+
+// This permission lasts for this page only. Manual dictation keeps its own
+// endpoint, partials and quick-send setting. An interruption only edits text.
+let interruption=null,interruptChosen=false,interruptGranted=false;
+function interruptionMode(on,message=""){
+  interruptGranted=on;
+  el("dailyMode").setAttribute("aria-pressed",!on);
+  el("headsetMode").setAttribute("aria-pressed",on);
+  if(sheet.open&&!el("prefs").hidden)el("network").textContent=message;
+  else if(message)hint(message);
+}
+function chooseInterruption(on){
+  if(on===interruptChosen)return;
+  interruptChosen=on;
+  if(!on)stopInterruption();
+  interruptionMode(false,on?"等麦克风准备好。":"");
+  try{bridge.setInterruption(on)}
+  catch{interruptChosen=false;interruptionMode(false,"暂时用不了耳机插话。")}
+}
+el("dailyMode").onclick=()=>chooseInterruption(false);
+el("headsetMode").onclick=()=>chooseInterruption(true);
+window.addEventListener("pagehide",()=>chooseInterruption(false));
+function resumeInterruption(){
+  const turn=interruption;
+  if(turn?.held==null||turn.cut||!speaking)return;
+  const pause=performance.now()-turn.held;
+  turn.held=null;
+  if(turn.started){
+    voiceStart+=pause;
+    audio.paused=false;
+    stageAct.align(last.line,voiceTrackNow,audio.currentTime*1000);
+    audio.dispatchEvent(new Event("playing"));
+  }else if(turn.pcm)animateLine(turn.pcm.track);
+  if(turn.cadence){window.whaleReceive(turn.cadence);turn.cadence=null}
+}
+function stopInterruption(resume=true){
+  if(!interruption)return;
+  if(resume)resumeInterruption();
+  clearTimeout(interruption.timeout);
+  interruption=null;
+  delete mic.dataset.interruption;
+  mic.removeAttribute("aria-label");
+  syncQuickReads();
+}
+function handleInterruption(m){
+  const event=m.type==="interruption"?m.text:null;
+  if(event==="on"){
+    if(interruptChosen)interruptionMode(true);
+    else try{bridge?.setInterruption?.(false)}catch{}
+    return;
+  }
+  if(["off","denied","wired"].includes(event)){
+    if(!interruptChosen)return;
+    interruptChosen=false;stopInterruption();
+    interruptionMode(false,event==="denied"?"先用一次“说话”授权麦克风，再开耳机插话。":
+      event==="wired"?"请接好有线耳机，再开耳机插话。":"");
+    return;
+  }
+  if(m.rid!==rid||capturing||waiting)return;
+  if(event==="stopped"){
+    // Route loss can revoke the mode before the player reports the stop.
+    // A partial line behind the sheet has no audible delivery receipt.
+    if(speaking||interruption){
+      pendingDelivery=null;
+      stopInterruption(false);
+      if(speaking)finish();
+    }
+    return;
+  }
+  if(!interruptGranted||document.hidden)return;
+  if(event==="listening"){
+    if(!speaking||pressed(mute)||interruption)return;
+    interruption={base:words.value};
+    mic.dataset.interruption="";
+    mic.setAttribute("aria-label","耳机插话中，点按手动说话");
+    return;
+  }
+  const turn=interruption;
+  if(!turn)return;
+  if(event==="done"){stopInterruption();return}
+  if(m.type==="interruptionDraft"||event==="missed"){
+    if(!turn.cut||turn.received||typeof m.text!=="string"||!m.text.trim())return;
+    turn.received=true;
+    if(turn.base!==words.value||restoredQuestion()||sendPress||document.activeElement===words||composingWord())return;
+    if(event==="missed"){
+      const message="没听清，点话筒再说一次吧。";
+      if(sheet.open&&!el("prefs").hidden)el("network").textContent=message;
+      else if(sheet.open||closet.open){
+        (sheet.open?sheet:closet).addEventListener("close",()=>{
+          if(m.rid===rid&&!document.hidden&&!speaking&&!capturing)hint(message);
+        },{once:true});
+      }
+      else hint(message);
+      return;
+    }
+    const text=appendSpeech(m.text.trim(),turn.base);
+    if(text.length>words.maxLength){hint("输入框快满了，放不下这句。");return}
+    fill(text);hint("放在输入框了，看看再发。");
+    return;
+  }
+  if(!speaking||turn.cut)return;
+  if(event==="held"&&turn.held==null){
+    turn.held=performance.now();turn.started=!audio.paused;
+    audio.paused=true;
+    audio.dispatchEvent(new Event("pause"));
+  }else if(event==="resumed")resumeInterruption();
+  else if(event==="cut"){
+    // Keep the recognizer's ticket alive. A regular cancel would retire it.
+    turn.cut=true;pendingDelivery=null;
+    finish();
+    turn.timeout=setTimeout(()=>{if(interruption===turn)stopInterruption()},20000);
+  }
+}
 // Keep revisions only for this recording. Growing partials replace each other.
 const micReadings=[];
 function rememberReading(text){
@@ -909,6 +1038,7 @@ function resetMic(){
   syncSend();
 }
 function interrupt(collecting=false){
+  stopInterruption(false);
   pendingDelivery=null;
   if(!collecting){
     rid++;
@@ -921,6 +1051,7 @@ function interrupt(collecting=false){
 }
 function finish(completed=false,idle={}){
   if(!speaking&&!waiting&&!capturing)return;
+  if(!interruption?.cut)stopInterruption(false);
   clearWait();
   const delivered=speaking;
   speaking=waiting=false;
@@ -1051,7 +1182,7 @@ for(const event of ["input","blur"])words.addEventListener(event,()=>{editAt=per
 window.whaleSampleMode=()=>{
   if(film?.between||!(watching||film)||document.hidden||closet.open||changingRun||tryingVoice)return 0;
   if(sheet.open)return el("more").hidden?0:1;
-  if(waiting||capturing||speaking||micOpening||alternate||micFragment||document.activeElement===words)return 1;
+  if(waiting||capturing||speaking||interruption||micOpening||alternate||micFragment||document.activeElement===words)return 1;
   if(words.value.trim()){
     if(pendingQuote||performance.now()-editAt<30000||!safeEdit(words.value))return 1;
     if((failedQuestion||retryText)&&(!restoredQuestion()||retryAt>Date.now()||touching.size||sendPress))return 1;
@@ -1108,7 +1239,16 @@ window.whaleReceive=m=>{
   if(m.type==="media"){mediaState(m.state);return}
   if(m.type==="dialoguePage"){dialogueLog.receive(m);return}
   if(m.type==="diagnostics"){turns.receive(m);return}
+  // Mode acknowledgements belong to the page, even if a new request just
+  // started. Playback and draft events are checked against rid in the handler.
+  if(m.type==="interruption"||m.type==="interruptionDraft"){handleInterruption(m);return}
   if(m.rid!=null&&m.rid!==rid)return;
+  if(m.type==="paused"){stopInterruption(false);chooseInterruption(false)}
+  if(interruption?.held!=null){
+    if(m.type==="mouth")return;
+    if(m.type==="pcm")interruption.pcm=m;
+    if(m.type==="cadence"){interruption.cadence=m;return}
+  }
   if(m.type==="session"){
     if(!changingRun)return;
     const change=changingRun;
@@ -1319,7 +1459,7 @@ function syncQuickReads(){
   const visible=watching&&!film&&(inSheet?!el("more").hidden:!draft&&!capturing&&!micOpening);
   readLines.hidden=!visible;
   // Muted subtitles use the speech clock too. An explicit read can skip that clock.
-  const busy=waiting||(speaking&&!last?.auto&&!pressed(mute))||capturing||micOpening||tryingVoice||changingRun||draft;
+  const busy=waiting||interruption||(speaking&&!last?.auto&&!pressed(mute))||capturing||micOpening||tryingVoice||changingRun||draft;
   el("readNow").disabled=el("readPrevious").disabled=!!busy;
   return visible&&!busy;
 }
@@ -1342,6 +1482,7 @@ function openSheet(id,title){
     if(retryAt)refreshRetry();
   }else if(id==="prefs"){
     turns.pin();
+    el("interruptOptions").hidden=!bridge?.setInterruption||getComputedStyle(mic).display==="none";
     el("network").textContent="";
   }
   for(const key of ["more","sound","records","rename","consent","prefs","diagnostics","logbook","duoSettings","viewing"])el(key).hidden=key!==id;
@@ -1968,7 +2109,7 @@ for(const b of el("endings").querySelectorAll("button"))b.onclick=()=>{
   el("network").textContent=b.dataset.end==="quick"?"短句听清就发。有草稿、按住说话或没听准时，先等你确认。":"说完先留在输入框，改好再发。";
 };
 for(const b of tones)b.onclick=()=>{
-  if(waiting||capturing){el("voiceNote").textContent="等这一句说完再试听。";return}
+  if(waiting||capturing||interruption?.cut){el("voiceNote").textContent="等这一句说完再试听。";return}
   const stop=b===tryingVoice;
   endSample();
   if(stop)return;
@@ -2412,7 +2553,7 @@ mic.onclick=()=>{
   if(smallKeys&&!smallKeys.commit())return;
   if(waiting&&pendingText&&!failedQuestion)saveRetry(pendingText,0,true);
   const replace=restoredQuestion();
-  const played=speaking&&!audio.paused&&!pressed(mute)&&Number(loudness.value)>0?letters(last?.line||""):"";
+  const played=speaking&&(!audio.paused||interruption?.started)&&!pressed(mute)&&Number(loudness.value)>0?letters(last?.line||""):"";
   sendPress=null;
   interrupt();last=null;capturing=micOpening=true;
   el("extra").disabled=true;
@@ -2453,6 +2594,7 @@ mic.addEventListener("click",e=>{
 mic.addEventListener("pointerdown",e=>{mic.dataset.down=capturing?"0":"1"},true);
 words.addEventListener("focus",()=>{if(film?.between)returnFromVideo(true);cancelQueuedVoice()});
 words.addEventListener("input",()=>{
+  if(interruption)interruption.base=null;
   cancelQueuedVoice();
   spokenDraft=null;
   if(capturing||(!alternate&&!micFragment))return;
@@ -2561,7 +2703,7 @@ if(window.LowerTouch){
 }
 /* ANDROID_KEYBOARD */
 document.addEventListener("visibilitychange",()=>{
-  if(document.hidden){handsFree=false;touching.clear()}
+  if(document.hidden){handsFree=false;touching.clear();if(micOpening)chooseInterruption(false)}
   if(document.hidden&&!micOpening)window.whaleReceive({type:"paused"});
   else if(!document.hidden&&retryAt)refreshRetry();
 });

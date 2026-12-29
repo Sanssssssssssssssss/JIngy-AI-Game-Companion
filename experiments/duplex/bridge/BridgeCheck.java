@@ -222,6 +222,11 @@ public final class BridgeCheck {
         return r;
     }
     private static void earlyAck(){
+        Run stopped=probe();
+        stopped.bridge.inputEnded();
+        assert stopped.bridge.manualOnly()&&stopped.bridge.poll()==PcmBridge.Action.PLAY;
+        stopped.pending.accept("停");
+        assert stopped.track.resumes==1&&stopped.track.flushes==0&&!stopped.bridge.stopCommand();
         Run fast=probe();
         fast.pending.accept("嗯。");
         fast.feed(100,false);
@@ -262,11 +267,11 @@ public final class BridgeCheck {
         late.feed(500,false);old.accept("嗯");
         assert late.bridge.poll()==PcmBridge.Action.HOLD;
         late.pending.accept("先停一下");
-        assert late.bridge.poll()==PcmBridge.Action.CUT&&late.bridge.localDraft()==null;
+        assert late.bridge.poll()==PcmBridge.Action.CUT&&late.bridge.localDraft()==null&&late.bridge.stopCommand();
         Run longTurn=probe();
         longTurn.pending.accept("嗯");longTurn.feed(3600,true);longTurn.feed(800,false);
         assert longTurn.track.resumes==0&&longTurn.track.flushes==1&&longTurn.submissions==2;
-        longTurn.pending.accept("嗯，我想先问问前面那只戴帽子的猫");
+        longTurn.now+=1150;longTurn.pending.accept("嗯，我想先问问前面那只戴帽子的猫");
         assert !longTurn.bridge.accepting()&&longTurn.bridge.localDraft()!=null;
     }
 
@@ -343,7 +348,7 @@ public final class BridgeCheck {
         assert longTurn.submissions==2&&!longTurn.bridge.accepting();
         longTurn.now+=100;longTurn.pending.accept("嗯");longTurn.busy=false;
         assert longTurn.bridge.poll()==PcmBridge.Action.CUT&&longTurn.submissions==3;
-        longTurn.now+=550;longTurn.pending.accept("换一个");
+        longTurn.now+=1900;longTurn.pending.accept("换一个");
         assert longTurn.bridge.localDraft()==null&&longTurn.track.resumes==0;
         Run control=new Run(PcmBridge.Policy.CONVERSE);
         control.busy=true;control.shortSound();

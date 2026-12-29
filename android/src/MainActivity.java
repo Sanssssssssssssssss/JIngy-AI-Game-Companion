@@ -27,7 +27,8 @@ public final class MainActivity extends Activity {
     private WebView stage;
     private LowerTouch controls;
     private Companion pocket;
-    private boolean visible, requestingMic, lowerEditor, keyboardVisible;
+    private volatile boolean visible;
+    private boolean requestingMic, lowerEditor, keyboardVisible;
     private int micTicket;
     private long editorGame=-1;
 
@@ -118,6 +119,7 @@ public final class MainActivity extends Activity {
         }catch(SecurityException|android.content.ActivityNotFoundException|IllegalArgumentException ignored){}
     }
 
+    boolean foreground(){return visible;}
     boolean active(){return visible && !isDestroyed() && !isFinishing() && HOME.equals(stage.getUrl());}
     void js(String code){if(active())stage.evaluateJavascript(code,null);}
     // On a dual-display handheld the game can own input while this WebView stays visible.
@@ -352,6 +354,7 @@ public final class MainActivity extends Activity {
         if(controls!=null)controls.detach();
         GameProjection.foreground(this,false);GameReader.pause();
         if(active())pocket.pause(requestingMic);
+        else pocket.resetInterruption();
         visible=false;stage.onPause();super.onPause();
     }
     @Override protected void onStop(){

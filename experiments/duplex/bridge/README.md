@@ -65,8 +65,8 @@ CONVERSE 先让小鲸停住。听完整句后，明确的停止指令结束播�
 ## 接入前要解决的四件事
 
 1. [Companion.openMic](../../../android/src/Companion.java) 会先调用 `abort()`。[Speech.stop](../../../android/src/Speech.java) 会同时停止录音、取消草稿、暂停并清空播放。短暂缓时必须保留这一轮，让播放线程在写入前调用 `poll()`。HOLD 停止写入、口型推进和完成通知，PLAY 从原播放头继续，CUT 清队列并让旧合成失效。同步处理原生 32.5 秒和[页面](../../../android/standalone.inc.html) 35 秒超时，打断后不得补记完整送达。
-2. [AndroidTrial](AndroidTrial.java) 为普通回复绑定唯一音轨。宿主须在已有录音权限、本次明确同意、前台和隔离输出都成立时才进入。入口仅接受有线或 USB 耳机。宿主提供跨线程有效状态，换路、撤权、后台、换片、结束或切回手动时立即 `close()`。在同一个 `Speech.capture` 队列执行一次 `capture()`，待旧录音释放再交给手动输入。不开第二路录音，不改音频焦点，不注册手柄按键。
-3. [PcmBridge](PcmBridge.java) 复用 [DuplexGuard](../DuplexGuard.java)，保留 960 毫秒开头，单段限制 12 秒，环形缓冲 416,000 字节。原回放保留 ORIGINAL。适配器要求宿主显式选择策略，可传入 `PcmBridge.Policy.REVIEW`。短声只在停顿后交给 [PocketVoice](../../../android/src/PocketVoice.java) 做一次本机复核，400 毫秒内完整命中才停止，超时或繁忙就恢复。每个宿主共用一个 LocalAsr，没有排队槽。在途原生解码可能继续，返回时清空音频并检查会话。长句草稿仅供本地确认。[LiveDraft.finish](../../../android/src/LiveDraft.java) 超时可能返回部分识别，不能用它单独裁定“停”和“别停”。
+2. [AndroidTrial](../../../android/src/AndroidTrial.java) 为普通回复绑定唯一音轨。宿主须在已有录音权限、本次明确同意、前台和隔离输出都成立时才进入。入口仅接受有线或 USB 耳机。宿主提供跨线程有效状态，换路、撤权、后台、换片、结束或切回手动时立即 `close()`。在同一个 `Speech.capture` 队列执行一次 `capture()`，待旧录音释放再交给手动输入。不开第二路录音，不改音频焦点，不注册手柄按键。
+3. [PcmBridge](../../../android/src/PcmBridge.java) 复用 [DuplexGuard](../../../android/src/DuplexGuard.java)，保留 960 毫秒开头，单段限制 12 秒，环形缓冲 416,000 字节。原回放保留 ORIGINAL。适配器要求宿主显式选择策略，可传入 `PcmBridge.Policy.REVIEW`。短声只在停顿后交给 [PocketVoice](../../../android/src/PocketVoice.java) 做一次本机复核，400 毫秒内完整命中才停止，超时或繁忙就恢复。每个宿主共用一个 LocalAsr，没有排队槽。在途原生解码可能继续，返回时清空音频并检查会话。长句草稿仅供本地确认。[LiveDraft.finish](../../../android/src/LiveDraft.java) 超时可能返回部分识别，不能用它单独裁定“停”和“别停”。
 4. 接入前仍需实测权限弹窗、拔耳机、上屏对白、失去焦点、手柄输入、音频回声和持续耗电。主机要监控路由，实际录音的 30 秒检查发生在两次读取之间，阻塞读取需由宿主主动停止。当前适配器还依赖宿主处理播放器结束和草稿交接。已有桌面实验无法区分无参考的上屏对白和玩家，外放保留按键说话。
 
 ### 暂缓期间的耳机拔插

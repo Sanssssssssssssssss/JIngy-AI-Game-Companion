@@ -57,6 +57,16 @@ final class WatchClock {
     synchronized boolean fresh(int version,long start,long now){
         return generation==version&&playing&&now>=start&&now-start<=5200&&now-wall<3000;
     }
+    // A displayed punchline can finish its first audio buffer a little later.
+    // Never relax the model, subtitle, seek, pause or source freshness gates.
+    synchronized boolean voice(int version,long start,long now,long shown,long cue,long at){
+        if(fresh(version,start,now))return true;
+        if(generation!=version||!playing||now<start||now-start>5420||now<wall||now-wall>=3000
+                ||shown<start||shown-start>5200||now<shown||now-shown>1100||cue<0||cue>at||at-cue>2500
+                ||rate<=0||rate>1||pos<0)return false;
+        long playhead=pos+Math.round((now-wall)*(double)rate);
+        return playhead>=at&&playhead-cue<=8000;
+    }
     // An entry read learns the scene but never takes a speaking slot.
     // Keep it separate from ordinary clock users and manual-only mode.
     String watch(long now,long bullet,long comment,boolean visual,int quality,int pulse){

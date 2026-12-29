@@ -14,7 +14,7 @@ import java.util.concurrent.*;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
-/** Compile-only adapter. The host must serialize capture with Speech.listen and
+/** Android PCM adapter. The host must serialize capture with Speech.listen and
  * supply one live consent/foreground/route lease for this ordinary reply. */
 final class AndroidTrial implements AutoCloseable {
     // One decoder per host. No queue behind a slow native decode or a previous trial.
@@ -62,27 +62,37 @@ final class AndroidTrial implements AutoCloseable {
     // silence on every resume. An AudioTrack.play() alone can expose buffered PCM.
     static AndroidTrial open(Context app,boolean consent,BooleanSupplier allowed,Listen listener,
                              LocalAsr local,AudioTrack track,PcmBridge.Player player,PcmBridge.Policy policy){
+        AudioManager media=app.getSystemService(AudioManager.class);
+        return open(app,consent,allowed,listener,local,track,player,policy,media::isMusicActive,()->true);
+    }
+    static AndroidTrial open(Context app,boolean consent,BooleanSupplier allowed,Listen listener,
+                             LocalAsr local,AudioTrack track,PcmBridge.Player player,PcmBridge.Policy policy,
+                             BooleanSupplier interference,BooleanSupplier ready){
         if(policy==null||player==null)return null;
-        if(!consent||!allowed.getAsBoolean()||!permitted(app)||!wired(track))return null;
+        if(!consent||!allowed.getAsBoolean()||!permitted(app))return null;
         Vad vad=listener.detector();
         if(vad==null)return null;
-        AndroidTrial trial=new AndroidTrial(app,consent,allowed,local,track,player,vad,policy);
-        if(!trial.bridge.accepting()){vad.release();return null;}
-        return trial;
+        boolean retained=false;
+        try{
+            if(!ready.getAsBoolean()||!allowed.getAsBoolean()||!permitted(app)||!wired(track))return null;
+            AndroidTrial trial=new AndroidTrial(app,consent,allowed,local,track,player,vad,policy,interference);
+            retained=trial.bridge.accepting();
+            return retained?trial:null;
+        }finally{if(!retained)vad.release();}
     }
     private AndroidTrial(Context app,boolean consent,BooleanSupplier allowed,LocalAsr local,AudioTrack track,
-                         PcmBridge.Player player,Vad vad,PcmBridge.Policy policy){
+                         PcmBridge.Player player,Vad vad,PcmBridge.Policy policy,BooleanSupplier interference){
         this.app=app;this.allowed=allowed;this.vad=vad;this.track=track;
-        AudioManager media=app.getSystemService(AudioManager.class);
         bridge=new PcmBridge(permitted(app),consent,allowed.getAsBoolean()&&wired(track),window->{
             vad.acceptWaveform(window);
             boolean voiced=vad.isSpeechDetected();
             while(!vad.empty())vad.pop();
             return voiced;
-        },local,SystemClock::elapsedRealtime,player,policy,media::isMusicActive);
+        },local,SystemClock::elapsedRealtime,player,policy,interference);
     }
     // Exactly once after open. Only the capture worker owns native release.
-    void capture() throws IOException {
+    void capture() throws IOException {capture(()->{});}
+    void capture(Runnable listening) throws IOException {
         synchronized(this){
             if(started)throw new IllegalStateException("one capture per reply");
             started=true;
@@ -93,7 +103,7 @@ final class AndroidTrial implements AutoCloseable {
             try(Recorder input=new Recorder(app,PcmBridge.RATE)){
                 synchronized(this){
                     if(stopped||!allowed.getAsBoolean()||!permitted(app)||!wired(track))return;
-                    input.start();mic=input;
+                    input.start();mic=input;listening.run();
                 }
                 long limit=SystemClock.elapsedRealtime()+30000;
                 while(bridge.accepting()&&allowed.getAsBoolean()&&SystemClock.elapsedRealtime()<limit){
@@ -103,7 +113,7 @@ final class AndroidTrial implements AutoCloseable {
             }
         }finally{
             synchronized(this){mic=null;}
-            if(bridge.accepting())close();
+            bridge.inputEnded();
             Arrays.fill(frame,(short)0);
             vad.release();
         }
@@ -116,6 +126,7 @@ final class AndroidTrial implements AutoCloseable {
         return bridge.poll();
     }
     boolean manualOnly(){return bridge.manualOnly();}
+    boolean stopCommand(){return bridge.stopCommand();}
     String takeCut(){return allowed.getAsBoolean()&&permitted(app)?bridge.takeCut():"";}
     public synchronized void close(){
         stopped=true;bridge.close();

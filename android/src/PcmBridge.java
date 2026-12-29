@@ -9,7 +9,7 @@ import java.util.function.LongSupplier;
 final class PcmBridge implements AutoCloseable {
     static final int FRAME=320, RATE=16000;
     private static final int ROLL=RATE*960/1000, MAX=12*RATE, END=RATE*704/1000;
-    // CONFIRM can afford a longer final decode once the old reply is already gone.
+    // A final local decode can take longer once the old reply is already gone.
     private static final int CUT_DECODE_MS=2000;
     interface Detector {
         /** Called on the capture worker with 512 new samples. Includes onset hysteresis. */
@@ -93,6 +93,11 @@ final class PcmBridge implements AutoCloseable {
     }
     // Resume the interrupted reply, close capture and drop this turn. Do
     // not use close(): that is a revocation which must stop playback too.
+    void inputEnded(){
+        synchronized(access){
+            if(accepting())divert();
+        }
+    }
     private void divert(){
         diverted=ended=true;
         discardFinal();draft=null;probe=null;
@@ -135,6 +140,8 @@ final class PcmBridge implements AutoCloseable {
     private String draft;
     private Object probe;
     private boolean acknowledged,probed;
+    private volatile boolean stopCommand;
+    boolean stopCommand(){return stopCommand;}
 
     PcmBridge(boolean permission,boolean consent,boolean isolated,Detector vad,Decoder decoder,LongSupplier millis,Player track){
         this(permission,consent,isolated,vad,decoder,millis,track,Policy.ORIGINAL);
@@ -223,7 +230,9 @@ final class PcmBridge implements AutoCloseable {
         if(longer)Arrays.fill(history,(short)0);
         Object ticket=pending=new Object();
         int waitMs=policy.conversational()?650:400;
-        if(longer&&policy==Policy.CONFIRM)waitMs=CUT_DECODE_MS;
+        // Once the old voice has been flushed there is no benefit to giving
+        // a long local decode the short interruption verdict deadline.
+        if(longer&&(policy==Policy.CONFIRM||policy==Policy.EARLY_ACK))waitMs=CUT_DECODE_MS;
         deadline=millis.getAsLong()+waitMs;
         submitFinal(audio,text->access.callback(token,()->finish(ticket,text,longer,review)));
     }
@@ -235,12 +244,15 @@ final class PcmBridge implements AutoCloseable {
             return;
         }
         pending=null;
-        if(longer)draft=text;
-        else{
-            String words=text==null?"":text.replaceAll("[\\p{P}\\s]","");
-            Intent intent=classify(words,review);
+        String words=text==null?"":text.replaceAll("[\\p{P}\\s]","");
+        Intent intent=classify(words,review);
+        if(longer){
+            if(intent==Intent.STOP)stopCommand=true;
+            else draft=text;
+        }else{
             if(intent!=Intent.RESUME){
                 if(intent==Intent.TURN)draft=text;
+                else stopCommand=true;
                 action=Action.CUT;ended=true;
                 Arrays.fill(history,(short)0);
             }else action=Action.PLAY;

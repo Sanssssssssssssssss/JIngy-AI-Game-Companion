@@ -1,6 +1,6 @@
 # 暂缓后何时续播
 
-实验只在桌面运行。它复用原双工实验的 24 对合成片段、移动端语音包的 Silero 和 SenseVoice，并让 [JVM 判定器](Decision.java) 把发声跨度和本地转写交给未经修改的 [PcmBridge](../bridge/PcmBridge.java) CONFIRM 策略。端点和时钟在 Python 中模拟。
+实验只在桌面运行。它复用原双工实验的 24 对合成片段、移动端语音包的 Silero 和 SenseVoice，并让 [JVM 判定器](Decision.java) 把发声跨度和本地转写交给未经修改的 [PcmBridge](../../../android/src/PcmBridge.java) CONFIRM 策略。端点和时钟在 Python 中模拟。
 
 ## 2026 年 12 月 28 日的结果
 

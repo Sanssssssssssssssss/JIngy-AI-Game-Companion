@@ -10,7 +10,6 @@ from tempfile import TemporaryDirectory
 import zipfile
 
 HERE = Path(__file__).resolve().parent
-BRIDGE = HERE.parent / "bridge"
 ANDROID = HERE.parents[2] / "android"
 PACKAGE = "cn.xiaojing.skydive.lab"
 ACTIVITY = "cn.xiaojing.duo.SkyDiveLab"
@@ -89,12 +88,12 @@ def build(pack, out, replay=False):
             return subprocess.run(list(map(str, command)), cwd=work, env=env, check=True,
                                   stdout=subprocess.PIPE if capture else None, encoding="utf-8").stdout
         flags = ["-J"+s for s in vm] + ["--release", "8", "-encoding", "UTF-8", "-Xlint:-options"]
-        shared = [HERE.parent / "DuplexGuard.java", BRIDGE / "PcmBridge.java", HERE / "TrialPermit.java"]
+        shared = [ANDROID / "src" / f"{name}.java" for name in ("DuplexGuard","PcmBridge","TrialPermit")]
         run(javac, *flags, "-d", "tests", *shared, HERE / "HandoffReplay.java", HERE / "DisconnectCheck.java")
         run(java, *vm, "-ea", "-cp", "tests", "cn.xiaojing.duo.DisconnectCheck")
         jars, files = assets(pack, work)
         entry = ["SilentReplay.java", "HandoffReplay.java"] if replay else ["SkyDiveLab.java", "LabSession.java"]
-        sources = [*shared, BRIDGE / "AndroidTrial.java", HERE / "Recorder.java", *[HERE / n for n in entry],
+        sources = [*shared, ANDROID / "src/AndroidTrial.java", HERE / "Recorder.java", *[HERE / n for n in entry],
                    *[ANDROID / "src" / (k + ".java") for k in ("Listen", "VoicePause", "PocketVoice")]]
         run(javac, *flags, "-classpath", os.pathsep.join(map(str, [platform, *jars])), "-d", "classes", *sources)
         with zipfile.ZipFile(work / "lab.jar", "w") as z:

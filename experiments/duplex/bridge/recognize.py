@@ -168,9 +168,9 @@ def main():
     load_ms = round((perf_counter() - before)*1000)
     with TemporaryDirectory(prefix="commands-") as scratch:
         cp = os.pathsep.join([scratch, str(Path(os.environ["ORT_JAR"]).resolve(strict=True))])
-        sources = [here / (name + ".java") for name in ("PcmBridge", "BridgeCheck", "SileroReplay", "CommandReplay")]
+        sources = [here / (name + ".java") for name in ("BridgeCheck", "SileroReplay", "CommandReplay")]
         subprocess.run(["javac", "--release", "8", "-Xlint:-options", "-encoding", "UTF-8", "-cp", cp,
-                        "-d", scratch, here.parent / "DuplexGuard.java", *sources], cwd=scratch, check=True)
+                        "-d", scratch, here.parents[2] / "android/src/DuplexGuard.java", here.parents[2] / "android/src/PcmBridge.java", *sources], cwd=scratch, check=True)
         command = [os.environ.get("ORT_JAVA", "java"), "-ea", "-XX:-UsePerfData",
                    "-Djava.io.tmpdir=" + scratch, "-cp", cp, "cn.xiaojing.duo.CommandReplay",
                    str(sense / "silero_vad_16k_op15.onnx")]
