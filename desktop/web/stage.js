@@ -1,5 +1,5 @@
-// The desktop host owns AIRI and all service calls. Keep the shared portrait director
-// on its silent clock, just like the browser gallery, with one cancellable turn.
+// The desktop host owns AIRI and all service calls. Only the current visible
+// reply may hand the portrait director over to a live voice.
 (()=>{
   "use strict";
   const api=window.jingy, stage=el("stage"), game=el("game"), watch=el("watch");
@@ -45,8 +45,18 @@
     el("remaining").hidden=words.value.length<210;
   }
   // A visible reply is acknowledged once. Replaying a line only restarts gestures.
+  const voice=desktopVoice(api,()=>{if(playing?.live)endShow()},inform,voiceUnavailable);
+  function voiceUnavailable(show){
+    if(closed||mute.hidden)return;
+    voice.available(false);
+    if(!show||playing!==show||document.hidden)return;
+    // Keep this caption and its gestures without a second receipt or history entry.
+    perform(show);
+    inform("朗读暂时用不了，先看文字吧。");
+  }
   Object.assign(audio,{native:true,paused:true,playbackRate:1,duration:0});
-  Object.defineProperty(audio,"currentTime",{get:()=>Math.min(audio.duration,(performance.now()-started)/1000)});
+  Object.defineProperty(audio,"currentTime",{get:()=>playing?.live?voice.position:
+    Math.min(audio.duration,(performance.now()-started)/1000)});
   audio.pause=()=>{
     audio.paused=true;
     audio.dispatchEvent(new Event("pause"));
@@ -64,6 +74,7 @@
   }).observe(el("compose"));
   function endShow(reset=false){
     clearTimeout(endTimer);
+    voice.stop();
     if(playing&&!reset){
       audio.pause();
       direct("rest",playing);
@@ -78,12 +89,12 @@
       "今天穿什么？你帮我挑一套吧。":last?.line||"来啦。今天想聊点什么？");
     reader.rewind();
   }
-  function perform(reply){
+  function perform(reply,live=false){
     // Keep the question in the director through planning and the first cue.
     if(stage.dataset.beat!=="wait")endShow(true);
     const {line,mood,cue,intensity,beats}=reply;
     const track=Array.from(line,c=>/[。？！…]/.test(c)?"000":/[，、]/.test(c)?"00":"11").join("");
-    const m={line,mood,cue,intensity,beats,track,live:false};
+    const m={line,mood,cue,intensity,beats,track,live,estimated:live};
     m.score=stageAct.plan(m);
     direct("speak",m);
     reader.rewind();
@@ -91,6 +102,7 @@
     playing=m;
     started=performance.now();
     audio.duration=track.length*.08;
+    if(live)return m;
     audio.paused=false;
     stageAct.play(m);
     audio.dispatchEvent(new Event("playing"));
@@ -134,11 +146,17 @@
     active=null;
     saving=true;
     last=reply;
-    perform(reply);
+    const show=perform(reply,voice.enabled&&turn.canRead);
     state.history.push({question,answer:reply.line});
     update();
-    try{await api.shown(id,reply.ticket)}
-    catch{if(!closed)inform("这句没能确认保存，先留在这里。")}
+    try{
+      const receipt=await api.shown(id,reply.ticket);
+      if(receipt?.voice===false)voiceUnavailable(show);
+      else if(show&&playing===show&&!closed&&!document.hidden)voice.play(reply,show);
+    }catch{
+      if(show&&playing===show)endShow();
+      if(!closed)inform("这句没能确认保存，先留在这里。");
+    }
     finally{saving=false;update()}
   }
   async function ask(){
@@ -163,6 +181,8 @@
       const reply=await response;
       if(active!==turn||closed)return;
       if(reply.id!==turn.id||!reply.line?.trim())throw Error("没收到这句的回复，请再试试。");
+      // DesktopVoice.confirm limits the original line before display whitespace folding.
+      turn.canRead=reply.line.length<=90;
       turn.reply={...reply,line:plain(reply.line)};
     }catch(e){
       if(active!==turn||closed)return;
@@ -219,6 +239,7 @@
       const fresh=await (title?api.select(title):api.start());
       if(closed)return;
       state=fresh;
+      voice.available(state.configured&&state.voice===true);
       text("title",state.title);
       game.title=state.title+" · 切换对话";
       words.value=drafts.get(state.title)||"";
@@ -337,6 +358,7 @@
     active=null;
     stopSharing();
     endShow(true);
+    voice.close();
     api?.close();
   });
   load();

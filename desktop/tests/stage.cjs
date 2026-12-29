@@ -49,6 +49,7 @@ function fixture(){
 async function check(browser){
   const p=await browser.newPage({viewport:{width:1366,height:768},serviceWorkers:"block"});
   const errors=[];
+  let useAdapter=false;
   p.setDefaultTimeout(4000);
   p.on("pageerror",err=>errors.push(err.message));
   p.on("console",m=>{if(m.type()==="error")errors.push(m.text())});
@@ -56,7 +57,7 @@ async function check(browser){
     const {origin,pathname}=new URL(r.request().url());
     if(origin===site){
       if(pathname==="/")return r.fulfill({contentType:"text/html; charset=utf-8",body:html});
-      if(pathname==="/desktop/api.js")return r.fulfill({contentType:"text/javascript",body:"("+fixture.toString()+")()"});
+      if(!useAdapter&&pathname==="/desktop/api.js")return r.fulfill({contentType:"text/javascript",body:"("+fixture.toString()+")()"});
       if(pathname==="/airi.js")return r.fulfill({path:path.join(root,"android/airi/airi.js")});
       if(/^\/(desktop\/)?[a-z0-9_/-]+\.(css|js|webp)$/.test(pathname))
         return r.fulfill({path:path.join(root,pathname.startsWith("/desktop/")?pathname.replace("/desktop/","desktop/web/"):"duo"+pathname)});
@@ -69,6 +70,7 @@ async function check(browser){
   await p.goto(site);
   await p.waitForFunction(()=>!el("words").disabled&&portrait.dataset.skin==="base"&&!portrait.hasAttribute("data-loading"));
   assert.ok(await p.evaluate(()=>calls.ready&&!!window.JIngySession));
+  assert.equal(await p.isHidden("#mute"),true);
   const events=()=>p.evaluate(()=>window.calls);
   const key=key=>p.keyboard.press(key);
   const sw=async n=>{await click("game");await p.locator("#recent button").nth(n).click()};
@@ -194,6 +196,9 @@ async function check(browser){
   await click("choice");
   await p.waitForSelector("#looks [data-skin=fox]");
   assert.ok(await p.isDisabled("#words")&&await p.isDisabled("#watch"));
+  useAdapter=true;
+  await p.emulateMedia({reducedMotion:"no-preference"});
+  await require("./voice.cjs")(p,site,{ask,click,key,snap,size,step,sw});
   assert.deepEqual(errors,[]);
   await p.close();
   console.log("Desktop stage · chat, sessions, scroll, performance, cancellation and synthetic capture passed.");

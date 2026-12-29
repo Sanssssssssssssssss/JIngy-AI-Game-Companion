@@ -5,6 +5,7 @@ const { chromium } = require(process.env.PW || "playwright");
 const url = fs.readFileSync(0, "utf8").trim();
 const origin = new URL(url).origin;
 const preview = !process.argv.includes("--live");
+const voice = process.argv.includes("--voice");
 const out = process.env.DESKTOP_SHOTS;
 const seen = [];
 async function run() {
@@ -38,6 +39,8 @@ async function run() {
     assert.equal((await preflight(origin,url.split("#")[1])).status(),403);
     const start = await page.evaluate(()=>jingy.start());
     assert.equal(start.configured,!preview);
+    assert.equal(await page.isVisible("#mute"),!!(start.configured&&start.voice));
+    if(start.configured&&start.voice)assert.equal(await page.getAttribute("#mute","aria-pressed"),"true");
     assert.deepEqual(start.history,[]);
     assert.equal(await page.evaluate(()=>!!window.JIngySession),true);
     if(out) await page.screenshot({path:out+"/start.png"});
@@ -58,9 +61,29 @@ async function run() {
       assert.equal(state.room, "bay");
       assert.ok(state.titles.includes("小岛"));
     } else {
+      if(voice){
+        assert.ok(start.voice);
+        // Measure the real buffers queued in muted Chromium without saving any audio.
+        await page.evaluate(()=>{
+          window.samples=[];
+          const start=AudioBufferSourceNode.prototype.start;
+          AudioBufferSourceNode.prototype.start=function(...args){
+            const pcm=this.buffer.getChannelData(0);
+            samples.push({rate:this.buffer.sampleRate, count:pcm.length,
+              signal:pcm.some(value=>Math.abs(value)>.001), at:performance.now()});
+            return start.apply(this,args);
+          };
+        });
+        await page.click("#mute");
+        assert.equal(await page.getAttribute("#mute","aria-pressed"),"false");
+      }
       // A synthetic card with no representation of the actual desktop.
       const send = async text => {
         const t = Date.now();
+        const mark = voice ? await page.evaluate(()=>{
+          samples.length=0;
+          return performance.now();
+        }) : 0;
         const reply = page.waitForResponse(r=>r.url()===origin+"/api/ask",{timeout:32000});
         const ack = page.waitForResponse(r=>r.url()===origin+"/api/shown",{timeout:35500});
         await page.fill("#words",text);
@@ -72,6 +95,15 @@ async function run() {
         assert.equal((await ack).status(),200);
         assert.ok(line.length);
         await page.waitForFunction(()=>document.querySelector("#stage").dataset.beat==="rest");
+        if(voice){
+          const pcm=await page.evaluate(()=>samples);
+          assert.ok(pcm.length>1 && pcm.some(block=>block.signal));
+          assert.ok(pcm.every(block=>block.rate===pcm[0].rate));
+          const seconds=pcm.reduce((sum,block)=>sum+block.count,0)/pcm[0].rate;
+          assert.ok(Date.now()-t >= ms+seconds*1000-250);
+          console.log("voice",JSON.stringify({firstMs:Math.round(pcm[0].at-mark),
+            rate:pcm[0].rate,seconds:Math.round(seconds*100)/100}));
+        }
         process.stdout.write(JSON.stringify({ms,projected,line})+"\n");
         return line;
       };
@@ -99,6 +131,7 @@ async function run() {
       assert.deepEqual((await page.evaluate(()=>jingy.start())).history,state.history);
     }
     assert.deepEqual(blocked,[]);
+    assert.equal(seen.filter(([name])=>name==="voice").length,voice?2:0);
     assert.deepEqual(failures,[]);
     console.log("PASS", preview?"preview":"live", "projection receipts", seen.filter(e=>e[0]==="projection").length);
     await page.goto("about:blank");

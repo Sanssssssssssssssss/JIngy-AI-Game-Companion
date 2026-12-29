@@ -111,13 +111,32 @@ final class DesktopServer implements AutoCloseable {
                     return;
                 }
                 seen = System.nanoTime();
+                if ("/api/voice".equals(path)) {
+                    if (data.length() != 2) throw new IllegalArgumentException();
+                    try (var clip = dialogue.voice(number(data), field(data, "ticket", 128))) {
+                        // Wait for actual PCM before committing a binary response.
+                        byte[] block = clip.next();
+                        h.set("Content-Type", "application/octet-stream");
+                        h.set("X-JIngy-Rate", Integer.toString(clip.rate()));
+                        ex.sendResponseHeaders(200, 0);
+                        var stream = ex.getResponseBody();
+                        do {
+                            stream.write(block);
+                            stream.flush();
+                        } while ((block = clip.next()) != null);
+                    }
+                    return;
+                }
                 result = call(path.substring(5), data);
             } catch (IllegalArgumentException | JSONException invalid) {
                 status = 400;
                 result = new JSONObject().put("error", "这段内容没读全，请重新选一下。");
             } catch (Exception unavailable) {
+                if (ex.getResponseCode() >= 0) return; // Interrupted stream, never append JSON to PCM.
                 status = 409;
                 result = new JSONObject().put("error", "这句没接上，你的话还在。");
+                if ("/api/voice".equals(path) && !dialogue.voiceAvailable())
+                    result = new JSONObject().put("error", "本地朗读暂不可用。").put("voice", false);
             }
             byte[] body = result.toString().getBytes(UTF_8);
             h.set("Content-Type", "application/json; charset=utf-8");
@@ -185,9 +204,14 @@ final class DesktopServer implements AutoCloseable {
             case "look": dialogue.look(field(data, "skin", 64), field(data, "room", 64)); break;
             case "ask": return dialogue.ask(number(data), field(data,"question",240), image(field(data,"jpeg",780000)));
             case "cancel": dialogue.cancel(number(data)); break;
+            case "stopVoice":
+                if (data.length() != 1) throw new IllegalArgumentException();
+                dialogue.stopVoice(number(data));
+                break;
             case "shown":
                 if (!dialogue.shown(number(data), field(data,"ticket",128))) throw new IOException();
-                break;
+                // A worker can exit after the previous audio response already sent its headers.
+                return new JSONObject().put("voice", dialogue.voiceAvailable());
             case "events":
                 if (!polling.compareAndSet(false, true)) throw new IllegalArgumentException();
                 try {

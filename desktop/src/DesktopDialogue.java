@@ -17,6 +17,7 @@ final class DesktopDialogue implements AutoCloseable {
 
     private final PocketAgent mind;
     private final AgentStore settings;
+    private final DesktopVoice voice = new DesktopVoice();
     private final boolean configured;
     private String title;
     private boolean closed;
@@ -30,6 +31,7 @@ final class DesktopDialogue implements AutoCloseable {
         final String title, question;
         PocketAgent.Turn answer;
         String ticket;
+        boolean stopped;
 
         Request(int id, String title, String question) {
             this.id = id;
@@ -77,7 +79,7 @@ final class DesktopDialogue implements AutoCloseable {
                 history.put(new JSONObject().put("question", question).put("answer", answer));
         }
         String skin = settings.getString("skin", "base"), room = settings.getString("room", "den");
-        return new JSONObject().put("configured", configured).put("title", title)
+        return new JSONObject().put("configured", configured).put("title", title).put("voice", voice.enabled())
                 .put("titles", new JSONArray(names)).put("history", history)
                 .put("skin", SKINS.contains(skin) ? skin : "base")
                 .put("room", ROOMS.contains(room) ? room : "den");
@@ -87,6 +89,7 @@ final class DesktopDialogue implements AutoCloseable {
         requireOpen();
         String name = value == null ? "" : value.strip();
         if (!validTitle(name)) throw new IllegalArgumentException();
+        voice.reset();
         active = null;
         if (mind.currentRun(name).isEmpty()) {
             if (!mind.session(name, "new", "")) throw new IOException("游戏记录创建失败。");
@@ -113,6 +116,7 @@ final class DesktopDialogue implements AutoCloseable {
             if (!configured) throw new IOException("尚未设置连接。");
             if (id <= latest) throw new InterruptedIOException();
             latest = id;
+            voice.reset();
             discard();
             active = request = new Request(id, title, text);
         }
@@ -151,6 +155,7 @@ final class DesktopDialogue implements AutoCloseable {
     synchronized void cancel(int id) {
         // HTTP workers may see the cancellation before the corresponding ask.
         latest = Math.max(latest, id);
+        voice.stop(id);
         if (active != null && active.id == id) discard();
     }
 
@@ -162,13 +167,28 @@ final class DesktopDialogue implements AutoCloseable {
         var turn = request.answer;
         mind.observe(request.title, turn);
         mind.remember(request.title, request.question, turn.spoken, turn.seen);
+        if (!request.stopped) voice.confirm(id, ticket, turn);
         return true;
+    }
+
+    boolean voiceAvailable() { return voice.enabled(); }
+
+    synchronized DesktopVoice.Clip voice(int id, String ticket) throws IOException {
+        requireOpen();
+        return voice.claim(id, ticket);
+    }
+
+    synchronized void stopVoice(int id) {
+        // Stop may race the receipt, or arrive before the HTTP stream opens.
+        if (active != null && active.id == id) active.stopped = true;
+        voice.stop(id);
     }
 
     @Override public synchronized void close() {
         if (closed) return;
         closed = true;
         active = null;
+        voice.close();
         mind.reset();
     }
 }

@@ -4,18 +4,20 @@
   let token = location.hash.slice(1), closing = false, open;
   history.replaceState(null, "", "/");
   const gone = "这扇窗口断开了，重新打开小鲸吧。";
-  async function post(name, body = {}, keepalive = false) {
+  async function post(name, body = {}, keepalive = false, signal) {
     if (!token || closing) throw Error(gone);
     const response = await fetch("/api/" + name, {
       method: "POST", headers: {"Content-Type": "application/json", "X-JIngy": token},
       credentials: "omit", mode: "same-origin", redirect: "error",
-      body: JSON.stringify(body), keepalive, cache: "no-store"
+      body: JSON.stringify(body), keepalive, signal, cache: "no-store"
     }).catch(() => { throw Error(gone); });
     if (!response.ok) {
       const cause = await response.json().catch(() => ({}));
-      throw Error(cause.error || gone);
+      const error = Error(cause.error || gone);
+      if (name === "voice" && cause.voice === false) error.voiceUnavailable = true;
+      throw error;
     }
-    return response.json();
+    return name === "voice" ? response : response.json();
   }
   async function listen() {
     while (!closing) {
@@ -42,8 +44,26 @@
   // Cancel can beat a large frame to the server. A new session must wait
   // until the previous id has been retired, even if its fetch is still alive.
   let barrier = Promise.resolve();
+  // Cover both a blocked queue and a response whose body never arrives.
+  // The receipt may already be committed. Never retry it or read it aloud.
+  function receipt(previous, data) {
+    const controller = new AbortController();
+    let timer;
+    const deadline = new Promise((_, reject) => {
+      timer = setTimeout(() => {
+        controller.abort();
+        void post("stopVoice", {id: data.id}, true).catch(() => {});
+        reject(Error("这句没能确认保存。"));
+      }, 5000);
+    });
+    const send = previous.then(() => {
+      if (controller.signal.aborted) throw Error(gone);
+      return post("shown", data, false, controller.signal);
+    });
+    return Promise.race([send, deadline]).finally(() => clearTimeout(timer));
+  }
   function ordered(name, data) {
-    const task = barrier.then(() => post(name, data));
+    const task = name === "shown" ? receipt(barrier, data) : barrier.then(() => post(name, data));
     barrier = task.catch(() => {});
     return task;
   }
@@ -53,6 +73,9 @@
     look: (skin, room) => ordered("look", {skin, room}),
     ask: (id, question, jpeg) => barrier.then(() => post("ask", {id, question, jpeg})),
     shown: (id, ticket) => ordered("shown", {id, ticket}),
+    // Reading a stream or stopping a previous id must never hold up the next turn.
+    voice: (id, ticket, signal) => post("voice", {id, ticket}, false, signal),
+    stopVoice: id => post("stopVoice", {id}, true),
     cancel: id => ordered("cancel", {id}),
     close() {
       if (!closing) void post("close", {}, true).catch(() => {});

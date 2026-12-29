@@ -36,6 +36,9 @@ body{overflow:hidden}
 #stage header #game svg:last-child{width:15px}
 #stage #title{max-width:min(30vw,270px)}
 #stage nav{flex:none;gap:9px}
+#stage header #mute{width:40px;padding:0;justify-content:center}
+#stage header #mute[aria-pressed=true]{background:var(--glass);color:#fffdf8}
+#stage header #mute[aria-pressed=false]{color:var(--sand);border-color:#ffdf9f94}
 #stage header #watch[aria-pressed=true]{color:#fff7ec;background:#933846;border-color:#ffcab4}
 #watch[aria-pressed=true]::before{content:"";width:8px;height:8px;background:#ffebd1;border-radius:50%}
 #watch[aria-pressed=true] svg{display:none!important}
@@ -142,6 +145,7 @@ body{overflow:hidden}
   :root{--gutter:12px;--gap:10px;--dock:43px}
   #stage header .pill{height:34px;padding:0 11px;font-size:13px;gap:5px}
   #stage header .pill svg{width:16px;height:16px}
+  #stage header #mute{width:34px}
   #stage nav{gap:6px}
   #stage .scene #touch{width:min(103vw,90dvh);margin-left:max(-51.5vw,-45dvh);top:calc(45% - min(51.5vw,45dvh))}
   #stage #dialogue{--reading:16px}
