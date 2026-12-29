@@ -466,3 +466,22 @@ test('a provider wrapping one performance in an array keeps speech and acting to
   session.finish(final.id, final.line)
   assert.equal(await done, true)
 })
+
+test('recover a single caption from malformed model output without reading the stage data aloud', async t => {
+  const { start, model } = driver(t)
+  let id = 1520
+  for (const [content, line, cue] of [
+    ["{'line': '还差一趟。', 'mood':'吐槽', 'cue':12}", '还差一趟。', 12],
+    ['{“line”:“嗷——海豹来了啊，嗷。”,”mood”:“吐槽”,“cue”:15}', '嗷——海豹来了啊，嗷。', 15],
+    ['{"line":"先歇会儿。","cue":5}\n\n{"beats":[]}\n\n{"line":"先歇会儿。","cue":8}', '先歇会儿。', 5],
+    ['他说的 {“line”:“沿岸”} 是暗号。', '他说的 {“line”:“沿岸”} 是暗号。', undefined],
+    ['{今晚早点睡}', '{今晚早点睡}', undefined],
+  ]) {
+    const { done, packet } = await start(++id)
+    const final = await model(packet, { content })
+    assert.equal(final.line, line)
+    assert.equal(final.cue, cue)
+    session.finish(final.id, final.line)
+    assert.equal(await done, true)
+  }
+})

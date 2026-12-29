@@ -1,5 +1,6 @@
 import type { LanguageModel, Message, Tool, ToolCallPart } from '@xsai/text'
 import { tool } from '@xsai/text'
+import { jsonrepair } from 'jsonrepair'
 import { measureContextBudget } from 'airi/messages/context-budget'
 import { categorizeResponse } from 'airi/runtime/response-categoriser'
 
@@ -87,6 +88,20 @@ function speech(text: string) {
     .replace(/<(?:think|reasoning|thought)\b[^>]*>[\s\S]*$/i, '').trim()
 }
 
+function parseScene(source: string) {
+  let parsed
+  try { parsed = JSON.parse(source) }
+  catch (error) {
+    // Only repair a complete stage envelope. Ordinary speech can quote JSON.
+    if (!/^(?:\[\s*)?\{[\s\S]*\}\s*\]?$/.test(source) || !/["'“‘]line["'”’]\s*:/.test(source)) throw error
+    parsed = JSON.parse(jsonrepair(source))
+  }
+  // The provider can send a list or several drafts separated by newlines.
+  // One stage ticket carries one reply, including an intentional silent line.
+  if (Array.isArray(parsed)) return parsed.find(scene => typeof scene?.line === 'string') ?? {}
+  return parsed
+}
+
 function performance(text: string) {
   const clean = speech(text).replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/i, '$1')
   // Some providers echo the spoken part before appending their stage envelope.
@@ -94,11 +109,7 @@ function performance(text: string) {
   const tail = clean.startsWith('{') ? null : clean.match(/\n\s*(?:```(?:json)?\s*)?(\{[\s\S]*\})\s*(?:```)?$/i)
   const before = tail ? clean.slice(0, tail.index).trim() : ''
   try {
-    const parsed = JSON.parse(tail?.[1] ?? clean)
-    // A single performance sometimes arrives as [scene]. Multiple alternatives
-    // are ambiguous and must not turn into several spoken replies.
-    const value = Array.isArray(parsed) && parsed.length === 1 && typeof parsed[0]?.line === 'string'
-      ? parsed[0] : parsed
+    const value = parseScene(tail?.[1] ?? clean)
     if (typeof value?.line === 'string') {
       const { mood, beats, cue, intensity } = value
       const spoken = speech(value.line)
