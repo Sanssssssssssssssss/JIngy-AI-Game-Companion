@@ -66,6 +66,8 @@ final class GuideSearch {
     private static final String EMBLEM="https://fire-emblem.app/zh/";
     private static final String FE_POSTGAME=EMBLEM+"fe8/characters?story=cc";
     private static final String TRAILS_FC="https://trails-game.com/walkthrough/fc-walkthrough/";
+    private static final String YS_QUESTS="https://www.3dmgame.com/gl/3695187.html";
+    private static final String YS_APPENDIX="https://www.3dmgame.com/gl/3639370_19.html";
     private static final String FE="https://fireemblemwiki.org/wiki/";
     private static final String SUN="https://goldensunwiki.net/wiki/";
     private static final String BG="https://bg3.wiki/wiki/";
@@ -411,6 +413,7 @@ final class GuideSearch {
             case "圣魔之光石":case "火焰之纹章圣魔之光石":case "火焰纹章圣魔之光石":case "fe8":return "火焰之纹章 圣魔之光石";
             case "封印之剑":case "火焰之纹章封印之剑":case "火焰纹章封印之剑":case "fe6":return "火焰之纹章 封印之剑";
             case "英雄传说空之轨迹fc":case "空之轨迹fc":return "空之轨迹FC";
+            case "ysseven":case "ys7":case "伊苏7":case "伊苏七":case "伊苏vii":return "伊苏7";
             case "密特罗德融合":case "metroidfusion":return "银河战士融合";
             case "烈火之剑":case "火焰之纹章烈火之剑":case "火焰纹章烈火之剑":case "fe7":return "火焰之纹章 烈火之剑";
             case "黄金太阳1":case "goldensun":case "黄金太阳开启的封印":return "黄金太阳";
@@ -736,6 +739,7 @@ final class GuideSearch {
     private static final Pattern RECORD=Pattern.compile("(?is)<(tr|h2)\\b[^>]*>(.{1,2600}?)</\\1>");
     private static final Pattern CELL=Pattern.compile("(?is)<td\\b[^>]*>(.{1,900}?)</td>");
     private static final Pattern HUNT_CELL=Pattern.compile("(?is)<(td|th)\\b[^>]{0,300}>(.{0,900}?)</\\1>");
+    private static final String[] AFFINITY={"弱点","耐性","无效","反射","吸收"};
     private static final Pattern NUMBERED=Pattern.compile("第?([0-9]{1,3}|[一二三四五六七八九十]{1,3}) *(章外传|外传|章|楼|层|号|[Ff]\\b)");
     private static final Pattern REQUEST_NO=Pattern.compile(
         "(?i)(?:(?<![a-z])(?:requests?|quests?)|委托|任务|请求) *(?:no\\.? *|第 *)?([0-9]{1,3})(?![0-9]| *(?:层|楼|F\\b))"
@@ -776,12 +780,13 @@ final class GuideSearch {
                 if(!ordinal(taskText).isEmpty()||taskText.matches(".*(?:弱点|属性|守卫|楼层|抗性).*"))return TOWER;
                 return acquire||taskText.matches(".*(?:入手|上交|交给|交付).*")?QUESTS:"";
             case "空之轨迹FC":return TRAILS_FC;
+            case "伊苏7":return YS_QUESTS;
             case "口袋妖怪绿宝石":return EMERALD;
             case "火焰之纹章 封印之剑":case "火焰之纹章 圣魔之光石":
                 boolean stones=name.endsWith("圣魔之光石");
                 String edition=EMBLEM+(stones?"fe8/":"fe6/");
                 if(stones&&taskText.matches(".*(?:塔顶|之塔|遗迹|通关后|隐藏角色|魔物退治).*"))return FE_POSTGAME;
-                if(!stones&&taskText.matches(".*(?:加入|招募|说得|说服|队友|职业).*"))return edition+"characters";
+                if(!stones&&taskText.matches(".*(?:加入|入队|招募|说得|说服|队友|职业|登场|现身|对话).*"))return edition+"characters";
                 if(ordinal(taskText).isEmpty()&&taskText.matches(".*(?:晋升|武器|职业|转职|效果|属性).*"))return edition+"items";
                 return edition+"missables";
             case "火焰之纹章 烈火之剑":
@@ -848,6 +853,81 @@ final class GuideSearch {
         return score;
     }
 
+    // In both quest lists the ID belongs to a heading, not a quantity,
+    // an item number in the prose or a cross-reference to another quest.
+    private List<Hit> questList(String url,String title,String body){
+        boolean appendix=url.equals(YS_APPENDIX);
+        if(!title.equals(appendix?"附录_伊苏7超大型图文攻略 伊苏7全流程完美图文攻略":"伊苏7全支线任务详细攻略"))
+            return Collections.emptyList();
+        String wanted=requestNumber(),key=clean(subject()).replace("的","");
+        boolean task=(taskText+" "+english).matches("(?i).*(?:任务|委托|支线|\\b(?:quest|request)s?\\b).*");
+        if(wanted==null||!wanted.isEmpty()&&!task||wanted.isEmpty()&&(key.length()<2
+                ||key.matches("任务|委托|支线|道具|装备|奖励|报酬")))return Collections.emptyList();
+        boolean timing=taskText.matches(".*(?:接取|领取|补接|开启|期限|时限).*");
+        boolean item=acquire||taskText.matches(".*(?:掉落|采集|材料|数量).*");
+        Matcher blocks=BLOCK.matcher(body);
+        List<Hit> hits=new ArrayList<>();
+        String section="";
+        boolean matched=false;
+        int last=0;
+        while(!stopped()&&blocks.find()){
+            String raw=blocks.group(3);
+            if(!blocks.group(1).equalsIgnoreCase("p"))continue;
+            String line=text(raw).replace("&middot;","·").replace("&mdash;","—")
+                    .replace("&ldquo;","“").replace("&rdquo;","”");
+            if(COMMENTS.matcher(line).find()||line.startsWith("本文内容来源"))break;
+            if(appendix?line.matches("委托[①-⑳]·.+"):raw.contains("<strong>")&&line.matches("[1-9][0-9]?\\..+")){
+                int id=appendix?line.charAt(2)-'①'+1:Integer.parseInt(line.substring(0,line.indexOf('.')));
+                if(id!=last+1||id>20)return Collections.emptyList();
+                last=id;
+                section="";
+                if(!wanted.isEmpty()&&!wanted.equals(String.valueOf(id)))continue;
+                if(unsafe(line)||wrongGame(line)||line.length()>48)continue;
+                section=Normalizer.normalize(line,Normalizer.Form.NFKC);
+                String heading=clean(section).replace("的","");
+                matched=!wanted.isEmpty()||heading.contains(key)
+                        ||key.length()>=6&&heading.endsWith(key.substring(0,key.length()-2));
+                continue;
+            }
+            if(section.isEmpty()||line.length()<4||line.length()>224||raw.matches("(?is).*<a\\b.*")
+                    ||line.matches(".*(?:参照上图|直接放图| 同[0-9]+|决战).*")
+                    ||BOILERPLATE.matcher(line).find()||unsafe(line)||wrongGame(line))continue;
+            String row=clean(line).replace("的","");
+            boolean direct=key.length()>=2&&row.contains(key);
+            boolean opening=line.matches("(?:任务领取|接受时间|委托人|截止期限).*");
+            boolean reward=row.startsWith("报酬"+key)||row.contains("获得"+key)||row.contains("得到"+key);
+            // Places and enemies also appear in other quests' incidental
+            // details. A mention alone does not identify the requested row.
+            boolean material=item&&!opening&&(row.contains("流程"+key)||row.contains(key+"在")
+                    ||quantities&&line.matches(".*[Xx×][0-9]+.*"));
+            if(!matched&&(!direct||!reward&&!material&&!(opening&&timing)))continue;
+            String quote=section+" / "+line;
+            if(unsafe(quote)||wrongGame(quote))continue;
+            int score=12+rowScore(line)+(direct?6:0);
+            if(line.startsWith("流程")||line.startsWith("报酬")||reward)score+=3;
+            if(timing&&opening||craft&&line.startsWith("流程")||item&&LOCATION.matcher(line).find())score+=8;
+            hits.add(new Hit(quote,url,title,score));
+        }
+        // Both approved editions contain a complete consecutive list.
+        // A missing marker could otherwise attach the next item to this one.
+        if(last!=20)return Collections.emptyList();
+        hits.sort((a,b)->Integer.compare(b.score,a.score));
+        return hits.subList(0,Math.min(3,hits.size()));
+    }
+
+    // A single intent can be answered from just one field. Retain the
+    // whole labelled record for combined or ambiguous questions.
+    private int questColumn(){
+        String detail=taskText.replaceFirst("(?i)^.*?(?:号(?:委托|任务|邀请)?|(?:委托|任务|请求|request|quest) *[0-9]+) +","");
+        if(!taskText.equals(detail)&&taskText.substring(0,taskText.length()-detail.length())
+                .matches(".*(?:奖励|报酬|期限|日期|前置|时间).*"))return -1;
+        if(detail.matches("期限|(?:最晚|截止)(?:日期|时间)?"))return 2;
+        if(detail.matches("奖励|报酬|赏金"))return 3;
+        if(detail.matches("前置(?:任务|委托|条件)?|(?:开放|开启|发生)(?:条件|日期|时间)"))return 4;
+        if(detail.matches("(?:(?:时间|日期) )?(?:对话|交谈)(?:对象|人物|时间|日期)|(?:取得|获取|收集)(?:时间|日期)"))return 5;
+        return -1;
+    }
+
     private List<Hit> records(String url,String title,String body){
         boolean tower=url.equals(TOWER),quests=url.equals(QUESTS),medals=url.equals(MEDALS);
         if(tower&&!title.startsWith("P3P/塔尔塔洛斯")||quests&&!title.startsWith("P3P/全任务攻略")
@@ -861,7 +941,8 @@ final class GuideSearch {
         String wanted=quests?requestNumber():ordinal(taskText),section="";
         if(wanted==null)return Collections.emptyList();
         String[] header=null;
-        int taskTableEnd=-1;
+        int taskTableEnd=-1,towerEnd=-1;
+        boolean requireLabels=false;
         boolean numbered=false;
         ArrayList<Hit> hits=new ArrayList<>();
         Matcher records=RECORD.matcher(body);
@@ -880,29 +961,41 @@ final class GuideSearch {
             String line=join(cells),label="",reward="",rankText="";
             int score=0;
             if(tower){
-                if(n!=16)continue;
-                if(cells.get(14).equals("出现层数")&&cells.get(2).equals("名称")){
-                    header=cells.toArray(new String[0]);
+                if(cells.contains("出现层数")||cells.contains("名称")){
+                    header=n==16&&cells.subList(2,15).equals(java.util.Arrays.asList(
+                            "名称","HP","SP","斩","打","贯","火","冰","雷","风","光","暗","出现层数"))
+                            ?cells.toArray(new String[0]):null;
+                    towerEnd=body.indexOf("</table>",records.end());
                     continue;
                 }
-                if(header==null||!cells.get(14).matches("[0-9]+ *F"))continue;
+                if(n!=16||header==null||towerEnd>=0&&records.end()>towerEnd
+                        ||!cells.get(14).matches("[0-9]+ *F")||wrongGame(line))continue;
+                // HP and SP are separate numbers. Keep them out of the quote.
+                boolean safe=true;
+                for(String value:cells)if(unsafe(value)){safe=false;break;}
+                if(!safe)continue;
                 if(wanted.isEmpty()?cells.get(2).length()<2||!java.util.Arrays.asList(keys).contains(cells.get(2))
                         :!cells.get(14).matches(wanted+" *F"))continue;
                 StringBuilder row=new StringBuilder(cells.get(14)).append(" ").append(cells.get(2));
                 for(int i=5;i<14;i++){
                     String value=cells.get(i);
-                    if(!value.matches("[弱耐无反吸]"))continue;
-                    row.append(" / ").append(header[i]).append(' ').append(value);
+                    int code="弱耐无反吸".indexOf(value);
+                    if(value.length()!=1||code<0)continue;
+                    row.append(" / ").append(header[i]).append(' ').append(value)
+                            .append('（').append(AFFINITY[code]).append('）');
                 }
                 line=row.toString();
                 if(!line.contains(" / "))continue;
                 score=12;
             }else if(quests){
-                if(cells.equals(java.util.Arrays.asList("序号","QUEST","期限","报酬","发生条件","完成方法"))){
-                    taskTableEnd=body.indexOf("</table>",records.end());
+                if(cells.contains("序号")||cells.contains("QUEST")){
+                    requireLabels=true;
+                    taskTableEnd=cells.equals(java.util.Arrays.asList("序号","QUEST","期限","报酬","发生条件","完成方法"))
+                            ?body.indexOf("</table>",records.end()):-1;
                     continue;
                 }
-                if(n!=6||!cells.get(0).matches("[0-9]{1,3}")||taskTableEnd>=0&&records.end()>taskTableEnd)continue;
+                if(n!=6||!cells.get(0).matches("[0-9]{1,3}")||requireLabels&&taskTableEnd<0
+                        ||taskTableEnd>=0&&records.end()>taskTableEnd)continue;
                 if(!wanted.isEmpty()&&!wanted.equals(cells.get(0)))continue;
                 if(!wanted.isEmpty()){
                     if(numbered)return Collections.emptyList();
@@ -924,13 +1017,10 @@ final class GuideSearch {
                     cells.set(2,"期限："+cells.get(2));
                     cells.set(4,"发生条件："+cells.get(4));
                     cells.set(5,"完成方法："+cells.get(5));
-                    if(numbered&&taskText.matches("\\S+ (?:期限|(?:最晚|截止)(?:日期|时间)?)")){
-                        line=join(cells.subList(0,3));
-                    }else{
-                        if(numbered)reward=cells.get(3);
-                        cells.set(3,"报酬："+cells.get(3));
-                        line=join(cells);
-                    }
+                    int field=numbered?questColumn():-1;
+                    if(numbered&&(field<0||field==3))reward=cells.get(3);
+                    cells.set(3,"报酬："+cells.get(3));
+                    line=field<0?join(cells):join(cells.subList(0,2))+" / "+cells.get(field);
                 }
             }else if(medals){
                 if(n!=3)continue;
@@ -939,6 +1029,9 @@ final class GuideSearch {
                 line=line.replaceAll("(?i)(?<![0-9])([1-9][0-9]?)0000(?=PT\\b)","$1万");
             }else{
                 if(!wanted.isEmpty()&&!wanted.equals(ordinal(section)))continue;
+                // A recruitment or shop row under a chapter isn't its boss.
+                if(taskText.matches("(?i).*(?:BOSS|首领|头目)(?:是谁|名称|名字)?")
+                        &&!cells.get(0).matches("(?i)(?:BOSS|首领|头目)[：:]?"))continue;
                 if(!wanted.isEmpty())score=8;
                 if(!section.isEmpty())label=section+" / ";
                 if(taskText.matches(".*(?:难度|困难|模式).*")&&line.contains("模式"))score+=2;
@@ -950,6 +1043,21 @@ final class GuideSearch {
         }
         hits.sort((a,b)->Integer.compare(b.score,a.score));
         return hits.subList(0,Math.min(3,hits.size()));
+    }
+
+    // Each character has its own nested stats table. Stop at the matching
+    // closing tag of the roster so that its labels cannot leak to another list.
+    private String rosterBody(String body){
+        int from=body.indexOf("<table class=\"data-table roster\">");
+        if(from<0)return "";
+        int depth=0;
+        Matcher tags=TAG.matcher(body).region(from,body.length());
+        while(!stopped()&&tags.find()){
+            if(!tags.group(2).equalsIgnoreCase("table"))continue;
+            depth+=tags.group(1).isEmpty()?1:-1;
+            if(depth==0)return body.substring(from,tags.start());
+        }
+        return "";
     }
 
     // Each row must belong to this release. Some chapters have a different
@@ -965,8 +1073,9 @@ final class GuideSearch {
         String route=taskText.matches(".*(?:海[篇线]|赫克托).*")?"赫克托耳篇":
             taskText.matches(".*(?:公主线|艾瑞珂).*")?"艾瑞珂篇":
             taskText.matches(".*(?:王子线|伊弗列姆).*")?"伊弗列姆篇":"";
-        Matcher records=chapters?BLOCK.matcher(body):TABLE_ROW.matcher(body);
-        List<Hit> hits=new ArrayList<>();
+        boolean roster=url.endsWith("/characters"),labelled=false;
+        Matcher records=chapters?BLOCK.matcher(body):TABLE_ROW.matcher(roster?rosterBody(body):body);
+        List<Hit> hits=new ArrayList<>(),named=new ArrayList<>();
         while(!stopped()&&records.find()){
             if(chapters&&records.group(1).equalsIgnoreCase("h2")){
                 section="";
@@ -984,12 +1093,44 @@ final class GuideSearch {
             if(chapters&&(section.isEmpty()||!records.group(1).equalsIgnoreCase("li")
                     ||!records.group(2).contains("class=\"miss\"")))continue;
             String row=chapters?records.group(3):records.group(1);
+            int bonus=0;
+            boolean target=false;
+            String rankText="";
+            if(roster){
+                // The person in the condition recruits the person in column one.
+                // Expansion rows also contain tables with unrelated numeric stats.
+                if(row.contains("<th>名称</th>")){
+                    labelled=text(row).equals("名称加入章节职业等级招募条件");
+                    continue;
+                }
+                if(!labelled||!row.startsWith("<td class=\"name\">")||!row.contains("<td class=\"note\">"))continue;
+                Matcher td=CELL.matcher(row.replaceAll("(?i)</?(?:span|a|img|b)\\b[^>]{0,600}>",""));
+                List<String> fields=new ArrayList<>();
+                while(td.find())fields.add(text(td.group(1)));
+                rankText=join(fields);
+                if(fields.size()!=5||fields.contains("")||unsafe(rankText)||wrongGame(rankText))continue;
+                String who=fields.get(0),when=fields.get(1),how=fields.get(4);
+                if(!wanted.isEmpty()&&!wanted.equals(ordinal(when)))continue;
+                boolean enemy=how.matches(".*(?:敌人|敌方|敌军).*");
+                if(taskText.matches(".*(?:敌人|敌方|敌军).*")&&!enemy||taskText.contains("友军")&&enemy)continue;
+                target=java.util.Arrays.asList(keys).contains(who);
+                if(target)bonus=who.equals(subject())?12:3;
+                // A second name can be joined to the verb or transliterated
+                // differently. Keep both sides of an explicit recruitment pair.
+                else if(how.contains(subject())&&rowScore(who)>=4&&taskText.matches(".*(?:说服|说得|对话).*")){
+                    target=true;
+                    bonus=6;
+                }
+                else if(enemy&&taskText.matches(".*(?:说服|说得).*"))bonus=2;
+                row="招募对象："+who+" / 加入章节："+when+" / 职业："+fields.get(2)
+                        +" / 等级："+fields.get(3)+" / 招募条件："+how;
+            }
             // Keep the visible item name and description, omitting unlabeled price and count cells.
             if(url.endsWith("/items"))row=row.replaceAll("(?i)<td class=\"num[^>]*>.*?</td>"," ");
             String line=text(row.replaceAll("(?i)</td>|</label>|</span>"," "));
-            if(!chapters&&!wanted.isEmpty()&&!wanted.equals(ordinal(line)))continue;
+            if(!chapters&&!roster&&!wanted.isEmpty()&&!wanted.equals(ordinal(line)))continue;
             if(line.length()<4||line.length()>180||unsafe(line)||wrongGame(line))continue;
-            int score=rowScore(line);
+            int score=rowScore(roster?rankText:line)+bonus;
             if(!wanted.isEmpty())score+=4;
             if(url.equals(FE_POSTGAME)&&line.contains("塔")&&taskText.contains("塔"))score+=line.endsWith("次")?7:3;
             if(url.endsWith("/items")&&taskText.matches(".*(?:晋升|转职).*")){
@@ -999,8 +1140,11 @@ final class GuideSearch {
             }
             if(score<3)continue;
             String quote=section.isEmpty()?line:section+" / "+line;
-            if(quote.length()<=280&&!unsafe(quote))hits.add(new Hit(quote,url,title,10+score));
+            if(quote.length()<=280&&!unsafe(quote)){
+                (target?named:hits).add(new Hit(quote,url,title,10+score));
+            }
         }
+        if(!named.isEmpty())hits=named;
         hits.sort((a,b)->Integer.compare(b.score,a.score));
         return hits.subList(0,Math.min(4,hits.size()));
     }
@@ -1079,6 +1223,24 @@ final class GuideSearch {
             out.append("<h3>").append(place).append("</h3>").append(groups.group(2));
         }
         return out.toString();
+    }
+
+    // Translate grid walks only. Arrows in menus or button sequences are not steps.
+    private static final Pattern WALK=Pattern.compile("(?:按照|依次|按)([←→↑↓]{2,12})(?=行走|移动|前进)");
+    private static String directions(String line){
+        Matcher path=WALK.matcher(line);
+        if(!path.find())return line;
+        String arrows=path.group(1);
+        if(path.find())return line;
+        StringBuilder steps=new StringBuilder("（").append(arrows).append('：');
+        for(int i=0,j;i<arrows.length();i=j){
+            char arrow=arrows.charAt(i);
+            j=i+1;
+            while(j<arrows.length()&&arrows.charAt(j)==arrow)j++;
+            if(i>0)steps.append('、');
+            steps.append("左右上下".charAt("←→↑↓".indexOf(arrow))).append(j-i).append('步');
+        }
+        return line+steps+"）";
     }
 
     private String fusionTarget(String body,boolean bosses){
@@ -1256,6 +1418,8 @@ final class GuideSearch {
         if(!wiki&&!archive&&!catalogue&&!url.matches("https://(?:www\\.gamersky\\.com|www\\.3dmgame\\.com|gl\\.ali213\\.net|www\\.k73\\.com)/.*"))
             return Collections.emptyList();
         boolean trails=url.equals(TRAILS_FC),emerald=url.equals(EMERALD);
+        boolean quests=url.equals(YS_QUESTS)||url.equals(YS_APPENDIX);
+        if(quests&&!name.equals("伊苏7"))return Collections.emptyList();
         // Avoid matching "no-comments" on the document body as a comment section.
         if(trails)html=html.replaceFirst("(<body [^>]{0,1500}) no-comments ","$1 ")
             .replaceFirst("class=\"sidebar-none sidebar-divider-vertical\"","");
@@ -1319,16 +1483,22 @@ final class GuideSearch {
             japanese?title.contains("FFT"):url.equals(CHECKLIST)?title.endsWith("The Minish Cap Guide"):
             url.startsWith(ZELDA)?title.startsWith("The Minish Cap"):
             title.startsWith("Castlevania: Aria of Sorrow")))return Collections.emptyList();
-        int relevance=wiki||archive||catalogue?9:relevance(title,url.startsWith(K73+"/"));
+        int relevance=wiki||archive||catalogue||quests?9:relevance(title,url.startsWith(K73+"/"));
         if(relevance==0)return Collections.emptyList();
         Matcher start=ARTICLE.matcher(body);
         if(trails){
             int begin=body.indexOf("elementor-tab-content"),finish=body.indexOf("<article",begin);
             if(begin<0||finish<begin)return Collections.emptyList();
             body=body.substring(begin,finish);
+        }else if(quests){
+            if(!start.find()||!start.group().contains("news_warp_center"))return Collections.emptyList();
+            int close=body.indexOf("</div>",start.end());
+            if(close<0)return Collections.emptyList();
+            body=body.substring(start.end(),close);
         }else if(!subsection)body=body.substring(start.find()?start.end():heading.end());
         Matcher end=END.matcher(body);
         if(end.find())body=body.substring(0,end.start());
+        if(quests)return questList(url,title,body);
         if(monster&&(url.equals(MIX)||url.equals(ITEMS)))return supplies(url,title,body);
         if(catalogue&&url.startsWith(EMBLEM))return emblem(url,title,body);
         if(catalogue&&!monster&&!trails&&!emerald)return records(url,title,body);
@@ -1355,7 +1525,7 @@ final class GuideSearch {
         while(!stopped()&&blocks.find()&&hits.size()<64){
             String block=blocks.group(3);
             String line=text(block.replaceAll("(?i)<br\\s*/?>"," ")).replace("&#039;","'").replace("&times;","×");
-            if(emerald)line=Normalizer.normalize(line,Normalizer.Form.NFKC);
+            if(emerald)line=directions(Normalizer.normalize(line,Normalizer.Form.NFKC));
             if(wiki)line=line.replace("\u2060","");
             String tag=blocks.group(1).toLowerCase(Locale.ROOT);
             int depth=tag.startsWith("h")?tag.charAt(1)-'0':0;
@@ -1500,7 +1670,10 @@ final class GuideSearch {
             // Vary the query across indexes instead of sending the same long AND query everywhere.
             jobs.submit(()->handbook(folder.isEmpty()?q:encode(name)));
             count++;
-            if(folder.isEmpty()||!reference){
+            if(catalogue.equals(YS_QUESTS)){
+                jobs.submit(()->passages(YS_APPENDIX,read(YS_APPENDIX,160000)));
+                count++;
+            }else if(folder.isEmpty()||!reference){
                 jobs.submit(()->lookup(GUIDE_INDEX+q,"gl.ali213.net",false));
                 count++;
             }
