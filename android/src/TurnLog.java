@@ -182,6 +182,7 @@ final class TurnLog {
         recent.addFirst(row);trim();
         return row;
     }
+    enum FrameChoice { NOT_REQUESTED, DISABLED, NO_COPY, LATE, STALE, UNUSABLE, MIC, CACHE, LIVE }
     final class Row implements ReplyTransport.Probe {
         final String run=journey;
         final int order=run.isEmpty()?0:++ordinal;
@@ -305,12 +306,15 @@ final class TurnLog {
         // request.json (sent), answer.json (returned), turn.json (shown).
         // Never include frames, visual notes, identities or raw player data.
         void selection(long at,String intent,String trigger,int pulse,boolean recalled,
-                       long dmAt,String dm,long supportAt,String support,long postAt,String post,String around){
+                       long dmAt,String dm,long supportAt,String support,long postAt,String post,String around,
+                       boolean playing,FrameChoice choice,long age){
             synchronized(TurnLog.this){
                 if(!capture||terminal||!video||!armed()||at<0)return;
                 JSONObject data=json("schema",1,"positionMs",at,"intent",intent,"trigger",trigger,
-                    "pulse",pulse,"recalled",recalled);
+                    "pulse",pulse,"recalled",recalled,"playing",playing,"frameChoice",choice.name());
                 try{
+                    if((choice==FrameChoice.LIVE||choice==FrameChoice.CACHE||choice==FrameChoice.MIC)
+                            &&age>=0&&age<=120000)data.put("frameAgeMs",age);
                     if(!dm.isEmpty())data.put("bullet",new JSONArray().put(dmAt).put(dm));
                     if(!support.isEmpty())data.put("support",new JSONArray().put(supportAt).put(support));
                     if(!post.isEmpty())data.put("comment",new JSONArray().put(postAt).put(post));

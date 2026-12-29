@@ -480,7 +480,7 @@ public final class JournalCheck {
         r.attachVideo(transport);
         r.question("一起看视频","这是什么？");
         r.selection(43000,"COMPARE","voice",2,false,42100,"桥上有人",-1,"",-1,"",
-            "[[40210,\"岸上还有一把伞\"]]");
+            "[[40210,\"岸上还有一把伞\"]]",false,TurnLog.FrameChoice.MIC,715);
         var parts=new org.json.JSONArray();
         for(int i=0;i<=test;i++)parts.put(new JSONObject().put("type","image_url")
             .put("image_url",new JSONObject().put("url","data:image/jpeg;base64,DO_NOT_RETAIN")));
@@ -492,6 +492,8 @@ public final class JournalCheck {
         Turn t=only();
         check(t.meta.getString("omitted").equals("video_frames"),"missing redaction mark");
         var watch=t.json("turn").getJSONObject("watch");
+        check(!watch.getBoolean("playing")&&watch.getString("frameChoice").equals("MIC")
+            &&watch.getLong("frameAgeMs")==715,"missing paused mic frame provenance");
         check(watch.getLong("positionMs")==43000&&watch.getJSONArray("neighbors").getJSONArray(0)
             .getLong(0)==40210&&watch.getString("trigger").equals("voice"),"lost candidate time or source");
         check(!log.preview(r.id,false).toString().contains("岸上还有一把伞"),"unsent candidate visible as model evidence");

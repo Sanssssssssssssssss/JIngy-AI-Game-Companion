@@ -196,6 +196,8 @@ abstract class MainActivity extends Context {
     abstract void sendBroadcast(Intent request,String permission,Bundle options);
 }
 class Companion {
+    int turn=7;
+    boolean current(int id){return turn==id;}
     int plays,suspends,ends;
     void playback(WatchSnapshot p,long aid,long cid,boolean series,boolean onePart,String[] info,long[] times,String[] lines){plays++;}
     void suspendLinkedPlayer(){suspends++;}
@@ -203,7 +205,8 @@ class Companion {
 }
 class GameProjection {
     static class Frame {
-        Frame(byte[] data,long version){}
-        Frame(byte[] data,long version,long captured,long position){}
+        final long position;
+        Frame(byte[] data,long version){position=-1;}
+        Frame(byte[] data,long version,long captured,long position){this.position=position;}
     }
 }

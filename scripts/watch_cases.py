@@ -100,6 +100,15 @@ def freeze(salt, meta, turn, packet, answer):
     if candidates["recorded"]:
         selection = turn["watch"]
         position = selection["positionMs"]
+        candidates = candidates.copy()
+        phase = selection.get("frameChoice")
+        if phase in ("NOT_REQUESTED", "DISABLED", "NO_COPY", "LATE", "STALE", "UNUSABLE", "MIC", "CACHE", "LIVE"):
+            candidates["frameChoice"] = phase
+            if type(selection.get("playing")) is bool:
+                candidates["playing"] = selection["playing"]
+            age = selection.get("frameAgeMs")
+            if phase in ("MIC", "CACHE", "LIVE") and type(age) is int and 0 <= age <= 120000:
+                candidates["frameAgeMs"] = age
         selected = {k: [digest(selection[k][1])] if candidates[k] else []
                     for k in ("bullet", "support", "comment")}
         selected["neighbors"] = hashes(p[1] for p in selection["neighbors"] if timed_quote(p)) \

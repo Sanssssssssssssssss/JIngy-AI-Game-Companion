@@ -83,6 +83,8 @@ final class DuoLink extends BroadcastReceiver {
         revoke();
     }
     private volatile long cid;
+    private volatile long pausedAt=-1;
+    private volatile int senderUid=-1;
     private volatile Messenger reader;
     private volatile long revision=1L<<57;
     private volatile boolean images,connected;
@@ -152,7 +154,7 @@ final class DuoLink extends BroadcastReceiver {
     private void disconnect(){
         main.removeCallbacks(timeout);
         clearListening();
-        connected=false;changing=false;playingUntil=0;reader=null;cid=0;revision++;
+        connected=false;changing=false;playingUntil=0;pausedAt=-1;senderUid=-1;reader=null;cid=0;revision++;
     }
     private final Runnable timeout=this::finish;
     private void finish(){
@@ -210,7 +212,9 @@ final class DuoLink extends BroadcastReceiver {
             if(quiet==null&&SystemClock.elapsedRealtimeNanos()-renewed>=1_500_000_000L)signal();
             skipped=0;
             Messenger next=images?source.getParcelableExtra("reader",Messenger.class):null;
-            if(!connected||part!=cid||!java.util.Objects.equals(reader,next))revision++;
+            int uid=getSentFromUid();
+            if(!connected||part!=cid||uid!=senderUid||!java.util.Objects.equals(reader,next))revision++;
+            senderUid=uid;pausedAt=player.playing?-1:player.positionMs;
             stamp=t;eventNanos=order;cid=part;reader=next;
             long remaining=player.durationMs<=0||!player.playing?2500:
                     (long)Math.ceil((player.durationMs-player.positionMs)/(double)player.speed);
@@ -239,33 +243,58 @@ final class DuoLink extends BroadcastReceiver {
         if(stamp<sent||stamp>SystemClock.elapsedRealtime()||ms<0||ms>359999000L)return null;
         return new GameProjection.Frame(image,version,stamp,ms);
     }
-    GameProjection.Frame frame(long expected,boolean passive){
-        long token=subscription;
+    GameProjection.Frame frame(long expected,boolean passive,int turn,long pause){
+        if(Looper.myLooper()==Looper.getMainLooper())return null;
+        long token=subscription,wanted=cid,deadline=SystemClock.elapsedRealtime()+(passive?480:1250);
         Messenger channel=reader;
-        long wanted=cid;
-        if(token==0||expected<0||version()!=expected||channel==null||Looper.myLooper()==Looper.getMainLooper())return null;
-        int id=ticket.incrementAndGet();
-        CompletableFuture<GameProjection.Frame> response=new CompletableFuture<>();
-        Message ask=Message.obtain(null,1,id,0);
-        ask.getData().putLong("cid",wanted);
-        ask.getData().putLong("subscription",token);
-        long sent=SystemClock.elapsedRealtime();
-        ask.replyTo=new Messenger(new Handler(Looper.getMainLooper(),reply->{
-            GameProjection.Frame frame=null;
-            try{
-                if(reply.what==1&&reply.arg1==id&&token==subscription&&version()==expected
-                        &&reply.getData().getLong("cid")==wanted)
-                    frame=decode(reply.getData(),expected,sent);
-            }catch(BadParcelableException|ClassCastException ignored){}
-            response.complete(frame);return true;
-        }));
+        int uid=senderUid;
+        if(token==0||expected<0||channel==null)return null;
+        boolean allow=!passive&&uid>=0&&pause>=0&&pause==pausedAt;
+        long permit=0;
         try{
-            channel.send(ask);
-            GameProjection.Frame frame=response.get(passive?480:1250,TimeUnit.MILLISECONDS);
-            if(token==subscription&&wanted==cid&&version()==expected)return frame;
+            for(;;){
+                if(token!=subscription||wanted!=cid||version()!=expected||!companion.current(turn)
+                        ||permit!=0&&pause!=pausedAt)return null;
+                int id=ticket.incrementAndGet();
+                CompletableFuture<Bundle> response=new CompletableFuture<>();
+                Message ask=Message.obtain(null,1,id,0);
+                ask.getData().putLong("cid",wanted);
+                ask.getData().putLong("subscription",token);
+                if(allow)ask.getData().putLong("pausedPositionMs",pause);
+                if(permit!=0)ask.getData().putLong("pausePermit",permit);
+                ask.replyTo=new Messenger(new Handler(Looper.getMainLooper(),reply->{
+                    response.complete(reply.what==1&&reply.arg1==id&&(uid<0||reply.sendingUid==uid)
+                            ?reply.getData():null);
+                    return true;
+                }));
+                long sent=SystemClock.elapsedRealtime();
+                if(sent>=deadline)return null;
+                Bundle data;
+                try{
+                    channel.send(ask);
+                    data=response.get(Math.max(0,deadline-SystemClock.elapsedRealtime()),TimeUnit.MILLISECONDS);
+                }finally{response.cancel(false);}
+                long now=SystemClock.elapsedRealtime();
+                if(now>=deadline||data==null||data.getLong("cid")!=wanted||token!=subscription
+                        ||wanted!=cid||version()!=expected||!companion.current(turn))return null;
+                if(!data.containsKey("pausePermit")){
+                    GameProjection.Frame frame=decode(data,expected,sent);
+                    if(permit!=0&&(pause!=pausedAt||frame==null||frame.position!=pause))return null;
+                    return frame;
+                }
+                // A blank JPEG alone never authorizes a retry. The player
+                // issues a single grant only for a busy or buffering surface.
+                byte[] empty=data.getByteArray("jpeg");
+                long after=data.getLong("retryAtMs",-1);
+                if(!allow||permit!=0||pause!=pausedAt||empty==null||empty.length!=0
+                        ||data.containsKey("frameStampMs")||data.containsKey("framePositionMs")
+                        ||after<=sent||after-now>500||after>=deadline)return null;
+                permit=data.getLong("pausePermit",0);
+                if(permit<=0)return null;
+                if(after>now)Thread.sleep(after-now);
+            }
         }catch(InterruptedException stop){Thread.currentThread().interrupt();}
-        catch(ExecutionException|TimeoutException|RemoteException ignored){}
-        finally{response.cancel(false);}
+        catch(ExecutionException|TimeoutException|RemoteException|BadParcelableException|ClassCastException ignored){}
         return null;
     }
 }

@@ -1150,10 +1150,10 @@ public final class Companion {
         if(party.linked())return link.version();
         return GameReader.biliDuoActive()?GameReader.version():GameProjection.version();
     }
-    private GameProjection.Frame filmShot(long version,boolean passive,WatchMoment clip,long requested){
+    private GameProjection.Frame filmShot(long version,boolean passive,WatchMoment clip,long requested,int id){
         if(version<0||filmVersion()!=version||
                 !WatchFrames.timely(clip,party.current,requested,SystemClock.elapsedRealtime()))return null;
-        if(party.linked())return link.frame(version,passive);
+        if(party.linked())return link.frame(version,passive,id,clip.playing?-1:clip.position);
         if(GameReader.biliDuoActive())return passive?GameReader.sample(version):GameReader.frame(version);
         return passive?GameProjection.frame(350):GameProjection.frame();
     }
@@ -1287,6 +1287,7 @@ public final class Companion {
         return WatchFrames.timely(clip,sample,requested,frame.captured)?sample:null;
     }
     private void sampleFilm(WatchMoment clip,long version,long requested){
+        int id=turn;
         java.util.function.LongFunction<WatchMoment> clock=party.frameClock(clip);
         WatchFrames cache=filmFrames;
         cache.started(requested);
@@ -1296,7 +1297,7 @@ public final class Companion {
             int[] pixels=null;
             try{
                 if(party.matches(clip,true)&&version==filmVersion()){
-                    shot=filmShot(version,true,clip,requested);
+                    shot=filmShot(version,true,clip,requested,id);
                     if(shot!=null)pixels=signature(shot.jpeg);
                 }
             }catch(RuntimeException unavailable){/* Passive samples never prompt for permission. */}
@@ -1354,7 +1355,7 @@ public final class Companion {
             try{
                 boolean capture=picture&&anchored==null;
                 PageHistory.Page shared=capture&&party.linked()?cache.justSampled(clip,version,start):null;
-                GameProjection.Frame shot=capture&&shared==null?filmShot(version,false,clip,start):null;
+                GameProjection.Frame shot=capture&&shared==null?filmShot(version,false,clip,start,id):null;
                 long now=SystemClock.elapsedRealtime();
                 WatchMoment observed=observed(shot,clip,start,clock);
                 boolean missed=picture&&anchored==null&&(observed==null||!WatchFrames.timely(clip,party.current,start,now));
@@ -1369,11 +1370,19 @@ public final class Companion {
                 WatchMoment context=moment==clip?prior:moment.withNotes(prior.notes);
                 WatchMoment evidence=recall?cache.recall(context,query,start):context;
                 boolean crowd=party.community()&&(aside||request.crowd);
+                // Selection is recorded before upload. A missing picture and a
+                // picture rejected as stale need different follow-up tests.
+                TurnLog.FrameChoice origin=!request.image?TurnLog.FrameChoice.NOT_REQUESTED:
+                    !picture?TurnLog.FrameChoice.DISABLED:anchored!=null?TurnLog.FrameChoice.MIC:
+                    missed?TurnLog.FrameChoice.LATE:shared!=null?TurnLog.FrameChoice.CACHE:
+                    shot==null?TurnLog.FrameChoice.NO_COPY:key==null?TurnLog.FrameChoice.STALE:
+                    jpg==null?TurnLog.FrameChoice.UNUSABLE:TurnLog.FrameChoice.LIVE;
+                long sampledAt=anchored!=null?anchored.at:shared!=null?shared.at:shot==null?now:shot.captured;
                 event.selection(moment.position,evidence.intent(query,aside).name(),
                     aside?(net.prime?"opening":slot.endsWith("!")?"burst":"watch"):voice==null?"text":"voice",
                     crowd?moment.pulse:0,!evidence.reactions.isEmpty(),
                     moment.bulletMs,crowd?moment.bullet:"",moment.supportMs,crowd?moment.support:"",
-                    moment.commentMs,crowd?moment.comment:"",crowd?moment.around:"");
+                    moment.commentMs,crowd?moment.comment:"",crowd?moment.around:"",moment.playing,origin,now-sampledAt);
                 if(!aside&&picture&&jpg==null&&!missed&&!party.linked()&&GameReader.biliDuoActive()){
                     post(id,()->{answering=false;main.removeCallbacks(watchdog);send("error","请在上屏展开全屏控件，再问一次。");});return;
                 }
