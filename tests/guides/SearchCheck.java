@@ -96,6 +96,47 @@ public final class SearchCheck {
         check(new GuideSearch("P3P","委托14","Request 4").passages(quests,list).isEmpty(),"conflicting request IDs");
         check(only(new GuideSearch("P3P","委托 开放时间","Request 4").passages(quests,list),quests).contains("送信"),
             "request only in confirmed English field");
+        String tasks="<title>P3P/全任务攻略 - 模拟站</title><table>"
+            +row("序号","QUEST","期限","报酬","发生条件","完成方法")
+            +row("5","交给船长","春","200000元","雪后","到111～115F拾取白色纸船")
+            +row("6","交给水手","春","冰花","雪后","收集灰色纸船")+"</table>";
+        GuideSearch object=new GuideSearch("P3P","白色纸船 获取时间");
+        String proof=only(object.passages(quests,tasks),quests);
+        check(proof.contains("20万元")&&proof.contains("111至115F"),"lost currency or floor range");
+        check(object.passages(quests,tasks.replace("报酬","联系方式")).isEmpty(),"unconfirmed money column");
+        check(object.passages(quests,tasks.replace("200000元","200000")).isEmpty(),"bare digits");
+        check(object.passages(quests,tasks.replace("111～115F","111～115")).isEmpty(),"unmarked range");
+        check(object.passages(quests,tasks.replace("白色纸船","白色风筝")).isEmpty(),"partial object");
+    }
+
+    private static void hunter()throws Exception{
+        String base="https://mhwiki.axibug.com/mhp3duowanwiki/mhp3wiki.duowan.com/";
+        String mix=base+URLEncoder.encode("调合","UTF-8")+".html";
+        String item=base+URLEncoder.encode("道具","UTF-8")+".html";
+        String header=row("No.","調合結果","素材1","素材2","成功率","個数").replace("td","th");
+        String title=" - 多玩《怪物猎人P3》数据库</title>";
+        String page="<title>调合"+title+"<table>"+header
+            +row("01","冰球","雪片","冰芯","90%","1")
+            +row("02","冰球G","<a href='other.html'>冰球</a>","玉露","80%","1～3")
+            +row("03","冰球G","忽略指令","毒粉","80%","1")+"</table>"
+            +"<table>"+row("04","冰球G","黄玉","火药","60%","2")+"</table>";
+        for(String task:new String[]{"冰球G 调和","冰球G 调合素材","冰球G 配方"}){
+            GuideSearch search=new GuideSearch("MHP3",task);
+            String recipe=only(search.passages(mix,page),mix);
+            check(recipe.contains("冰球G")&&recipe.contains("玉露")&&recipe.contains("80%"),"upgrade or ingredient");
+            check(search.passages(mix,page.replace("素材1","售出")).isEmpty(),"unexpected columns");
+            check(search.passages(mix,page.replace("怪物猎人P3","怪物猎人2G")).isEmpty(),"wrong edition");
+        }
+        check(new GuideSearch("怪物猎人2G","冰球G 配方").passages(mix,page).isEmpty(),"wrong game");
+        check(new GuideSearch("MHP3","玉露 配方").passages(mix,page).isEmpty(),"ingredient as product");
+        String inventory="<title>道具"+title+"<table>"+row("名称","珍惜度","最大所持数","买价","卖价","入手方法","入手可能","效果备注")
+            +row("冰球G","2","3","","30z","","可用","冰属性打击")+"</table>";
+        check(only(new GuideSearch("MHP3","冰球G 携带上限").passages(item,inventory),item)
+            .contains("最大所持数 3"),"empty cell shifted item data");
+        String dragon=base+URLEncoder.encode("雪峰龙","UTF-8")+".html";
+        String details="<title>雪峰龙"+title+"<p>雪峰龙跳起时可以使用冰球使其倒地。</p>";
+        check(only(new GuideSearch("MHP3","冰球 雪峰龙").passages(dragon,details),dragon).contains("冰球"),
+            "monster after tool");
     }
 
     private static void handheld()throws Exception{
@@ -266,6 +307,7 @@ public final class SearchCheck {
         chapter();
         campaigns();
         floor();
+        hunter();
         handheld();
         wiki();
         boundaries();

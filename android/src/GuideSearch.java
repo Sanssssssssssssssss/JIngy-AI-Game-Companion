@@ -74,6 +74,7 @@ final class GuideSearch {
     private static final String BLADE="https://www.gamegene.cn/wiki/";
     private static final String MEDALS="https://m.duote.com/tech/4/11174.html";
     private static final String HUNT="https://mhwiki.axibug.com/mhp3duowanwiki/mhp3wiki.duowan.com/";
+    private static final String MIX=HUNT+encode("调合")+".html",ITEMS=HUNT+encode("道具")+".html";
     private static final String BG_SEARCH="https://bg3.wiki/w/api.php?action=query&list=search&format=json&srlimit=12&srprop=&srsearch=";
     private static final Pattern WIKI_RESULT=Pattern.compile("\"title\"\\s*:\\s*\"([A-Za-z][A-Za-z0-9'() -]{1,63})\"");
     private static final Pattern GAME_PREFIX=Pattern.compile(
@@ -719,6 +720,7 @@ final class GuideSearch {
     private static final Pattern TABLE_ROW=Pattern.compile("(?is)<tr\\b[^>]*>(.{1,2600}?)</tr>");
     private static final Pattern RECORD=Pattern.compile("(?is)<(tr|h2)\\b[^>]*>(.{1,2600}?)</\\1>");
     private static final Pattern CELL=Pattern.compile("(?is)<td\\b[^>]*>(.{1,900}?)</td>");
+    private static final Pattern HUNT_CELL=Pattern.compile("(?is)<(td|th)\\b[^>]{0,300}>(.{0,900}?)</\\1>");
     private static final Pattern NUMBERED=Pattern.compile("第?([0-9]{1,3}|[一二三四五六七八九十]{1,3}) *(章外传|外传|章|楼|层|号|[Ff]\\b)");
     private static final Pattern REQUEST_NO=Pattern.compile(
         "(?i)(?:(?<![a-z])(?:requests?|quests?)|委托|任务|请求) *(?:no\\.? *|第 *)?([0-9]{1,3})(?![0-9]| *(?:层|楼|F\\b))"
@@ -756,7 +758,8 @@ final class GuideSearch {
         switch(name){
             case "女神异闻录3 携带版":
                 if(taskText.matches(".*(?:委托|任务|请求).*")||REQUEST_NO.matcher(taskText+" "+english).find())return QUESTS;
-                return !ordinal(taskText).isEmpty()||taskText.matches(".*(?:弱点|属性|守卫|楼层).*")?TOWER:"";
+                if(!ordinal(taskText).isEmpty()||taskText.matches(".*(?:弱点|属性|守卫|楼层|抗性).*"))return TOWER;
+                return acquire||taskText.matches(".*(?:入手|上交|交给|交付).*")?QUESTS:"";
             case "空之轨迹FC":return TRAILS_FC;
             case "口袋妖怪绿宝石":return EMERALD;
             case "火焰之纹章 封印之剑":case "火焰之纹章 圣魔之光石":
@@ -774,10 +777,48 @@ final class GuideSearch {
                 if(taskText.matches(".*(?:海[篇线]|赫(?:克托耳?)?[篇线]|赫克托).*"))return BLADE+"1230";
                 return ordinal(taskText).isEmpty()?BLADE+"1231":EMBLEM+"fe7/missables";
             case "怪物猎人P3":
-                if(keys[0].matches("[一-鿿]{1,11}(?:龙|兽|鸟|虫|熊|猪|兔|王)"))return HUNT+encode(keys[0])+".html";
+                if(taskText.matches(".*(?:调[合和]|合成|配方).*"))return MIX;
+                for(String key:keys)
+                    if(key.matches("[一-鿿]{1,11}(?:龙|兽|鸟|虫|熊|猪|兔|王)"))return HUNT+encode(key)+".html";
+                if(taskText.matches(".*(?:所持数|持有上限|携带上限|携带数|买价|卖价|道具效果|物品效果|入手方法).*"))return ITEMS;
                 return MEDALS;
             default:return "";
         }
+    }
+
+    // Recipe and item tables share a host with monster pages. Match the
+    // product column exactly, including upgrades, never an ingredient or note.
+    private List<Hit> supplies(String url,String title,String body){
+        boolean mix=url.equals(MIX);
+        String[] columns=mix?new String[]{"No.","調合結果","素材1","素材2","成功率","個数"}
+            :new String[]{"名称","珍惜度","最大所持数","买价","卖价","入手方法","入手可能","效果备注"};
+        Matcher rows=TABLE_ROW.matcher(body);
+        List<Hit> hits=new ArrayList<>();
+        int end=-1;
+        while(!stopped()&&rows.find()&&hits.size()<3){
+            if(end>=0&&rows.end()>end)break;
+            Matcher cell=HUNT_CELL.matcher(rows.group(1));
+            List<String> values=new ArrayList<>();
+            while(cell.find())values.add(text(cell.group(2)));
+            if(values.size()!=columns.length)continue;
+            if(end<0){
+                if(!values.equals(java.util.Arrays.asList(columns)))continue;
+                end=body.indexOf("</table>",rows.end());
+                if(end<0)break;
+                continue;
+            }
+            String product=values.get(mix?1:0);
+            if(product.length()<2||!java.util.Arrays.asList(keys).contains(product))continue;
+            if(mix&&(!values.get(0).matches("[0-9]{1,3}")||values.get(2).isEmpty()||values.get(3).isEmpty()
+                    ||!values.get(4).matches("[0-9]{1,3}%")||!values.get(5).matches("[0-9]+(?:～[0-9]+)?")))continue;
+            StringBuilder record=new StringBuilder(product);
+            for(int i=mix?2:1;i<columns.length;i++)
+                if(!values.get(i).isEmpty())record.append(" / ").append(columns[i]).append(' ').append(values.get(i));
+            String line=record.toString();
+            if(line.length()>product.length()&&line.length()<=280&&!unsafe(line)&&!wrongGame(line))
+                hits.add(new Hit(line,url,title,22));
+        }
+        return hits;
     }
 
     private int rowScore(String line){
@@ -805,6 +846,7 @@ final class GuideSearch {
         String wanted=quests?requestNumber():ordinal(taskText),section="";
         if(wanted==null)return Collections.emptyList();
         String[] header=null;
+        int taskTableEnd=-1;
         ArrayList<Hit> hits=new ArrayList<>();
         Matcher records=RECORD.matcher(body);
         while(!stopped()&&records.find()){
@@ -840,9 +882,22 @@ final class GuideSearch {
                 if(!line.contains(" / "))continue;
                 score=12;
             }else if(quests){
+                if(cells.equals(java.util.Arrays.asList("序号","QUEST","期限","报酬","发生条件","完成方法"))){
+                    taskTableEnd=body.indexOf("</table>",records.end());
+                    continue;
+                }
                 if(n!=6||!cells.get(0).matches("[0-9]{1,3}"))continue;
                 if(!wanted.isEmpty()&&!wanted.equals(cells.get(0)))continue;
                 if(!wanted.isEmpty())score=12;
+                else if(!taskText.matches(".*(?:委托|任务|请求).*")
+                        &&(subject().length()<2||!cells.get(1).contains(subject())&&!cells.get(5).contains(subject())))continue;
+                // Only interpret the labelled fields of this table. A range
+                // like 120～125F otherwise looks like six consecutive digits.
+                if(records.end()<=taskTableEnd){
+                    cells.set(3,cells.get(3).replaceFirst("^([1-9][0-9]{0,2})0000元$","$1万元"));
+                    cells.set(5,cells.get(5).replaceAll("(?<![0-9])([1-9][0-9]{0,2})～([1-9][0-9]{0,2})F(?![a-zA-Z0-9])","$1至$2F"));
+                    line=join(cells);
+                }
             }else if(medals){
                 if(n!=3)continue;
                 // Retain whole tens of thousands as game points without passing
@@ -1133,7 +1188,11 @@ final class GuideSearch {
         if(japanese||trails)title=title.replace(" | "," ");
         if(title.length()>128||unsafe(title)||title.isEmpty())return Collections.emptyList();
         if(emerald&&!title.startsWith("附录:宝可梦 绿宝石流程 - 神奇宝贝百科"))return Collections.emptyList();
-        if(monster&&!title.equals(keys[0]+" - 多玩《怪物猎人P3》数据库"))return Collections.emptyList();
+        if(monster){
+            String entry=URI.create(url).getPath();
+            entry=entry.substring(entry.lastIndexOf('/')+1,entry.length()-5);
+            if(!title.equals(entry+" - 多玩《怪物猎人P3》数据库"))return Collections.emptyList();
+        }
         boolean subsection=false;
         if(wiki){
             String slug=URI.create(url).getPath().replaceFirst("^/(?:wiki/)?","");
@@ -1169,6 +1228,7 @@ final class GuideSearch {
         }else if(!subsection)body=body.substring(start.find()?start.end():heading.end());
         Matcher end=END.matcher(body);
         if(end.find())body=body.substring(0,end.start());
+        if(monster&&(url.equals(MIX)||url.equals(ITEMS)))return supplies(url,title,body);
         if(catalogue&&url.startsWith(EMBLEM))return emblem(url,title,body);
         if(catalogue&&!monster&&!trails&&!emerald)return records(url,title,body);
         if(trails){
