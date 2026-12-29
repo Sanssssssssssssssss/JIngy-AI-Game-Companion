@@ -102,8 +102,8 @@ final class GuideThread {
         +"目标 版本 经验 等级 概率 想刷 打完 选择 哪一章 怎么才能 法师 骑士 头目 副手 暴击 重击 扣血").split(" ");
     private static final Pattern GAME=Pattern.compile(
         "第.{1,5}[关章幕层]|敌[人方]|怪.{0,3}[杀刷掉]|[杀刷打].{0,3}[怪它]|击[败杀]|(?i:boss|npc|dlc)|[a-zA-Z0-9]+版");
-    // Only recognise spoken numerals as editions of a known game series.
-    private static final Pattern SPOKEN_EDITION=Pattern.compile("^([一-鿿]{1,6}?)[一二三四五六七八九]");
+    // A numeral followed by 的 is usually a quantity, except in a known series.
+    private static final Pattern SPOKEN_EDITION=Pattern.compile("^([一-鿿]{1,6}?)(?:[一二三四五六七八九]|[1-9](?=的))");
     private static boolean spokenEdition(String q){
         Matcher m=SPOKEN_EDITION.matcher(q);
         if(!m.find())return false;
@@ -113,6 +113,17 @@ final class GuideThread {
     }
     private static final Pattern EDITION=Pattern.compile(
         "^(?:[一-鿿]{2,8}[A-Z]{2,4}|[\\p{L}]{1,16}(?<!第) *[1-9][0-9]?+(?![0-9年月日时点分号个次层级的变降血]))");
+    // Only reinterpret the exact edition candidate. A cost or duration later
+    // in the question must never hide a new title at the beginning.
+    private static final Pattern STAT=Pattern.compile(
+        "(?:多少|几[点格个]|[加扣吸耗回满]|恢复|提升|减半|减少)(?:[A-Z]P|EXP?)$|的NPC$|"
+        +"(?:力量|敏捷|体质|智力|感知|魅力|属性|骰面|点数)(?:[为是]|只有|剩下)?[0-9]+$");
+    private static final Pattern UNIT=Pattern.compile("[dD][0-9]+|秒(?!杀)|回合(?!制)|章(?!节)|格|轮|%");
+    private static boolean gameValue(String text,int end){
+        if(end<text.length()&&Character.isDigit(text.charAt(end)))return false;
+        return STAT.matcher(text.substring(0,end)).find()
+            ||Character.isDigit(text.charAt(end-1))&&UNIT.matcher(text).region(end,text.length()).lookingAt();
+    }
     // Everyday verbs such as "make" need a subject or another game cue.
     private static final String WAY="(?:怎么|如何|咋|怎样)(?:样|才|可以|能够?|去){0,3}";
     private static final Pattern HOW=Pattern.compile(
@@ -254,15 +265,18 @@ final class GuideThread {
         boolean named=explicit.find();
         String stated=named?GuideSearch.term(explicit.group(1),56):GuideSearch.statedGame(q);
         boolean spoken=!named&&stated.isEmpty()&&spokenEdition(q);
-        boolean edition=EDITION.matcher(q).find()||spoken;
+        Matcher candidate=EDITION.matcher(q);
+        boolean edition=candidate.find()||spoken;
+        boolean value=edition&&!spoken&&saved>=0&&!named&&stated.isEmpty()&&!versioned(q)
+            &&gameValue(q,candidate.end());
         boolean hasTitle=named||!stated.isEmpty()||edition||!current.isEmpty()&&q.contains(current);
         if(!help&&contains(q,AMBIGUOUS)&&(!hasTitle||!mechanic)){clear();return null;}
         String inquiry=FRUSTRATION.matcher(q).replaceAll("");
         boolean question=ASK.matcher(inquiry).find();
         boolean how=HOW.matcher(inquiry).find();
         boolean ask=how||question&&(gameplay||hasTitle);
-        boolean newGame=named||edition||!stated.isEmpty()&&!stated.equals(GuideSearch.canonical(game));
-        boolean practical=gameplay||how||contains(q,DETAIL)||QUANTITY.matcher(q).find();
+        boolean newGame=named||edition&&!value||!stated.isEmpty()&&!stated.equals(GuideSearch.canonical(game));
+        boolean practical=gameplay||how||value||contains(q,DETAIL)||QUANTITY.matcher(q).find();
         if(!practical&&question&&!clarifying){
             String context=pages!=null&&pages.verified?pages.subject+" "+answer:unresolved;
             practical=repeatsDetail(inquiry,context);
@@ -280,9 +294,10 @@ final class GuideThread {
                     ||current.isEmpty()&&title!=null&&!title.isEmpty())prior=null;
             return new Turn(game,topic,english,answer,text,true,false,prior,unresolved);
         }
+        boolean uncertain=spoken||saved>=0&&edition&&!value;
         clear();
         selected=current;
-        String suggested=stated.isEmpty()&&!spoken?current:stated;
+        String suggested=stated.isEmpty()&&!uncertain?current:stated;
         return new Turn(suggested,"","","",text,false,false,null,"");
     }
 

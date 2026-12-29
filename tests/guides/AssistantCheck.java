@@ -277,7 +277,38 @@ public final class AssistantCheck {
         }
     }
 
+    private static void quantities()throws Exception{
+        Recorder model=new Recorder();
+        GuideAssistant assistant=new GuideAssistant(model);
+        String title="风谷传说";
+        for(String screen:new String[]{"",title}){
+            model.reply="{\"game\":\"风谷传说\",\"topic\":\"风盾 消耗\"}";
+            GuideThread thread=new GuideThread();
+            for(String question:new String[]{"每次扣MP多少,耗完后会怎样?","还要多少JP才能学会?",
+                    "这招能加BP吗,最多几格?","要减半SP花费得装备什么?","送药的NPC在哪?","原来持续30秒,强化后能撑多久?",
+                    "进了12章还能学哪一招?","这2d6加在哪个判定上?","我敏捷9,装备后能到几点?"}){
+                thread.remember(screen,title,"风盾","去灯塔找守卫。",1);
+                GuideThread.Turn turn=thread.route(screen,question,2);
+                check(turn!=null&&turn.followUp&&!turn.manual,"lost quantity "+question);
+                check(assistant.plan(turn).ready()&&model.data.optString("当前问题").equals(question)
+                    &&model.data.optString("上次主题").equals("风盾"),"incomplete follow-up "+question);
+            }
+            for(String question:new String[]{"风谷传说2怎么学技能,要多少JP?","云岛EX风盾消耗多少MP?","云岛2秒杀技能怎么学?",
+                    "《海岛2》进了12章该找谁?","魂三这招能打几秒?","换成魂2的技能消耗多少MP?"}){
+                thread.remember(screen,title,"风盾","去灯塔找守卫。",1);
+                GuideThread.Turn turn=thread.route(screen,question,2);
+                check(turn!=null&&!turn.followUp&&turn.answer.isEmpty()&&turn.pages==null
+                    &&!turn.game.equals(title),"borrowed edition "+question);
+            }
+            model.reply="{\"game\":\"\",\"topic\":\"风盾\"}";
+            thread.remember(screen,title,"风盾","去灯塔找守卫。",1);
+            check(!assistant.plan(thread.route(screen,"云岛DX怎么学风盾?",2)).ready()
+                &&!model.data.has("界面标题")&&!model.data.has("上次答复"),"ask for an unidentified edition");
+        }
+    }
+
     public static void main(String[] args)throws Exception{
+        quantities();
         carryOver();
         sameArticle();
         reward();
