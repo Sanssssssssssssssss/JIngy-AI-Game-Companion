@@ -23,8 +23,8 @@ final class AgentRoundTrip {
         assert ProviderCheck.replies.isEmpty():"fixture reply not consumed";
         if(!t.spoken.equals("安静")){
             String user=q.isEmpty()?null:q;
-            if(clip==null)a.remember(title,user,t.spoken,t.seen);
-            else a.heardWhileWatching(clip,user,t.spoken);
+            if(clip==null)a.remember(title,user,t.spoken,t.seen,t.performance);
+            else a.heardWhileWatching(clip,user,t.spoken,t.performance,null);
         }
         return t;
     }
@@ -95,6 +95,10 @@ final class AgentRoundTrip {
             a.reset();
             ask(a,game,"叫什么？",null,"海盐号！",net());
             assert msgs().contains("我们管这班船叫海盐号")&&msgs().contains("她还藏了一张。");
+            var restored=last().getJSONArray("messages");
+            var caption=new JSONObject(restored.getJSONObject(restored.length()-2).getString("content"));
+            assert caption.getString("line").equals("被逮到了。")&&caption.getString("mood").equals("吐槽");
+            assert caption.getInt("cue")==14&&caption.getInt("intensity")==2:caption;
             ask(a,"野鹤","叫什么？",null,"哪一个？",net());
             assert !msgs().contains("海盐号");
             t=ask(a,game,"",null,"{\"line\":\"\",\"mood\":\"安静\"}",new ReplyTransport(true,false));

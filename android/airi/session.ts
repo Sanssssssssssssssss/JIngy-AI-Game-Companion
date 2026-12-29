@@ -6,7 +6,7 @@ import { streamFrom } from 'airi/runtime/llm-service'
 import { createRuntimePromptContext } from 'airi-stage/stores/chat/context-providers/runtime-prompt'
 import { guidance, noticeGuidance, provider, type Context } from './provider'
 
-type Pair = [time: number, player: string, answer: string, observation: string]
+type Pair = [time: number, player: string, answer: string, observation: string, mood?: string, cue?: number, intensity?: number]
 const notice = { source: '掌机上屏' }
 const bridge = window.Pocket
 
@@ -55,6 +55,7 @@ class Round {
   rows: Row[] = []
   historyPairs = 0
   identity = ''
+  historyNotice = ''
   stage?: string
   scene = ''
   waiting?: ReturnType<typeof Promise.withResolvers<any>>
@@ -120,7 +121,7 @@ const runtime = createChatOrchestratorRuntime({
   },
   context: contexts,
   getSystemPrompt: scope => current(scope)?.identity,
-  getSystemPromptSupplement: () => [guidance, active?.stage, active?.ambient && noticeGuidance].filter(Boolean).join('\n'),
+  getSystemPromptSupplement: () => [guidance, active?.historyNotice, active?.stage, active?.ambient && noticeGuidance].filter(Boolean).join('\n'),
   runtimeContextProviders: [() => createRuntimePromptContext(active?.scene ?? '')],
   foregroundStream: { patch() {}, reset() {} },
   getActiveSessionId: () => active?.scope ?? '',
@@ -185,18 +186,24 @@ async function begin(id: number, pairs: Pair[], input: string, ambient: boolean,
     const references = ambient ? '' : previousPages(scope, pairs)
     // Only public observations may accompany a notice. Let AIRI apply the
     // same history window and runtime context providers to both kinds of input.
-    for (const [time, player, answer, observation] of pairs) {
+    for (const [time, player, answer, observation, mood, cue, intensity] of pairs) {
       if (!answer || (ambient && player)) continue
       const turnId = turn.next()
       turn.rows.push({
         id: turnId, role: 'user', content: player || observation, createdAt: time,
         ...(!player && { notice }),
       }, {
-        id: turn.next(), role: 'assistant', content: answer, createdAt: time,
+        // Reuse only the delivered caption and its recorded stage directions.
+        // JSON omits unknown fields for old sessions and the resume snapshot.
+        id: turn.next(), role: 'assistant', createdAt: time,
+        content: context.stage ? JSON.stringify({ line: answer, mood, cue, intensity }) : answer,
         ...(!player && { proactive: { turnId, source: notice.source } }),
       })
     }
     turn.identity = context.system
+    // The incoming message also occupies a turn in AIRI's window.
+    if (limit > 0 && turn.rows.length / 2 >= limit)
+      turn.historyNotice = '这次只展开了最近一段。之前的请求已经处理，翻旧事用只读的 recall。眼前没找到的名字、细节可以按原来的叫法翻存档，没翻到就说记不清。只有朋友现在委托你写笔记才用 remember。'
     turn.stage = context.stage
     turn.scene = [context.scene, references].filter(Boolean).join('\n')
     const chatProvider = provider(context, turn.exchange)

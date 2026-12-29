@@ -36,12 +36,12 @@ final class PlaySessions {
     }
     String selected(String title){synchronized(LOCK){return active(rows(key(title)));}}
     void append(String title,String id,String q,String mood,String answer,String seen){
-        append(title,id,q,mood,answer,seen,null);
+        append(title,id,q,mood,answer,seen,Performance.AUTO,null);
     }
-    void append(String title,String id,String q,String mood,String answer,String seen,Runnable stored){
+    void append(String title,String id,String q,String mood,String answer,String seen,Performance act,Runnable stored){
         if(backlog==null||id.isEmpty())return;
         synchronized(LOCK){
-            if(id.equals(selected(title)))backlog.append(title,id,q,mood,answer,seen,stored);
+            if(id.equals(selected(title)))backlog.append(title,id,q,mood,answer,seen,act,stored);
         }
     }
 

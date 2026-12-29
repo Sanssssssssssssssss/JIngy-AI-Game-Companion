@@ -48,7 +48,7 @@ final class WatchListener {
     static void stop(){}
 }""", encoding="utf8")
     cp = os.pathsep.join([temp, str(jar), str(android.resolve())])
-    names = "WatchSnapshot WatchClock PageHistory WatchFrames SpeechScene WatchMoment WatchMemory WatchParty AgentStore TextPrivacy PlaySessions SceneMemory Backlog BiliFeed WatchPulse"
+    names = "WatchSnapshot WatchClock PageHistory WatchFrames SpeechScene WatchMoment WatchMemory WatchParty AgentStore TextPrivacy PlaySessions SceneMemory Backlog Performance BiliFeed WatchPulse"
     sources = [src / (k + ".java") for k in names.split()]
     subprocess.run([*compile_java, "-cp", cp, "-d", path, *sources, *path.glob("*.java"),
                     *here.glob("*Check.java")], check=True, cwd=temp)

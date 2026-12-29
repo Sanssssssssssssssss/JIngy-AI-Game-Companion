@@ -31,9 +31,12 @@ final class Backlog {
     static final class Entry {
         final long id,time;
         final String question,mood,answer,seen;
+        final int cue,intensity;
         Entry(long id,JSONArray row)throws JSONException{
             this.id=id;time=row.getLong(0);question=row.getString(1);
             mood=row.getString(2);answer=row.getString(3);seen=row.getString(4);
+            // Older rows and plain captions have no stage directions.
+            cue=row.optInt(5,0);intensity=row.optInt(6,2);
         }
         JSONObject view(boolean dialogue)throws JSONException{
             JSONObject row=new JSONObject().put("id",id).put("time",time).put("question",question)
@@ -73,10 +76,10 @@ final class Backlog {
     }
 
     void append(String title,String id,String question,String mood,String answer,String seen){
-        append(title,id,question,mood,answer,seen,null);
+        append(title,id,question,mood,answer,seen,Performance.AUTO,null);
     }
     // Notify a viewing trace only after the privacy checks and append both succeed.
-    void append(String title,String id,String question,String mood,String answer,String seen,Runnable stored){
+    void append(String title,String id,String question,String mood,String answer,String seen,Performance act,Runnable stored){
         File dir=directory(title,id);
         if(dir==null||answer==null||answer.length()>8192||"安静".equals(answer)
                 ||question!=null&&question.length()>240||mood==null||!PlaySessions.MOODS.matcher(mood).matches())return;
@@ -88,6 +91,7 @@ final class Backlog {
             String excerpt=PlaySessions.safe(seen,!q.isEmpty()&&line.isEmpty()?240:100);
             if(line.isEmpty()&&excerpt.isEmpty()&&q.isEmpty())return;
             JSONArray data=new JSONArray().put(time).put(q).put(mood).put(line).put(excerpt);
+            if(!line.isEmpty()&&(act.cue!=0||act.intensity!=2))data.put(act.cue).put(act.intensity);
             try{write(dir,(data.toString()+"\n").getBytes(UTF_8));}
             catch(IOException ignored){return;}
             if(stored!=null)stored.run();

@@ -201,15 +201,12 @@ public final class PocketAgent {
         }
     }
 
-    void heardWhileWatching(WatchMoment clip,String question,String spoken){
-        heardWhileWatching(clip,question,spoken,null);
-    }
-    synchronized void heardWhileWatching(WatchMoment clip,String question,String spoken,Runnable stored){
+    synchronized void heardWhileWatching(WatchMoment clip,String question,String spoken,Performance act,Runnable stored){
         if(!game.equals(clip.title)||spoken.indexOf('|')<0)return;
         int split=spoken.indexOf('|');
         String line=spoken.substring(split+1);
         if(session!=null)session.finish(line);
-        sessions.append(game,sessionId,question==null?"":question,spoken.substring(0,split),line,clip.stamp(),stored);
+        sessions.append(game,sessionId,question==null?"":question,spoken.substring(0,split),line,clip.stamp(),act,stored);
     }
 
     private static JSONObject image(byte[] bytes)throws JSONException{
@@ -258,7 +255,10 @@ public final class PocketAgent {
         sessions.append(title,sessionId,query,"倾听","",text);
     }
     void remember(String title,String user,String spoken){remember(title,user,spoken,"");}
-    synchronized void remember(String title,String user,String spoken,String seen){
+    void remember(String title,String user,String spoken,String seen){
+        remember(title,user,spoken,seen,Performance.AUTO);
+    }
+    synchronized void remember(String title,String user,String spoken,String seen,Performance act){
         if(!game.equals(title)||spoken.indexOf('|')<0)return;
         if(pendingPage!=null&&pendingPage.spoken.equals(spoken)&&pendingPage.seen.equals(seen)){
             seen=pendingPage.excerpt();
@@ -271,7 +271,7 @@ public final class PocketAgent {
             recent.addLast(new String[]{user,spoken.substring(0,spoken.indexOf('|')),line});
             scene.compact(recent,now);
         }
-        sessions.append(title,sessionId,user,spoken.substring(0,spoken.indexOf('|')),line,seen);
+        sessions.append(title,sessionId,user,spoken.substring(0,spoken.indexOf('|')),line,seen,act,null);
         checkpoint();
     }
 
@@ -385,7 +385,11 @@ public final class PocketAgent {
             List<Backlog.Entry> rows=journal(title,run,128,live);
             for(Backlog.Entry e:rows){
                 if(!visible(e,here,ambient))continue;
-                if(!e.answer.isEmpty())pairs.put(new JSONArray().put(e.time).put(e.question).put(e.answer).put(e.seen));
+                if(!e.answer.isEmpty()){
+                    JSONArray pair=new JSONArray().put(e.time).put(e.question).put(e.answer).put(e.seen).put(e.mood);
+                    if(e.cue!=0||e.intensity!=2)pair.put(e.cue).put(e.intensity);
+                    pairs.put(pair);
+                }
                 if(!e.seen.isEmpty()&&(clip==null||e.answer.isEmpty()))observations.put(e.seen);
             }
             // The journal read can time out behind slow storage. The resume
@@ -395,7 +399,7 @@ public final class PocketAgent {
                 JSONArray turns=PlaySessions.history(recentPairs());
                 for(int i=0;i<turns.length();i++){
                     JSONArray pair=turns.getJSONArray(i);
-                    pairs.put(new JSONArray().put(pair.getLong(0)).put(pair.getString(1)).put(pair.getString(3)).put(""));
+                    pairs.put(new JSONArray().put(pair.getLong(0)).put(pair.getString(1)).put(pair.getString(3)).put("").put(pair.getString(2)));
                 }
                 for(String text:scene.excerpts())observations.put(text);
             }
@@ -455,7 +459,7 @@ public final class PocketAgent {
                             if(line.isEmpty()||PlaySessions.safe(mark,100).isEmpty()||mark.length()>100)
                                 return "没写下，请用更短的非隐私摘要。";
                             java.util.concurrent.CountDownLatch stored=new java.util.concurrent.CountDownLatch(1);
-                            sessions.append(title,run,"","倾听","",mark,stored::countDown);
+                            sessions.append(title,run,"","倾听","",mark,Performance.AUTO,stored::countDown);
                             return stored.await(1,java.util.concurrent.TimeUnit.SECONDS)?"已记在本局。":"这次没有写入。";
                         }
                     case "quiet":net.event("quiet","","");return "暂停主动发言，等朋友开口。";

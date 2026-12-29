@@ -182,7 +182,7 @@ final class DesktopDialogue implements AutoCloseable {
         active = null;
         var turn = request.answer;
         mind.observe(request.title, turn);
-        mind.remember(request.title, request.question, turn.spoken, turn.seen);
+        mind.remember(request.title, request.question, turn.spoken, turn.seen, turn.performance);
         if (!request.stopped && id > mutedThrough) voice.confirm(id, ticket, turn);
         return true;
     }

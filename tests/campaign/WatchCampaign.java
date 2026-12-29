@@ -132,8 +132,10 @@ final class WatchCampaign {
             if(at+1>=messages.length()-1)continue;
             JSONObject user=messages.getJSONObject(at),assistant=messages.getJSONObject(at+1);
             String original=prev.getBoolean("aside")?prev.getString("stamp"):prev.getString("query");
+            JSONObject delivered=new JSONObject(assistant.getString("content"));
             if(!user.getString("role").equals("user")||!user.getString("content").contains(original)
-                    ||!assistant.getString("role").equals("assistant")||!assistant.getString("content").equals(answer))
+                    ||!assistant.getString("role").equals("assistant")||!delivered.getString("line").equals(answer)
+                    ||!delivered.getString("mood").equals(prev.getString("spoken").split("\\|",2)[0]))
                 problems.put("pair "+expected.getInt(i));
         }
         if(messages.length()!=2+same*2)problems.put("history length");
@@ -184,7 +186,7 @@ final class WatchCampaign {
             boolean silent=!skipped&&"安静".equals(answer.spoken);
             String spoken=skipped?"":answer.spoken;
             String line=spoken.contains("|")?spoken.substring(spoken.indexOf('|')+1):"";
-            if(!skipped&&!silent)agent.heardWhileWatching(moment,aside?null:query,spoken);
+            if(!skipped&&!silent)agent.heardWhileWatching(moment,aside?null:query,spoken,answer.performance,null);
             else airi.finish(null);
             row.put("source",scripted?"scripted":"stdin").put("projection",net.projection)
                 .put("status",skipped?"rejected":silent?"silent":"spoken").put("spoken",spoken).put("line",line);

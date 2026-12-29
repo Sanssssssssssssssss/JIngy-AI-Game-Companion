@@ -18,6 +18,7 @@ node --test tests/airi.test.cjs
 ```sh
 python tests/session/run.py --watch-only --conversation tests/session/persona.json --trace-dir build/persona-check
 python tests/session/run.py --watch-only --conversation tests/session/companionship.json --trace-dir build/companion-check
+python tests/session/run.py --watch-only --conversation tests/session/side-by-side.json --trace-dir build/side-by-side
 python tests/session/run.py --watch-only --conversation tests/watchlistener/semantic.json --trace-dir build/semantic-check
 ```
 
@@ -26,6 +27,10 @@ python tests/session/run.py --watch-only --conversation tests/watchlistener/sema
 `persona.json` 有 54 道题。q71 至 q94 涵盖偏好、改口、胜负与待机，q101 至 q112 检查反讽、承诺、分寸与个人口味，q121 至 q138 考察主动接话和留白。舞台回放同时记录实际语音、动作、打断和情绪，故意提供错误标签的样本需单独评价。
 
 ## 比较角色和工具说明
+
+[side-by-side.json](side-by-side.json) 有三段连续聊天、六次日常互动和三对输赢互换的场景。单题复现用预填前情。连着聊时，按 `chain` 分组，把每轮的 `game` 和 `question` 交给 `--dialogue`，让小鲸自己的实答接进下一轮。换组前发 `{"reset":true}`。
+
+每对输赢题只换前情中的一句话。把两题放在不同会话里，各自读完前情再判分。检查她认领了谁的动作、有没有接住玩笑，再看两条回答是否随结果改变。朋友想安静时还要检查暂停插话的工具回执。
 
 [companionship.json](companionship.json) 补充 12 个场景，覆盖人物动机、弹幕原话、主动陪看、日常玩笑、共同暗号、撤回和攻略追问。上面的命令只冻结请求，方便核对模型有没有收到资料。固定前情适合单独复现一题。需要验证实际记忆和网页复用时，按 c1–c3、m1–m3、g1–g2 分组，组内沿用同一会话和实答，组间换新档。
 

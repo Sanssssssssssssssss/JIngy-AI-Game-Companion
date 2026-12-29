@@ -57,7 +57,8 @@ final class WatchReplay {
             if(video!=null&&!video.bullet.isEmpty())assert text.contains(video.bullet):id;
             if(!aside&&prev.length()>0){
                 var last=m.getJSONObject(m.length()-2);
-                assert last.getString("role").equals("assistant")&&last.getString("content").contains(prev.getString(prev.length()-1)):id;
+                assert last.getString("role").equals("assistant"):id;
+                assert new JSONObject(last.getString("content")).getString("line").equals(prev.getString(prev.length()-1)):id;
             }
             Files.writeString(out.resolve(id+".body.json"),packet.toString(),StandardOpenOption.CREATE_NEW);
             airi.finish(null);

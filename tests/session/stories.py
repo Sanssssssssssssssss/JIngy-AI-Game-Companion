@@ -104,7 +104,8 @@ def packet_issues(oracle, command, calls, delivered, previous):
     issues = []
     if oracle.get('previous'):
         history = [m['content'] for m in request['messages'] if m['role'] == 'assistant']
-        if not previous or not history or previous not in history[-1]:
+        last = json.loads(history[-1]).get('line') if history else None
+        if not previous or last != previous:
             issues.append('previous delivery missing')
     if 'image' in oracle and has_image(request) != oracle['image']:
         issues.append('wrong image selection')

@@ -851,7 +851,7 @@ public final class Companion {
                         result(line,()->{
                             net.shown=net.elapsed();timing(net,net.audio>=0?"已起声":"已显示");
                             if(page!=null)mind.reading(title,query,turnResult);
-                            else mind.remember(title,query,line,anchored!=null?"":turnResult.seen);
+                            else mind.remember(title,query,line,anchored!=null?"":turnResult.seen,turnResult.performance);
                             event.remembered();
                             metric("context_"+mind.folds()+"_"+turnResult.seen.length(),elapsed,jpg!=null,false);
                         },page!=null,turnResult.performance);
@@ -878,7 +878,7 @@ public final class Companion {
                                 result(line,()->{
                                     if(!watching||Recorder.revision(host)!=version)return;
                                     spoken=sample;lastComment=SystemClock.elapsedRealtime();
-                                    mind.remember(title,null,line,turnResult.seen);event.remembered();
+                                    mind.remember(title,null,line,turnResult.seen,turnResult.performance);event.remembered();
                                 },false,turnResult.performance);
                             }
                         });
@@ -1356,7 +1356,7 @@ public final class Companion {
                         if(!aside&&jpg!=null&&cache==filmFrames&&filmVersion()==version)
                             cache.remember(moment,value.excerpt(),version,start);
                         if(aside)party.clock.take(SystemClock.elapsedRealtime(),slot);
-                        mind.heardWhileWatching(moment,aside?null:query,line,event::savedWhileWatching);
+                        mind.heardWhileWatching(moment,aside?null:query,line,value.performance,event::savedWhileWatching);
                     },false,value.performance,aside?moment:null,start,jpg!=null||!evidence.notes.isEmpty()?version:-1);
                     if(!aside){show.run();return;}
                     host.ambientDelivery(mode->{

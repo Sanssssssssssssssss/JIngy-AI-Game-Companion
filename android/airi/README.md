@@ -28,7 +28,11 @@ Android 的 WebView 直接运行 [AIRI 会话调度器](https://github.com/moeru
 | 请求更多推理预算 | `consider` |
 | 先说已核实的发现、应邀暂停主动发言 | `progress`、`quiet` |
 
-AIRI 的 `getContextWindow` 设为 51，含本轮。超过窗口时，上游保留 45 对历史和本轮。日志用 `readHistory` 统计实际发出的对话。更早的经历可以通过 `recall` 查找。
+AIRI 的 `getContextWindow` 设为 51，含本轮。超过窗口时，上游保留 45 对历史和本轮。日志用 `readHistory` 统计实际发出的对话。窗口放不下全部历史时，系统提示会告诉小鲸可以通过 `recall` 翻找原话。
+
+有舞台时，历史中的每条回答按 `{"line":"…","mood":"开心","cue":6,"intensity":2}` 传给模型。台词以送达回执为准。对话记录只在原有五列末尾追加可选的动作和强度，旧记录不补造动作。编号代表当时的演出请求，实际出场仍受冷却和打断影响。
+
+内置 Command Code 默认使用 DeepSeek V4.1 Flash Ultrafast，聊天用轻量推理。需要复测旧版时，可给 `android/build.py` 或 `tests/session/run.py` 加 `--command-model deepseek/deepseek-v4.1-flash`。
 
 日常输出上限为 2,048 tokens。模型调用 `search`、`read`、`consider` 后，本轮请求高推理和最多 8,192 tokens。下一问可以直接沿用资料，也可以重新调用工具。每轮按 65,536 tokens 估算用量，含已报告的输入和输出。接近预算时，先缩短发给模型的旧工具结果，保留来源、表头和最近一次结果的更多正文。实际用量受提供商分词与图片计价影响。AIRI 默认还有 30 步的上限。
 

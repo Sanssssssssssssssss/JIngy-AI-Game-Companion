@@ -72,7 +72,7 @@ final class ReplyTransport {
     volatile boolean reconnected;
     volatile int retrySeconds;
     volatile int connected=-1, sent=-1, headers=-1, received=-1, shown=-1, audio=-1, status;
-    static final String MODEL="deepseek/deepseek-v4.1-flash";
+    static final String MODEL="deepseek/deepseek-v4.1-flash-ultrafast";
     static final String ENDPOINT="https://api.commandcode.ai/provider/v1/chat/completions";
     // A fresh request scope keeps memory in the local, game-specific projection.
     private final String requestId=java.util.UUID.randomUUID().toString();

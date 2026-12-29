@@ -130,12 +130,12 @@ final class Conversation {
                 if(!answer.spoken.equals("安静"))notes.noticed(clip,SessionHost.now);
                 if(image!=null&&(aside||!answer.spoken.equals("安静")))
                     notes.remember(clip,answer.excerpt(),version,SessionHost.now);
-                if(!answer.spoken.equals("安静"))agent.heardWhileWatching(clip,asked,answer.spoken);
+                if(!answer.spoken.equals("安静"))agent.heardWhileWatching(clip,asked,answer.spoken,answer.performance,null);
             }
             else {
                 if(!net.atOpening)agent.observe(title,answer,aside);
                 if(!answer.spoken.equals("安静"))
-                    agent.remember(title,asked,answer.spoken,net.atOpening?"":answer.seen);
+                    agent.remember(title,asked,answer.spoken,net.atOpening?"":answer.seen,answer.performance);
             }
         }
         Performance show=answer.performance;

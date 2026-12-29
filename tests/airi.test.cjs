@@ -185,7 +185,7 @@ test('native foreground and ambient windows preserve all supplied pairs and the 
 
 // Reply as a provider and as the native executor. No mock routing or mock
 // decision loop: every subsequent request comes from the APK's AIRI bundle.
-function driver(t) {
+function driver(t, config = context) {
   const previous = global.Pocket.agentStep
   const wire = new EventEmitter()
   const sent = []
@@ -208,7 +208,7 @@ function driver(t) {
   async function start(id, ambient = false, rows = history, scope = 'game') {
     let done
     const packet = await next(() => {
-      done = session.begin(id, rows, '上次去的地方？', ambient, 51, scope, 0, now, { ...context, scene: '上屏下起了雨。' })
+      done = session.begin(id, rows, '上次去的地方？', ambient, 51, scope, 0, now, { ...config, scene: '上屏下起了雨。' })
     })
     return { done, packet }
   }
@@ -476,6 +476,10 @@ test('recover a single caption from malformed model output without reading the s
     ['{"line":"先歇会儿。","cue":5}\n\n{"beats":[]}\n\n{"line":"先歇会儿。","cue":8}', '先歇会儿。', 5],
     ['他说的 {“line”:“沿岸”} 是暗号。', '他说的 {“line”:“沿岸”} 是暗号。', undefined],
     ['{今晚早点睡}', '{今晚早点睡}', undefined],
+    ['（歪了歪头）\n\n["好，我看你琢磨。"]', '好，我看你琢磨。', undefined],
+    ['["我（小鲸）也算一个！"]', '我（小鲸）也算一个！', undefined],
+    ['（甲班）\n[下一站]', '（甲班）\n[下一站]', undefined],
+    ['{"line":"诶，他俩长这么像？"}\n\nmood 惊讶, cue 7.', '诶，他俩长这么像？', 7],
   ]) {
     const { done, packet } = await start(++id)
     const final = await model(packet, { content })
@@ -484,4 +488,25 @@ test('recover a single caption from malformed model output without reading the s
     session.finish(final.id, final.line)
     assert.equal(await done, true)
   }
+})
+
+test('stage history quotes only delivered speech and keeps tool results separate', { timeout: 3000 }, async t => {
+  const config = { ...context, stage: '字幕与动作', model: 'deepseek/deepseek-v4.1-flash-ultrafast' }
+  const { start, model, resume } = driver(t, config)
+  const prior = '她写的是 "等我"。\n还有个 {"cue":4}。'
+  const { done, packet } = await start(1540, false, [[now, '纸上写什么？', prior, '', '惊讶']])
+  const [user, answer] = packet.packet.messages.filter(m => m.role !== 'system')
+  assert.ok(user.content.endsWith('纸上写什么？'))
+  assert.deepEqual(JSON.parse(answer.content), { line: prior, mood: '惊讶' })
+  assert.equal(packet.packet.reasoning_effort, 'low')
+  const search = await model(packet, { tool_calls: [call('pass', 'search', { query: '西门' })] })
+  const next = await resume(search, '西门要钥匙。')
+  assert.equal(next.packet.reasoning_effort, 'high')
+  assert.equal(next.packet.messages.at(-1).content, '西门要钥匙。')
+  assert.equal(next.packet.messages.at(-1).tool_call_id, 'pass')
+  const final = await model(next, { content: '{"line":"带钥匙。","cue":3}' })
+  assert.equal(final.line, '带钥匙。')
+  assert.equal(final.cue, 3)
+  session.finish(final.id, final.line)
+  assert(await done)
 })
