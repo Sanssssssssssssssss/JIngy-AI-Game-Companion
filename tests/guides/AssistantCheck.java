@@ -110,6 +110,46 @@ public final class AssistantCheck {
         check(thread.route("","然后呢",25)==null,"cancelled search retained context");
     }
 
+    private static void sameArticle()throws Exception{
+        Recorder model=new Recorder();
+        GuideAssistant assistant=new GuideAssistant(model);
+        GuideThread thread=new GuideThread();
+        String url="https://bg3.wiki/wiki/Mist_Lantern",name="Mist Lantern";
+        String query="{\"game\":\"博德之门3\",\"subject\":\"雾灯\",\"english\":\"Mist Lantern\",\"topic\":\"位置\"}";
+        model.reply=query;
+        GuideAssistant.Plan p=assistant.plan(thread.route("","《博德之门3》雾灯去哪里找？",1));
+        GuideSearch.Hit location=new GuideSearch.Hit("The Mist Lantern can be found in the old tower.",url,name,1);
+        GuideSearch.Hit light=new GuideSearch.Hit("The light lasts 6 rounds with concentration.",url,name,1);
+        GuideSearch.Hit other=new GuideSearch.Hit("The light lasts 3 rounds with concentration.",url+"_II",name,1);
+        GuideSearch.Hit alias=new GuideSearch.Hit("The light lasts 4 rounds with concentration.",url,name+" II",1);
+        model.reply=response(3,"雾灯在老塔里。","Mist Lantern can be found in the old tower");
+        GuideAssistant.Answer first=assistant.answer(p,Arrays.asList(alias,other,location,light),2);
+        check(first.verified&&first.fresh.equals(Arrays.asList(location,light)),"only a verified entry can keep its own paragraphs");
+        String quoted="老塔里有几个守卫？";
+        check(thread.route("",quoted,3)==null,"fragment without a thread");
+        thread.remember("",p,first,3);
+        GuideThread.Turn detail=thread.route("",quoted,4);
+        check(detail!=null&&detail.followUp&&!detail.manual,"follow-up quoting the confirmed answer");
+        for(String casual:new String[]{"谁在老塔里开会？","老塔里这段剧情什么意思？","小区里有几个快递员？"}){
+            thread.remember("",p,first,3);
+            check(thread.route("",casual,4)==null,"confused a casual question with a continuation");
+        }
+        thread.remember("",p,first,3);
+        model.reply=query.replace("\"位置\"","\"持续回合\",\"find\":\"light last rounds concentration\"");
+        GuideAssistant.Plan next=assistant.plan(thread.route("","那它能持续几回合？",4));
+        check(!model.data.toString().contains("rounds"),"local passages sent to planner");
+        model.reply=response(2,"要专注，持续6回合。","light lasts 6 rounds with concentration");
+        GuideAssistant.Answer second=assistant.answer(next,Collections.singletonList(location),5);
+        check(second.source==light&&second.includedPrior&&second.fresh.isEmpty()
+                &&model.data.getJSONArray("证据").getJSONObject(1).getBoolean("上轮"),"recover a different paragraph on same entry");
+        check(!assistant.answer(next,Collections.singletonList(other),6).includedPrior,"new, equally specific information wins");
+        check(!assistant.answer(next,Collections.singletonList(location),120003).includedPrior,"expired sibling");
+        thread.remember("",p,first,7);
+        model.reply=query.replace("\"位置\"","\"颜色\",\"find\":\"light color green blue\"");
+        GuideAssistant.Plan color=assistant.plan(thread.route("","那它是什么颜色？",8));
+        check(!assistant.answer(color,Collections.singletonList(location),9).includedPrior,"single common word is insufficient");
+    }
+
     private static void reward()throws Exception{
         Recorder model=new Recorder();
         GuideAssistant assistant=new GuideAssistant(model);
@@ -169,6 +209,7 @@ public final class AssistantCheck {
 
     public static void main(String[] args)throws Exception{
         carryOver();
+        sameArticle();
         reward();
         Recorder model=new Recorder();
         GuideAssistant assistant=new GuideAssistant(model);

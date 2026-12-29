@@ -475,6 +475,14 @@ final class GuideSearch {
         return approved(url)?passages(url,read(url,960000)):Collections.emptyList();
     }
 
+    // A category, an alias, or another page mentioning the subject
+    // cannot vouch for other paragraphs about it on a later turn.
+    boolean ownsArticle(Hit hit){
+        String base=wikiBase(),entry=englishTitle();
+        return !base.isEmpty()&&!entry.isEmpty()&&entry.equalsIgnoreCase(hit.title)
+                &&hit.url.equals(base+encode(entry.replace(' ','_')))&&approved(hit.url);
+    }
+
     private List<Hit> wikiLookup(){
         String title=englishTitle();
         List<Hit> hits=wikiPage(title);
@@ -1272,6 +1280,14 @@ final class GuideSearch {
             else if(word.matcher(section).find())boost+=4;
         }
         return boost;
+    }
+
+    // Re-rank already public evidence locally. A repeated article name
+    // alone cannot demonstrate coverage of a new property.
+    int detailMatches(String line){
+        int matches=0;
+        for(Pattern word:within)if(word.matcher(line).find())matches++;
+        return matches>=2&&matches*2>within.size()?matches:0;
     }
     private int foreignScore(String line,String section){
         String s=(section+" "+line).toLowerCase(Locale.ROOT);

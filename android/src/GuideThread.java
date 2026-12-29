@@ -147,6 +147,23 @@ final class GuideThread {
         +"对应 反过来 同样 优先 什么怪 哪 多少 几次 几秒 多久 多远 多大 拿到 叫啥 叫什 怎么才 有什么 "
         +"生命 方法 方向 旁边 怎样 效果 是什么 交给谁 选谁 换什么 能拿什么 能学什么").split(" ");
     private static final Pattern QUANTITY=Pattern.compile("几[星层级回枚秒种次件格只环张发]|[之到是成]几$|(?:升|加|降|减|回|花|提到)几点");
+    // A player often quotes a fragment of the last answer and asks for a
+    // number or a participant. A generic question alone is not a reference.
+    private static final Pattern DETAIL_QUERY=Pattern.compile("谁|几[一-鿿]|多少|哪[个种位只]|什么");
+    private static final Pattern FRAGMENT=Pattern.compile("(?=([一-鿿]{2}))");
+    private static final Pattern CHANGE=Pattern.compile("(?:升|降|加|减|涨|提高|减少)几[个点]");
+    private static boolean repeatsDetail(String question,String context){
+        if(context.isEmpty()||!DETAIL_QUERY.matcher(question).find())return false;
+        Matcher m=FRAGMENT.matcher(DETAIL_QUERY.matcher(question).replaceAll(" "));
+        String first=null;
+        while(m.find()){
+            String word=m.group(1);
+            if(!context.contains(word))continue;
+            if(first==null)first=word;
+            else if(!word.equals(first))return true;
+        }
+        return first!=null&&CHANGE.matcher(question).find();
+    }
     private static boolean contains(String text,String[] words){
         for(String word:words)if(text.contains(word))return true;
         return false;
@@ -244,8 +261,12 @@ final class GuideThread {
         boolean how=HOW.matcher(inquiry).find();
         boolean ask=how||question&&(gameplay||hasTitle);
         boolean newGame=named||edition||!stated.isEmpty()&&!stated.equals(GuideSearch.canonical(game));
-        boolean follow=!everyday&&!CORRECTION.matcher(q).find()
-            &&follows(inquiry,newGame,question,gameplay||how||contains(q,DETAIL)||QUANTITY.matcher(q).find());
+        boolean practical=gameplay||how||contains(q,DETAIL)||QUANTITY.matcher(q).find();
+        if(!practical&&question&&!clarifying){
+            String context=pages!=null&&pages.verified?pages.subject+" "+answer:unresolved;
+            practical=repeatsDetail(inquiry,context);
+        }
+        boolean follow=!everyday&&!CORRECTION.matcher(q).find()&&follows(inquiry,newGame,question,practical);
         if(!help&&!ask&&!follow){clear();return null;}
         if(privateText||everyday||"".equals(legacy)){
             clear();
