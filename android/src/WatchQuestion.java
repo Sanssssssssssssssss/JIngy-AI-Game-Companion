@@ -148,6 +148,8 @@ enum WatchQuestion {
     static String delivery(String q){
         if(!QUESTION.matcher(q).find()&&FEELING.matcher(q).find())
             return "朋友在说自己的事。接住他记忆里那个小细节，温柔陪一句，别说教、替他后悔或假设另一种结局。";
+        if(RESET.matcher(q).find()&&q.matches("(?s).*(?:怎么说|怎么回|咋说|怎么拒绝|怎么开口|怎么答复).*"))
+            return "朋友在问怎么开口。按他实际的意愿，直接拟一句能发给对方的原话。别编理由，不替他答应。";
         if(drafting(q))
             return "替朋友拟一句现在能发出去的话，只交成品。顺着当前画面的细节写，不引用你俩的私事，别真的发送。";
         if(BRIEF.matcher(q).find())
@@ -185,6 +187,9 @@ enum WatchQuestion {
     static boolean drafting(String q){
         return POST.matcher(q).find()&&!q.matches("(?s).*(?:他们|有人|观众|他发|她发|谁发|这条|那条|写了|发了|留了).*");
     }
+    static boolean checkAgainstFrame(String q){
+        return q.matches("(?s).*(?:对着|对照|比对|核对).{0,12}(?:看看?|核实|查|判断)[，,。 ]*.{0,8}(?:真|确定|到底|究竟|对吗|有没).*");
+    }
     static boolean alignment(String q){
         return q.matches("(?s).*(?:那句|这句话|这句|刚才|弹幕|评论|那个梗|上句).*(?:画面|镜头|这个人|对得?上|有关|关系|在说谁|对应|相关|一回事).*");
     }
@@ -199,24 +204,49 @@ enum WatchQuestion {
         return SUBJECT.matcher(q).find()
             &&!q.matches("(?s).*(?:画面|屏幕|这一幕|现在|眼前|字幕|角色|你猜|说的原话|对得?上|[我你]说).*");
     }
-    // Only a recent, actually delivered quote can fill a missing subject.
-    // Don't let a bare "why" steal a question about a new action.
+    private static final Pattern RESET=Pattern.compile(
+        "换(?:个|一?个)?(?:话题|片|视频)|换到|说点别的|说回我|先不聊|不说这个|跟这个没关系");
+    private static final Pattern FRESH=Pattern.compile(
+        "(?:现在|此刻|我指|正在|刚刚|刚才|这会儿).{0,6}[飘划]过[去来]?的[那这]?一?[条句]?[啊呢吧，,。？！!? ]*$|换(?:了|个)?(?:片|视频).{0,10}(?:有人|这儿|这里|又|也).{0,4}(?:说|讲|夸|刷)");
+    static boolean switched(String q){return RESET.matcher(q).find()||FRESH.matcher(q).find();}
+    // People often drop the subject and even most of the quoted word.
+    // A short echo of a verb or name is useful only inside the active thread.
+    private static final Pattern OMIT=Pattern.compile("[^一-鿿A-Za-z0-9]|[一这那个是的了就有也在我你们啊呀呢又要会么怎为谁还真吗不都着很]");
+    private static boolean echoes(String q,String words){
+        String key=OMIT.matcher(words).replaceAll("");
+        for(int i=0;i<key.length();i++){
+            int take=key.charAt(i)<128?3:1;
+            if(i+take<=key.length()&&q.contains(key.substring(i,i+take)))return true;
+        }
+        return false;
+    }
     private static final Pattern ELLIPSIS=Pattern.compile(
         "^(?:[那这又就是还个的]|所以|到底|为啥|为什么|咋|干嘛|这么|那么|该|能|一?[条句]){0,6}"
-        +"(?:怎么[说讲]|这么说|[咋怎]么?理解|为什么|为啥|怎么回事|指什么|指啥|有梗|没懂|扯上)"
+        +"(?:怎么[说讲]|这么说|[咋怎]么?理解|为什么|为啥|怎么回事|指什么|指啥|有梗|没懂)"
         +"(?:[呀啊呢吗吧？！?!，,。 ]|$)|^[那这](?:还|又)?扯上"
         +"|(?:这句|那句|这话|那话|这条|那条).{0,5}(?:是说|意思|指|真|在说|就是|等于)");
+    static boolean inference(String q){
+        return q.matches("(?s)^[那这就么样所以]{1,5}(?:能|可以|算|证明|代表|说明|意味着|等于).{0,4}(?:说|算|认定|断定|是|能|确定|证明|我们).*");
+    }
     static boolean aboutQuote(String q,String words){
+        if(switched(q)||ignoreCrowd(q)||drafting(q)||quoteOnly(q)||repeatQuote(q))return false;
         if(quotedSource(q))return true;
         if(q.length()>56||HERE.matcher(q).find()||VISIBLE.matcher(q).find()||SOUND.matcher(q).find()
-                ||ignoreCrowd(q)||drafting(q)||PAIR.matcher(q).find()||SOCIAL.matcher(q).find()
-                ||TASTE.matcher(q).find()||LIFE.matcher(q).find()||quoteOnly(q)||repeatQuote(q))return false;
+                ||PAIR.matcher(q).find()||SOCIAL.matcher(q).find()||TASTE.matcher(q).find()||LIFE.matcher(q).find())return false;
         if(FEED.matcher(q).find())return BACK.matcher(q).find()&&quotedSubject(q);
-        if(quotedSubject(q)&&SUBJECT.matcher(q.replaceFirst("^(?:[那这](?:条|句|是|在)?|刚[才刚]?(?:念的)?|上句)","")).lookingAt())return true;
-        if(q.matches("(?s).*(?:主角|片中|片里|剧情|角色|长相|衣服|镜头|这人|他现在|听见|换了|刚说的|你说|我说).*"))return false;
-        return ELLIPSIS.matcher(q).find()||words.length()>=2&&q.contains(words)&&QUESTION.matcher(q).find();
+        if(quotedSubject(q)&&q.length()<=14)return true;
+        if(q.matches("(?s).*(?:主角|片中|片里|剧情|角色|长相|衣服|镜头|这人|他现在|听见|刚说的|你说|我说|[我你]家).*"))return false;
+        if(ELLIPSIS.matcher(q).find()||inference(q))return true;
+        if(!(QUESTION.matcher(q).find()||q.matches(".*(?:咋|为啥|怎么|呀|啊|在哪).*")))return false;
+        String clause=q.replaceFirst("^.*[，,。；;]","").trim();
+        if(q.matches("(?s).*(?:问岔|嘴瓢|说错|改问|我是问|我想问|换个说法).*"))return false;
+        return words.length()>=2&&q.contains(words)
+            ||clause.length()<=9&&echoes(q.contains("听成")?q:clause,words);
     }
+    private static final Pattern ORIGIN=Pattern.compile(
+        "^(?:这|那)(?:一?句|话|个|条)?(?:真|确实|真的|就是|难道|居然)?是[^，,。！？!?我你]{1,12}(?:的原话|的台词|亲口[说讲]的)[吗嘛啊呢呀？！!?。 ]*$");
     static boolean quotedSource(String q){
+        if(ORIGIN.matcher(q).matches()&&!VISIBLE.matcher(q).find()&&!FEED.matcher(q).find())return true;
         return QUOTED.matcher(q).find()&&!HERE.matcher(q).find()&&!alignment(q)
             &&!ignoreCrowd(q)&&!drafting(q)&&!repeatQuote(q)&&!quoteOnly(q)
             &&!q.matches("(?s).*(?:看屏|字幕|画面|镜头|表情|上一集|上次|别剧透.*结局|原话|说了什么|说的是啥).*");
@@ -249,6 +279,9 @@ enum WatchQuestion {
             ||!TASTE.matcher(q).find()&&q.matches("(?s).*(?:剧|片|戏|番|电影|视频|动画)[里中内]"
                 +".{0,18}(?:哪边|哪一边|哪头|哪一方|能确定|确认了).*"));
         String audience=VIEWER.matcher(q).replaceAll("");
+        if(!exclude&&FRESH.matcher(q).find()&&!drafting(q))
+            return visible?COMPARE:DISCUSSION;
+        if(RESET.matcher(q).find()&&!visible&&!FEED.matcher(q).find()&&q.contains("我"))return PERSONAL;
         if(drafting(q))
             return noScreen?IMAGINE:SCENE;
         if(!exclude&&(FEED.matcher(audience).find()||CROWD_ACTION.matcher(audience).find())

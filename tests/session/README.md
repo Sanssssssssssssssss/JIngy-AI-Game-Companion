@@ -112,3 +112,16 @@ python tests/session/stories.py --offline --stories tests/session/crowd-trails.j
 The 12 three-turn stories exercise native selection, delayed follow-ups, a rewind and a video switch. Each `danmaku` window holds up to 64 pairs of playback milliseconds and raw text. Pass the previous 27 seconds of messages, including any deliberate filter probes, without preselecting reactions. Overrides of `key`, `name` and `series` persist for the rest of the story.
 
 The offline run checks 32 turns. `quoteAt` identifies a source timestamp for local readback or `null` when no line is available. A nested list in `has` accepts any one of its clues. The runner writes `issues` on each checked turn and completes the log before failing. Inspect a missing clue separately from the quality of a generated explanation. For paired review use the same `--stories` argument with `--stdio` and `--compare`.
+
+### Follow the thread across cuts
+
+```sh
+python tests/session/stories.py --offline --stories tests/session/thread-transfer.json --out build/transfer-01.jsonl
+python tests/session/stories.py --offline --stories tests/session/watch-edges.json --out build/edge-01.jsonl
+```
+
+Each file has 18 stories of three turns. They extend the 12 stories in `crowd-trails.json`. The three files cover 144 turns with 131 packet checks. Preserve the original input and response even if a turn fails. Capture the version, timing and first displayed line before tuning. Store recordings and exports outside the repository. For Android runs use [watch_cases.py](../journal/README.md) with the original ZIP.
+
+On a readback, check the words actually delivered. At the follow-up, inspect which quote was carried across the cut, whether the adjacent messages describe the same event, and what the assistant concluded. On a topic change, compare against the new scene. A response using evidence from the previous video fails, even if it sounds plausible.
+
+Grade the last turn blind with versions shuffled per story. Give 2 for a complete supported answer, 1 for partial evidence or a missing key fact, and 0 for a wrong, invented or absent answer. Grade naturalness independently from 0 (unusable) through 2 (fluent conversation). Count a pass only for 2 on content and at least 1 on naturalness. Replaying an old response through a new parser isolates delivery changes. Regenerating the response tests the model and prompt together. After inspecting failures, use fresh stories to measure transfer.

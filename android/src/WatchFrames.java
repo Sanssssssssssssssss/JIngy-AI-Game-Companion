@@ -53,10 +53,11 @@ final class WatchFrames {
     private Reaction thread,readBack;
     private boolean fromComment;
     private boolean aboutQuote(String q){
-        if(thread==null||thread!=readBack)return false;
+        if(thread==null)return false;
+        if(thread!=readBack)return WatchQuestion.inference(q)&&!WatchQuestion.switched(q)&&!WatchQuestion.ignoreCrowd(q);
         if(fromComment?WatchQuestion.bullets(q):WatchQuestion.comments(q))return false;
         WatchMoment quote=readBack.clip;
-        return WatchQuestion.aboutQuote(q,fromComment?quote.comment:quote.bullet);
+        return WatchQuestion.checkAgainstFrame(q)||WatchQuestion.aboutQuote(q,fromComment?quote.comment:quote.bullet);
     }
     synchronized void delivered(WatchMoment clip,String q,long now){
         // Quiet observations must not steal the referent of a short follow-up.
@@ -83,7 +84,7 @@ final class WatchFrames {
         audience.addLast(new Reaction(m,now));
     }
     synchronized WatchMoment recall(WatchMoment live,String q,long now){
-        if(live.position<0||WatchQuestion.ignoreCrowd(q)||WatchQuestion.drafting(q))return live;
+        if(live.position<0||WatchQuestion.ignoreCrowd(q)||WatchQuestion.drafting(q)||WatchQuestion.switched(q))return live;
         if(WatchQuestion.repeatQuote(q)){
             if(readBack==null||!relevant(live,readBack,now)
                     ||(fromComment?WatchQuestion.bullets(q):WatchQuestion.comments(q)))return live;
