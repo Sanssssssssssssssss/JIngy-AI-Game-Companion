@@ -8,7 +8,7 @@ final class WatchMoment {
     static final String SERIES="一起追番", VIDEO="一起看视频";
     final String title, name, key, bullet, comment, notes, reactions, target, support, card, forum, chorus, around;
     final long position,bulletMs,commentMs,supportMs;
-    // A short why/how question inherits only exchanges since the described shot.
+    // Live evidence starts at this viewing, or at the narrower shot or quote a follow-up refers to.
     // The journal uses wall time. Never compare this to the playback clock.
     final long deliveredFrom;
     final int pulse;
@@ -70,6 +70,9 @@ final class WatchMoment {
     }
     WatchMoment followDelivery(String prior,long wall){
         return new WatchMoment(this,prior,"","",wall);
+    }
+    WatchMoment inViewing(long start){
+        return deliveredFrom>=start?this:new WatchMoment(this,notes,reactions,target,start);
     }
     WatchMoment withoutContext(){
         return notes.isEmpty()&&reactions.isEmpty()&&deliveredFrom==0?this:new WatchMoment(this,"","","",0);

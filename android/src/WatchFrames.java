@@ -2,6 +2,9 @@ package cn.xiaojing.duo;
 
 /** Two recent, visibly different samples from a single approved window. No disk writes. */
 final class WatchFrames {
+    // This cache is replaced on source changes and seeks. The persistent
+    // journal uses wall time, unlike the monotonic ages of the images.
+    final long openedAt=System.currentTimeMillis();
     private static final long LIFE=12000, OPENING_MS=1600;
     // The current screen share owns these short observations, including quiet turns.
     // There is no archive, extra request, or synthetic assistant message.

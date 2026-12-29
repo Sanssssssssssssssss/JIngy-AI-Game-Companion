@@ -178,6 +178,14 @@ final class WatchVision {
             WatchMoment other=new WatchMoment(series,early.name,"different",48000,true,2,"","");
             assert !ask(agent,other,"为什么？").toString().contains(line);
 
+            // Replay the same timestamp. A scene question and spontaneous
+            // commentary must not see last visit's visual claims or jokes.
+            long later=journal.backlog.recent(shot.title,run,20).stream().mapToLong(e->e.time).max().getAsLong()+1;
+            WatchMoment replay=next.inViewing(later);
+            assert WatchMemory.read(replay,journal.backlog,run,false,query,true,()->false).isEmpty();
+            assert WatchMemory.read(replay,journal.backlog,run,true,"",true,()->false).isEmpty();
+            assert !WatchMemory.read(replay,journal.backlog,run,false,"还记得之前我问过什么吗？",false,()->false).isEmpty();
+
             // On a second viewing the same verbal question has another answer.
             // An unrelated later observation is not evidence for that answer.
             WatchFrames frames=new WatchFrames();

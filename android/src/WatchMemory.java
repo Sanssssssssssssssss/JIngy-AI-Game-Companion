@@ -75,7 +75,12 @@ final class WatchMemory {
         if(log==null||stopped.getAsBoolean())return new ArrayList<>();
         WatchMemory request=new WatchMemory(clip,aside,query);
         List<Backlog.Entry> tail=log.fetch(clip.title,run,0,64,stopped);
-        if(clip.deliveredFrom>0&&!aside&&clip.intent(query,false)==WatchQuestion.FOLLOW_UP){
+        // Replaying a video can put the same question at the same timestamp
+        // with a different answer. Save prior visits for deliberate callbacks.
+        WatchQuestion intent=clip.intent(query,aside);
+        boolean local=aside||!request.cross&&!request.joke&&!request.recall&&
+            (intent==WatchQuestion.SCENE||intent==WatchQuestion.COMPARE||intent==WatchQuestion.DISCUSSION);
+        if(clip.deliveredFrom>0&&(local||intent==WatchQuestion.FOLLOW_UP)){
             List<Backlog.Entry> current=new ArrayList<>();
             for(Backlog.Entry e:tail)if(e.time>=clip.deliveredFrom&&e.seen.startsWith(request.here))
                 current.add(e);

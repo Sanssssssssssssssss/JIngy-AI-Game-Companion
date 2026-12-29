@@ -1386,7 +1386,7 @@ public final class Companion {
                 WatchMoment moment=selected!=null?selected:
                         jpg!=null&&anchored==null&&(aside||!request.crowd)?observed:clip;
                 WatchMoment context=moment==clip?prior:moment.withNotes(prior.notes);
-                WatchMoment evidence=recall?cache.recall(context,query,start):context;
+                WatchMoment evidence=(recall?cache.recall(context,query,start):context).inViewing(cache.openedAt);
                 boolean crowd=party.community()&&(aside||request.crowd);
                 // Selection is recorded before upload. A missing picture and a
                 // picture rejected as stale need different follow-up tests.
