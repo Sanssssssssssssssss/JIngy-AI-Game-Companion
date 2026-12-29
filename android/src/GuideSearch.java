@@ -113,7 +113,12 @@ final class GuideSearch {
 
     GuideSearch(String title,String task){this(title,task,"");}
 
-    GuideSearch(String title,String task,String englishTopic){
+    GuideSearch(String title,String task,String englishTopic){this(title,task,englishTopic,"");}
+
+    // Only matched against public article text on this device. These extra
+    // words must never become a URL, a query string, or evidence themselves.
+    private final List<Pattern> within=new ArrayList<>();
+    GuideSearch(String title,String task,String englishTopic,String find){
         title=term(title,56);
         task=term(task,36);
         taskText=task;
@@ -124,6 +129,16 @@ final class GuideSearch {
         String label=unsafe(input)?"":GAME_PREFIX.matcher(input).replaceFirst("").trim();
         Matcher latin=LATIN.matcher(topic);
         english=label.isEmpty()&&latin.find()?latin.group(1):label;
+        if(find!=null&&find.matches("[A-Za-z -]{1,96}")){
+            Set<String> roots=new LinkedHashSet<>();
+            for(String term:find.toLowerCase(Locale.ROOT).split("[ -]+")){
+                if(term.length()<3||term.matches("the|and|how|for|from|with|what|which|that|where|when|can|this|does|obtain|get|find|location|item|guide|game"))continue;
+                String root=term.length()>=6?term.replaceFirst("(?:ing|ed|es|s)$",""):term;
+                if(root.length()<3||english.toLowerCase(Locale.ROOT).contains(root)||!roots.add(root))continue;
+                within.add(Pattern.compile("(?i)\\b"+root+"[a-z]{0,4}\\b"));
+                if(within.size()==6)break;
+            }
+        }
         keys=topic.isEmpty()?new String[0]:topic.split(" ");
         floor=task.matches(".*(?:几层|哪层|哪一层|楼层).*");
         craft=task.matches(".*(?:配方|合成|制作|打造|材料).*");
@@ -940,9 +955,17 @@ final class GuideSearch {
             .replace("成功確率","成功率").replace("シーフ","盗贼").replace("盗む","偷窃")
             .replace("ジョブチェンジ","转职").replace("ジョブ","职业");
     }
+    private int localMatches(String line,String section){
+        int boost=0;
+        for(Pattern word:within){
+            if(word.matcher(line).find())boost+=9;
+            else if(word.matcher(section).find())boost+=4;
+        }
+        return boost;
+    }
     private int foreignScore(String line,String section){
         String s=(section+" "+line).toLowerCase(Locale.ROOT);
-        int score=0;
+        int score=localMatches(line,section);
         for(String word:english.toLowerCase(Locale.ROOT).split(" +")){
             if(word.length()>=4&&s.contains(word))score+=2;
         }
@@ -977,6 +1000,18 @@ final class GuideSearch {
 
     // Keep the matching clause in view when a wiki combines many steps in one paragraph.
     private int focus(String line){
+        // Long sections often mention the entity in the first sentence and
+        // the relevant condition much later. Keep the densest matching span.
+        int best=-1,high=0;
+        for(Pattern word:within){
+            Matcher m=word.matcher(line);
+            for(int i=0;i<6&&m.find();i++){
+                int from=Math.max(0,m.start()-92);
+                int score=localMatches(line.substring(from,Math.min(line.length(),from+270)),"");
+                if(score>high){best=m.start();high=score;}
+            }
+        }
+        if(best>=0)return best;
         if(taskText.matches(".*(?:钥匙|门|解锁).*")){
             Matcher lock=Pattern.compile("(?i)\\b(?:key|locked|unlock|open)\\b").matcher(line);
             if(lock.find())return lock.start();

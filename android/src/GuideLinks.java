@@ -209,7 +209,7 @@ final class GuideLinks {
             dialog=null;
             started.run();
             if(done==null)return;
-            GuideSearch search=new GuideSearch(plan.game,plan.topic,plan.english);
+            GuideSearch search=plan.search();
             new Job<GuideAssistant.Answer>(search,14500,
                 assistant->assistant.answer(plan,search.research(3500),SystemClock.elapsedRealtime()),
                 answer->finish(plan,search,answer)).start();

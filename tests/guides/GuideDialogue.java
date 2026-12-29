@@ -39,7 +39,7 @@ public final class GuideDialogue {
     }
 
     private List<GuideSearch.Hit> research(GuideAssistant.Plan plan){
-        if(!offline)return new GuideSearch(plan.game,plan.topic,plan.english).research(3500);
+        if(!offline)return plan.search().research(3500);
         if(!plan.game.equals("云岛航线"))return Collections.emptyList();
         return Collections.singletonList(new GuideSearch.Hit(
             "去码头找船长，月光罗盘就在船舱里。码头在旧仓库北边。",

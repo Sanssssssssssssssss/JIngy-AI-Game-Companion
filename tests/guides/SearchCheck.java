@@ -105,6 +105,16 @@ public final class SearchCheck {
     }
 
     private static void wiki(){
+        GuideSearch base=new GuideSearch("BG3","云行者 效果","Cloud Walker");
+        GuideSearch ranking=new GuideSearch("BG3","云行者 效果","Cloud Walker","lantern recharge oil");
+        check(ranking.manual().equals(base.manual()),"private ranking words changed web query");
+        String longForm="<title>Cloud Walker - bg3.wiki</title><p>Cloud Walker increases the damage of a weapon by ten percent.</p>"
+            +"<p>Cloud Walker is a collection of custom effects available to travelers. "
+            +String.join("",java.util.Collections.nCopies(8,"Travelers can move from one village to another. "))
+            +"Use a bottle of oil to recharge the lantern at night.</p>";
+        List<GuideSearch.Hit> ranked=ranking.passages("https://bg3.wiki/wiki/Cloud_Walker",longForm);
+        check(!ranked.isEmpty()&&ranked.get(0).line.contains("recharge the lantern"),"discarded relevant tail");
+        check(ranking.passages("https://bg3.wiki/wiki/Sun",longForm).isEmpty(),"local boost crossed source identity");
         GuideSearch q=new GuideSearch("BG3","云行者 距离","CLOUD WALKER");
         String url="https://bg3.wiki/wiki/Cloud_Walker";
         String page="<title>Feats - bg3.wiki</title><table>"
