@@ -345,6 +345,17 @@ final class ProviderCheck extends Context {
         String explanation="他特意跑到山顶架好三脚架，把没摘镜头盖的相机对着天，等到天亮才看见盖子还在。观众说等了个寂寞，就是笑他守了一整夜，连一颗流星也没拍到，倒把日出等来了。";
         assert explanation.length()>64;
         String explained=answer(new JSONObject().put("line",explanation).put("mood","讲解").put("seen","后来的人").toString());
+        JSONArray initialFrame=new JSONArray().put("第一位提议再加半勺。");
+        for(Object next:new Object[]{"第二位只想少放些花。",new JSONObject(),JSONObject.NULL}){
+            String pair=answer(new JSONObject().put("line","我也看到了。").put("mood","倾听")
+                .put("seen",new JSONArray(initialFrame.toString()).put(next)).toString());
+            String note=PocketAgent.parse(pair,false,PocketAgent.Input.VIDEO,"谁这么说？").excerpt();
+            assert note.equals(next instanceof String?initialFrame.getString(0)+next:""):note;
+            assert PocketAgent.parse(pair,false,PocketAgent.Input.VIDEO_TEXT,"之前谁说的？").excerpt().isEmpty();
+        }
+        String fragmented=answer(new JSONObject().put("line","看不清。").put("mood","倾听")
+            .put("seen",new JSONArray().put("一块招牌，htt").put("ps://example.org")).toString());
+        assert PocketAgent.parse(fragmented,false,PocketAgent.Input.VIDEO,"招牌呢？").excerpt().isEmpty();
         for(PocketAgent.Input input:List.of(PocketAgent.Input.VIDEO_TEXT,PocketAgent.Input.VIDEO)){
             PocketAgent.Turn heard=PocketAgent.parse(explained,false,input,"那句是什么意思？");
             assert heard.spoken.equals("讲解|"+explanation);

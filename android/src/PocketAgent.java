@@ -999,7 +999,7 @@ public final class PocketAgent {
             }else text+=net.atOpening?"\n这是朋友开口时的画面，时间和弹幕以这一刻为准。":"\n这是当前画面。";
             text+=(aside?"可以引用看清的字幕，不要谈拍摄和识别过程。":"只在问题相关时参考。");
             if(!aside&&request.rememberFrame())
-                text+="\nseen 只抄这次图片中确定的细节。短记是更早的事，不算这次图片，别抄进 seen。保留人名、原话、动作、否定、方位和完整数字单位。不记隐私、猜测、观众发言，看不清留空。"+(previous==null?"限六十字。":"两张图按顺序各写一小句，先看第一张里的人和字，再看第二张，合计八十字。");
+                text+="\nseen 写成一个字符串，只记这次图片中确定的细节。短记是更早的事，不算这次图片，别抄进 seen。保留人名、原话、动作、否定、方位和完整数字单位。不记隐私、猜测、观众发言，看不清留空。"+(previous==null?"限六十字。":"两张图按顺序各写一小句，先看第一张里的人和字，再看第二张。合成一段，八十字以内。");
             if(!aside&&request==WatchQuestion.COMPARE&&query.matches("(?s).*(?:姓名框|字幕|台词|谁说|谁[对跟]|说话人).*"))
                 text+=" 有姓名框时，框里是说话人，台词中喊的是听者。";
             if(!aside&&request.rememberFrame())
@@ -1138,6 +1138,18 @@ public final class PocketAgent {
         JSONObject result = new JSONObject((String)content);
         boolean reading=vision&&!aside&&readAloud(query);
         Object excerpt=result.opt("seen");
+        // Some vision replies use one string per frame. Join without a
+        // separator first so splitting a blocked value cannot bypass validation.
+        if(input==Input.VIDEO && excerpt instanceof JSONArray){
+            JSONArray pair=(JSONArray)excerpt;
+            if(pair.length()==2&&pair.opt(0) instanceof String&&pair.opt(1) instanceof String){
+                String before=pair.getString(0).trim(),now=pair.getString(1).trim();
+                String both=before+now;
+                if(!before.isEmpty()&&!now.isEmpty()&&both.length()<=100
+                        &&!both.contains("朋友现在说")&&!both.contains("小鲸上次插话"))
+                    excerpt=both;
+            }
+        }
         String seen=(vision||input==Input.VIDEO) && excerpt instanceof String ? ((String)excerpt).trim() : "";
         // Join wrapped captions before validation so a split URL or instruction stays blocked.
         if(reading)seen=seen.replaceAll("(?<=[A-Za-z,.!?])[\\r\\n\\u2028\\u2029]+(?=[A-Za-z])"," ")

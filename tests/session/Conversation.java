@@ -72,7 +72,8 @@ final class Conversation {
         try{
             PocketAgent.Turn result=PocketAgent.parse(response,item.getBoolean("auto"),kind,item.optString("question"));
             String line=result.spoken.substring(result.spoken.indexOf('|')+1);
-            return new JSONObject().put("accepted",true).put("silent",result.spoken.equals("安静"))
+            return new JSONObject().put("accepted",true).put("noteChars",result.excerpt().length())
+                .put("silent",result.spoken.equals("安静"))
                 .put("matches",line.equals(item.optString("displayed")));
         }catch(PocketAgent.Notice|JSONException invalid){
             return new JSONObject().put("accepted",false);
