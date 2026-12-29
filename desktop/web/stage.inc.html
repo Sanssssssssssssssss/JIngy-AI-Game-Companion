@@ -1,0 +1,37 @@
+<link rel="stylesheet" href="/desktop/stage.css">
+<template id="desktopTools">
+  <svg class="controller" aria-hidden="true" viewBox="0 0 24 24"><path d="M8 6h8c3 0 4 2 5 6l1 5c.4 3-2 4-4 2l-3-3H9l-3 3c-2 2-4.4 1-4-2l1-5c1-4 2-6 5-6Z"/><path d="M6 11h4M8 9v4m7-1h.1m2.9-2h.1"/></svg>
+  <svg class="monitor" aria-hidden="true" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M12 17v3m-4 0h8m-7-9 3-3 3 3m-3-3v6"/></svg>
+  <button class="pill" id="historyOpen" aria-haspopup="dialog" aria-label="对话记录" title="对话记录"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11a9 9 0 1 1 2 7M3 5v6h6m3-4v6l4 2"/></svg>记录</button>
+  <form id="compose" autocomplete="off">
+    <textarea id="words" rows="1" maxlength="240" aria-label="对小鲸说" title="回车发送，Shift + 回车换行" spellcheck="false" placeholder="和小鲸聊两句…" disabled></textarea>
+    <span id="remaining" hidden></span>
+    <button type="button" id="send" disabled>发送<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button>
+  </form>
+  <div id="noticeDesk" role="status" hidden></div>
+</template>
+<dialog id="sessions" class="sheet" aria-labelledby="sessionHeading">
+  <div class="heading"><h2 id="sessionHeading">切换对话</h2><button aria-label="关闭">×</button></div>
+  <form id="newGame" autocomplete="off">
+    <input id="nameGame" maxlength="56" aria-label="游戏名" placeholder="输入游戏名" spellcheck="false" required autofocus>
+    <button type="submit">进入</button>
+  </form>
+  <p>每个游戏单独记。换游戏会停止分享和当前回复。</p>
+  <div id="recent" class="scroller" aria-label="已有对话"></div>
+</dialog>
+<dialog id="historyDesk" class="sheet" aria-labelledby="historyHeading">
+  <div class="heading"><h2 id="historyHeading">对话记录</h2><span id="historyGame"></span><button aria-label="关闭">×</button></div>
+  <div id="logDesk" class="scroller" tabindex="0" role="log" aria-label="本次对话"></div>
+  <button id="latest" hidden>回到最新 ↓</button>
+</dialog>
+<dialog id="chooseScreen" class="sheet" aria-labelledby="chooseHeading">
+  <div class="heading"><h2 id="chooseHeading">给小鲸看看画面</h2><button aria-label="关闭">×</button></div>
+  <p>建议只选游戏窗口。分享期间，每次你按发送或回车，都会把当时的一张画面随问题发给模型。</p>
+  <p>不分享声音。点右上角的“停止分享”就能随时关掉。</p>
+  <div class="decision">
+    <button id="skipShare">只聊文字</button><button id="pickScreen">选择窗口或屏幕</button>
+  </div>
+</dialog>
+<script src="/desktop/api.js"></script>
+<script src="/airi.js"></script>
+<script src="/desktop/stage.js"></script>

@@ -1,0 +1,181 @@
+/* Keep the duo artwork edge to edge. The character follows window height;
+   the dialogue and keyboard share one readable measure. */
+:root{
+  --ink:#2b273a;
+  --cream:#fff6df;
+  --sand:#ffdf9f;
+  --line:#fff0d831;
+  --glass:#211c30c9;
+  --gutter:clamp(12px,2.5vmin,32px);
+  --dock:clamp(44px,7.7vh,60px);
+  --gap:clamp(9px,1.75vh,17px);
+  --col:min(850px,calc(100vw - 2 * var(--gutter)));
+}
+body{overflow:hidden}
+#stage,#stage[data-fx=tube]{width:100vw;height:100dvh;aspect-ratio:auto;border-radius:0}
+#stage .scene #touch{
+  width:min(100vw,95dvh);left:50%;margin-left:max(-50vw,-47.5dvh);
+  top:calc(48% - min(50vw,47.5dvh));transform-origin:50% 65%;
+}
+#stage[data-fx=tube] .scene #touch{scale:.94}
+#stage .scene #portrait,#stage .scene #gesture{mask-image:linear-gradient(black 78%,transparent 96%)}
+#stage .scene .souvenir{translate:0 0}
+#stage .room{filter:blur(1px)}
+#stage .front{background:linear-gradient(180deg,#19142450,transparent 16% 53%,#21172a73 74%,#181523f2)}
+#stage :focus-visible,.sheet :focus-visible{outline:2px solid var(--sand);outline-offset:3px}
+#stage :disabled{cursor:default}
+#stage header{display:flex;inset:var(--gutter) var(--gutter) auto;gap:6px}
+#stage header .pill{
+  height:40px;padding:0 16px;gap:8px;font-size:15px;line-height:1;font-weight:600;
+  color:#fffdf8;background:var(--glass);border:1px solid #fff9e544;
+  border-radius:24px;backdrop-filter:blur(12px);box-shadow:0 2px 7px #23192b23;
+}
+#stage header .pill:enabled:hover{background:#43384e;color:var(--cream);border-color:#fff9e5a6}
+#stage header .pill svg,#send svg{width:18px;height:18px;flex:none;display:block}
+#stage header #game{min-width:0}
+#stage header #game svg:last-child{width:15px}
+#stage #title{max-width:min(30vw,270px)}
+#stage nav{flex:none;gap:9px}
+#stage header #watch[aria-pressed=true]{color:#fff7ec;background:#933846;border-color:#ffcab4}
+#watch[aria-pressed=true]::before{content:"";width:8px;height:8px;background:#ffebd1;border-radius:50%}
+#watch[aria-pressed=true] svg{display:none!important}
+#noticeDesk{position:absolute;top:calc(48px + var(--gutter));right:var(--gutter);z-index:3;
+  font-size:14px;background:#31283af0;color:#ffebc7;padding:10px 14px;max-width:var(--col);
+  line-height:1.6;border-radius:12px;overflow-wrap:anywhere;pointer-events:none}
+
+#stage footer,#stage #dialogue{
+  inset:auto auto var(--gutter) 50%;translate:-50% 0;width:var(--col);height:auto
+}
+#stage #dialogue{bottom:calc(var(--gutter) + var(--editor,var(--dock)) + var(--gap));
+  --reading:clamp(16px,2.72dvh,23px)}
+#stage #dialogue #talk{
+  height:clamp(76px,13dvh,112px);padding:7px clamp(14px,2.1vw,30px) 1px;
+  gap:clamp(10px,1.65vw,23px);border:2px solid #654858;border-radius:23px;
+  box-shadow:0 3px #b58376,0 5px 16px #1b122c30,inset 0 2px #fff;
+}
+#stage #talk::before{inset:5px;border-radius:16px;border-width:1px}
+#stage #talk::after{
+  display:block;left:22px;top:-24px;min-width:0;line-height:32px;
+  padding:0 17px 0 57px;border-width:2px;font-size:16px;letter-spacing:1px;
+  border-radius:20px;box-shadow:0 2px 3px #33294029
+}
+#stage #mascot{display:block;width:55px;left:28px;top:-21px}
+#stage #caption,#stage #measureLine{line-height:1.34;letter-spacing:.018em}
+/* Keep the thumb outside reader.js's measured line width. */
+#stage #caption{scrollbar-width:none}
+#stage #caption[tabindex="0"]{cursor:ns-resize}
+#stage #caption[tabindex="0"]~#action::before{
+  content:"";width:4px;height:32px;position:absolute;left:-9px;border-radius:5px;
+  background:linear-gradient(#936754,#936754) 0 var(--progress,0%) / 100% 40% no-repeat #93675438
+}
+#stage #action{
+  position:relative;min-width:0;font-size:14px;min-height:32px;padding:0 13px;border-radius:20px;
+  gap:6px;box-shadow:0 1px #90776847
+}
+#stage #action svg{width:12px;height:14px}
+#stage #action::after{width:8px;height:8px;border-radius:2px}
+#compose{
+  display:flex;align-items:center;gap:9px;width:100%;min-height:var(--dock);padding:5px 6px 5px 22px;
+  border-radius:18px;background:var(--glass);border:1px solid #fff1d359;
+  backdrop-filter:blur(15px)
+}
+#compose:focus-within{border-color:#ffdeb8;box-shadow:0 0 0 2px #ffd7aa28}
+#stage #words{
+  resize:none;flex:1;min-width:0;font:inherit;font-size:clamp(15px,2dvh,18px);padding:0;line-height:1.45;
+  field-sizing:content;min-height:1lh;max-height:3lh;
+  color:#fff8ec;background:none;outline:none;border:0;scrollbar-width:thin;scrollbar-color:#ffffff4a transparent
+}
+#words::placeholder{color:#eee9e0be}
+#remaining{font-size:12px;color:var(--sand)}
+#stage #send,.sheet button[type=submit],#pickScreen{
+  height:100%;min-width:0;flex:none;background:var(--sand);color:#3b2a38;
+  font-size:15px;font-weight:700;border:0;border-radius:13px;padding:0 20px;gap:7px
+}
+#stage #send:disabled{background:#585163;color:#e4dce7}
+#stage #send{height:calc(var(--dock) - 12px)}
+#stage #send:enabled:hover,.sheet button[type=submit]:hover,#pickScreen:hover{background:#ffedc6}
+#send svg{stroke-width:2.2}
+#stage #closet,.sheet{
+  width:min(94vw,670px,126dvh);max-width:none;max-height:94dvh;
+  padding:22px;background:#282338fa;border-radius:22px;border:1px solid #e5c89975;
+  color:#fff8ef;box-shadow:0 25px 95px #140f218f
+}
+#stage #closet::backdrop,.sheet::backdrop{background:#130f21a6;backdrop-filter:blur(6px)}
+#stage #closet .bar{margin:0 0 14px}
+#stage #closet .bar button,.heading button{width:auto;padding:0 5px;min-width:34px;min-height:34px;height:34px}
+#stage #closet .bar nav{gap:16px}
+#stage #closet #tabs button{font-size:17px;border-bottom-width:2px}
+#stage #closet .bar svg{width:20px;height:20px}
+#stage #closet :is(#looks,#rooms,#filters){gap:10px}
+#stage #closet :is(#looks,#rooms,#filters) button{border-radius:14px;padding-bottom:11px;font-size:14px}
+#stage #closet :is(#looks,#rooms,#filters) button:hover{border-color:#fff4dba8}
+#stage #closet :is(#looks,#rooms,#filters) button::after{top:6px;right:6px;width:20px;height:20px;font-size:13px}
+#stage #closet :is(#looks span,#rooms img,.example){margin-bottom:10px}
+.sheet[open]{display:flex;flex-direction:column;gap:16px;width:min(92vw,470px);max-height:min(85dvh,680px)}
+.heading,.decision,#newGame{display:flex;align-items:center;gap:12px}
+.heading button{font:400 25px/1 sans-serif;margin-left:auto;border-radius:50%}
+.heading h2{font-size:19px;margin:0;flex:none}
+.sheet p{margin:0;line-height:1.65;font-size:15px;color:#eee7ee}
+#newGame input{flex:1;min-width:0;font:inherit;height:44px;color:inherit;background:#191524;
+  border:1px solid var(--line);border-radius:11px;padding:0 14px}
+#newGame input::placeholder{color:#c2bac5}
+#newGame button[type=submit]{height:44px}
+#newGame+p,#historyGame{font-size:14px;color:#c7bfce}
+#historyGame{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.scroller{overflow:auto;scrollbar-width:thin;scrollbar-color:#fff3da48 transparent;overscroll-behavior:contain}
+#recent button{width:100%;display:flex;align-items:center;min-height:42px;gap:18px;text-align:left;
+  padding:9px 13px;overflow-wrap:anywhere;border-radius:11px}
+#recent button[aria-current=true]{background:#423949;color:var(--sand)}
+#recent button[aria-current=true]::after{content:"当前";font-size:13px;margin-left:auto;flex:none}
+#recent button:hover,.heading button:hover,#skipShare:hover{background:#fff1d917}
+#historyDesk{width:min(94vw,640px)}
+#logDesk{padding:0 8px 1px 0}
+#logDesk:empty::before{content:"还没有对话，聊两句再来吧。";display:block;color:#cbc2d6;padding:34px 0;text-align:center}
+#logDesk>div{display:grid;grid-template-columns:42px 1fr;gap:9px;padding:17px 0;border-top:1px solid var(--line)}
+#logDesk strong{color:#ffc58f;font-size:14px;line-height:26px}
+#logDesk p{color:#fff7eb;font-size:16px;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
+#logDesk strong:last-of-type{color:#95daf5}
+#latest{color:var(--sand);align-self:flex-end;font-size:14px}
+.decision{justify-content:flex-end;height:43px}
+#skipShare{font-size:15px;padding:9px;border-radius:10px}
+@media(max-width:680px),(max-height:510px){
+  :root{--gutter:12px;--gap:10px;--dock:43px}
+  #stage header .pill{height:34px;padding:0 11px;font-size:13px;gap:5px}
+  #stage header .pill svg{width:16px;height:16px}
+  #stage nav{gap:6px}
+  #stage .scene #touch{width:min(103vw,90dvh);margin-left:max(-51.5vw,-45dvh);top:calc(45% - min(51.5vw,45dvh))}
+  #stage #dialogue{--reading:16px}
+  #stage #dialogue #talk{height:68px;padding:7px 14px 2px 18px;border-radius:18px}
+  #stage #talk::before{inset:4px;border-radius:12px}
+  #stage #talk::after{font-size:13px;line-height:25px;left:14px;top:-21px;padding:0 12px 0 44px}
+  #stage #mascot{width:44px;left:19px;top:-18px}
+  #stage #action{padding:0 10px;min-height:28px;font-size:13px}
+  #compose{padding:4px 5px 4px 15px;border-radius:15px}
+  #stage #send{padding:0 12px;font-size:14px;border-radius:11px}
+  #stage #closet,.sheet{padding:14px;border-radius:16px}
+  #stage #closet :is(#looks,#rooms,#filters) button{font-size:13px;padding-bottom:6px}
+  #stage #closet :is(#looks span,#rooms img,.example){margin-bottom:5px}
+  .sheet[open]{gap:12px;max-height:94dvh}
+}
+@media(max-width:700px){
+  #stage header #historyOpen,#stage header #wardrobe{width:35px;height:35px;font-size:0;gap:0;padding:0;justify-content:center}
+  #stage header #historyOpen svg,#stage header #wardrobe svg{width:18px;height:18px}
+}
+@media(max-width:520px){
+  #stage header #game .controller,#stage header #watch svg{display:none}
+  #stage header .pill{padding:0 8px}
+  #stage nav{gap:4px}
+}
+@media(max-width:440px){
+  #stage .scene #touch{width:min(130vw,83dvh);margin-left:max(-65vw,-41.5dvh);top:calc(49% - min(65vw,41.5dvh))}
+  #stage #closet :is(#looks,#rooms,#filters){gap:5px}
+  #stage #closet #looks button{font-size:12px}
+  #stage #closet #looks button:first-child{font-size:11px}
+}
+@media(max-height:405px){
+  :root{--gutter:8px;--dock:38px;--gap:8px}
+  #stage #dialogue #talk{height:58px}
+  #stage .scene #touch{width:84dvh;margin-left:-42dvh;top:0}
+  #stage #words{max-height:2lh}
+  #stage #closet #rooms{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
