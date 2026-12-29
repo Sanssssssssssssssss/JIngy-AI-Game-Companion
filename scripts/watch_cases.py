@@ -47,9 +47,9 @@ def evidence(packet):
             break
         if line.startswith("更早的弹幕在聊"):
             earlier = True
-        target = "朋友追问我刚念的观众原话 "
-        if line.startswith(target):
-            key, raw = "target", line[len(target):]
+        target = re.match(r"^朋友(?:在问|追问)我刚念的观众原话 ", line)
+        if target:
+            key, raw = "target", line[target.end():]
         elif re.match(r"^播放器位置 (?:\d{2,4}:\d\d|\?)，标题=", line):
             key, raw = "title", line.partition("=")[2]
         else:

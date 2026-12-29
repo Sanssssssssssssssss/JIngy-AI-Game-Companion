@@ -65,6 +65,15 @@ class WatchCases(unittest.TestCase):
         if ok:
             return json.loads(result.stdout)
 
+    def test_target_comes_from_the_prompt_not_a_neighbor_or_the_question(self):
+        for wording in ("在问", "追问"):
+            msg = (f'观众弹幕="PRIVATE一号"\n朋友{wording}我刚念的观众原话 "PRIVATE一号"。其他发言只用来找它的前因。\n'
+                   '朋友现在说\n朋友在问我刚念的观众原话 "PRIVATE二号"。')
+            archive(self.src, dict(read=True), dict(msg=msg))
+            _, follow = cases(self.src)
+            self.assertTrue(follow["follow"]["sameTarget"])
+            self.assertTrue(follow["follow"]["sameSpokenQuote"])
+
     def test_quote_link(self):
         for opts, expected in (({}, True), (dict(msg='观众弹幕="PRIVATE二号"'), False),
                                (dict(msg='观众弹幕="PRIVATE一号"\n朋友追问我刚念的观众原话 "PRIVATE二号"。'), False)):

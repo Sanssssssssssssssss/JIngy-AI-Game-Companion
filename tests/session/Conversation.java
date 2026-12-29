@@ -44,6 +44,10 @@ final class Conversation {
             PocketAgent agent=new PocketAgent(new ProviderCheck(),session);
             for(String line;(line=input.readLine())!=null;){
                 JSONObject item=new JSONObject(line);
+                if(item.has("parseWatch")){
+                    System.out.println(parseWatch(item));
+                    continue;
+                }
                 if(item.optBoolean("reset")){
                     session.finish(null);story=new Conversation();
                     agent=new PocketAgent(new ProviderCheck(),session);
@@ -55,6 +59,24 @@ final class Conversation {
                 System.out.println(story.turn(agent,item));
             }
         } finally {node.destroy();}
+    }
+
+    // Re-run just the production validator against a stored reply. Never
+    // render the text, contact a provider, or advance the test conversation.
+    private static JSONObject parseWatch(JSONObject item)throws JSONException{
+        JSONObject reply=item.getJSONObject("parseWatch");
+        JSONObject choice=new JSONObject().put("message",reply)
+            .put("finish_reason",reply.optString("finish_reason"));
+        String response=new JSONObject().put("choices",new JSONArray().put(choice)).toString();
+        PocketAgent.Input kind=item.optInt("frames")>0?PocketAgent.Input.VIDEO:PocketAgent.Input.VIDEO_TEXT;
+        try{
+            PocketAgent.Turn result=PocketAgent.parse(response,item.getBoolean("auto"),kind,item.optString("question"));
+            String line=result.spoken.substring(result.spoken.indexOf('|')+1);
+            return new JSONObject().put("accepted",true).put("silent",result.spoken.equals("安静"))
+                .put("matches",line.equals(item.optString("displayed")));
+        }catch(PocketAgent.Notice|JSONException invalid){
+            return new JSONObject().put("accepted",false);
+        }
     }
 
     // Replay the player lease before ranking. Do not pre-fill the winning
