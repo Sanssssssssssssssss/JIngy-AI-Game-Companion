@@ -1,6 +1,5 @@
 package cn.xiaojing.duo;
 
-import android.content.*;
 import javax.net.ssl.HttpsURLConnection;
 import java.io.*;
 import java.net.*;
@@ -10,12 +9,12 @@ import org.json.*;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
 /** Exercise the actual HTTP request and response path, with all sockets disabled. */
-final class ProviderCheck extends Context {
-    final SessionMemory prefs=new SessionMemory();
+final class ProviderCheck extends SessionHost {
+    private static long version;
+    @Override public long revision(){return version;}
     String credential="offline-fixture";
     Provider alternate;
-    Provider provider()throws IOException{return alternate==null?Provider.command(credential):alternate;}
-    public SharedPreferences getSharedPreferences(String group,int mode){return prefs.getSharedPreferences(group,mode);}
+    @Override public Provider provider()throws IOException{return alternate==null?Provider.command(credential):alternate;}
     static final List<Fake> sent=new ArrayList<>();
     static boolean revoke,limited;
     static final Queue<String> replies=new ArrayDeque<>();
@@ -52,7 +51,7 @@ final class ProviderCheck extends Context {
             return data;
         }
         public int getResponseCode(){
-            if(revoke)DeviceKey.version++;
+            if(revoke)version++;
             return codes.isEmpty()?(limited&&sent.size()==2?429:200):codes.remove();
         }
         public String getHeaderField(String key){return "Retry-After".equals(key)?retryAfter:null;}
@@ -179,7 +178,7 @@ final class ProviderCheck extends Context {
             if(mode.equals("wrong-model"))bad.put("model","unexpected");
             if(mode.equals("redirect"))codes.add(307);
             if(mode.equals("credential-change"))codes.add(503);
-            discarded=()->{if(mode.equals("credential-change"))DeviceKey.version++;};
+        discarded=()->{if(mode.equals("credential-change"))version++;};
             if(claude){
                 if(mode.equals("refusal"))bad.put("stop_reason","refusal");
                 if(mode.equals("truncated"))bad.put("stop_reason","max_tokens");
@@ -230,7 +229,7 @@ final class ProviderCheck extends Context {
             switch(mode){
                 case "cancel" -> discarded=agent::cancel;
                 case "seek" -> discarded=()->live[0]=false;
-                case "key-change" -> discarded=()->DeviceKey.version++;
+            case "key-change" -> discarded=()->version++;
                 case "old-frame" -> discarded=()->{
                     try{Thread.sleep(2550);}catch(InterruptedException error){throw new AssertionError(error);}
                 };

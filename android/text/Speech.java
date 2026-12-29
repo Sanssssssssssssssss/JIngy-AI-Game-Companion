@@ -12,6 +12,7 @@ final class Speech {
     void preview(int id, int tone) { owner.post(id, () -> owner.send("end", "")); }
     void warm(int tone) {}
     void setVolume(int level) {}
+    void setInterruption(boolean chosen) {}
     void hold(boolean held) {}
     void finish() {}
     void stop() {}

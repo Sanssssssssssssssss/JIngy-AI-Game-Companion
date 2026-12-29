@@ -104,7 +104,6 @@ public final class Companion {
     @JavascriptInterface public void sessionReady(){session.loaded=true;}
     @JavascriptInterface public void projected(int id,String data){session.projected(id,data);}
     private final Speech speech;
-    private final WhaleBook book;
     private volatile int turn;
     // The bridge can revoke permission while a background connection is opening.
     private volatile boolean autoAllowed;
@@ -260,13 +259,12 @@ public final class Companion {
         log=new TurnLog(host.getFilesDir(),SystemClock::elapsedRealtime,host.version(),pins,
                 host.getSharedPreferences("review",0).getInt("auto",1)!=0);
         pins.execute(log::load);
-        book=new WhaleBook(activity);
         session=new AiriSession(code->{
             // Pause hides the WebView before the next posted task can run.
             if(android.os.Looper.myLooper()==main.getLooper())host.js(code);
             else main.post(()->host.js(code));
         });
-        mind=new PocketAgent(activity,session);
+        mind=new PocketAgent(new AndroidAgentHost(activity),session);
         speech=new Speech(this,activity);
         main.postDelayed(watchTick,900);
     }
@@ -439,7 +437,7 @@ public final class Companion {
         });
     }
     @JavascriptInterface public void notebook(String title){
-        main.post(()->{if(host.active()){book.edit(host,title);}});
+        main.post(()->{if(host.active()){AndroidAgentHost.editNote(host,mind.book,title);}});
     }
     private static boolean knownVoice(int id){return id==102 || id==104 || id==105 || id==109;}
     @JavascriptInterface public void voice(int id){
@@ -463,10 +461,10 @@ public final class Companion {
         speech.setVolume(level);
     }
     @JavascriptInterface public void setInterruption(boolean chosen){
-        main.post(()->{if(!chosen||host.active())speech.interruption.choose(chosen);});
+        main.post(()->{if(!chosen||host.active())speech.setInterruption(chosen);});
     }
     boolean foreground(){return host.foreground();}
-    void resetInterruption(){speech.interruption.choose(false);}
+    void resetInterruption(){speech.setInterruption(false);}
     void interruption(String event){
         if("cut".equals(event)||"stopped".equals(event)){
             if(row!=null)row.cut();
@@ -681,7 +679,7 @@ public final class Companion {
             if(task!=null){lookup(title,task);return;}
             String heard=mind.repeatHeard(title,query);
             if(heard!=null){row.source("复述上句");lastTiming="上一句 · 本机";result(heard);return;}
-            String note=book.react(title,query);
+            String note=mind.book.react(title,query);
             if(note!=null){row.source("笔记");result(note);return;}
             run(query,null,false,retry,spoken);
         });
@@ -1622,9 +1620,9 @@ public final class Companion {
         watching=false;clearFrames();
         host.js("window.whaleReceive?.({type:'watch',on:false})");
     }
-    void stop(){speech.interruption.choose(false);endShare();abort();waitingForPlayer=false;guideSource=null;guideThread.clear();}
+    void stop(){speech.setInterruption(false);endShare();abort();waitingForPlayer=false;guideSource=null;guideThread.clear();}
     void pause(boolean requestingMic){
-        speech.interruption.choose(false);
+        speech.setInterruption(false);
         dropMicScene();
         turn++;answering=false;
         endListening();link.pause();

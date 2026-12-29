@@ -1,7 +1,5 @@
 package cn.xiaojing.duo;
 
-import android.content.Context;
-import android.content.SharedPreferences;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -30,13 +28,12 @@ final class PlaySessions {
     private static final Pattern PRIVATE_TURN=Pattern.compile("我叫|我住|账号|账户|微信|联系方式|[<>|]");
     private static final String NICKNAME="[一-鿿]{1,10}";
     private static final Pattern NAME_OBJECT=Pattern.compile("我叫(?=它(?:“"+NICKNAME+"”|‘"+NICKNAME+"’|「"+NICKNAME+"」|\""+NICKNAME+"\"))");
-    private final SharedPreferences prefs;
+    private final AgentStore prefs;
     private final java.io.File files;
     final Backlog backlog;
 
-    PlaySessions(Context context){this(context.getSharedPreferences("whale.sessions",Context.MODE_PRIVATE),context.getFilesDir());}
-    PlaySessions(SharedPreferences prefs){this(prefs,null);}
-    private PlaySessions(SharedPreferences prefs,java.io.File base){
+    PlaySessions(AgentStore.Source host){this(host.store("whale.sessions"),host.files());}
+    PlaySessions(AgentStore prefs,java.io.File base){
         this.prefs=prefs;files=base;backlog=base==null?null:new Backlog(base);
     }
     private void prune(String key,String id){
@@ -219,7 +216,7 @@ final class PlaySessions {
     }
     private void write(String title,JSONArray rows){
         String k=key(title);
-        SharedPreferences.Editor edit=prefs.edit();
+        AgentStore.Editor edit=prefs.edit();
         JSONArray order=rows("order");
         for(int i=order.length()-1;i>=0;i--)if(k.equals(order.optString(i)))order.remove(i);
         if(rows.length()==0){

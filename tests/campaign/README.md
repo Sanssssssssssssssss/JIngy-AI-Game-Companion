@@ -13,7 +13,7 @@
 
 ## 运行
 
-从项目根目录运行。依赖与 tests/session 相同，需要 JDK、Node、ANDROID_HOME 和 JSON_JAR。用 --only s1,v2 可单独选组。--out 指向本次输出文件，每轮刷新一次。
+从项目根目录运行。依赖与 tests/session 相同，需要 JDK、Node 和 JSON_JAR。用 --only s1,v2 可单独选组。--out 指向本次输出文件，每轮刷新一次。
 
 ~~~powershell
 python -B tests/campaign/campaign.py --offline --out build/campaign/fixture.jsonl

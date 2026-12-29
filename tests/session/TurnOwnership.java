@@ -1,7 +1,5 @@
 package cn.xiaojing.duo;
 
-import android.content.Context;
-import android.content.SharedPreferences;
 import java.net.*;
 import java.util.List;
 import java.util.concurrent.*;
@@ -9,22 +7,18 @@ import java.util.function.BooleanSupplier;
 import org.json.JSONArray;
 
 /** A cancelled worker finishing setup must never open or supersede an AIRI turn. */
-final class TurnOwnership extends Context implements PocketAgent.Projection {
-    private final SessionMemory prefs=new SessionMemory();
+final class TurnOwnership extends SessionHost implements PocketAgent.Projection {
     private final PocketAgent agent=new PocketAgent(this,this);
     private final CountDownLatch setup=new CountDownLatch(1),resume=new CountDownLatch(1),done=new CountDownLatch(1);
     private boolean projected;
 
-    @Override public SharedPreferences getSharedPreferences(String name,int mode){
-        return prefs.getSharedPreferences(name,mode);
-    }
     private static void await(CountDownLatch gate){
         try{if(!gate.await(5,TimeUnit.SECONDS))throw new AssertionError("turn stalled");}
         catch(InterruptedException e){throw new AssertionError(e);}
     }
-    String key(){
+    @Override public Provider provider()throws java.io.IOException{
         if(setup.getCount()>0){setup.countDown();await(resume);}
-        return "offline-fixture";
+        return Provider.command("offline-fixture");
     }
     @Override public JSONArray compose(List<DialogueContext.Round> pairs,String input,boolean aside,int limit,BooleanSupplier stopped){
         assert input.equals("接着聊吧"):"cancelled request reached AIRI: "+input;

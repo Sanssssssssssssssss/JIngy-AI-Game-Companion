@@ -243,6 +243,13 @@ final class Backlog {
     }
     static void barrier(){drained(null);}
 
+    // Hosts shutting down can wait for queued writes without stopping the shared worker.
+    static boolean awaitIdle(long timeoutMs){
+        try{return IO.submit(()->true).get(timeoutMs,TimeUnit.MILLISECONDS);}
+        catch(InterruptedException interrupted){Thread.currentThread().interrupt();return false;}
+        catch(ExecutionException|TimeoutException failed){return false;}
+    }
+
     // Wait only for preceding writes. Decode on the requesting thread so a deep
     // model recall cannot hold up page turns, new appends or the recent-turn fast path.
     List<Entry> recent(String title,String id,int limit){return fetch(title,id,0,limit,null);}

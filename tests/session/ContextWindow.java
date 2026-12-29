@@ -1,6 +1,5 @@
 package cn.xiaojing.duo;
 
-import android.os.SystemClock;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
@@ -49,7 +48,7 @@ final class ContextWindow {
             a.remember(title,"我的邮箱 test@example.com","倾听|不该记住");
             int turns=12000;
             for(int i=1;i<=turns;i++){
-                SystemClock.now+=100L;
+                SessionHost.now+=100L;
                 String seen="第"+i+"站。"+g[4];
                 String player="第"+i+"次经过这里，我还是喜欢窗外的那盏路灯。";
                 if(i==273)player=g[1]+"外号改叫"+g[3]+"，旧的作废";
@@ -62,7 +61,7 @@ final class ContextWindow {
             Backlog.barrier();
             int folds=a.folds();
             assert folds>=3:folds;
-            SystemClock.now+=SceneMemory.DIALOGUE_TTL+1;
+            SessionHost.now+=SceneMemory.DIALOGUE_TTL+1;
             sessions.action(title,"new","");
             app.open(title).remember(title,"新开一局","开心|另一个存档");
             sessions.action(title,"resume",id);

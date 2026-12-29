@@ -1,8 +1,5 @@
 package cn.xiaojing.duo;
 
-import android.content.Context;
-import android.content.SharedPreferences;
-import android.os.SystemClock;
 import java.lang.reflect.*;
 import java.nio.file.*;
 import java.nio.charset.StandardCharsets;
@@ -11,34 +8,7 @@ import java.util.concurrent.*;
 import org.json.*;
 
 /** Reboot the assistant, advance the clock and inspect real prompt packets with no network. */
-public final class SessionMemory extends Context {
-    private final Map<String,String> data = new HashMap<>();
-    @Override public SharedPreferences getSharedPreferences(String group,int mode){
-        ClassLoader loader=getClass().getClassLoader();
-        return (SharedPreferences)Proxy.newProxyInstance(loader,new Class[]{SharedPreferences.class},(p,m,a)->{
-            switch(m.getName()){
-                case "getString":return data.getOrDefault(group+a[0],(String)a[1]);
-                case "getLong":return Long.parseLong(data.getOrDefault(group+a[0],String.valueOf(a[1])));
-                case "edit":return Proxy.newProxyInstance(loader,new Class[]{SharedPreferences.Editor.class},(e,f,v)->{
-                    switch(f.getName()){
-                        case "putLong":case "putString":data.put(group+v[0],String.valueOf(v[1]));return e;
-                        case "remove":data.remove(group+v[0]);return e;
-                        case "apply":return null;
-                        default:throw new AssertionError(f);
-                    }
-                });
-                default:throw new AssertionError(m);
-            }
-        });
-    }
-
-    PocketAgent open(String game) throws Exception {
-        PocketAgent agent=new PocketAgent(this);
-        Method method=PocketAgent.class.getDeclaredMethod("openSession",String.class);
-        method.setAccessible(true);
-        method.invoke(agent,game);
-        return agent;
-    }
+public final class SessionMemory extends SessionHost {
     private String packet(String game,String query,boolean ambient)throws Exception{
         return packet(game,query,ambient,null);
     }
@@ -154,7 +124,7 @@ public final class SessionMemory extends Context {
             {"渡口","任务：在码头等你","我用盾反打断冲锋","船票管家"},
             {"渡口二","任务：找回罗盘","我用手刹漂移过弯","车轮饼"},
             {"渡口 二","目标：山顶会合","我靠跳跃躲箭雨","仓鼠特工"}};
-        WhaleBook book=new WhaleBook(this);
+        WhaleBook book=new WhaleBook(store("whale.notes"));
         PlaySessions runs=new PlaySessions(this);
         for(String[] c:titles){
             PocketAgent agent=open(c[0]);
@@ -162,7 +132,7 @@ public final class SessionMemory extends Context {
             agent.remember(c[0],c[2],"倾听|嗯，记下了。");
             assert book.react(c[0],"记住这个梗，"+c[3]).startsWith("开心|");
         }
-        Backlog.barrier();
+        assert Backlog.awaitIdle(3000);
         assert new JSONArray(runs.games()).length()==titles.length;
         for(String[] c:titles){
             String title=c[0],id=runs.selected(title),first=runs.read(title);
@@ -317,7 +287,7 @@ public final class SessionMemory extends Context {
             PocketAgent a=open(title);
             a.observe(title,new PocketAgent.Turn("安静","窗外有只白鹭"),true);
             a.remember(title,"我很喜欢雨天","开心|屋檐在敲鼓。");
-            SystemClock.now+=minutes*60_000L;
+            SessionHost.now+=minutes*60_000L;
             a.remember(title,"我又回来了","倾听|刚好赶上。");
             JSONObject saved=new JSONObject(sessions.read(title));
             assert saved.getJSONArray("screen").toString().contains("白鹭")==(minutes<10):saved;
@@ -732,7 +702,7 @@ public final class SessionMemory extends Context {
             String id=sessions.selected(g[0]);
             try(var log=output==null?null:Files.newBufferedWriter(Path.of(output,g[0]+".jsonl"),StandardCharsets.UTF_8,StandardOpenOption.CREATE_NEW)){
                 for(int i=0;i<195;i++){
-                    SystemClock.now+=32_000L;
+                    SessionHost.now+=32_000L;
                     if(i==98)a=open(g[0]);
                     String[] line=scene(g,i);
                     String previous=sessions.read(g[0]);

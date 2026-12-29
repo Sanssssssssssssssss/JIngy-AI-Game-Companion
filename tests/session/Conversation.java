@@ -1,6 +1,5 @@
 package cn.xiaojing.duo;
 
-import android.os.SystemClock;
 import java.io.*;
 import java.net.*;
 import java.nio.file.Path;
@@ -54,7 +53,7 @@ final class Conversation {
                     System.out.println("{\"reset\":true}");
                     continue;
                 }
-                SystemClock.now+=item.optLong("advance",8000);
+                SessionHost.now+=item.optLong("advance",8000);
                 ProviderCheck.sent.clear();
                 System.out.println(story.turn(agent,item));
             }
@@ -127,12 +126,12 @@ final class Conversation {
         if(clip!=null){
             if(prior==null||!clip.key.equals(prior.key)||!clip.title.equals(prior.title)
                     ||clip.position<prior.position||item.optBoolean("seek"))version++;
-            notes.ready(SystemClock.now,version);
+            notes.ready(SessionHost.now,version);
             intent=WatchQuestion.of(question,aside);
             if(!intent.image)image=null;
-            if(intent==WatchQuestion.FOLLOW_UP)clip=notes.followScene(clip,question,version,SystemClock.now);
-            else if(intent.includeNotes())clip=notes.context(clip,version,SystemClock.now);
-            if(!aside)clip=notes.recall(clip,question,SystemClock.now);
+            if(intent==WatchQuestion.FOLLOW_UP)clip=notes.followScene(clip,question,version,SessionHost.now);
+            else if(intent.includeNotes())clip=notes.context(clip,version,SessionHost.now);
+            if(!aside)clip=notes.recall(clip,question,SessionHost.now);
         }
         prior=clip;
         ReplyTransport net=new ReplyTransport(aside,false);
@@ -151,10 +150,10 @@ final class Conversation {
         if(answer!=PocketAgent.SKIP){
             String asked=aside?null:question;
             if(clip!=null){
-                if(aside)notes.noticed(clip,SystemClock.now);
-                if(!answer.spoken.equals("安静"))notes.delivered(clip,asked,SystemClock.now);
+                if(aside)notes.noticed(clip,SessionHost.now);
+                if(!answer.spoken.equals("安静"))notes.delivered(clip,asked,SessionHost.now);
                 if(image!=null&&(aside||intent.rememberFrame()&&!answer.spoken.equals("安静")))
-                    notes.remember(clip,answer.excerpt(),version,SystemClock.now);
+                    notes.remember(clip,answer.excerpt(),version,SessionHost.now);
                 if(!answer.spoken.equals("安静"))agent.heardWhileWatching(clip,asked,answer.spoken);
             }
             else {

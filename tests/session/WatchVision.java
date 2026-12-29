@@ -251,7 +251,7 @@ final class WatchVision {
 
         // A fresh agent has not yet read the provider's persisted upload window.
         long now=System.currentTimeMillis();
-        app.getSharedPreferences(app.provider().window(),0).edit()
+        app.store(app.provider().window()).edit()
             .putLong("thirdObservation",now-45000).putLong("previousObservation",now-30000)
             .putLong("lastObservation",now-15000).apply();
         PocketAgent restarted=new PocketAgent(app,airi);

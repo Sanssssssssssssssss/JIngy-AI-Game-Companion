@@ -1,6 +1,6 @@
 # Game memory regression checks
 
-Run `python tests/session/run.py` from the repository with JDK 17+, Android SDK 35 (`ANDROID_HOME`), and `JSON_JAR` pointing to the desktop org.json jar (tested with 20240303). The WebView checks use Node and Playwright Chromium, like `tests/stage.cjs`. Set `PW` to a local Playwright module directory or `NODE` to a Node executable when needed.
+Run `python tests/session/run.py` from the repository with JDK 17+ and `JSON_JAR` pointing to the desktop org.json jar (tested with 20240303). AIRI replay uses Node. The WebView checks also use Playwright Chromium, like `tests/stage.cjs`. Set `PW` to a local Playwright module directory or `NODE` to a Node executable when needed.
 
 | Command | Coverage |
 | --- | --- |
@@ -10,7 +10,7 @@ Run `python tests/session/run.py` from the repository with JDK 17+, Android SDK 
 
 Each campaign produces 195 JSONL rows in a new output folder. Each row contains a pre-turn checkpoint, the locally built request, the synthetic observation or question, a scripted answer and the resulting checkpoint. Row 99 reopens the game. Observations supply text, with 32 seconds of simulated elapsed time per turn. File creation refuses to overwrite an existing campaign.
 
-The JVM uses Android stubs for preferences, time, and the app process. These tests exercise native prompt construction without a provider. Browser tests use a fake device bridge. Run `node --test tests/airi.test.cjs` separately for the packaged AIRI runtime. Never commit traces from actual players.
+The JVM compiles the shared Java core directly. `SessionHost` supplies a simulated clock, in-memory preferences and a temporary journal directory. Provider tests intercept HTTP locally. Browser tests use a fake device bridge. Run `node --test tests/airi.test.cjs` separately for the packaged AIRI runtime. Never commit traces from actual players.
 
 ## Personality and timing
 

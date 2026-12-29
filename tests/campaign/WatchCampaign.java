@@ -66,12 +66,12 @@ final class WatchCampaign {
 
     private static void seed(ProviderCheck app)throws Exception{
         // Give every case the same tempting but unrelated records even when run on its own.
-        PocketAgent game=app.prefs.open("青螺试炼");
+        PocketAgent game=app.open("青螺试炼");
         game.remember("青螺试炼","游戏里盒底刻的暗号是什么？","讲解|霜杉。");
         assert game.backlog("青螺试炼",0,2).contains("霜杉");
         for(boolean series:new boolean[]{true,false}){
             WatchMoment other=new WatchMoment(series,"冬塔 第一集","unrelated",3000,true,1,"","");
-            PocketAgent old=app.prefs.open(other.title);
+            PocketAgent old=app.open(other.title);
             old.heardWhileWatching(other,"这只盒子的外号是什么？","倾听|黑羽。");
             assert old.backlog(other.title,0,2).contains("黑羽");
         }
@@ -103,7 +103,7 @@ final class WatchCampaign {
             String quoted=JSONObject.quote(prev.getString("query"));
             if(!user.getString("role").equals("user")||!user.getString("content").contains(quoted.substring(1,quoted.length()-1))
                     ||!assistant.getString("role").equals("assistant")
-                    ||!assistant.getString("content").equals("小鲸说"+JSONObject.quote(answer)))
+                    ||!assistant.getString("content").equals("小鲸说："+JSONObject.quote(answer)))
                 problems.put("pair "+expected.getInt(i));
         }
         row.put("expectedHistory",expected).put("pairs",(messages.length()-2)/2).put("issues",problems);

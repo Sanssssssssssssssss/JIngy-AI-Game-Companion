@@ -1,20 +1,13 @@
 package cn.xiaojing.duo;
 
-import android.content.Context;
-import android.content.SharedPreferences;
-import android.app.Activity;
-import android.app.AlertDialog;
-import android.text.InputFilter;
-import android.widget.EditText;
-import android.widget.Toast;
 import java.util.regex.*;
 import org.json.JSONObject;
 
 /** Only player-approved notes survive a session. Never store a screen or model guess. */
 final class WhaleBook {
     private static final Pattern SAVE=Pattern.compile("^(?:小鲸[，, ]*)?(?:记住这句|记住|记一下|记下来|记下这个梗|写进小本子)[，,：: ]*(.{1,96})$");
-    private final SharedPreferences prefs;
-    WhaleBook(Context c){prefs=c.getSharedPreferences("whale.notes",Context.MODE_PRIVATE);}
+    private final AgentStore prefs;
+    WhaleBook(AgentStore prefs){this.prefs=prefs;}
     // A leading space is outside the trimmed title namespace. Keep legacy page
     // keys, and store a revision in the very same preference edit as the text.
     static final class Page {
@@ -41,7 +34,7 @@ final class WhaleBook {
             String rev=version(page.title);
             if(prefs.getLong(rev,0)!=page.revision||!page.text.equals(read(page.title)))return Saved.STALE;
             if(note.equals(page.text))return Saved.OK;
-            SharedPreferences.Editor edit=prefs.edit();
+            AgentStore.Editor edit=prefs.edit();
             if(note.isEmpty())edit.remove(page.title);else edit.putString(page.title,note);
             edit.putLong(rev,page.revision+1).apply();
             return Saved.OK;
@@ -76,20 +69,5 @@ final class WhaleBook {
             return note.isEmpty()?"倾听|咱俩还没在这页写过字呢。":"开心|"+note.replace("\n","。");
         }
         return null;
-    }
-    void edit(Activity host,String game){
-        EditText field=new EditText(host);
-        field.setHint("留在这款游戏里的梗，换一局也记得");
-        Page page=open(game);
-        field.setText(page.text);
-        field.setMaxLines(4);
-        field.setFilters(new InputFilter[]{new InputFilter.LengthFilter(192)});
-        MainActivity.showTouchDialog(new AlertDialog.Builder(host).setTitle(game+" · 小本子").setView(field)
-            .setMessage("只跟着这款游戏。你提问时可能把相关内容发到云端。小鲸自己接话时不会翻这页。清空后保存即可擦掉。")
-            .setPositiveButton("记好",(d,w)->{
-                Saved result=save(page,field.getText().toString().trim());
-                String message=result==Saved.OK?"收好啦":result==Saved.STALE?"这页刚改过，请重新打开。":"这句没存。请去掉敏感信息。";
-                Toast.makeText(host,message,Toast.LENGTH_SHORT).show();
-            }).setNegativeButton("取消",null));
     }
 }

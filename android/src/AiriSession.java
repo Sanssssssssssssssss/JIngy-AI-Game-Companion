@@ -9,6 +9,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.BiConsumer;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -33,7 +34,7 @@ final class AiriSession implements PocketAgent.Projection {
         String result;
         Pending(int id,boolean ambient){this.id=id;this.ambient=ambient;}
     }
-    private final Consumer<String> post;
+    private final BiConsumer<String,JSONArray> dispatch;
     private int generation;
     private Pending pending;
     // A newer turn may have started on another worker when the caller logs this one.
@@ -45,7 +46,13 @@ final class AiriSession implements PocketAgent.Projection {
     }
     volatile boolean loaded;
 
-    AiriSession(Consumer<String> post){this.post=post;}
+    AiriSession(Consumer<String> post){
+        this((method,args)->{
+            String json=args.toString();
+            post.accept("window.JIngySession?."+method+"("+json.substring(1,json.length()-1)+")");
+        });
+    }
+    AiriSession(BiConsumer<String,JSONArray> dispatch){this.dispatch=dispatch;}
 
     synchronized void projected(int id,String data){
         if(pending==null||id!=pending.id||pending.ready.getCount()==0)return;
@@ -57,7 +64,7 @@ final class AiriSession implements PocketAgent.Projection {
         if(turn==null||pending!=turn)return;
         pending=null;
         turn.ready.countDown();
-        post.accept("window.JIngySession?.finish("+turn.id+","+(line==null?"null":JSONObject.quote(line))+")");
+        dispatch.accept("finish",new JSONArray().put(turn.id).put(line==null?JSONObject.NULL:line));
     }
     @Override public synchronized void finish(String line){close(pending,line);}
 
@@ -81,7 +88,8 @@ final class AiriSession implements PocketAgent.Projection {
             close(pending,null);
             turn=pending=new Pending(++generation,ambient);
             // The previous generation is closed here, even if pause dropped its JS receipt.
-            post.accept("window.JIngySession?.begin("+turn.id+","+pairs+","+JSONObject.quote(input)+","+ambient+","+limit+","+JSONObject.quote(scope)+","+(turn.id-1)+","+now+")");
+            dispatch.accept("begin",new JSONArray().put(turn.id).put(pairs).put(input).put(ambient)
+                .put(limit).put(scope).put(turn.id-1).put(now));
         }
         boolean accepted=false;
         try{

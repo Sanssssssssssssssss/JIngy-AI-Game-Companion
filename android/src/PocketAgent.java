@@ -1,10 +1,5 @@
 package cn.xiaojing.duo;
 
-import android.content.Context;
-import android.content.SharedPreferences;
-import android.util.Base64;
-import android.os.SystemClock;
-
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -16,6 +11,7 @@ import java.io.InterruptedIOException;
 import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
+import java.util.Base64;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -73,7 +69,8 @@ public final class PocketAgent {
     private Turn pendingPage;
     private final PlaySessions sessions;
     private String sessionId="",saved="";
-    private final Context app;
+    private final AgentHost app;
+    final WhaleBook book;
     private final ArrayDeque<String[]> recent = new ArrayDeque<>();
     private String game = "",lastAside = "",lastAsideSeen="";
     private volatile ReplyTransport active;
@@ -99,11 +96,12 @@ public final class PocketAgent {
     }
     private final Projection session;
 
-    public PocketAgent(Context ctx) {this(ctx,null);}
-    PocketAgent(Context ctx,Projection session) {
+    PocketAgent(AgentHost host) {this(host,null);}
+    PocketAgent(AgentHost host,Projection session) {
         this.session=session;
-        app = ctx.getApplicationContext();
+        app=host;
         sessions = new PlaySessions(app);
+        book=new WhaleBook(app.store("whale.notes"));
     }
 
     public synchronized void reset() {
@@ -166,7 +164,7 @@ public final class PocketAgent {
         if(saved.isEmpty())return;
         try{
             JSONObject s=new JSONObject(saved);
-            long now=SystemClock.elapsedRealtime(),wall=System.currentTimeMillis();
+            long now=app.elapsedRealtime(),wall=System.currentTimeMillis();
             long age=wall-s.optLong("savedAt",wall);
             long restoredAt=now-(age<0?SceneMemory.TTL:Math.min(age,SceneMemory.TTL));
             scene.shared(s.optString("team",""),s.optString("stake",""));
@@ -188,7 +186,7 @@ public final class PocketAgent {
         java.util.Iterator<Long> times=scene.newestTimes();
         java.util.Iterator<String[]> turns=recent.descendingIterator();
         java.util.ArrayDeque<JSONArray> tail=new java.util.ArrayDeque<>();
-        long epoch=System.currentTimeMillis()-SystemClock.elapsedRealtime();
+        long epoch=System.currentTimeMillis()-app.elapsedRealtime();
         while(turns.hasNext()&&tail.size()<PlaySessions.RESUME_PAIRS){
             String[] p=turns.next();
             tail.addFirst(new JSONArray().put(epoch+times.next()).put(p[0]).put(p[1]).put(p[2]));
@@ -221,13 +219,13 @@ public final class PocketAgent {
         }catch(JSONException ignored){}
     }
     synchronized boolean repeated(String spoken,String seen){
-        if(!lastAside.isEmpty()&&SystemClock.elapsedRealtime()-asideAt<120_000L
+        if(!lastAside.isEmpty()&&app.elapsedRealtime()-asideAt<120_000L
                 &&SceneMemory.sameObservation(game,lastAsideSeen,seen)
                 &&!scene.nextAttempt(game,lastAsideSeen,asideAt))return true;
         return repeated(spoken);
     }
     synchronized boolean repeated(String spoken){
-        return scene.repeated(spoken.substring(spoken.indexOf('|')+1),SystemClock.elapsedRealtime());
+        return scene.repeated(spoken.substring(spoken.indexOf('|')+1),app.elapsedRealtime());
     }
 
     public synchronized void cancel() {
@@ -249,7 +247,7 @@ public final class PocketAgent {
     private volatile String character;
     private String persona() throws IOException {
         String text=character;
-        if(text==null)character=text=read(app.getAssets().open("persona.txt"),32768).split("## 攻略和进度",2)[0].trim();
+        if(text==null)character=text=read(app.asset("persona.txt"),32768).split("## 攻略和进度",2)[0].trim();
         return text;
     }
 
@@ -271,18 +269,18 @@ public final class PocketAgent {
 
     // The main thread can read a warmed quota without decrypting a key or
     // opening storage. The transport still checks it again at the wire.
-    private volatile SharedPreferences lastWindow;
+    private volatile AgentStore lastWindow;
     private volatile long windowRevision=-1;
     private volatile boolean companionWindow;
-    private static long delay(SharedPreferences times,boolean aside,boolean peak,boolean video,long now){
+    private static long delay(AgentStore times,boolean aside,boolean peak,boolean video,long now){
         long until=times.getLong("serverUntil",0);
         if(aside)until=Math.max(until,times.getLong("quietUntil",0));
         return ReplyTransport.waitFor(aside,peak,now,times.getLong("lastObservation",0),
             times.getLong(video?"fourthObservation":"previousObservation",0),until);
     }
     boolean canWatch(boolean peak,boolean saveSlot){
-        SharedPreferences times=lastWindow;
-        if(times==null||windowRevision!=DeviceKey.revision())return true;
+        AgentStore times=lastWindow;
+        if(times==null||windowRevision!=app.revision())return true;
         long now=System.currentTimeMillis();
         // Dedicated watch mode can learn quietly three times and still
         // react to a burst. Explicit requests reserve no background slots.
@@ -291,7 +289,7 @@ public final class PocketAgent {
         return !(saveSlot&&reserved>0&&reserved<=now&&now-reserved<61000)
             &&delay(times,true,peak,expanded,now)==0;
     }
-    private synchronized void reserve(SharedPreferences times,boolean aside,boolean peak,boolean video,boolean routine,boolean claim) throws Notice {
+    private synchronized void reserve(AgentStore times,boolean aside,boolean peak,boolean video,boolean routine,boolean claim) throws Notice {
         long now=System.currentTimeMillis();
         long remaining=delay(times,aside,peak,video,now);
         // canWatch is a fast UI hint. The first request after a process
@@ -306,7 +304,7 @@ public final class PocketAgent {
             .putLong("previousObservation",times.getLong("lastObservation",0)).putLong("lastObservation",now).apply();
     }
 
-    private static long rateLimit(SharedPreferences times,java.net.HttpURLConnection conn){
+    private static long rateLimit(AgentStore times,java.net.HttpURLConnection conn){
         long now=System.currentTimeMillis();
         long delay=ReplyTransport.retryDelay(conn.getHeaderField("Retry-After"),now);
         if(delay>0)times.edit().putLong("serverUntil",now+delay).apply();
@@ -318,13 +316,13 @@ public final class PocketAgent {
     // The guide job owns cancellation and closes its transport in finally.
     String guide(JSONObject packet,ReplyTransport net,long revision,
                  java.util.function.BooleanSupplier allowed)throws Exception{
-        java.util.function.BooleanSupplier live=()->revision==DeviceKey.revision()&&allowed.getAsBoolean();
+        java.util.function.BooleanSupplier live=()->revision==app.revision()&&allowed.getAsBoolean();
         net.check(live);
-        Provider provider=DeviceKey.provider(app);
+        Provider provider=app.provider();
         if(!Provider.COMMAND.equals(provider.type))
             packet=provider.request(packet.getJSONArray("messages"),packet.getInt("max_tokens"));
         byte[] body=provider.wire(packet).toString().getBytes(StandardCharsets.UTF_8);
-        SharedPreferences times=app.getSharedPreferences(provider.window(),Context.MODE_PRIVATE);
+        AgentStore times=app.store(provider.window());
         reserve(times,false,false,false,false,false);
         java.net.HttpURLConnection conn=net.send(provider,body,live,()->{
             net.check(live);
@@ -383,8 +381,8 @@ public final class PocketAgent {
         Matcher question = WHO.matcher(query);
         if (!question.find()) return null;
         String verb = question.group(1);
-        StringBuilder sources = new StringBuilder(new WhaleBook(app).read(title));
-        int nearby=scene.nearbyTurns(SystemClock.elapsedRealtime());
+        StringBuilder sources = new StringBuilder(book.read(title));
+        int nearby=scene.nearbyTurns(app.elapsedRealtime());
         for(java.util.Iterator<String[]> turns=recent.descendingIterator();nearby-->0&&turns.hasNext();)
             DialogueContext.testimony(sources,turns.next()[0]);
         if(claims!=null)sources.append(claims);
@@ -465,7 +463,7 @@ public final class PocketAgent {
     synchronized String repeatHeard(String title,String query){
         if(query.length()>64||!REPEAT.matcher(spokenQuery(query)).matches())return null;
         if(game.isEmpty()&&recent.isEmpty()&&lastAside.isEmpty()&&!title.isEmpty())openSession(title,false);
-        long now=SystemClock.elapsedRealtime();
+        long now=app.elapsedRealtime();
         if(game.equals(title)){
             if(!lastAside.isEmpty()&&now-asideAt<120_000L)return lastAside;
             if(scene.nearbyTurns(now)>0){
@@ -726,7 +724,7 @@ public final class PocketAgent {
             run=game.equals(title)?sessionId:"";
             anchor=run.equals(quoteRun)&&quoted&&query.startsWith(quotePrefix)?quoteId:0;
             if(!aside){quoteId=0;quoteRun=quotePrefix="";}
-            long now=SystemClock.elapsedRealtime();
+            long now=app.elapsedRealtime();
             scene.compact(recent,now);
             personal=!aside && !checking && (!screen||reward||sharedTopic(query)||recall(query)||scene.asksMemory(query)||query.matches(".*(我们|咱俩|我刚|你刚|外号|取名|叫它|叫什么|叫啥|谁起的|取的名|我说过|说错).*"));
             // Preserve who said what. Ambient observations never include private chat.
@@ -806,13 +804,13 @@ public final class PocketAgent {
                 :projected.getJSONObject(projected.length()-1).getString("content");
         synchronized(this){
             if(active!=expected)throw new InterruptedIOException();
-            evidence=roles||hud||chat&&(!history&&!story||team)?"":scene.context(SystemClock.elapsedRealtime(),personal,history||story,!chat||story,cited);
+            evidence=roles||hud||chat&&(!history&&!story||team)?"":scene.context(app.elapsedRealtime(),personal,history||story,!chat||story,cited);
             if(!aside&&!checking)evidence+=scene.sharedPrompt(query,!past.hasPact);
         }
         if(claims!=null&&DialogueContext.seenOnly(query))claims.append(past.text);
         boolean followUp=review!=null && screen && !aside && !hud;
         boolean sourcesOnly=ownWords||plot||DialogueContext.seenOnly(query)||DialogueContext.nameRecall(query);
-        String notes=sourcesOnly||aside||checking||chat&&!lookup?"":new WhaleBook(app).prompt(title);
+        String notes=sourcesOnly||aside||checking||chat&&!lookup?"":book.prompt(title);
         String context=retold?report:sourcesOnly?past.text:notes+past.text+evidence+asideContext;
         String text=(chat?"":"游戏："+JSONObject.quote(title))+context;
         if(followUp)text+="\n上一页读过的原文："+JSONObject.quote(review)+"。说话人可能已经换了，不能凭引文推断表情。";
@@ -930,7 +928,7 @@ public final class PocketAgent {
     private volatile WatchNames watchNames;
     private String nameHint(WatchMoment clip,String query,java.util.List<DialogueContext.Round> live){
         if(watchNames==null){
-            try{watchNames=WatchNames.load(app.getAssets().open("pinyin.js"));}
+            try{watchNames=WatchNames.load(app.asset("pinyin.js"));}
             // A missing optional dictionary or incompatible class must not end the conversation.
             catch(IOException|LinkageError unavailable){return "";}
         }
@@ -1055,7 +1053,7 @@ public final class PocketAgent {
     }
 
     private static JSONObject image(byte[] bytes)throws JSONException{
-        String url="data:image/jpeg;base64,"+Base64.encodeToString(bytes,Base64.NO_WRAP);
+        String url="data:image/jpeg;base64,"+Base64.getEncoder().encodeToString(bytes);
         return new JSONObject().put("type","image_url").put("image_url",new JSONObject().put("url",url));
     }
 
@@ -1065,7 +1063,7 @@ public final class PocketAgent {
         if(!ownRecall(query)||!chatOnly(query)||query.matches("(?s).*(?:[?？].+|为什么|怎么|算一下|相差|差多少|比较|分析|顺便).*"))return answer;
         int start=answer.spoken.indexOf('|')+1;
         String line=answer.spoken.substring(start);
-        String fact=scene.quotedFact(line,SystemClock.elapsedRealtime());
+        String fact=scene.quotedFact(line,app.elapsedRealtime());
         return line.equals(fact)?answer:new Turn(answer.spoken.substring(0,start)+fact,answer.seen,answer.speaker);
     }
 
@@ -1217,7 +1215,7 @@ public final class PocketAgent {
     synchronized void observe(String title,Turn turn,boolean ambient){
         if(game.equals(title)&&!turn.seen.isEmpty()){
             archivePage();
-            boolean fresh=scene.see(turn.excerpt(),SystemClock.elapsedRealtime());
+            boolean fresh=scene.see(turn.excerpt(),app.elapsedRealtime());
             if(fresh){
                 pendingPage=turn;
                 if(ambient&&SILENT.equals(turn.spoken))archivePage();
@@ -1264,7 +1262,7 @@ public final class PocketAgent {
         }else archivePage();
         String line=spoken.substring(spoken.indexOf('|')+1);
         if(session!=null)session.finish(line);
-        long now=SystemClock.elapsedRealtime();
+        long now=app.elapsedRealtime();
         if(user==null){lastAside=spoken;lastAsideSeen=seen==null?"":seen;asideAt=now;}
         else {
             lastAside="";
@@ -1299,7 +1297,7 @@ public final class PocketAgent {
             if (!this.game.equals(title)||sessionId.isEmpty())openSession(title);
             active = net;
         }
-        long revision=DeviceKey.revision();
+        long revision=app.revision();
         try {
             if(clip!=null&&!aside){
                 WatchQuestion request=clip.intent(words,false);
@@ -1327,7 +1325,7 @@ public final class PocketAgent {
             }
             Provider provider;
             try {
-                provider=DeviceKey.provider(app);
+                provider=app.provider();
             } catch (IOException absent) {
                 throw new Notice("先去设置里确认一下连接和密钥吧。");
             }
@@ -1340,19 +1338,19 @@ public final class PocketAgent {
             byte[] canonical=convert&&net.probe==null?null:packet.toString().getBytes(StandardCharsets.UTF_8);
             if(net.probe!=null)net.probe.prepared(canonical,(frame==null?0:1)+(previous==null?0:1),provider.model,clip==null?"":clip.notes);
             byte[] body=convert?provider.wire(packet).toString().getBytes(StandardCharsets.UTF_8):canonical;
-            SharedPreferences times=app.getSharedPreferences(provider.window(),Context.MODE_PRIVATE);
+            AgentStore times=app.store(provider.window());
             boolean expanded=Provider.COMMAND.equals(provider.type);
             companionWindow=expanded;lastWindow=times;windowRevision=revision;
             boolean peak=aside&&!net.prime&&clip!=null&&clip.pulse>0;
             String response;
-            java.util.function.BooleanSupplier live=()->active==net&&revision==DeviceKey.revision()&&allowed.getAsBoolean();
+            java.util.function.BooleanSupplier live=()->active==net&&revision==app.revision()&&allowed.getAsBoolean();
             while(true){
-                if(revision!=DeviceKey.revision())throw new Notice("密钥已变更，原话留着了。");
+                if(revision!=app.revision())throw new Notice("密钥已变更，原话留着了。");
                 reserve(times,aside,peak,expanded&&clip!=null,net.routine,false);
                 java.net.HttpURLConnection conn=net.send(provider,body,live,()->{
                         synchronized(PocketAgent.this){
                             if(active!=net||!allowed.getAsBoolean())throw new InterruptedIOException();
-                            if(revision!=DeviceKey.revision())throw new Notice("密钥已变更，原话留着了。");
+                            if(revision!=app.revision())throw new Notice("密钥已变更，原话留着了。");
                             reserve(times,aside,peak,expanded&&clip!=null,net.routine,true);
                         }
                     });
@@ -1376,7 +1374,7 @@ public final class PocketAgent {
                 net.check(live);
                 net.received=net.elapsed();net.phase="解析";
                 JSONObject envelope=new JSONObject(response);
-                if(revision!=DeviceKey.revision())throw new Notice("密钥已变更，原话留着了。");
+                if(revision!=app.revision())throw new Notice("密钥已变更，原话留着了。");
                 if(!provider.accepts(envelope.optString("model")))
                     throw new Notice("这次回话的不是你选的模型，你的话还在。");
                 if(active!=net||!allowed.getAsBoolean())return SKIP;
@@ -1411,7 +1409,7 @@ public final class PocketAgent {
                 if(clip!=null||net.atOpening||!net.canDefer())ex=cooldown(0);
             }
             synchronized (this) { if (active != net || aside || !allowed.getAsBoolean()) return SKIP; }
-            if(revision!=DeviceKey.revision())throw new Notice("连接设置变了，你的话还在。");
+            if(revision!=app.revision())throw new Notice("连接设置变了，你的话还在。");
             if (ex instanceof Notice) throw ex;
             if(ex instanceof SocketTimeoutException)throw new Notice(net.sent<0?"网络没连上，原话留着了。":"回复等太久了，原话留着了。");
             if (ex instanceof JSONException) throw new Notice("这句话没接全。");

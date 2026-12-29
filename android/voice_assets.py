@@ -4,7 +4,8 @@ import shutil
 import struct
 import zipfile
 
-VOICE_SOURCES = {"Speech.java", "LiveDraft.java", "Listen.java", "PocketVoice.java", "HojoVoice.java"}
+VOICE_SOURCES = {"Speech.java", "LiveDraft.java", "Listen.java", "PocketVoice.java", "HojoVoice.java",
+                 "Interruption.java", "AndroidTrial.java", "TrialPermit.java", "PcmBridge.java", "DuplexGuard.java"}
 AARS = {
     "sherpa-onnx.aar": ["libsherpa-onnx-jni.so"],
     "onnxruntime-android.aar": ["libonnxruntime.so", "libonnxruntime4j_jni.so"],

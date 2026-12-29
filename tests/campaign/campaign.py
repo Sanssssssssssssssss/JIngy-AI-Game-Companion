@@ -38,8 +38,7 @@ def main():
     if out.exists() and out.samefile(args.scenes):
         parser.error('choose an output separate from the input scenes')
     out.parent.mkdir(parents=True, exist_ok=True)
-    # Use the same Context, private preferences and model stub as the rest of
-    # tests/session. Its watch_only mode skips the unrelated test executables.
+    # Compile the same offline host as tests/session without running its other suites.
     with TemporaryDirectory(prefix='campaign-', dir=out.parent) as folder:
         work = Path(folder)
         jars = [work, Path(os.environ['JSON_JAR']).resolve()]
@@ -47,7 +46,6 @@ def main():
         if not args.recheck:
             build = runpy.run_path(str(session / 'run.py'))['agent']
             build(work, trace=None, watch_only=True)
-            jars.append((Path(os.environ['ANDROID_HOME']) / 'platforms/android-35/android.jar').resolve())
             sources.extend([root / 'android/src/BiliFeed.java', root / 'android/src/WatchPulse.java', here / 'WatchCampaign.java'])
         cp = os.pathsep.join(map(str, jars))
         flags = ['-XX:-UsePerfData', '-Dfile.encoding=UTF-8', f'-Djava.io.tmpdir={work}', '-cp', cp]

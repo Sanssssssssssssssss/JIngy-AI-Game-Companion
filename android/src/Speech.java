@@ -18,7 +18,7 @@ final class Speech {
     private final PocketVoice voice;
     private volatile AudioTrack output;
     private final Listen listener;
-    final Interruption interruption;
+    private final Interruption interruption;
     private final LiveDraft live;
     private final ExecutorService capture=Executors.newSingleThreadExecutor();
 
@@ -75,6 +75,7 @@ final class Speech {
         AudioTrack track=output;
         if(track!=null)try{track.setVolume(percent/100f);}catch(IllegalStateException ignored){}
     }
+    void setInterruption(boolean chosen){interruption.choose(chosen);}
     void finish(){listener.finish();}
     private final ExecutorService player=Executors.newSingleThreadExecutor();
     private final android.content.res.AssetManager assets;
