@@ -70,6 +70,20 @@ public final class FeedCheck {
         clock.update("paused",30000,0,true,1);
         assert clock.watch(30000,-1,-1,true,0,0).isEmpty();
         assert clock.watch(31700,-1,-1,true,0,0).endsWith("~");
+        clock.player(31800);
+        assert clock.watch(32000,-1,-1,true,0,0).isEmpty();
+        clock.update("next",33000,800,true,1);
+        assert clock.watch(33000,-1,-1,true,0,0).isEmpty();
+        clock.update("next",34500,2300,true,1);
+        String read=clock.watch(34500,2000,-1,true,25,1);
+        assert read.endsWith("~")&&!clock.glance(34500,read,1,25);
+        clock.probe(34600,read);
+        clock.update("next",36000,3800,true,1);
+        assert clock.watch(36000,-1,-1,true,0,0).isEmpty();
+        clock.update("next",39000,6800,true,1);
+        assert clock.watch(39000,6700,-1,true,25,1).isEmpty();
+        for(int i=1;i<=6;i++)clock.update("next",39000+i*3000,6800+i*3000,true,1);
+        assert clock.watch(57000,24100,-1,true,25,1).endsWith("!");
     }
     private static void neighborhood() throws Exception {
         try(BiliFeed feed=new BiliFeed((path,deadline)->"")){

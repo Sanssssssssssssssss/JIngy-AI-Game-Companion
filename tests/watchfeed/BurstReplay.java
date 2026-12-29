@@ -87,10 +87,10 @@ final class BurstReplay {
         }
 
         void offer(JSONObject row,BiliFeed.Snapshot s,long now,String slot) {
-            boolean peak=s.pulse>0;
+            boolean opening=slot.endsWith("~"),peak=!opening&&s.pulse>0;
             // WatchParty.routineScan with public data enabled. A weak line
             // displayed during a visual check is still a silent frame scan.
-            boolean scan=!peak&&s.cueQuality<=15;
+            boolean scan=opening||!peak&&s.cueQuality<=15;
             row.put("source",scan?"scan":peak?"peak":"cue");
             while(!history.isEmpty()&&now-history.peekFirst()>=61000)history.removeFirst();
             long previous=history.size()>=4?history.peekFirst():0;

@@ -1322,7 +1322,7 @@ public final class PocketAgent {
             SharedPreferences times=app.getSharedPreferences(provider.window(),Context.MODE_PRIVATE);
             boolean expanded=Provider.COMMAND.equals(provider.type);
             companionWindow=expanded;lastWindow=times;windowRevision=revision;
-            boolean peak=aside&&clip!=null&&clip.pulse>0;
+            boolean peak=aside&&!net.prime&&clip!=null&&clip.pulse>0;
             String response;
             java.util.function.BooleanSupplier live=()->active==net&&revision==DeviceKey.revision()&&allowed.getAsBoolean();
             while(true){

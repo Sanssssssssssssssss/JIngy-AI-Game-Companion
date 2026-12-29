@@ -48,7 +48,9 @@ final class WatchClock {
         if(learn!=-1&&(!visual||!playing||pos<0))learn=AWAITING_FRAME;
         if(learn==AWAITING_FRAME&&visual&&playing&&pos>=0&&now-wall<=2500)learn=now+1200;
         if(learn>=0&&visual&&playing&&pos>=0&&now-wall<=2500&&now>=learn&&now-learn<10000
-                &&quality<=15&&pulse==0&&now>=earliest)return key+"~";
+                // A reply in the previous film only silences speech. Keep the
+                // new film's first frame subject to the normal upload quota.
+                &&(now<earliest||quality<=15&&pulse==0))return key+"~";
         return due(now,bullet,comment,visual,quality,pulse);
     }
     String due(long now,long bullet,long comment,boolean visual){
@@ -105,6 +107,8 @@ final class WatchClock {
         visualAt=now+85000;scanBy=visualAt+15000;
     }
     void player(long now){
+        // A player question supersedes the pending silent read in this film.
+        learn=-1;
         earliest=Math.max(earliest,now+24000);
         next=Math.max(next,earliest);
     }

@@ -1270,7 +1270,8 @@ public final class Companion {
             String slot=automatic&&autoAllowed&&(!party.linked()||link.fresh())
                 ?party.cue(watching&&filmVersion()>=0):"";
             if(party.glance(slot))send("glance","notice");
-            if(!slot.isEmpty()&&mind.canWatch(party.current.pulse>0,party.routineScan())){
+            boolean opening=slot.endsWith("~");
+            if(!slot.isEmpty()&&mind.canWatch(!opening&&party.current.pulse>0,opening||party.routineScan())){
                 videoTurn("",slot,false,null);
             }else if(collect&&!sampling&&watching&&version==filmVersion()){
                 sampleFilm(current,version,requested);
@@ -1342,7 +1343,7 @@ public final class Companion {
         trace=net;answering=true;manual=!aside;frameTurn=companyOnly=false;
         net.atOpening=anchored!=null;
         net.prime=slot.endsWith("~");
-        net.routine=aside&&party.routineScan();
+        net.routine=net.prime||aside&&party.routineScan();
         event.attachVideo(net);event.mark("组织上下文");
         if(anchored!=null)event.source("开口画面");
         else if(voice!=null&&clip==voice.audience)event.source("开口弹幕");
