@@ -38,7 +38,9 @@ python tests/session/run.py --watch-only --conversation tests/watchlistener/sema
 python tests/session/stories.py --offline --stories tests/session/night-crossing.json --out build/night-crossing.jsonl
 ```
 
-离线检查只验证连续送达和窗口切换。实答用 `--dialogue`，按顺序发送 `game`、`question`，将每次模型的完整响应作为 `response` 回传，直至收到本轮交付。评分文字留在本地。
+离线检查只验证连续送达和窗口切换。要连续跑实答，把 `--offline` 换成 `--stdio`，换一个新的输出文件。遇到 `request` 时，测试端回传 `{"response":完整响应对象}`，也兼容 `{"reply":"文本"}`。每个工具步骤都会继续请求，直至收到本轮交付。评分文字留在本地。
+
+核对记忆时，检查本轮首次请求里是否已经有答案，再看 `calls` 里的工具参数和下次请求里的工具结果。重放录好的结果只能证明传递和交付，别当作新一轮实答。
 
 [companionship.json](companionship.json) 补充 12 个场景，覆盖人物动机、弹幕原话、主动陪看、日常玩笑、共同暗号、撤回和攻略追问。上面的命令只冻结请求，方便核对模型有没有收到资料。固定前情适合单独复现一题。需要验证实际记忆和网页复用时，按 c1–c3、m1–m3、g1–g2 分组，组内沿用同一会话和实答，组间换新档。
 

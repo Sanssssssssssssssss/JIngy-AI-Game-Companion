@@ -75,6 +75,25 @@ def message_text(content):
     return '\n'.join(part.get('text', '') for part in content)
 
 
+def receipt(request, step):
+    # The next request carries tool results. Never archive the provider's
+    # private reasoning, even when the transport needs it for continuation.
+    for message in request['messages']:
+        message.pop('reasoning_content', None)
+    record = {'request': request}
+    if 'response' in step:
+        response = step['response']
+        message = response['choices'][0]['message']
+        record['reply'] = message.get('content') or ''
+        if message.get('tool_calls'):
+            record['tool_calls'] = message['tool_calls']
+        if response.get('usage'):
+            record['tokens'] = response['usage'].get('total_tokens')
+    else:
+        record['reply'] = step['reply']
+    return record
+
+
 def packet_issues(oracle, command, calls, delivered, previous):
     if 'quoteAt' in oracle:
         # Match an actual row of the player's stream, independent of mood and quote punctuation.
@@ -141,15 +160,15 @@ def play(steps, output, stdio):
                 # Send only the prompt. The rubric and subsequent turns stay out of the request.
                 if stdio:
                     print(encode({'request': row['request']}), flush=True)
-                    text = json.loads(input())['reply']
+                    step = json.loads(input())
                 else:
                     stub = {'mood': '倾听', 'line': '我在听呢。'}
                     if 'frame' in command and 'series' in command and has_image(row['request']):
                         # Simulate a card transcription only if this request actually received it.
                         stub['seen'] = ' '.join(command['frame'])[:32]
-                    text = encode(stub)
-                calls.append({'request': row['request'], 'reply': text})
-                row = ask({'reply': text})
+                    step = {'reply': encode(stub)}
+                calls.append(receipt(row['request'], step))
+                row = ask(step)
             if row['requests'] != len(calls):
                 raise RuntimeError('Request count mismatch at ' + key)
             result = dict(id=key, input=command, expect=goal, calls=calls, delivered=row, offline=not stdio)
