@@ -102,3 +102,13 @@ python tests/session/stories.py --offline --stories tests/session/cinema.json --
 The runner keeps `expect` and `oracle` out of app commands and provider requests. Offline replay supplies a fixed line and copies up to 32 characters from a synthetic viewing card into `seen` only when the request includes an image. The 43 turns with `oracle` check local delivery or request contents, including the previous delivered quote, evidence after silence, rewind boundaries and private history. These checks measure routing and recall with fixed inputs. They give no score for image reading, timing or answer quality.
 
 Use `--stdio` with actual model replies for blind review. Comparison rejects logs marked offline. Review only evidence available up to that playhead. Count `安静` as deliberate silence and an empty delivery with a notice as a miss. If evidence was missing from a request, record that separately. Do not reward guesses that happen to match hidden details. Treat these stories as development cases after inspection.
+
+### Replay raw audience messages
+
+```sh
+python tests/session/stories.py --offline --stories tests/session/crowd-trails.json --out build/crowd-01.jsonl
+```
+
+The 12 three-turn stories exercise native selection, delayed follow-ups, a rewind and a video switch. Each `danmaku` window holds up to 64 pairs of playback milliseconds and raw text. Pass the previous 27 seconds of messages, including any deliberate filter probes, without preselecting reactions. Overrides of `key`, `name` and `series` persist for the rest of the story.
+
+The offline run checks 32 turns. `quoteAt` identifies a source timestamp for local readback or `null` when no line is available. A nested list in `has` accepts any one of its clues. The runner writes `issues` on each checked turn and completes the log before failing. Inspect a missing clue separately from the quality of a generated explanation. For paired review use the same `--stories` argument with `--stdio` and `--compare`.

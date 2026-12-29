@@ -54,7 +54,8 @@ final class WatchFrames {
     private boolean fromComment;
     synchronized void delivered(WatchMoment clip,String q,long now){
         // Quiet observations must not steal the referent of a short follow-up.
-        if(q!=null&&(WatchQuestion.continuation(q)||WatchQuestion.alignment(q)))return;
+        if(q!=null&&(WatchQuestion.continuation(q)||WatchQuestion.alignment(q)
+                ||thread!=null&&thread==readBack&&WatchQuestion.quotedSource(q)))return;
         if(q!=null&&WatchQuestion.repeatQuote(q)){
             thread=readBack;
             return;
@@ -83,13 +84,14 @@ final class WatchFrames {
             WatchMoment read=readBack.clip;
             return live.withReactions("「"+(fromComment?read.comment:read.bullet)+"」");
         }
-        boolean follow=WatchQuestion.continuation(q)||WatchQuestion.alignment(q);
+        boolean follow=WatchQuestion.continuation(q)||WatchQuestion.alignment(q)
+            ||thread!=null&&thread==readBack&&WatchQuestion.quotedSource(q);
         if(follow){
             if(thread==null||!relevant(live,thread,now))return live;
             WatchMoment old=thread.clip;
             String text=old.audience(q,false,thread==readBack,fromComment);
             if(text.isEmpty())return live;
-            String prior=thread==readBack&&!fromComment?leadIn(old,now):"";
+            String prior=thread==readBack&&!fromComment&&old.around.isEmpty()?leadIn(old,now):"";
             return live.withReactions("\n"+old.playhead()+text+prior);
         }
         if(audience.isEmpty()

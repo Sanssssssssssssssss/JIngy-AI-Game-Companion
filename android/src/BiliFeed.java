@@ -33,7 +33,7 @@ import org.xml.sax.helpers.DefaultHandler;
  * Nothing here starts a model turn. A missing feed must never delay playback or chat. */
 final class BiliFeed implements AutoCloseable {
     static final class Snapshot {
-        final String title,bullet,comment,support,card,forum,chorus;
+        final String title,bullet,comment,support,card,forum,chorus,around;
         final long durationMs,bulletMs,commentMs,supportMs;
         final int cueQuality,pulse;
         private Snapshot(String title,long duration,Line dm,Line reply){
@@ -43,9 +43,10 @@ final class BiliFeed implements AutoCloseable {
             this(title,duration,dm,reply,pulse,null);
         }
         private Snapshot(String title,long duration,Line dm,Line reply,int pulse,Line extra){
-            this(title,duration,dm,reply,pulse,extra,"","","");
+            this(title,duration,dm,reply,pulse,extra,"","","","");
         }
-        private Snapshot(String title,long duration,Line dm,Line reply,int pulse,Line extra,String card,String forum,String chorus){
+        private Snapshot(String title,long duration,Line dm,Line reply,int pulse,Line extra,String card,String forum,String chorus,String around){
+            this.around=around;
             this.chorus=chorus;
             this.forum=forum;
             this.title=title;durationMs=duration;this.card=card;
@@ -219,7 +220,7 @@ final class BiliFeed implements AutoCloseable {
             // A player can send metadata before the first community request.
             // No network availability is required for the opening turn.
             String card=cardAt(positionMs);
-            return card.isEmpty()?EMPTY:new Snapshot("",-1,null,null,0,null,card,"","");
+            return card.isEmpty()?EMPTY:new Snapshot("",-1,null,null,0,null,card,"","","");
         }
         if(!e.contains(positionMs))return new Snapshot(e.title,e.duration,null,null);
         Request request=query==null||query.isEmpty()?null:new Request(query);
@@ -238,7 +239,8 @@ final class BiliFeed implements AutoCloseable {
         String card=cardAt(positionMs)+(remote!=null&&single?remote.tags:"");
         return new Snapshot(e.title,e.duration,dm,reply,e.pulse==null?0:e.pulse.at(positionMs),extra,card,
                 request==null||remote==null||reply!=null?"":discussion(remote,request,query),
-                dm==null||positionMs-dm.ms>5500?"":chorus(e.bullets,positionMs,dm,extra));
+                dm==null||positionMs-dm.ms>5500?"":chorus(e.bullets,positionMs,dm,extra),
+                dm==null?"":around(e.bullets,positionMs,dm,extra));
     }
     private String cardAt(long ms){
         return !caption.isEmpty()&&anchor>=0&&ms>=anchor&&ms-anchor<1300?intro+caption(caption):intro;
@@ -547,6 +549,52 @@ final class BiliFeed implements AutoCloseable {
             if(pairs.length()==2)break;
         }
         return pairs.length()==0?"":pairs.toString();
+    }
+
+    // Preserve a small slice of the conversation around a quote while
+    // it is still on the player. A later follow-up can outlive the 27 s
+    // player buffer. Sample several times, not just the last busy second.
+    private static String around(ArrayList<Line> lines,long now,Line dm,Line extra){
+        int end=upperBound(lines,Math.min(now,dm.ms+2400));
+        if(end<2)return "";
+        // Cap each time band independently. One short line can name
+        // the person or object a dozen longer replies left implicit.
+        HashMap<String,Line> latest=new HashMap<>();
+        HashMap<String,Integer> count=new HashMap<>();
+        for(int i=end-1;i>=Math.max(0,end-96);i--){
+            Line line=lines.get(i);
+            if(dm.ms-line.ms>16000)break;
+            if(line.key.length()<3||line==dm||line==extra||line.key.equals(dm.key)
+                    ||extra!=null&&line.key.equals(extra.key))continue;
+            count.put(line.key,1+count.getOrDefault(line.key,0));
+            latest.putIfAbsent(line.key,line);
+        }
+        ArrayList<Line> ranked=new ArrayList<>(latest.values());
+        ranked.sort(Comparator.<Line>comparingInt(line->Math.min(line.score,15)+Math.min(3,count.get(line.key)-1)*6)
+            .thenComparingLong(line->line.ms).reversed().thenComparing(line->line.text));
+        int[] used=new int[4];
+        boolean[] hasBrief=new boolean[4];
+        int[] lastIndex=new int[4];
+        ArrayList<Line> chosen=new ArrayList<>(16);
+        for(Line line:ranked){
+            long gap=dm.ms-line.ms;
+            int band=gap>8500?0:gap>3200?1:gap>=0?2:3;
+            boolean brief=line.key.length()<=6;
+            if(used[band]>=4&&(!brief||hasBrief[band])||SKIP_SUPPORT.matcher(line.text).find())continue;
+            if(used[band]>=4){
+                chosen.set(lastIndex[band],line);
+            }else{
+                used[band]++;
+                lastIndex[band]=chosen.size();
+                chosen.add(line);
+            }
+            hasBrief[band]|=brief;
+        }
+        if(chosen.isEmpty())return "";
+        chosen.sort(Comparator.comparingLong(line->line.ms));
+        JSONArray out=new JSONArray();
+        for(Line line:chosen)out.put(new JSONArray().put(line.ms).put(line.text));
+        return out.toString();
     }
 
     private static Line support(ArrayList<Line> lines,long now,Line dm,Line reply){

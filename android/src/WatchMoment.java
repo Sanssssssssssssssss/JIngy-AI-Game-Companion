@@ -6,7 +6,7 @@ import org.json.JSONObject;
 /** Immutable evidence at one playhead. Public reactions are never a transcript. */
 final class WatchMoment {
     static final String SERIES="一起追番", VIDEO="一起看视频";
-    final String title, name, key, bullet, comment, notes, reactions, support, card, forum, chorus;
+    final String title, name, key, bullet, comment, notes, reactions, support, card, forum, chorus, around;
     final long position,bulletMs,commentMs,supportMs;
     final int pulse;
     final int generation;
@@ -15,7 +15,7 @@ final class WatchMoment {
         this(series,name,item,ms,playing,generation,bullet,comment,ms,ms,0);
     }
     WatchMoment(boolean series,String name,String item,long ms,boolean playing,int generation,BiliFeed.Snapshot data){
-        this(series,name,item,ms,playing,generation,data.bullet,data.comment,data.bulletMs,data.commentMs,data.pulse,data.support,data.supportMs,data.card,data.forum,data.chorus);
+        this(series,name,item,ms,playing,generation,data.bullet,data.comment,data.bulletMs,data.commentMs,data.pulse,data.support,data.supportMs,data.card,data.forum,data.chorus,data.around);
     }
     WatchMoment(boolean series,String name,String item,long ms,boolean playing,int generation,
             String bullet,String comment,long dmAt,long postAt,int pulse){
@@ -28,6 +28,13 @@ final class WatchMoment {
     WatchMoment(boolean series,String name,String item,long ms,boolean playing,int generation,
             String bullet,String comment,long dmAt,long postAt,int pulse,String support,long supportMs,
             String context,String forum,String chorus){
+        this(series,name,item,ms,playing,generation,bullet,comment,dmAt,postAt,pulse,support,supportMs,
+                context,forum,chorus,"");
+    }
+    private WatchMoment(boolean series,String name,String item,long ms,boolean playing,int generation,
+            String bullet,String comment,long dmAt,long postAt,int pulse,String support,long supportMs,
+            String context,String forum,String chorus,String around){
+        this.around=around;
         this.chorus=chorus;
         this.forum=forum;
         notes="";reactions="";card=context;
@@ -44,7 +51,7 @@ final class WatchMoment {
         this.comment=ms<0?"":PlaySessions.safe(comment,72);
     }
     private WatchMoment(WatchMoment clip,String prior,String reactions){
-        this.reactions=reactions;card=clip.card;forum=clip.forum;chorus=clip.chorus;support=clip.support;supportMs=clip.supportMs;
+        this.reactions=reactions;around=clip.around;card=clip.card;forum=clip.forum;chorus=clip.chorus;support=clip.support;supportMs=clip.supportMs;
         title=clip.title;name=clip.name;key=clip.key;position=clip.position;playing=clip.playing;
         generation=clip.generation;bullet=clip.bullet;comment=clip.comment;notes=prior;
         bulletMs=clip.bulletMs;commentMs=clip.commentMs;pulse=clip.pulse;
@@ -143,7 +150,13 @@ final class WatchMoment {
         if(aside)return evidence+"\n没人在跟你说话。这次没画面，观众那句有梗，可以顺着它接半句，别装作亲眼看见。没有具体内容可接时填安静。";
         return "这轮没有画面和原声，进度只做定位。只有问现场才需要这些。\n"+evidence;
     }
+    WatchQuestion intent(String query,boolean aside){
+        if(!aside&&!reactions.isEmpty()&&WatchQuestion.quotedSource(query))return WatchQuestion.FOLLOW_UP;
+        return WatchQuestion.of(query,aside);
+    }
     String focus(String query,boolean image,WatchQuestion request){
+        if(request==WatchQuestion.FOLLOW_UP&&!reactions.isEmpty()&&WatchQuestion.quotedSource(query))
+            return "说明那句是观众发的，弄清在替谁配台词、猜测还是打趣，用当时一处细节点明缘由。不能凭它断言角色说过、没说过，或事情已成定局。";
         String delivery=WatchQuestion.delivery(query);
         if(image&&query.matches("(?s).*(?:多少|几个|几[只个人位斤两米件块条]|[数算]一?[下算数]|剩几|人数|合计|一共|总共|单位|换算|中英).*")
                 &&!request.crowd&&!WatchQuestion.drafting(query))
@@ -247,7 +260,7 @@ final class WatchMoment {
     }
     String evidence(){return evidence("",true);}
     String evidence(String query,boolean aside){
-        return evidence(query,aside,WatchQuestion.of(query,aside));
+        return evidence(query,aside,intent(query,aside));
     }
     private static final java.util.regex.Pattern INVITATION=java.util.regex.Pattern.compile(
         "说好|约好|说定|约定|咱[们俩]|你[们也要来跟和快]|^来?一(?:起|块儿)");
@@ -271,7 +284,9 @@ final class WatchMoment {
         }
         String nearby=dm.isEmpty()||!aside&&(WatchQuestion.addressed(query)||WatchQuestion.quoteOnly(query))
             ?"":post("邻近另一条弹幕",support,supportMs,5500);
-        if(!dm.isEmpty()&&!chorus.isEmpty()&&(aside||!WatchQuestion.quoteOnly(query)&&!WatchQuestion.addressed(query)))
+        if(!dm.isEmpty()&&!around.isEmpty()&&(readBack||aside||!WatchQuestion.quoteOnly(query)&&!WatchQuestion.addressed(query)))
+            nearby+="\n原句附近的弹幕（片内毫秒和原文，可能在聊别的）="+around;
+        else if(!dm.isEmpty()&&!chorus.isEmpty()&&(aside||!WatchQuestion.quoteOnly(query)&&!WatchQuestion.addressed(query)))
             nearby+="\n这几秒里接同一个话头的其他弹幕="+chorus;
         return post("观众弹幕",dm,bulletMs,5500)+nearby+post("到点评论",post,commentMs,10000)
                 +(!readBack&&!aside&&below&&!forum.isEmpty()&&!WatchQuestion.quoteOnly(query)&&!WatchQuestion.addressed(query)

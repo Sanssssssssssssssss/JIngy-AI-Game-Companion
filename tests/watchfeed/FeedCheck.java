@@ -71,6 +71,24 @@ public final class FeedCheck {
         assert clock.watch(30000,-1,-1,true,0,0).isEmpty();
         assert clock.watch(31700,-1,-1,true,0,0).endsWith("~");
     }
+    private static void neighborhood() throws Exception {
+        try(BiliFeed feed=new BiliFeed((path,deadline)->"")){
+            long[] ms={15800,16100,19600,23200,24310,25100,25200,26700,27400,32100,38200};
+            String[] lines={"原来他在洗牌","原来他在洗牌","提前下班","下班也得打卡","能不能下班",
+                "提前下班","他连工牌都交了","旁边那盏蓝灯呢","蓝的也是旧的了","报到求三连","后来变成绿色"};
+            feed.playerWindow(VIDEO,1,7,22,37100,true,null,ms,lines);
+            var found=feed.atPlayer(VIDEO,1,7,22,37100,"弹幕里「蓝灯」说什么");
+            assert found.bulletMs==26700:found.bullet;
+            String picked=found.around;
+            assert picked.contains("蓝的也是旧的了")&&picked.contains("提前下班"):picked;
+            assert !picked.contains("三连")&&!picked.contains("绿色")&&!picked.contains("蓝灯");
+            assert picked.indexOf("提前下班")==picked.lastIndexOf("提前下班");
+            var earlier=feed.atPlayer(VIDEO,1,7,22,26700,"弹幕里「蓝灯」说什么");
+            assert !earlier.around.contains("蓝的也是旧的了");
+            assert feed.atPlayer(VIDEO,1,7,23,37100,"").around.isEmpty();
+        }
+    }
+
     private static void playerWindow() throws Exception{
         entry();
         AtomicInteger downloads=new AtomicInteger(),tags=new AtomicInteger();
@@ -549,7 +567,7 @@ public final class FeedCheck {
         }
     }
     public static void main(String[] args)throws Exception{
-        playerWindow();timeline();identity();recall();supportingLines();longVideo();promotions();degraded();late();cues();
+        neighborhood();playerWindow();timeline();identity();recall();supportingLines();longVideo();promotions();degraded();late();cues();
         player();playerSwitch();playerUnavailable();
         System.out.println("PASS player-scoped public requests, clock, part changes, late results and failed-source cache");
         System.out.println("PASS query recall, simultaneous reactions, bounded lookback and player identity");

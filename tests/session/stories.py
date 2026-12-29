@@ -7,11 +7,31 @@ import subprocess
 import sys
 
 here = Path(__file__).resolve().parent
-inputs = {'position', 'question', 'bullet', 'comment', 'support', 'pulse', 'frame', 'advance', 'seek', 'opening', 'previous', 'info', 'chorus'}
+video = {'key', 'name', 'series'}
+selected_reactions = {'bullet', 'comment', 'support', 'pulse', 'chorus'}
+inputs = video | selected_reactions | {'position', 'question', 'frame', 'advance', 'seek',
+                                       'opening', 'previous', 'info', 'danmaku'}
 
 
 def encode(item):
     return json.dumps(item, ensure_ascii=False, separators=(',', ':'))
+
+
+def check_window(command, oracle, name, n):
+    rows = command.get('danmaku')
+    position = command.get('position')
+    if (not video <= command.keys() or type(position) is not int
+            or command.keys() & selected_reactions or not isinstance(rows, list) or len(rows) > 64
+            or any(not isinstance(p, list) or len(p) != 2 or type(p[0]) is not int
+                   or not isinstance(p[1], str) for p in rows)):
+        raise ValueError((name, n, 'invalid raw player window'))
+    # Keep future and invalid rows in the input so the app has to filter them.
+    if 'quoteAt' in oracle:
+        stamp = oracle['quoteAt']
+        if len(oracle) != 1 or (stamp is not None and (
+                type(stamp) is not int or not position - 27000 <= stamp <= position
+                or not any(ms == stamp and line for ms, line in rows))):
+            raise ValueError((name, n, 'invalid quote source'))
 
 
 def turns(stories, only):
@@ -23,7 +43,7 @@ def turns(stories, only):
         name = story['id']
         if selected and name not in selected:
             continue
-        scene = {k: v for k, v in story.items() if k in ('game', 'name', 'key', 'series')}
+        scene = {k: v for k, v in story.items() if k in video or k == 'game'}
         if not story['turns'] or (('game' in scene) == ('key' in scene)):
             raise ValueError(name)
         for n, item in enumerate(story['turns'], 1):
@@ -32,10 +52,16 @@ def turns(stories, only):
             question = item.get('question')
             if (not isinstance(question, str) or (not question and 'key' not in scene)
                     or not goal or item.keys() - inputs - {'expect', 'oracle'}
-                    or oracle.keys() - {'local', 'image', 'previous', 'has', 'lacks'}):
+                    or oracle.keys() - {'local', 'image', 'previous', 'has', 'lacks', 'quoteAt'}):
                 raise ValueError((name, n))
-            command = {k: v for k, v in item.items() if k in inputs}
-            yield name, n, {**scene, **command}, goal, oracle
+            if item.keys() & video:
+                if 'game' in scene:
+                    raise ValueError((name, n, 'video switch during game'))
+                scene.update({k: item[k] for k in item.keys() & video})
+            command = {**scene, **{k: v for k, v in item.items() if k in inputs}}
+            if 'danmaku' in command or 'quoteAt' in oracle:
+                check_window(command, oracle, name, n)
+            yield name, n, command, goal, oracle
 
 
 def has_image(request):
@@ -43,20 +69,51 @@ def has_image(request):
                if isinstance(m['content'], list) for part in m['content'])
 
 
-def check_packet(oracle, calls, delivered, previous):
+def message_text(content):
+    if isinstance(content, str):
+        return content
+    return '\n'.join(part.get('text', '') for part in content)
+
+
+def packet_issues(oracle, command, calls, delivered, previous):
+    if 'quoteAt' in oracle:
+        # Match an actual row of the player's stream, independent of mood and quote punctuation.
+        stamp = oracle['quoteAt']
+        heard = delivered['spoken'].partition('|')[2].strip('「」“”" ')
+        rows = command['danmaku']
+        if calls:
+            return ['readback requested a model']
+        if stamp is None:
+            if (not any(word in heard for word in ('没', '无', '空', '不到', '不见'))
+                    or any(line and line in heard for _, line in rows)):
+                return ['expected an unavailable reaction']
+        elif not any(ms == stamp and heard == line for ms, line in rows):
+            return [f'wrong reaction, expected source at {stamp} ms']
+        return []
     if 'local' in oracle:
-        return not calls and delivered['spoken'] == oracle['local']
+        return [] if not calls and delivered['spoken'] == oracle['local'] else ['wrong local delivery']
     if len(calls) != 1 or not delivered['spoken']:
-        return False
+        return ['expected one request and a delivery']
     request = calls[0]['request']
-    body = encode(request)
+    # Evidence may come from a prior exchange, but generic system instructions
+    # and the bytes of a test image do not count as crowd context.
+    if 'danmaku' in command:
+        body = '\n'.join(message_text(m['content']) for m in request['messages'] if m['role'] != 'system')
+    else:
+        body = encode(request)
+    issues = []
     if oracle.get('previous'):
         history = [m['content'] for m in request['messages'] if m['role'] == 'assistant']
         if not previous or not history or previous not in history[-1]:
-            return False
-    return (('image' not in oracle or has_image(request) == oracle['image'])
-            and all(s in body for s in oracle.get('has', []))
-            and not any(s in body for s in oracle.get('lacks', [])))
+            issues.append('previous delivery missing')
+    if 'image' in oracle and has_image(request) != oracle['image']:
+        issues.append('wrong image selection')
+    for clue in oracle.get('has', []):
+        choices = [clue] if isinstance(clue, str) else clue
+        if not any(s in body for s in choices):
+            issues.append('missing ' + ' or '.join(choices))
+    issues.extend('unexpected ' + s for s in oracle.get('lacks', []) if s in body)
+    return issues
 
 
 def play(steps, output, stdio):
@@ -94,11 +151,13 @@ def play(steps, output, stdio):
                 row = ask({'reply': text})
             if row['requests'] != len(calls):
                 raise RuntimeError('Request count mismatch at ' + key)
-            if not stdio and oracle and not check_packet(oracle, calls, row, previous):
+            result = dict(id=key, input=command, expect=goal, calls=calls, delivered=row, offline=not stdio)
+            if not stdio and oracle:
+                result['issues'] = packet_issues(oracle, command, calls, row, previous)
+            if result.get('issues'):
                 failures.append(key)
             previous = row['spoken'].partition('|')[2]
-            output.write(encode(dict(id=key, input=command, expect=goal, calls=calls, delivered=row,
-                                     offline=not stdio)) + '\n')
+            output.write(encode(result) + '\n')
             output.flush()
             if stdio:
                 print(encode({'id': key, **row}), flush=True)

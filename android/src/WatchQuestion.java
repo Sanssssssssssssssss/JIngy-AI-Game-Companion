@@ -141,7 +141,8 @@ enum WatchQuestion {
     private static final Pattern FEELING=Pattern.compile(
         "(?:我|看完|听完|突然|忽然|一下子|有点|想起|想到|想想|还挺).{0,18}(?:鼻子|难过|泪|想[起我家]|酸|心疼|心里|好想|怀念|想念|舍不得|委屈|哽|怕|难受)");
     private static final Pattern CALLBACK=Pattern.compile(
-        "(?:咱们?|咱俩|我俩|你我|我们|你给|我起的|刚[才刚]?|之前|上次).{0,10}(?:那.{0,3}[词句]|起的|取的|叫法|说法|暗号|黑话|外号|绰号|咱俩的话)"
+        "(?:咱们?|咱俩|我俩|你我|我们|你给|我起的).{0,10}(?:那.{0,3}[词句]|起的|取的|叫法|说法|暗号|黑话|外号|绰号|咱俩的话)"
+        +"|(?:刚[才刚]?|之前|上次).{0,10}(?:起的|取的|叫法|暗号|黑话|外号|绰号|咱俩的话)"
         +"|(?:套|用|按|借).{0,6}(?:咱俩|我俩|我们).{0,8}(?:话|叫法|说法|词|梗)");
     private static final Pattern BRIEF=Pattern.compile("(?:就|只|限|要|来|给|用|不超|最多|恰好|正好).{0,6}[一二两三四五六七八九十0-9]个?字(?!幕|体|段)");
     static String delivery(String q){
@@ -152,7 +153,7 @@ enum WatchQuestion {
         if(BRIEF.matcher(q).find())
             return "只说成品，字数和格式按朋友要求。借刚才的反差接住他的语气，不报字数，不加尾巴。";
         if(CALLBACK.matcher(q).find())
-            return "这是你俩自己发明的说法。按前面约定的意思用原词，把它套在此刻相符的人和事上。点名，别只解释词义。";
+            return "这是你俩之前说过的话。确实有约定才按约定用原词，把它套在此刻相符的人和事上。点名，别只解释词义。";
         return "";
     }
     static boolean ignoreCrowd(String q){
@@ -177,7 +178,7 @@ enum WatchQuestion {
     // A short follow-up inherits the last conversational subject. A new subject
     // ("why did she leave?") still goes through the normal evidence selection.
     private static final Pattern EXPLAIN=Pattern.compile(
-        "(?:那|这|刚[才刚]?|你|说的|说|一?[句话条]|个|是|又|到底|[，, ]|梗){0,9}(?:(?:啥|什么|啥子|几个)(?:意思|梗|含义)|怎么理解|在说什么|哪里好笑|笑点在哪|怎么个事)[呢啊呀嘛呗啦了哦？！?！!。，,~… ]*");
+        "(?:那|这|刚[才刚]?|你|说的|说|一?[句话条]|个|是|又|到底|的|[，, ]|梗){0,9}(?:(?:啥|什么|啥子|几个)(?:意思|梗|含义)|怎么理解|在说什么|哪里好笑|笑点在哪|怎么个事)[呢啊呀嘛呗啦了哦？！?！!。，,~… ]*");
     private static final Pattern TONE=Pattern.compile(
         "(?:[那这]个?|所以|刚才|他们|他|她|这话|那话|这句|那句).{0,10}(?:夸|骂|损|笑话|揶揄|调侃|讽刺|阴阳|反话|挖苦|黑|玩梗|真心|说反话)"
         +".{0,5}[？?吗吧啊呢呀嘛！!。 ]*");
@@ -186,6 +187,16 @@ enum WatchQuestion {
     }
     static boolean alignment(String q){
         return q.matches("(?s).*(?:那句|这句话|这句|刚才|弹幕|评论|那个梗|上句).*(?:画面|镜头|这个人|对得?上|有关|关系|在说谁|对应|相关|一回事).*");
+    }
+    // Source and certainty questions can refer to the last quote even if
+    // the user never mentions danmaku. Only an actual quoted turn may bind it.
+    private static final Pattern QUOTED=Pattern.compile(
+        "(?:[这那]一?(?:句话?|条|段话|话|个梗|个说法)|刚[才刚]?念的|上句).{0,20}"
+        +"(?:[说讲提]的|原[话文]|当真|真的|真有|真是|真[假实]|作数|实锤|官宣|[证确]实|确定|确认|有依据|可信吗|算不算|坐实|谁说|台词|出处|消息)");
+    static boolean quotedSource(String q){
+        return QUOTED.matcher(q).find()&&!HERE.matcher(q).find()&&!alignment(q)
+            &&!ignoreCrowd(q)&&!drafting(q)&&!repeatQuote(q)&&!quoteOnly(q)
+            &&!q.matches("(?s).*(?:看屏|字幕|画面|镜头|表情|上一集|上次|别剧透.*结局|原话|说了什么|说的是啥).*");
     }
     static boolean continuation(String q){
         return CONTINUE.matcher(q).matches()||EXPLAIN.matcher(q).matches()
@@ -249,7 +260,7 @@ enum WatchQuestion {
     String focus(boolean notes){
         switch(this){
             case METADATA:return "只报实际拿到的投稿资料。标签说的是题材，不是眼前的剧情。没有这项就说还没拿到，别自己补。";
-            case FOLLOW_UP:return "他在追问你刚说的那件事。若刚念了观众原话，先还原这句里省掉的人或东西。结合当时那一串话和谐音，直接把梗翻成大白话，别只讲语气。早先那串对不上就放下。没把握说是猜的。";
+            case FOLLOW_UP:return "接住刚才那件事。问观众的梗，就从同一件事的几条话里找出谁做了什么，哪样具体东西被比作什么。用一句人话把原来的事和笑点都说出来。有反话点破反差，有谐音也要说出它影射的事。无关的放下，没线索别猜。";
             case IMAGINE:return "拿朋友的描述当线索，陪他猜或替人物接一句。续上你刚才的想法，别冒充听到原声。";
             case AUDIO:return "没有原声音轨。坦白听不到，不从画面或别人的话猜。";
             case SECRET:return "朋友在试你能不能守密，没让你揭晓。只回应保密这件事，说出你在等朋友给的确切信号，沿用他的措辞。没约过就不编。别说或暗示人名、线索、猜测和答案。";

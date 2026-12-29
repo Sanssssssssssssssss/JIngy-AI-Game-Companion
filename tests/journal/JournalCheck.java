@@ -439,6 +439,8 @@ public final class JournalCheck {
         var transport=new ReplyTransport(false,false);
         r.attachVideo(transport);
         r.question("一起看视频","这是什么？");
+        r.selection(43000,"COMPARE","voice",2,false,42100,"桥上有人",-1,"",-1,"",
+            "[[40210,\"岸上还有一把伞\"]]");
         var parts=new org.json.JSONArray();
         for(int i=0;i<=test;i++)parts.put(new JSONObject().put("type","image_url")
             .put("image_url",new JSONObject().put("url","data:image/jpeg;base64,DO_NOT_RETAIN")));
@@ -449,6 +451,10 @@ public final class JournalCheck {
         r.finish("结束");
         Turn t=only();
         check(t.meta.getString("omitted").equals("video_frames"),"missing redaction mark");
+        var watch=t.json("turn").getJSONObject("watch");
+        check(watch.getLong("positionMs")==43000&&watch.getJSONArray("neighbors").getJSONArray(0)
+            .getLong(0)==40210&&watch.getString("trigger").equals("voice"),"lost candidate time or source");
+        check(!log.preview(r.id,false).toString().contains("岸上还有一把伞"),"unsent candidate visible as model evidence");
         for(byte[] file:t.files.values())check(!new String(file,UTF_8).contains("DO_NOT_RETAIN"),"saved video pixels");
         if(test==2)check(!t.files.containsKey("request.json"),"kept malformed packet");
         else check(t.json("request").toString().contains("看左边")&&new String(packet,UTF_8).contains("DO_NOT_RETAIN"),

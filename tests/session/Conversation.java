@@ -57,6 +57,27 @@ final class Conversation {
         } finally {node.destroy();}
     }
 
+    // Replay the player lease before ranking. Do not pre-fill the winning
+    // line in a test that is supposed to exercise selection itself.
+    private static WatchMoment live(JSONObject item,String question)throws Exception{
+        JSONArray rows=item.getJSONArray("danmaku"),detail=item.optJSONArray("info");
+        String[] info=detail==null?null:new String[]{detail.getString(0),detail.getString(1),detail.getString(2),detail.getString(3)};
+        long[] at=new long[rows.length()];
+        String[] words=new String[at.length];
+        for(int i=0;i<at.length;i++){
+            JSONArray line=rows.getJSONArray(i);
+            at[i]=line.getLong(0);words[i]=line.getString(1);
+        }
+        String id="BV0000000001";
+        long ms=item.getLong("position");
+        boolean series=item.getBoolean("series");
+        try(BiliFeed feed=new BiliFeed((path,until)->"")){
+            feed.playerWindow(id,1,7,22,ms,!series,info,at,words);
+            BiliFeed.Snapshot selected=feed.atPlayer(id,1,7,22,ms,question);
+            return new WatchMoment(series,item.getString("name"),item.getString("key"),ms,true,1,selected);
+        }
+    }
+
     private JSONObject turn(PocketAgent agent,JSONObject item)throws Exception {
         String question=item.getString("question");
         boolean aside=question.isEmpty();
@@ -69,7 +90,7 @@ final class Conversation {
             String[] info={detail.getString(0),detail.getString(1),detail.getString(2),detail.getString(3)};
             card=BiliFeed.intro(info,!item.getBoolean("series"))+BiliFeed.caption(info[3]);
         }
-        WatchMoment clip=item.has("game")?null:new WatchMoment(item.getBoolean("series"),
+        WatchMoment clip=item.has("game")?null:item.has("danmaku")?live(item,question):new WatchMoment(item.getBoolean("series"),
             item.getString("name"),item.getString("key"),item.getLong("position"),true,1,
             BiliFeed.clean(item.optString("bullet"),48),BiliFeed.clean(item.optString("comment"),48),
                 item.getLong("position"),item.getLong("position"),item.optInt("pulse"),

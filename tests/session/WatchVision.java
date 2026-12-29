@@ -136,10 +136,114 @@ final class WatchVision {
         }
         System.out.println("PASS manual viewing note delivery, recency, review, audience and revocation");
     }
+    private static JSONArray ask(PocketAgent agent,WatchMoment clip,String query)throws Exception{
+        ProviderCheck.sent.clear();ProviderCheck.replies.clear();
+        ProviderCheck.replies.add(ProviderCheck.answer("{\"mood\":\"倾听\",\"line\":\"我想想。\"}"));
+        ReplyTransport net=new ReplyTransport(false,false);
+        agent.reply(clip.title,query,null,null,null,null,false,net,()->true,clip);
+        assert ProviderCheck.sent.size()==1&&"AIRI".equals(net.projection):query;
+        return ProviderCheck.sent.get(0).packet().getJSONArray("messages");
+    }
+    private static void prime(AiriSession airi)throws Exception{
+        airi.finish(null);
+        ProviderCheck app=new ProviderCheck();
+        WatchMoment first=new WatchMoment(false,"街角小剧场","stage",2100,true,1,"","");
+        // Opening the same film again must not turn an old aside into visual evidence.
+        PlaySessions journal=new PlaySessions(app);
+        String old="前排坐的是只兔子。";
+        journal.append(first.title,journal.current(first.title),"","开心",old,first.stamp());
+        Backlog.barrier();
+        PocketAgent agent=new PocketAgent(app,airi);
+        byte[] frame=card("窗牌","青棠戏社");
+        String seen="窗牌写着青棠戏社",aside="纸鹤也来抢座啦。";
+        String raw=ProviderCheck.answer(new JSONObject().put("mood","吐槽").put("line",aside).put("seen",seen).toString());
+        assert PocketAgent.parse(raw,true,PocketAgent.Input.VIDEO,"").spoken.endsWith(aside);
+        ProviderCheck.sent.clear();ProviderCheck.replies.clear();ProviderCheck.replies.add(raw);
+        ReplyTransport net=new ReplyTransport(true,false);
+        net.prime=net.routine=true;
+        PocketAgent.Turn answer=agent.reply(first.title,"",frame,card("上一镜","街景"),null,null,true,net,()->true,first);
+        assert "安静".equals(answer.spoken)&&seen.equals(answer.excerpt()):answer.spoken;
+        assert ProviderCheck.sent.size()==1;
+        JSONArray packet=ProviderCheck.sent.get(0).packet().getJSONArray("messages");
+        assert packet.length()==2&&!packet.toString().contains(old);
+        String task=packet.getJSONObject(0).getString("content");
+        assert task.contains("seen")&&task.contains("安静")&&!task.contains(Performance.PROMPT):task;
+        JSONArray parts=packet.getJSONObject(1).getJSONArray("content");
+        assert parts.length()==2&&parts.getJSONObject(0).getJSONObject("image_url").getString("url")
+                .equals("data:image/jpeg;base64,"+Base64.getEncoder().encodeToString(frame));
+        String text=parts.getJSONObject(1).getString("text");
+        assert text.contains(first.name)&&text.contains(first.playhead())&&!text.contains("青棠戏社"):text;
+
+        WatchFrames cache=new WatchFrames();
+        cache.ready(2100,7);
+        cache.remember(first,answer.excerpt(),7,2100);
+        String card=BiliFeed.intro(new String[]{"地方戏曲","","",""},true)+BiliFeed.caption("纸偶登台");
+        WatchMoment cut=new WatchMoment(false,first.name,"stage",39000,false,2,"","",-1,-1,0,"",-1,card,"","");
+        String query="刚才窗牌上写着什么？";
+        JSONArray next=ask(agent,cache.context(cut,7,39000),query);
+        assert next.toString().contains(old)&&!next.toString().contains(aside);
+        assert next.getJSONObject(next.length()-1).getString("content").contains(seen);
+        // A paused player can still have a subtitle in its last public update.
+        cache.ready(40000,-1);
+        String revoked=ask(agent,cache.context(cut,-1,40000),"画面里的人在做什么？").toString();
+        assert revoked.contains("地方戏曲")&&!revoked.contains("纸偶登台")&&!revoked.contains(seen);
+        cache.ready(41000,8);
+        JSONArray restored=ask(agent,cache.context(cut,8,41000),query);
+        assert !restored.toString().contains(seen)&&restored.toString().contains(old);
+        System.out.println("PASS silent opening, one image, retained visual detail and revoked share");
+
+        // A fresh agent has not yet read the provider's persisted upload window.
+        long now=System.currentTimeMillis();
+        app.getSharedPreferences(app.provider().window(),0).edit()
+            .putLong("thirdObservation",now-45000).putLong("previousObservation",now-30000)
+            .putLong("lastObservation",now-15000).apply();
+        PocketAgent restarted=new PocketAgent(app,airi);
+        ProviderCheck.sent.clear();ProviderCheck.replies.add(raw);
+        ReplyTransport routine=new ReplyTransport(true,false);
+        routine.prime=routine.routine=true;
+        restarted.reply(first.title,"",frame,null,null,null,true,routine,()->true,first);
+        assert ProviderCheck.sent.isEmpty()&&restarted.canWatch(true,false);
+        System.out.println("PASS opening after restart preserves the last upload for an audience burst");
+    }
+    private static void delayedQuote(AiriSession airi)throws Exception{
+        airi.finish(null);
+        PocketAgent agent=new PocketAgent(new ProviderCheck(),airi);
+        WatchFrames cache=new WatchFrames();
+        cache.ready(10000,3);
+        WatchMoment lead=new WatchMoment(false,"修鞋摊","boots",10000,true,1,
+                "给蜈蚣修鞋要排多久","",9600,-1,1,"师傅已经摆出长凳",9300);
+        cache.noticed(lead,10000);
+        // The readout lags the quote by six seconds. Another joke started in between.
+        WatchMoment later=new WatchMoment(false,lead.name,"boots",29000,true,1,
+                "小狗在等公交车","",28500,-1,1,"公交车开走了",28600);
+        cache.noticed(later,29000);
+        WatchMoment quote=new WatchMoment(false,lead.name,"boots",32000,true,1,
+                "那得包月吧","鞋底是橡胶的",26000,31100,0);
+        String read="弹幕说什么？";
+        ProviderCheck.sent.clear();ProviderCheck.replies.clear();
+        PocketAgent.Turn local=agent.reply(quote.title,read,null,null,null,null,false,
+                new ReplyTransport(false,false),()->true,quote);
+        assert ProviderCheck.sent.isEmpty()&&local.spoken.endsWith("「"+quote.bullet+"」"):local.spoken;
+        cache.delivered(quote,read,32000);
+        agent.heardWhileWatching(quote,read,local.spoken);
+        Backlog.barrier();
+        String tags=BiliFeed.labels("{\"code\":0,\"data\":[{\"tag_type\":\"channel\",\"tag_name\":\"民间手艺\"}]}");
+        WatchMoment now=new WatchMoment(false,lead.name,"boots",57000,true,1,"新摊位开张","",56000,-1,0,"",-1,
+                BiliFeed.caption("收摊了")+tags,"","");
+        String q="刚才那条是什么意思？";
+        JSONArray messages=ask(agent,cache.recall(now,q,57000),q);
+        String prompt=messages.getJSONObject(messages.length()-1).getString("content");
+        assert prompt.contains(quote.bullet)&&prompt.contains(lead.bullet)&&prompt.contains("民间手艺"):prompt;
+        for(String wrong:new String[]{later.bullet,quote.comment,now.bullet,"收摊了"})
+            assert !prompt.contains(wrong):prompt;
+        System.out.println("PASS delayed explanation uses the buildup before the quoted bullet and public tags");
+    }
     static void check(AiriSession airi,Path root,Path folder)throws Exception{
         ImageIO.setUseCache(false);
         opening(airi);
         followDetail(airi);
+        prime(airi);
+        delayedQuote(airi);
         JSONArray cases=new JSONArray(Files.readString(root.resolve("tests/watchlistener/vision.json")));
         Files.createDirectories(folder);
         int paired=0;

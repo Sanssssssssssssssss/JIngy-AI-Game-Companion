@@ -181,7 +181,7 @@ final class TurnLog {
         boolean remembered,muted,byAudio;
         private String game="",question="",line="",seen="",context="",mood="";
         private int folds=-1,history=-1;
-        private JSONObject usage;
+        private JSONObject usage,watch;
         private Performance performance=Performance.AUTO;
         private boolean queued;
         private JSONObject committed;
@@ -219,7 +219,8 @@ final class TurnLog {
         @Override public void written(){synchronized(TurnLog.this){schedule();}}
         void folded(int count){synchronized(TurnLog.this){folds=count;schedule();}}
         private Snapshot snapshot(String tag){
-            byte[] turn=preview()?json("game",game,"question",question,"answer",line,"mood",mood,"seen",seen,"context",context).toString().getBytes(UTF_8):null;
+            byte[] turn=preview()?json("game",game,"question",question,"answer",line,"mood",mood,"seen",seen,
+                "context",context,"watch",watch).toString().getBytes(UTF_8):null;
             return new Snapshot(view(tag),body,answer,turn,false);
         }
         // Only the pending write is coalesced. A user pin always takes a separate, immutable snapshot.
@@ -260,9 +261,28 @@ final class TurnLog {
         byte[] body,answer;
         Row(String kind,String route,boolean capture){this.kind=kind;this.route=route;this.capture=capture;if(order>0)pending++;}
         private int ms(){return (int)Math.min(Integer.MAX_VALUE,clock.getAsLong()-start);}
-        void erase(){performance=Performance.AUTO;capture=false;body=null;answer=null;usage=null;committed=null;game=question=line=seen=context=mood="";}
+        void erase(){performance=Performance.AUTO;capture=false;body=null;answer=null;usage=null;watch=null;committed=null;game=question=line=seen=context=mood="";}
         void attach(ReplyTransport transport,String path){
             synchronized(TurnLog.this){net=transport;net.probe=this;route=path;}
+        }
+        // Filtered candidates at the time of selection, distinct from
+        // request.json (sent), answer.json (returned), turn.json (shown).
+        // Never include frames, visual notes, identities or raw player data.
+        void selection(long at,String intent,String trigger,int pulse,boolean recalled,
+                       long dmAt,String dm,long supportAt,String support,long postAt,String post,String around){
+            synchronized(TurnLog.this){
+                if(!capture||terminal||!video||!armed()||at<0)return;
+                JSONObject data=json("schema",1,"positionMs",at,"intent",intent,"trigger",trigger,
+                    "pulse",pulse,"recalled",recalled);
+                try{
+                    if(!dm.isEmpty())data.put("bullet",new JSONArray().put(dmAt).put(dm));
+                    if(!support.isEmpty())data.put("support",new JSONArray().put(supportAt).put(support));
+                    if(!post.isEmpty())data.put("comment",new JSONArray().put(postAt).put(post));
+                    if(!around.isEmpty())data.put("neighbors",new JSONArray(around));
+                    String text=data.toString();
+                    if(text.length()<=4096&&safe(text))watch=data;
+                }catch(JSONException invalid){ /* A diagnostic must never interrupt playback. */ }
+            }
         }
         private boolean video;
         void attachVideo(ReplyTransport transport){
@@ -492,6 +512,7 @@ final class TurnLog {
         }
         if(text==null)return null;
         JSONObject view=new JSONObject(new String(text,UTF_8));
+        view.remove("watch"); // Candidates are not claims about what the model received.
         if("视频".equals(meta.optString("route"))&&packet!=null){
             String card=watchPreview(packet,meta.optInt("frames",0));
             if(!card.isEmpty())view.put("context",card);
@@ -519,9 +540,9 @@ final class TurnLog {
             StringBuilder out=new StringBuilder(frames==0?"这一句没带画面":frames==1?"带了当时的画面":"带了前后两张画面");
             for(String line:raw.split("\n")){
                 int eq=line.indexOf('=');
-                if(eq<1||eq>85||line.length()>440)continue;
+                if(eq<1||eq>85||line.length()>2048)continue;
                 String key=line.substring(0,eq);
-                if(key.matches("(?:早先 [0-9]{2,4}:[0-9]{2} )?(?:观众弹幕|邻近另一条弹幕|到点评论|这几秒里接同一个话头的其他弹幕|投稿下有一条相关评论（[^）]+）|分区|当前分集|投稿简介（[^）]+）|投稿标签（[^）]+）|屏上字幕)")){
+                if(key.matches("(?:早先 [0-9]{2,4}:[0-9]{2} )?(?:观众弹幕|邻近另一条弹幕|原句附近的弹幕（[^）]+）|到点评论|这几秒里接同一个话头的其他弹幕|投稿下有一条相关评论（[^）]+）|分区|当前分集|投稿简介（[^）]+）|投稿标签（[^）]+）|屏上字幕)")){
                     String quote=line.substring(eq+1);
                     if(!quote.startsWith("\"")&&!quote.startsWith("["))continue;
                     out.append('\n').append(key).append("  ").append(quote);
