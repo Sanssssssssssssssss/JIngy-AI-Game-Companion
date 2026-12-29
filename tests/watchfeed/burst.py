@@ -41,7 +41,7 @@ def simulate(args):
     with tempfile.TemporaryDirectory(dir=work, prefix="burst-") as out:
         flags = ["-Dfile.encoding=UTF-8", "-XX:-UsePerfData", f"-Djava.io.tmpdir={out}"]
         sources = [root / "android/src" / (s + ".java")
-                   for s in ("BiliFeed", "WatchPulse", "WatchClock", "ReplyTransport")]
+                   for s in ("TextPrivacy", "BiliFeed", "WatchPulse", "WatchClock", "ReplyTransport")]
         subprocess.run([tool("javac"), *["-J" + f for f in flags], "-encoding", "UTF-8",
                         "-cp", jar, "-d", out, *sources, here / "BurstReplay.java"], check=True)
         options = [str(args.latency_ms), str(not args.no_visual), str(args.adaptive)] if args.delivery else []

@@ -46,7 +46,7 @@ def main():
         if not args.recheck:
             build = runpy.run_path(str(session / 'run.py'))['agent']
             build(work, trace=None, watch_only=True)
-            sources.extend([root / 'android/src/BiliFeed.java', root / 'android/src/WatchPulse.java', here / 'WatchCampaign.java'])
+            sources.extend([root / 'android/src/TextPrivacy.java', root / 'android/src/BiliFeed.java', root / 'android/src/WatchPulse.java', here / 'WatchCampaign.java'])
         cp = os.pathsep.join(map(str, jars))
         flags = ['-XX:-UsePerfData', '-Dfile.encoding=UTF-8', f'-Djava.io.tmpdir={work}', '-cp', cp]
         subprocess.run(['javac', '-encoding', 'UTF-8', '-cp', cp, '-d', work,

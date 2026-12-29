@@ -16,7 +16,7 @@ tmp.mkdir(parents=True, exist_ok=True)
 with tempfile.TemporaryDirectory(dir=tmp, prefix="feed-") as out:
     flags = ["-Dfile.encoding=UTF-8", "-XX:-UsePerfData", f"-Djava.io.tmpdir={out}"]
     subprocess.run([tool("javac"), *["-J" + flag for flag in flags], "-encoding", "UTF-8",
-                    "-cp", jar, "-d", out, root / "android/src/BiliFeed.java", root / "android/src/WatchPulse.java", root / "android/src/WatchClock.java",
+                    "-cp", jar, "-d", out, root / "android/src/TextPrivacy.java", root / "android/src/BiliFeed.java", root / "android/src/WatchPulse.java", root / "android/src/WatchClock.java",
                     Path(__file__).with_name("FeedCheck.java")], check=True)
     subprocess.run([tool("java"), *flags, "-ea", "-cp", os.pathsep.join([out, str(jar)]),
                     "cn.xiaojing.duo.FeedCheck"], check=True)

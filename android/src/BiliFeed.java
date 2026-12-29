@@ -435,7 +435,9 @@ final class BiliFeed implements AutoCloseable {
             else quote(ms,text);
         }
         private void quote(long ms,String text){
-            if(text.length()<2)return;
+            // Filter before ranking. A blocked winner must not displace a readable
+            // line or reappear in a later explanation as a neighboring quote.
+            if(text.length()<2||TextPrivacy.sensitive(text))return;
             // Laughs are timing signals, not a reason to discard the joke.
             // Rank the substantive part and preserve the original for quotes.
             String words=CHANT.matcher(text).replaceAll("");
@@ -710,7 +712,7 @@ final class BiliFeed implements AutoCloseable {
                 // Even at the end of a video an untimed comment has no playhead.
                 if(e.singleUpload&&!msg.contains(":")){
                     String line=clean(msg,48);
-                    if(line.length()>=4&&!SKIP_SUPPORT.matcher(line).find()&&!NOISE.matcher(line).matches())
+                    if(line.length()>=4&&!TextPrivacy.sensitive(line)&&!SKIP_SUPPORT.matcher(line).find()&&!NOISE.matcher(line).matches())
                         board.add(line);
                 }
                 continue;

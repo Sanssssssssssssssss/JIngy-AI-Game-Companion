@@ -20,11 +20,6 @@ final class PlaySessions {
     private static long titlesRevision;
     private long matchedRevision=-1;
     private String matchedKey="",matchedName="";
-    private static final Pattern PRIVATE=Pattern.compile(
-        "(?i)密码|口令|密钥|秘钥|手机|电话|住址|地址|身份证|邮箱|微信|账号|验证码|银行卡|真名|我叫[\\p{L}]{2,4}$"
-        +"|token|bearer|password|api.?key|(?:sk|rc)-|https?[:：]|@|\\d{6}");
-    // Preserve word boundaries when distinguishing English game prompts from long keys.
-    private static final Pattern LONG_KEY=Pattern.compile("(?i)[a-z0-9_/-]{20}");
     private static final Pattern PRIVATE_TURN=Pattern.compile("我叫|我住|账号|账户|微信|联系方式|[<>|]");
     private static final String NICKNAME="[一-鿿]{1,10}";
     private static final Pattern NAME_OBJECT=Pattern.compile("我叫(?=它(?:“"+NICKNAME+"”|‘"+NICKNAME+"’|「"+NICKNAME+"」|\""+NICKNAME+"\"))");
@@ -72,7 +67,7 @@ final class PlaySessions {
     static String safe(Object raw,int max){
         if(!(raw instanceof String))return "";
         String s=((String)raw).replaceAll("[\\p{Cc}\\p{Cf}\\s]+"," ").trim();
-        return PRIVATE.matcher(s.replaceAll("[ .－-]","")).find() || PRIVATE.matcher(s.replace(" ","")).find() || LONG_KEY.matcher(s).find()?"":cut(s,max);
+        return TextPrivacy.sensitive(s)?"":cut(s,max);
     }
     // Both sides have already passed safe(). Only exempt the verb in an
     // assistant's quoted object name. Check the name and surrounding words too.

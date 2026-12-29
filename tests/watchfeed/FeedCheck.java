@@ -117,7 +117,7 @@ public final class FeedCheck {
             }
             if(!path.startsWith("x/v2/reply?"))throw new AssertionError("player already has the XML");
             downloads.incrementAndGet();
-            return replies("砖窑边上那只猫一直没动","绿瓷碗出窑真好看","砖窑后来倒了","砖窑联系方式看主页",
+            return replies("原来邮 箱就在纸条上","00:19 原来师傅在找他的密钥","砖窑边上那只猫一直没动","绿瓷碗出窑真好看","砖窑后来倒了","砖窑联系方式看主页",
                     "00:19 深绿色的釉","00:55 砖窑有两个门");
         })){
             String[] info={"手工","第二炉","今天烧青瓷。后面不用说","师傅：先等半小时"};
@@ -126,6 +126,16 @@ public final class FeedCheck {
             feed.playerWindow(VIDEO,1,7,22,20000,true,info,new long[]{19200,19600},
                 new String[]{"箱盖改天窗了","谢谢…76546…？！。。。。。。。。。。。。。"});
             assert "箱盖改天窗了".equals(feed.atPlayer(VIDEO,1,7,22,20000,"弹幕说什么").bullet);
+            // An unquotable high-scoring line must not crowd out the current safe one.
+            feed.playerWindow(VIDEO,1,7,22,20000,true,info,new long[]{15800,18800,19300,19700,20001},
+                new String[]{"炉火变红了","黄猫跑了","原来他把手.机放在炉门后边了","因为师傅的邮箱写在纸上","门开了原来有只猫"});
+            BiliFeed.Snapshot readable=feed.atPlayer(VIDEO,1,7,22,20000,"弹幕说什么？");
+            assert readable.bullet.equals("炉火变红了")&&readable.bulletMs==15800;
+            assert !(readable.around+readable.support+readable.chorus).matches("(?s).*(邮箱|手.机|门开了).*");
+            assert feed.atPlayer(VIDEO,1,7,22,20000,"弹幕提到「邮箱」了吗").bullet.isEmpty();
+            feed.playerWindow(VIDEO,1,7,22,20000,true,info,new long[]{18100,19000},
+                new String[]{"师傅的邮 箱写在纸上","这就是传说中的口令"});
+            assert feed.atPlayer(VIDEO,1,7,22,20000,"弹幕说什么？").bullet.isEmpty();
             String[] rows={"不能到未来","这只猫一直盯着炉门","扫码领取奖品","猫也在等开窑"};
             long[] marks={20001,17500,18700,19300};
             feed.playerWindow(VIDEO,1,7,22,20000,true,info,marks,rows);

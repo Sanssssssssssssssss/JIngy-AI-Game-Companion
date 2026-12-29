@@ -19,7 +19,7 @@ def agent(work, trace, watch_only=False, conversation=None, dialogue=False, comm
     (work / 'persona.txt').write_bytes((root / '大肥鱼.md').read_bytes())
     (work / 'pinyin.js').write_bytes((root / 'android/pinyin/pinyin.js').read_bytes())
     cp = os.pathsep.join(map(str, (work, Path(os.environ['JSON_JAR']).resolve())))
-    names = 'AgentHost AgentStore SceneMemory PlaySessions AiriSession Backlog DialogueContext Performance BiliFeed WatchPulse WatchMoment WatchMemory WatchNames WatchQuestion PocketAgent WhaleBook Provider ReplyTransport ScreenSource'.split()
+    names = 'AgentHost AgentStore SceneMemory TextPrivacy PlaySessions AiriSession Backlog DialogueContext Performance BiliFeed WatchPulse WatchMoment WatchMemory WatchNames WatchQuestion PocketAgent WhaleBook Provider ReplyTransport ScreenSource'.split()
     sources = [src / (name+'.java') for name in names] + [here/'SessionHost.java',here/'SessionMemory.java',here/'Observations.java',
         here/'ArchiveCapacity.java',here/'ContextWindow.java',here/'TurnOwnership.java',here/'LateFrames.java',here/'ProviderCheck.java']
     select_command_model(sources, work, command_model or COMMAND_MODELS[0])

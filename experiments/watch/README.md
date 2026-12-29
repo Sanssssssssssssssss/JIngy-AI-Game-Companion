@@ -27,7 +27,7 @@
 
 ```powershell
 python tests/watchfeed/run.py
-javac -encoding UTF-8 -cp $env:JSON_JAR -d build/watch-clock android/src/WatchClock.java android/src/BiliFeed.java experiments/watch/Sample.java experiments/watch/Compare.java
+javac -encoding UTF-8 -cp $env:JSON_JAR -d build/watch-clock android/src/WatchClock.java android/src/TextPrivacy.java android/src/BiliFeed.java android/src/WatchPulse.java experiments/watch/Sample.java experiments/watch/Compare.java
 ```
 
 联网采样需要显式传入 `--live`，另设 `BILI_ID` 为公开 BV、av 或 ep 编号。末尾的 `/1` 指分 P 页码。用新目录收集自己选择的样本，每份 CSV 只记录候选时间、分值、分类标志和原策略选择。公开讨论会变化。
