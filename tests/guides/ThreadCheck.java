@@ -36,6 +36,32 @@ public final class ThreadCheck {
             check(new GuideThread().route(SCREEN,s,1)==null,"unexpected request "+s);
         }
     }
+    private static void settings(){
+        for(String screen:new String[]{"",GAME,"另一款游戏"}){
+            for(String query:new String[]{
+                    "要怎么过啊我靠","真难，这里咋过呀","小鲸，这关怎么打啊",
+                    "云岛2，商会老板让我按顺序摆个阵，哪个该先放？",
+                    "黄金太阳雪岭上那个挡路的家伙要找谁帮忙？"}){
+                GuideThread.Turn turn=new GuideThread().route(screen,query,1);
+                check(turn!=null&&!turn.manual&&!turn.followUp,"missed when screen="+screen+" query="+query);
+            }
+            for(String query:new String[]{
+                    "哥们，你昨天怎么通关的","你猜我刚拿到了什么装备","我已经知道这关怎么过了",
+                    GAME+"好玩吗",GAME+"你觉得怎么样",GAME+"刚才这个角色为什么生气",
+                    GAME+"主角叫什么名字","我来告诉你这个武器怎么获得","这个任务怎么老出错啊"}){
+                GuideThread thread=new GuideThread();
+                check(thread.route(screen,query,1)==null,"chat became a request "+query);
+                thread.remember(screen,GAME,TOPIC,LINE,2);
+                check(thread.route(screen,query,3)==null,"chat inherited old guide "+query);
+            }
+            for(String query:new String[]{"那栋楼的门从哪儿进","吃下去能持续多久","哪一层有第二个开关"}){
+                GuideThread thread=new GuideThread();
+                thread.remember(screen,GAME,TOPIC,LINE,2);
+                GuideThread.Turn next=thread.route(screen,query,3);
+                check(next!=null&&next.followUp&&GAME.equals(next.game)&&LINE.equals(next.answer),"detached detail "+query);
+            }
+        }
+    }
     private static void context(){
         GuideThread thread=new GuideThread();
         thread.route(SCREEN,"云岛航线怎么拿月光罗盘",1);
@@ -107,6 +133,7 @@ public final class ThreadCheck {
     }
     public static void main(String[] args){
         questions();
+        settings();
         context();
         clarify();
         privacy();
