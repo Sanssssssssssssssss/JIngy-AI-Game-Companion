@@ -36,3 +36,22 @@ python -B tests/journal/metrics.py
 `linked.ms.lastVoiceToPlayhead` 从语音检测末帧估算到播放头首次前进。它包含留稿等待，可结合 `draftToAsk` 和 `endpointToPlayhead` 查看。设备缓冲和背景声会影响估算。新增字段只记录相对毫秒数和长测内的轮次序号。实际扬声器出声时间需要另测。
 
 这些检查覆盖本地日志写入和顺序。实机游戏、模型推理、Android 回调及 WebView 展示需另测。
+
+## 离线索引一起看的长测
+
+在项目根目录运行，示例用私有目录下的 `rounds.zip`。先列出含视频轮次的各趟记录，再选一趟生成索引和评分模板。省略 `--run $run` 可处理全部趟次。输出文件须用新路径。
+
+```powershell
+$zip = 'E:\私有目录\rounds.zip'
+$out = Split-Path $zip
+$info = python -B scripts/watch_cases.py $zip --list-runs | ConvertFrom-Json
+$info.runs
+$run = $info.runs[0].run
+python -B scripts/watch_cases.py $zip "$out/cases.jsonl" --sha256 $info.sourceSha256 --run $run --template "$out/scores.jsonl"
+# 人工填写 scores.jsonl 后运行
+python -B scripts/watch_cases.py $zip "$out/rated.jsonl" --sha256 $info.sourceSha256 --run $run --ratings "$out/scores.jsonl"
+```
+
+同包各趟按首轮时间排列，时间相同参考滚动顺序。每趟独立按 `sequence` 排序，轮号可在新趟重新开始。同趟重号会报错。索引中的 `run` 和 `case` 是原包内有效的加盐哈希。保留原 ZIP，校验和变化后请重新生成。每案只填内容 `content` 和自然度 `natural`，取 0 至 2 的整数或 `null`，可只交部分行。
+
+`selected` 是采样候选，`request.sentFields` 是上传内容中可核对的字段，`reply` 和 `delivery` 分别代表返回和交付。帧只记数量。`follow.sameSpokenQuote` 核对追问主引文与同段上次播完的原话，证据不足时为 `null`。断点按媒体戳和时间窗口推断。以上统计不衡量回答正确率。用 `python -B tests/journal/test_watch_cases.py` 跑合成回归。
