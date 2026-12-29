@@ -8,6 +8,7 @@ import android.os.Looper;
 import android.os.SystemClock;
 import android.webkit.JavascriptInterface;
 import java.util.concurrent.*;
+import java.util.function.BooleanSupplier;
 import org.json.JSONObject;
 
 public final class Companion {
@@ -114,7 +115,8 @@ public final class Companion {
             if((answering||late!=null)&&!manual)abort();
         });
     }
-    private boolean watching,sampling,answering,awaitingFrame,autoEnd;
+    private volatile boolean watching;
+    private boolean sampling,answering,awaitingFrame,autoEnd;
     private String game="";
     private int[] spoken;
     private PageCadence cadence=new PageCadence();
@@ -188,6 +190,7 @@ public final class Companion {
     private ReplyTransport trace;
     private volatile String lastTiming="";
     private Runnable onDisplay;
+    private BooleanSupplier watchVoice;
     private int receipt;
     private GuideLinks guideJob;
     private GuideLinks.Result guideSource;
@@ -315,6 +318,9 @@ public final class Companion {
     private void result(String value,Runnable shown){result(value,shown,false);}
     private void result(String value,Runnable shown,boolean reading){result(value,shown,reading,Performance.AUTO);}
     private void result(String value,Runnable shown,boolean reading,Performance act){
+        result(value,shown,reading,act,null,0,-1);
+    }
+    private void result(String value,Runnable shown,boolean reading,Performance act,WatchMoment aside,long start,long version){
         endAck();
         int split=value.indexOf('|');
         if(split<0){send("error","这次没收到回话。");return;}
@@ -325,7 +331,13 @@ public final class Companion {
             if(shown!=null)shown.run();
             if(offered!=null)offered.folded(mind.folds());
         };
-        host.js("window.whaleReceive?.({rid:"+client+",ticket:"+(++receipt)+",type:'reply',cue:"+act.cue+",intensity:"+act.intensity+",beats:"+act.beats+",reading:"+reading+",mood:"+JSONObject.quote(value.substring(0,split))
+        // A subtitle can be read immediately. Its optional voice has only the
+        // remainder of the original scene's window, including synthesis time.
+        boolean linked=party.linked();
+        watchVoice=aside==null?null:()->autoAllowed&&party.accepts(aside,true,start)
+            &&(!linked||link.fresh())&&(version<0||filmVersion()==version);
+        String video=aside==null?"":",watchGeneration:"+aside.generation;
+        host.js("window.whaleReceive?.({rid:"+client+",ticket:"+(++receipt)+video+",type:'reply',cue:"+act.cue+",intensity:"+act.intensity+",beats:"+act.beats+",reading:"+reading+",mood:"+JSONObject.quote(value.substring(0,split))
             +",line:"+JSONObject.quote(value.substring(split+1))+"})");
     }
     // A visible subtitle, or completed audio behind a dialog, confirms a line.
@@ -333,13 +345,14 @@ public final class Companion {
     @JavascriptInterface public void delivered(int request,int ticket,boolean muted,boolean byAudio){
         main.post(()->{
             if(request!=client||ticket!=receipt||onDisplay==null||!host.active())return;
+            if(muted)watchVoice=null;
             if(row!=null)row.delivery(muted,byAudio);
             Runnable action=onDisplay;onDisplay=null;action.run();
             if(row!=null)row.confirmed();
         });
     }
     private void forgetPending(){
-        onDisplay=null;
+        onDisplay=null;watchVoice=null;
         if(guideJob!=null){guideJob.cancel();guideJob=null;}
         trace=null;
     }
@@ -498,6 +511,26 @@ public final class Companion {
                 speech.say(turn,line,mood,level,cut,tail);
         });
     }
+    @JavascriptInterface public void speakWatch(String line,String mood,int request,int level,int cut,String tail,int ticket){
+        main.post(()->{
+            if(!host.active()||request!=client||ticket!=receipt||watchVoice==null||line==null||line.length()>240)return;
+            BooleanSupplier valid=watchVoice;watchVoice=null;
+            int id=turn;
+            speech.say(id,line,mood,level,cut,tail,()->{
+                if(valid.getAsBoolean())return true;
+                post(id,()->{
+                    if(ticket!=receipt)return;
+                    // A late packet can expire before the WebView's first paint.
+                    // Let the subtitle receipt record its own delivery first.
+                    Runnable shown=onDisplay;
+                    if(shown==null)finish("错过起声时机");
+                    else onDisplay=()->{shown.run();finish("错过起声时机");};
+                    send("voiceExpired",String.valueOf(ticket));
+                });
+                return false;
+            });
+        });
+    }
     @JavascriptInterface public void hold(boolean held){main.post(()->speech.hold(held));}
     private volatile CompletableFuture<Long> micPart;
     private Recorder.MicGuard micGuard;
@@ -521,6 +554,7 @@ public final class Companion {
     void firstSound(long ready,int firstMs){
         if(onsetChecked)return;
         onsetChecked=true;
+        if(party.on()&&ready>0&&firstMs>=0)party.clock.player(SystemClock.elapsedRealtime());
         if(atMic==null)return;
         if(ready<=0||firstMs<0){dropMicScene();return;}
         SpeechScene selected=atMic.atFirstSound(ready+firstMs);
@@ -1194,7 +1228,7 @@ public final class Companion {
             dropMicScene();
             filmFrames=new WatchFrames();
             if(changed&&watching&&!party.linked())endShare();
-            if(changed||answering)abort();
+            if(changed||answering||!asking)abort();
             if(changed||!asking)host.js("window.whaleReceive?.({type:'mediaChange',seek:"+!changed+"})");
         }else if(answering&&!manual&&!current.playing)abort();
         if(!game.equals(current.title)){
@@ -1214,8 +1248,9 @@ public final class Companion {
         if(answering||waitingForPlayer||guideJob!=null||current==null)return;
         final boolean collect=sample&&current.playing&&current.position>=0;
         if(!collect&&(!autoAllowed||party.cue(version>=0).isEmpty()))return;
+        int id=turn;
         host.sampleMode(false,automatic->{
-            if(!party.matches(current,true)||answering||waitingForPlayer||guideJob!=null)return;
+            if(!current(id)||!party.matches(current,true)||answering||waitingForPlayer||guideJob!=null)return;
             String slot=automatic&&autoAllowed&&(!party.linked()||link.fresh())
                 ?party.cue(watching&&filmVersion()>=0):"";
             if(party.glance(slot))send("glance","notice");
@@ -1263,6 +1298,9 @@ public final class Companion {
     }
     private void videoTurn(String query,String slot,boolean retry,SpeechScene voice){
         final boolean aside=!slot.isEmpty();
+        // Consecutive automatic offers share the WebView request number.
+        // Retire any previous native callbacks and undelivered subtitle.
+        if(aside){turn++;forgetPending();}
         final int id=turn;
         final long start=SystemClock.elapsedRealtime();
         final long version=filmVersion();
@@ -1351,7 +1389,7 @@ public final class Companion {
                             cache.remember(moment,value.excerpt(),version,start);
                         if(aside)party.clock.take(SystemClock.elapsedRealtime(),slot);
                         mind.heardWhileWatching(moment,aside?null:query,line);event.remembered();
-                    },false,value.performance);
+                    },false,value.performance,aside?clip:null,start,jpg!=null||!evidence.notes.isEmpty()?version:-1);
                     if(!aside){show.run();return;}
                     host.ambientDelivery(mode->{
                         if(!current(id)||event!=row||refreshVideo(false)||!current(id))return;

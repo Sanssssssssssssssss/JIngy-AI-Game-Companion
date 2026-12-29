@@ -7,6 +7,7 @@ final class Speech {
     Speech(Companion owner, MainActivity context) { this.owner = owner; }
     void say(int id, String line, String mood) { owner.post(id, () -> owner.send("end", "")); }
     void say(int id, String line, String mood, int level, int cut, String tail) { say(id,line,mood); }
+    void say(int id, String line, String mood, int level, int cut, String tail, java.util.function.BooleanSupplier canStart) { say(id,line,mood); }
     void listen(int id, boolean auto, boolean quick) { owner.post(id, () -> owner.send("quiet", "文字版请用键盘输入。")); }
     void preview(int id, int tone) { owner.post(id, () -> owner.send("end", "")); }
     void warm(int tone) {}

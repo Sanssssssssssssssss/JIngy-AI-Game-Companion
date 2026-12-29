@@ -8,6 +8,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
+import java.util.function.BooleanSupplier;
 
 final class Speech {
     // Same Hojo preset as 104, with optional phrasing after audible pauses.
@@ -58,7 +59,7 @@ final class Speech {
                 if(curve==null)sample.frames=frames;
                 else sample.append(pcm);
                 sample.finish();
-                play(id,sample,rate,false,0);
+                play(id,sample,rate,false,0,null);
             }catch(java.io.IOException e){owner.post(id,()->owner.send("error","试听没播出来。"));}
         });
     }
@@ -125,6 +126,9 @@ final class Speech {
         say(id,text,mood,2,0,"");
     }
     void say(int id,String text,String mood,int level,int cut,String tail){
+        say(id,text,mood,level,cut,tail,null);
+    }
+    void say(int id,String text,String mood,int level,int cut,String tail,BooleanSupplier canStart){
         final int tone=owner.currentVoice();
         final int preset=tone==NEAR?104:tone;
         final boolean hojoVoice=preset==104||preset==105;
@@ -136,9 +140,9 @@ final class Speech {
         line.rate=rate;
         worker.execute(()->{
             try{
-                if(!owner.current(id))return;
+                if(!owner.current(id)||line.failed)return;
                 prepare(speaker);
-                if(!owner.current(id))return;
+                if(!owner.current(id)||line.failed)return;
                 if(expressive)hojo.stream(VoiceCurve.prompt(text),speaker,()->owner.current(id)&&!line.failed,line::append);
                 else line.append(voice.synthesize(text.replace("等会儿","等一下").replace("欸","诶"),mood,speaker));
             }catch(Exception|LinkageError e){
@@ -147,7 +151,7 @@ final class Speech {
             }
             finally{line.finish();}
         });
-        player.execute(()->play(id,line,rate,expressive&&text.length()>=27,cut));
+        player.execute(()->play(id,line,rate,expressive&&text.length()>=27,cut,canStart));
     }
     private void failMetric(int id,String phase,Throwable e,long since){
         StackTraceElement[] trace=e.getStackTrace();
@@ -155,11 +159,12 @@ final class Speech {
         String code=e.getClass().getSimpleName().replaceAll("[^A-Za-z0-9_]","");
         owner.post(id,()->owner.speechMetric(phase+"_"+code+"_"+location,since));
     }
-    private void play(int id,Utterance line,int rate,boolean longLine,int cut){
+    private void play(int id,Utterance line,int rate,boolean longLine,int cut,BooleanSupplier canStart){
         AudioTrack track=null;
         try{
             // Wait for the first contiguous block.
             while(owner.current(id)&&!line.done&&line.frames<rate){
+                if(canStart!=null&&!canStart.getAsBoolean()){line.failed=true;return;}
                 if(SystemClock.elapsedRealtime()-line.requested>7000)throw new IllegalStateException();
                 Thread.sleep(10);
             }
@@ -195,7 +200,11 @@ final class Speech {
                     written+=n;
                 }
                 if(!owner.current(id))return;
-                if(!playing){track.play();playing=true;}
+                if(!playing){
+                    // Never cut a sentence short just because its start window closed.
+                    if(canStart!=null&&!canStart.getAsBoolean()){line.failed=true;return;}
+                    track.play();playing=true;
+                }
                 int pos=first+track.getPlaybackHeadPosition();
                 if(line.done&&pos>=line.available()-10)break;
                 if(pos==first){

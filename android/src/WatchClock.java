@@ -14,11 +14,11 @@ final class WatchClock {
     // An explicit question survives pausing and resuming the same scene.
     // A spontaneous remark needs uninterrupted playback.
     private volatile int segment;
-    void disconnect(){segment=++generation;}
+    synchronized void disconnect(){segment=++generation;}
     boolean sameScene(int version){return version>=segment;}
 
     // A long polling gap, rewinding or jumping forward invalidates queued remarks.
-    boolean update(String id,long now,long ms,boolean running,float speed){
+    synchronized boolean update(String id,long now,long ms,boolean running,float speed){
         boolean item=!id.equals(key);
         long gap=now-wall;
         long predicted=pos+(playing?Math.round(gap*(double)rate):0);
@@ -33,7 +33,8 @@ final class WatchClock {
         key=id;wall=now;pos=ms;playing=running;rate=speed;
         return jump;
     }
-    boolean fresh(int version,long start,long now){
+    // Audio can become ready on the player thread between two main-thread ticks.
+    synchronized boolean fresh(int version,long start,long now){
         return generation==version&&playing&&now>=start&&now-start<=5200&&now-wall<3000;
     }
     String due(long now,long bullet,long comment,boolean visual){

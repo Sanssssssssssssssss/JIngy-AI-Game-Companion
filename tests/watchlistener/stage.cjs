@@ -280,6 +280,64 @@ async function notice(browser,width){
  }
  console.log('PASS video notice',width,'silent look, reply, mic, typing, pause, seek and reduced motion')
 }
+async function queuedSpeech(browser,width){
+ const errors=[],p=await pageFor(browser,'base',width,errors)
+ try{
+  await p.evaluate(()=>{
+    window.voices=[];window.receipts=[]
+    const manual=()=>voices.push('manual')
+    Object.assign(Pocket,{speak:manual,speakTurn:manual,speakWatch(...args){voices.push(args.at(-1))},
+      delivered(id,ticket,muted){receipts.push([ticket,muted])}})
+    window.media=(generation,playing)=>whaleReceive({type:'media',state:{item:'pond',group:'一起追番',
+      generation,name:'水边',ms:3000,playing}})
+    window.offer=(ticket,watchGeneration=film.generation)=>whaleReceive({rid,type:'reply',ticket,
+      watchGeneration,line:'水里有两个月亮。',mood:'惊讶'})
+    window.expire=ticket=>whaleReceive({rid,type:'voiceExpired',text:String(ticket)})
+    media(1,true);offer(11)
+  })
+  await p.waitForFunction(()=>receipts.length===1)
+  assert.deepEqual(await p.evaluate(()=>{
+    expire(11);offer(11)
+    media(2,false)
+    offer(12,1)
+    return [voices,receipts,speaking,last.line,portrait.dataset.mouth]
+  }),[[11],[[11,false]],false,'水里有两个月亮。','0'])
+  assert.deepEqual(await p.evaluate(()=>{
+    el('talk').click()
+    expire(11)
+    const replay=speaking
+    whaleReceive({type:'end',rid})
+    ask('哪个是真的？')
+    whaleReceive({type:'reply',rid,line:'下面那个是倒影。',mood:'讲解'})
+    const answer=speaking
+    whaleReceive({type:'end',rid})
+    media(3,true);offer(13,1);offer(14);expire(11)
+    const queued=speaking
+    whaleReceive({type:'pcm',rid,track:'11110011'});expire(14)
+    return [voices,replay,answer,queued,speaking]
+  }),[[11,'manual','manual',14],true,true,true,true])
+  assert.deepEqual(await p.evaluate(()=>{
+    const old=rid
+    whaleReceive({type:'mediaChange',seek:true})
+    const stopped=!speaking&&!last
+    media(4,true);offer(15)
+    whaleReceive({type:'end',rid:old})
+    const kept=speaking
+    words.focus()
+    const typing=!speaking
+    words.blur();offer(16)
+    const id=rid
+    mic.click()
+    whaleReceive({type:'voiceExpired',rid:id,text:'16'})
+    return [stopped,kept,typing,capturing,!speaking,voices.slice(-2)]
+  }),[true,true,true,true,true,[15,16]])
+  await p.evaluate(()=>{interrupt();mute.click();offer(17)})
+  await p.waitForFunction(()=>receipts.some(([ticket])=>ticket===17))
+  assert.deepEqual(await p.evaluate(()=>[voices.at(-1),receipts.at(-1)]),[16,[17,true]])
+  assert.deepEqual(errors,[])
+  console.log('PASS video voice',width,'visible caption, expiry, pause, replay, seek, typing, mic, mute')
+ }finally{await p.close()}
+}
 async function duo(browser,width){
  const errors=[],p=await pageFor(browser,'base',width,errors)
  p.setDefaultTimeout(2500)
@@ -397,6 +455,7 @@ async function duo(browser,width){
 ;(async()=>{
  const browser=await chromium.launch()
  try{
+ for(const width of [480,640])await queuedSpeech(browser,width)
  for(const width of [480,640])await notice(browser,width)
  await dictation(browser)
  await reviewMic(browser)

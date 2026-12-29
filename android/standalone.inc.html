@@ -547,13 +547,14 @@ let company=preference("watchCompany")||"talk";
 let film=null,shelf="auto",duoReady=false,duoGame="";
 let current=preference("gameName")||"秋之回忆",watching=false,waiting=false,capturing=false;
 let pendingQuote=null; // One selected line, never persisted with the editable draft.
-let speaking=false,micOpening=false,last=null,noticeTimer,deadline;
+let speaking=false,micOpening=false,last=null,noticeTimer,deadline,queuedVoice=0;
 
 // Native speech supplies actual mouth frames and an end event. Use a phrase clock
 // only for gesture cues and auto-scroll, starting on the first speech callback.
 Object.assign(audio,{native:true,paused:true,playbackRate:1,currentTime:0,duration:0});
 audio.pause=()=>{
   clearTimeout(deadline);
+  queuedVoice=0;
   audio.paused=true;
   audio.dispatchEvent(new Event("pause"));
 };
@@ -906,7 +907,12 @@ function finish(completed=false,idle={}){
     write(last?.line||"嗯？你说。",last?"再听听":"聊两句");
   }
 }
-function play(m){
+function cancelQueuedVoice(){
+  if(!queuedVoice)return;
+  bridge.cancel(++rid);finish();
+}
+// Pass the ticket separately. Tapping a visible line to replay it is always manual.
+function play(m,watchTicket=0){
   clearWait();retryText=pendingText="";
   m={...m,score:stageAct.plan(m)};
   last=m;
@@ -923,8 +929,11 @@ function play(m){
     el("choice").textContent="先别说";
     deadline=setTimeout(()=>{bridge?.cancel(++rid);finish()},35000);
     const score=m.score;
-    const cut=score.cut?performanceScore.voiceCut(score,m.line,bridge?.currentVoice?.()):0;
-    if(bridge?.speakTurn&&!reduced.matches&&!m.reading&&!m.used&&!m.via&&(cut||score.level!==2))
+    const cut=!reduced.matches&&score.cut?performanceScore.voiceCut(score,m.line,bridge?.currentVoice?.()):0;
+    if(watchTicket){
+      queuedVoice=watchTicket;
+      bridge.speakWatch(m.line,cut?score.head:score.voice,rid,reduced.matches?2:score.level,cut,cut?score.final:"",watchTicket);
+    }else if(bridge?.speakTurn&&!reduced.matches&&!m.reading&&!m.used&&!m.via&&(cut||score.level!==2))
       bridge.speakTurn(m.line,cut?score.head:score.voice,rid,score.level,cut,cut?score.final:"");
     else bridge?.speak(m.line,score.voice,rid);
   }
@@ -1025,7 +1034,7 @@ window.whaleSampleMode=()=>{
 window.whaleDelivery=()=>window.whaleSampleMode()===2?(restoredQuestion()?"react":company):"busy";
 window.whaleBusy=()=>window.whaleDelivery()!=="talk";
 // Hearing the first sound behind a dialog does not confirm the whole answer.
-let pendingDelivery=null;
+let pendingDelivery=null,lastWatchTicket=0;
 function confirmDelivery(audible=false){
   const receipt=pendingDelivery;
   if(!receipt||document.hidden||(!audible&&(sheet.open||closet.open)))return;
@@ -1121,7 +1130,12 @@ window.whaleReceive=m=>{
       break;
     case "reply":
       if(!m.line||document.hidden||capturing||(!waiting&&window.whaleBusy()))return;
-      play({line:m.line,mood:m.mood,action:m.cue,intensity:m.intensity,beats:m.beats,reading:!!m.reading,auto:!waiting});
+      if(m.watchGeneration!=null){
+        if(waiting||!film?.playing||film.generation!==m.watchGeneration||!(m.ticket>lastWatchTicket))return;
+        lastWatchTicket=m.ticket;
+      }
+      play({line:m.line,mood:m.mood,action:m.cue,intensity:m.intensity,beats:m.beats,reading:!!m.reading,auto:!waiting},
+        m.watchGeneration!=null?m.ticket:0);
       if(m.ticket){
         const receipt=pendingDelivery={id:rid,line:last,ticket:m.ticket,muted:pressed(mute),covered:sheet.open||closet.open};
         requestAnimationFrame(()=>{if(pendingDelivery===receipt)confirmDelivery()});
@@ -1130,8 +1144,12 @@ window.whaleReceive=m=>{
     case "ackMouth":
       if(waiting&&!pressed(mute)&&/^[0-3]$/.test(m.text))portrait.dataset.mouth=reduced.matches||document.hidden||sheet.open||closet.open?"0":m.text;
       break;
+    case "voiceExpired":
+      if(queuedVoice&&queuedVoice===Number(m.text))finish();
+      break;
     case "pcm":
       if(speaking&&!pressed(mute)){
+        queuedVoice=0;
         if(pendingDelivery)pendingDelivery.audible=Number(loudness.value)>0;
         animateLine(m.track);
       }
@@ -1893,6 +1911,7 @@ sheet.addEventListener("close",()=>{
 });
 showTone(bridge?.currentVoice?.()||104);
 function selectCompany(mode){
+  if(mode!=="talk")cancelQueuedVoice();
   company=mode;
   bridge?.ambient?.(mode!=="local");
   for(const b of el("company").querySelectorAll("button"))b.setAttribute("aria-pressed",b.dataset.company===mode);
@@ -2370,7 +2389,9 @@ mic.addEventListener("click",e=>{
   if(e.isTrusted&&e.detail>0&&mic.dataset.down==="1"){delete mic.dataset.down;e.stopImmediatePropagation()}
 },true);
 mic.addEventListener("pointerdown",e=>{mic.dataset.down=capturing?"0":"1"},true);
+words.addEventListener("focus",cancelQueuedVoice);
 words.addEventListener("input",()=>{
+  cancelQueuedVoice();
   spokenDraft=null;
   if(capturing||(!alternate&&!micFragment))return;
   alternate=null;micFragment="";
