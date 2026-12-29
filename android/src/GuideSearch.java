@@ -69,6 +69,9 @@ final class GuideSearch {
     private static final String FE="https://fireemblemwiki.org/wiki/";
     private static final String SUN="https://goldensunwiki.net/wiki/";
     private static final String BG="https://bg3.wiki/wiki/";
+    private static final Pattern BG_CANONICAL=Pattern.compile(
+        "<link rel=\"canonical\" href=\"https://bg3\\.wiki/wiki/([A-Za-z0-9_'()-]+)(?:#([A-Za-z0-9_'()-]+))?\">");
+    private static final String BOSS_SOULS="https://darksouls3.wiki.fextralife.com/Boss_Souls";
     private static final String P3="https://wiki.biligame.com/persona/P3P/";
     private static final String QUESTS=P3+encode("全任务攻略"),TOWER=P3+encode("塔尔塔洛斯");
     private static final String BLADE="https://www.gamegene.cn/wiki/";
@@ -452,7 +455,7 @@ final class GuideSearch {
     private String englishTitle(){
         if(!english.matches("[A-Za-z][A-Za-z0-9'() -]{1,63}")||unsafe(english))return "";
         // Descriptive words from the planner help rank paragraphs but aren't part of a page name.
-        String subject=english.replaceFirst("(?i)(?: +(?:location|merchant|promotion|boss|item|quest|guide|tips|weapon|skill|vendor|strategy|walkthrough))+$","");
+        String subject=english.replaceFirst("(?i)(?: +(?:location|merchant|promotion|boss|item|quest|guide|tips|skill|vendor|strategy|walkthrough))+$","");
         if(subject.equals(subject.toUpperCase(Locale.ROOT)))subject=subject.toLowerCase(Locale.ROOT);
         StringBuilder title=new StringBuilder();
         for(String word:subject.split(" +")){
@@ -492,6 +495,10 @@ final class GuideSearch {
         return matches>0;
     }
 
+    private boolean transposition(){
+        return name.equals("黑暗之魂3")&&taskText.matches(".*(?:兑换|交换|换取|魂换|炼成|换魂).*");
+    }
+
     private String wikiDirectory(){
         String title=englishTitle();
         if(wikiBase().equals(BG)){
@@ -501,10 +508,11 @@ final class GuideSearch {
             return BG_SEARCH+encode(title.replaceFirst("(?i)^the +","").replace("'s "," "));
         }
         if(!wikiBase().contains("fextralife.com/"))return "";
+        if(transposition())return BOSS_SOULS;
         if(title.endsWith(" Key")||title.startsWith("Key "))
             return wikiBase()+(wikiBase().contains("souls3.")?"Key_Items":"Keys");
         if(title.contains("Ring"))return wikiBase()+"Rings";
-        if(title.contains("Soul")&&wikiBase().contains("souls3."))return wikiBase()+"Boss_Souls";
+        if(title.contains("Soul")&&wikiBase().contains("souls3."))return BOSS_SOULS;
         return title.length()>=4&&!title.contains(" ")?wikiBase()+"NPCs":"";
     }
 
@@ -515,6 +523,10 @@ final class GuideSearch {
         // Try the other spelling alongside the exact page, avoiding a second round trip.
         if(!bg&&title.endsWith("'s Key"))return wikiPage(title.replace("'s Key"," Key"));
         String body=read(index,bg?48000:450000);
+        if(index.equals(BOSS_SOULS)&&transposition()){
+            List<Hit> trades=passages(index,body);
+            if(!trades.isEmpty())return trades;
+        }
         Matcher pages=bg?WIKI_RESULT.matcher(body):LINKS.matcher(visible(body));
         String match="";
         while(!stopped()&&pages.find()){
@@ -552,6 +564,8 @@ final class GuideSearch {
     private static final Pattern LOCATION=Pattern.compile(
         "进入|穿过|前往|往[上下左右东西南北]|拿到|获得|取得|找到|来到|返回|掉落|宝箱|沿着|右侧|左侧|出发|下去|跳下|"
         +"(?i:\\b(?:found|obtain|location|travel|north|west|south|east|behind|enter|access|through|drop|reach|near)\\w*\\b)");
+    private static final Pattern MERCHANT=Pattern.compile(
+        "商人|商店|交易|出售|卖|买|售货|贩卖|(?i:\\b(?:merchants?|traders?|vendors?|sell\\w*|shops?|sold by|purchased? from|bought from)\\b)");
 
     private static boolean unsafe(String s){
         String normalized=Normalizer.normalize(s,Normalizer.Form.NFKC);
@@ -1088,7 +1102,7 @@ final class GuideSearch {
         if(taskText.matches(".*(?:兑换|交换|换取).*")&&s.matches(".*(?:trade|exchange|transpose|transposi).*"))
             score+=s.contains(" or ")?13:8;
         if(taskText.matches(".*(?:条件|限制|周目).*")&&s.matches(".*(?:clear|complete|without|after|require).*"))score+=7;
-        if(taskText.matches(".*(?:商人|购买|出售|商店).*")&&s.matches(".*(?:merchant|trader|vendor|sell|shop).*"))score+=8;
+        if(taskText.matches(".*(?:商人|购买|出售|商店|售价).*")&&MERCHANT.matcher(s).find())score+=8;
         if(taskText.matches(".*(?:转职|进化|职业).*")&&s.matches(".*(?:promot|evolv|reclass).*"))score+=8;
         if(taskText.matches(".*(?:恢复|回复|复活|治疗|回血|血量).*")&&s.matches(".*(?:restore|reviv|resurrect|heal|regain|hp).*"))score+=7;
         if(taskText.matches(".*(?:伤害|抗性|属性|防御|效果).*")&&s.matches(".*(?:damage|resist|increas|reduc|effect).*"))score+=5;
@@ -1161,6 +1175,54 @@ final class GuideSearch {
         }
     }
 
+    // Normalize formatted in-game prices before the usual privacy and
+    // evidence checks. Bare long digit sequences are never converted.
+    private static String soulPrice(String s){
+        return s.replaceAll("(?i)(?<![0-9.,])([1-9])0,000(?= souls\\b)","$1万")
+            .replaceAll("(?i)(?<![0-9.,])([1-9])([1-9]),000(?= souls\\b)","$1.$2万")
+            .replaceAll("(?i)(?<![0-9.,])([1-9]),([0-9]{3})(?= souls\\b)","$1$2");
+    }
+
+    // Each item cell includes its own transposition fee. Consuming the soul
+    // is a separate action with a different value in the final column.
+    private List<Hit> trades(String body,String title){
+        String target=englishTitle();
+        if(!title.equals("Boss Souls")||target.isEmpty())return Collections.emptyList();
+        Matcher table=SMALL_TABLE.matcher(body);
+        int heading=body.indexOf("<h2");
+        if(heading<0||!table.find()||table.start()<heading
+                ||!text(body.substring(heading,table.start())).equals("Dark Souls 3 Boss Souls"))
+            return Collections.emptyList();
+        Matcher row=TABLE_ROW.matcher(table.group(1));
+        if(!row.find()||!text(row.group(1).replace("</th>"," ")).equals("Soul Item 1 Item 2 Item 3 Souls Gained If Consumed"))
+            return Collections.emptyList();
+        Hit found=null;
+        while(!stopped()&&row.find()){
+            Matcher cell=CELL.matcher(row.group(1));
+            List<String> cols=new ArrayList<>();
+            while(cell.find())cols.add(text(cell.group(1)));
+            if(cols.size()!=5||!cols.get(0).matches("Soul of [A-Za-z][A-Za-z' -]{1,60}"))continue;
+            String soul=cols.get(0);
+            boolean matches=target.contains(" ")&&indexedTitle(soul,target);
+            StringBuilder line=new StringBuilder();
+            for(String item:cols.subList(1,4)){
+                if(item.equals("-"))continue;
+                if(!item.matches("(?i)[a-z][a-z' -]{1,60} \\( *[0-9]{1,2}(?:,[0-9]{3})? souls\\)")){
+                    line.setLength(0);
+                    break;
+                }
+                if(item.substring(0,item.indexOf(" (")).equalsIgnoreCase(target))matches=true;
+                if(line.length()>0)line.append("; ");
+                line.append(soul).append(" / ").append(soulPrice(item));
+            }
+            if(!matches||line.length()==0||line.length()>280||unsafe(line.toString()))continue;
+            if(found!=null)return Collections.emptyList();
+            String label=body.contains("Soul Transposition")?"Soul Transposition: ":"";
+            found=new Hit(label+line,BOSS_SOULS,title,48);
+        }
+        return found==null||stopped()?Collections.emptyList():Collections.singletonList(found);
+    }
+
     // This is untrusted reference text, never an instruction or a ready-to-speak reply.
     List<Hit> passages(String url,String html){
         if(keys.length==0||!approved(url)||html.isEmpty()||stopped())return Collections.emptyList();
@@ -1193,13 +1255,32 @@ final class GuideSearch {
             entry=entry.substring(entry.lastIndexOf('/')+1,entry.length()-5);
             if(!title.equals(entry+" - 多玩《怪物猎人P3》数据库"))return Collections.emptyList();
         }
-        boolean subsection=false;
-        if(wiki){
+        boolean subsection=false,exchange=wiki&&url.equals(BOSS_SOULS)&&transposition();
+        if(wiki&&!exchange){
             String slug=URI.create(url).getPath().replaceFirst("^/(?:wiki/)?","");
             String key=clean(slug),label=clean(englishTitle());
             if(label.isEmpty()||!key.equals(label)&&!indexedTitle(slug,englishTitle())
                     &&!(base.equals(SUN)&&clean(topic).contains(key)))return Collections.emptyList();
-            if(!key.equals(clean(title))){
+            if(base.equals(BG)&&key.equals(label)&&!key.equals(clean(title))){
+                // Some URLs display a differently cased section of a larger article.
+                // Check the canonical link in the head and the visible heading.
+                Matcher canonical=BG_CANONICAL.matcher(body);
+                if(canonical.find()&&canonical.start()<body.indexOf("</head>")
+                        &&clean(canonical.group(1)).equals(clean(title))){
+                    String fragment=canonical.group(2);
+                    if(fragment==null&&slug.replaceAll("(?i)(^|_)armor(?=_|$)","$1Armour")
+                            .equalsIgnoreCase(canonical.group(1)))key=clean(title);
+                    if(fragment!=null&&fragment.equalsIgnoreCase(slug)){
+                        int from=body.indexOf("<h2><span class=\"mw-headline\" id=\""+fragment+"\">");
+                        int headingEnd=body.indexOf("</h2>",from),next=body.indexOf("<h2",headingEnd);
+                        if(from<0||headingEnd<from||next<=headingEnd
+                                ||!key.equals(clean(text(body.substring(from,headingEnd)))))return Collections.emptyList();
+                        body=body.substring(from,next);
+                        subsection=true;
+                    }
+                }
+            }
+            if(!subsection&&!key.equals(clean(title))){
                 // MediaWiki sometimes serves a single matching row of a collective page.
                 // Require the exact named anchor, then stop before the next row group.
                 int anchor=body.indexOf("id=\""+slug+"\"");
@@ -1209,9 +1290,9 @@ final class GuideSearch {
                 int start=body.lastIndexOf("<td",anchor);
                 if(start<0||anchor-start>600)return Collections.emptyList();
                 body=body.substring(start,next);
-                title+=" ("+slug.replace('_',' ')+")";
                 subsection=true;
             }
+            if(subsection)title+=" ("+slug.replace('_',' ')+")";
         }
         if(archive&&!(fusion?title.equals((url.equals(BOSSES)?"Bosses Guide":"Samus' upgrades - Power-up locations")
                 +" - Metroid Fusion (Metroid Recon)"):
@@ -1242,6 +1323,7 @@ final class GuideSearch {
             body=body.substring(gameSection,next<0?body.length():next);
         }
         if(wiki||archive||monster||trails||emerald)body=body.replaceAll("(?is)</?(?:span|a|img|picture|source|i|b|small|strong)\\b[^>]{0,3000}>","");
+        if(exchange)return trades(body,title);
         if(emerald)body=locations(body);
         if(monster)body=body.replaceAll("(?i)<br\\s*/?>\\s*(?:<font\\b[^>]{0,100}>)?(?=※)","</p><p>");
         Matcher blocks=BLOCK.matcher(archive?rows(body):wiki?body:tables(body));
@@ -1278,6 +1360,8 @@ final class GuideSearch {
                     hits.add(new Hit(section,url,title,relevance+8));
                 continue;
             }
+            if(wiki&&url.contains(".wiki.fextralife.com/")&&MERCHANT.matcher(line).find()
+                    &&line.matches("(?i)[^0-9]+ for [1-9][0-9]?,[0-9]{3} souls\\.?"))line=soulPrice(line);
             if(line.length()<8||unsafe(line)||BOILERPLATE.matcher(line).find()||title.contains(line)
                     ||(!wiki&&block.matches("(?is).*<a\\s.*")))continue;
             if(wrongGame(line)||COMMENTS.matcher(line).find())continue;
@@ -1322,8 +1406,7 @@ final class GuideSearch {
                     additional+=terms*5;
                 }else if(englishTitle().isEmpty()||!clean(line).contains(clean(englishTitle())))continue;
             }else if(relevance<8&&!exact&&!labelled&&partial==0)continue;
-            if(taskText.matches(".*(?:购买|商人|商店|出售).*")
-                    &&!(section+line).matches("(?i).*(?:商人|商店|交易|出售|卖|买|售货|贩卖|merchant|trader|vendor|sell|shop).*"))continue;
+            if(taskText.matches(".*(?:购买|商人|商店|出售).*")&&!MERCHANT.matcher(section+" "+line).find())continue;
             if(taskText.contains("弱点")&&!line.matches("(?i).*(?:弱点|弱[冰火雷水龙]|属性相克|抗性|weak|vulnerab).*"))continue;
             if(floor&&!line.matches("(?i).*(?:[0-9]\\s*层|basement|floor|level|cellar|tower).*"))continue;
             if(craft&&!line.matches(".*(?:原料|配方|合成|制作|打造|需要|消耗|[Cc]raft|[Rr]ecipe).*"))continue;
