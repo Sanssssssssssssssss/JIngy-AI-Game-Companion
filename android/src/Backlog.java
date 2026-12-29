@@ -5,6 +5,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 import java.io.*;
 import java.nio.file.Files;
+import java.text.Normalizer;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicReferenceArray;
@@ -51,13 +52,30 @@ final class Backlog {
     }
     private File directory(String title,String id){return run(game(base,PlaySessions.key(title)),id);}
 
+    // A scene answer can describe a handset as a physical object. Exempt just
+    // that noun in the privacy check, never a number, the question or an aside.
+    private static final Pattern HANDSET=Pattern.compile("([看盯刷玩拿举捧]着?|拿起|举起|放下|掏出)手机(?=[，。！？、；,.!?;]|$)");
+    private static final Pattern CONTACT=Pattern.compile(
+        "(?i)[\\p{N}号#]|[零〇幺一二两三四五六七八九壹贰叁肆伍陆柒捌玖]{3}|联系|通讯录|拨打|短信|收件|私信|姓名|QQ");
+    private static String safeAnswer(String title,String q,String answer){
+        String line=PlaySessions.safe(answer,240);
+        if(!line.isEmpty()||q.isEmpty()||!answer.contains("手机")
+                ||!WatchMoment.VIDEO.equals(title)&&!WatchMoment.SERIES.equals(title))return line;
+        String probe=HANDSET.matcher(answer).replaceFirst("$1设备");
+        if(!probe.equals(PlaySessions.safe(probe,240))||WatchQuestion.of(q,false)!=WatchQuestion.SCENE)return "";
+        String compact=Normalizer.normalize(q+probe,Normalizer.Form.NFKC).replaceAll("[^\\p{L}\\p{N}@#]","");
+        if(CONTACT.matcher(compact).find()||PlaySessions.safe(compact,480).isEmpty()
+                ||PlaySessions.privateTurn(compact,""))return "";
+        return answer;
+    }
+
     void append(String title,String id,String question,String mood,String answer,String seen){
         File dir=directory(title,id);
         if(dir==null||answer==null||answer.length()>240||"安静".equals(answer)
                 ||question!=null&&question.length()>240||mood==null||!PlaySessions.MOODS.matcher(mood).matches())return;
         long time=System.currentTimeMillis();
         IO.execute(()->{
-            String q=PlaySessions.safe(question,240),line=PlaySessions.safe(answer,240);
+            String q=PlaySessions.safe(question,240),line=safeAnswer(title,q,answer);
             if(line.isEmpty()&&!answer.isEmpty()||q.isEmpty()&&question!=null&&!question.isEmpty()
                     ||PlaySessions.privateTurn(q,line))return;
             String excerpt=PlaySessions.safe(seen,!q.isEmpty()&&line.isEmpty()?240:100);

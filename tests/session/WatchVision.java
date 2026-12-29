@@ -144,6 +144,42 @@ final class WatchVision {
         assert ProviderCheck.sent.size()==1&&"AIRI".equals(net.projection):query;
         return ProviderCheck.sent.get(0).packet().getJSONArray("messages");
     }
+    private static void deviceFollowUp(AiriSession airi)throws Exception{
+        for(boolean series:new boolean[]{false,true}){
+            airi.finish(null);
+            ProviderCheck app=new ProviderCheck();
+            PlaySessions journal=new PlaySessions(app);
+            PocketAgent agent=new PocketAgent(app,airi);
+            WatchMoment early=new WatchMoment(series,"雨停以后","platform",4300,true,1,"","");
+            WatchMoment shot=new WatchMoment(series,early.name,"platform",25000,true,1,"","");
+            WatchMoment next=new WatchMoment(series,early.name,"platform",47000,true,1,"","");
+            String run=journal.current(shot.title),aside="这伞快赶上屋顶大了。",query="站台上那个人在做什么？";
+            String line=series?"穿蓝衣的乘客拿着手机。":"姑娘在低头看手机，车站广播提到 AI 班车。";
+            journal.append(early.title,run,"","吐槽",aside,early.stamp());
+            ProviderCheck.sent.clear();ProviderCheck.replies.clear();
+            ProviderCheck.replies.add(ProviderCheck.answer(new JSONObject().put("mood","讲解").put("line",line).toString()));
+            PocketAgent.Turn turn=agent.reply(shot.title,query,card("站台","列车进站"),null,null,null,false,
+                new ReplyTransport(false,false),()->true,shot);
+            assert turn.spoken.endsWith(line);
+            agent.heardWhileWatching(shot,query,turn.spoken);
+            JSONArray messages=ask(agent,next,"为什么？");
+            assert messages.length()==6&&messages.getJSONObject(2).getString("content").contains(aside)
+                &&messages.getJSONObject(3).getString("content").contains(query)
+                &&messages.getJSONObject(4).getString("content").contains(line):messages.length();
+            for(String blocked:new String[]{"他在看手机号。","他在看手机，138 0000 1111。","她在看手机，１３８－００００－１１１１。",
+                    "她在看手机，一三八零零零零一一一一。","她拿着手机，微信在右下角。","她在看手机，联系方式在角落。",
+                    "她在看手机，test＠example.invalid。","他在看手机，密·码贴在桌角。","他在看手机，另一部手机还在响。"})
+                journal.append(shot.title,run,query,"讲解",blocked,shot.stamp());
+            journal.append(shot.title,run,"我的手机号码是多少？","讲解",line,shot.stamp());
+            journal.append(shot.title,run,"","讲解",line,shot.stamp());
+            assert journal.backlog.recent(shot.title,run,20).size()==2;
+            assert next.history(journal.backlog.recent(shot.title,run,20),true,"").size()==1;
+            assert !ask(agent,early,"为什么？").toString().contains(line);
+            WatchMoment other=new WatchMoment(series,early.name,"different",48000,true,2,"","");
+            assert !ask(agent,other,"为什么？").toString().contains(line);
+        }
+        System.out.println("PASS delivered device action in follow-up, private turns excluded, rewind and aside isolation");
+    }
     private static void prime(AiriSession airi)throws Exception{
         airi.finish(null);
         ProviderCheck app=new ProviderCheck();
@@ -242,6 +278,7 @@ final class WatchVision {
         ImageIO.setUseCache(false);
         opening(airi);
         followDetail(airi);
+        deviceFollowUp(airi);
         prime(airi);
         delayedQuote(airi);
         JSONArray cases=new JSONArray(Files.readString(root.resolve("tests/watchlistener/vision.json")));
