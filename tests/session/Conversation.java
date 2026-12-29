@@ -118,7 +118,7 @@ final class Conversation {
             item.getString("name"),item.getString("key"),item.getLong("position"),true,1,
             BiliFeed.clean(item.optString("bullet"),48),BiliFeed.clean(item.optString("comment"),48),
                 item.getLong("position"),item.getLong("position"),item.optInt("pulse"),
-                item.optString("support"),item.getLong("position"),card,"",others==null?"":others.toString());
+                item.optString("support"),item.getLong("position"),card,item.optString("forum"),others==null?"":others.toString());
         String title=clip==null?item.getString("game"):clip.title;
         JSONArray frame=item.optJSONArray("frame");
         byte[] image=frame==null?null:WatchVision.card(frame);

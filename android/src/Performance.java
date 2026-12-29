@@ -69,7 +69,11 @@ final class Performance {
         // Strip only unambiguous delivery and scene cues. Keep the usual
         // rejection for any unknown parenthesis, including conditions.
         String note=lead.group().trim();
-        if(!note.substring(1,note.length()-1).matches("(?:压低|提高|放轻)(?:声音|嗓音)|"
+        String action=note.substring(1,note.length()-1);
+        if(action.matches("(?!.*(?:如果|假如|要是|只有|才会|除非|只要|不能|不要|别|先|后|再|须|若|不|没))"
+                +"[一-鿿]{0,4}(?:伸长|缩起|抬起|低下|歪着|摇了摇|晃了晃|扬起|举起)(?:脖子|脑袋|头|尾巴|翅膀|爪子|手臂|手)"))
+            return line.substring(lead.end());
+        if(!action.matches("(?:压低|提高|放轻)(?:声音|嗓音)|"
                 +"(?:小声|轻声|大声|笑着|悄悄)(?:地?说)?|站直|清嗓|清清嗓子|喘(?:气|息|口气)?|吸气|深呼吸|叹(?:气|口气)|"
                 +"(?:[一-鿿]{0,3}车|舱|大|店)?门一[开关]|(?:铃|汽笛|钟)声响起"))return line;
         return line.substring(lead.end());

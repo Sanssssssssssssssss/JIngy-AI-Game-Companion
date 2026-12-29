@@ -978,6 +978,12 @@ public final class PocketAgent {
         String hint=request==WatchQuestion.CORRECTION?nameHint(clip,query,live):"";
         String direction=aside?"":hint.isEmpty()?clip.focus(query,frame!=null,request)
             :hint+"\n朋友在帮你认人。结合片名，答出那个称呼或礼貌核实。只讲人，不复述错词，先前拿名字开的玩笑作废。";
+        // A missing exchange (for example a private or erased turn) cannot
+        // be reconstructed from a headline.
+        if(request==WatchQuestion.FOLLOW_UP&&live.isEmpty()&&clip.notes.isEmpty()&&clip.reactions.isEmpty()){
+            text="";
+            direction="这句缺了上文。直接请他补一个人名、动作或刚才的词，别猜他指谁。";
+        }
         if(!aside&&direction.isEmpty()&&Performance.cast(query))direction=Performance.IN_CHARACTER;
         if(!aside&&hint.isEmpty()&&DialogueContext.withheld(query))direction=HOLD;
         else if(!aside&&direction.isEmpty()&&!DialogueContext.recentTerms(live,query).isEmpty())direction=HONOR;
@@ -1138,6 +1144,20 @@ public final class PocketAgent {
         if (!"stop".equals(choice.opt("finish_reason")) || !(content instanceof String))
             throw new Notice("刚才那句断了，你的话还在。");
         JSONObject result = new JSONObject((String)content);
+        // A text-only reply may arrive as one typed item. Do not select
+        // between alternatives or interpret a tool/refusal as dialogue.
+        if(!aside&&input==Input.VIDEO_TEXT&&result.length()==2
+                &&"json_object".equals(result.opt("type"))&&result.has("replies")){
+            JSONObject envelope=choice.getJSONObject("message");
+            JSONArray items=result.optJSONArray("replies");
+            JSONObject item=items!=null&&items.length()==1?items.optJSONObject(0):null;
+            if(item==null||!"text".equals(item.opt("type"))||!(item.opt("mood") instanceof String)
+                    ||!envelope.isNull("refusal")||!envelope.isNull("tool_calls")||!envelope.isNull("function_call"))
+                throw new Notice("这句话没接全。");
+            for(java.util.Iterator<String> it=item.keys();it.hasNext();)
+                if(!it.next().matches("type|line|mood|beats|cue|intensity"))throw new Notice("这句话没接全。");
+            result=item;
+        }
         boolean reading=vision&&!aside&&readAloud(query);
         Object excerpt=result.opt("seen");
         // Some vision replies use one string per frame. Join without a

@@ -218,7 +218,9 @@ final class WatchMoment {
             if(query.matches("(?s).*(?:听成|听错|听岔|是哪个字|听写|同音|没听清).*(?:写|字|拼|读).*"))
                 return ask+"对照朋友听到的词，逐字核对哪一个字不同，指出原字并说明词义，再回答他问的事。";
             if(anchor==Anchor.POST)
-                return ask+"这是视频下的评论。照它的用词和语气聊聊那个人想说什么。没标时间，和哪段有关还不知道，别断定有关系或没关系。";
+                return ask+"这是视频下的评论。照用词和语气讲讲话外音。"
+                    +(notes.isEmpty()?"没标时间，别断定它在说或没说哪一幕。"
+                        :"同片画面若能解释这句，可以说你联想到了什么。谁也不知道他评论的是哪一幕。");
             if(WatchQuestion.quotedSubject(query))return ask+subject;
             if(WatchQuestion.quotedSource(query))
                 return ask+"明确说出这是评论还是弹幕，分清在替谁配话、猜测还是打趣，结合动作解释。不能从中断定人物说过或没说过，别杜撰台词。";
@@ -254,6 +256,9 @@ final class WatchMoment {
             return "只说现有证据能证明到哪。没证实某件事发生，也不能反过来断言没发生。";
         if(request.image&&(WatchQuestion.alignment(query)||!reactions.isEmpty()&&WatchQuestion.checkAgainstFrame(query)))
             return "对照刚才那句话和目前看得清的事实，点明谁对谁错。若几位观众说法相反，指出分歧。弹幕可能在说上个镜头，也可能只是开玩笑。对不上就直说哪里不搭，别编联系。";
+        if(request==WatchQuestion.FOLLOW_UP&&reactions.isEmpty()&&!notes.isEmpty()
+                &&query.matches(".*(?:为什么|为啥|凭啥|凭什么).*"))
+            return "朋友想和你琢磨刚才那件事。把最后一个动作和之前的处境连起来，看这个动作解决了什么、照顾了谁，或者哪儿有反差。用一处具体细节说出你的猜法。只补可能的联系，不补没出现的细节。没有根据就直说没看出来。";
         if(request==WatchQuestion.FOLLOW_UP&&reactions.isEmpty())
             return "他在追问你刚刚那句话。先对齐上一问里的人和动作，问原因就说那件事为什么会发生。说得出具体线索才猜，动作能看懂但原因还不清楚就直说，别把动作改几个字当原因。";
         if(request==WatchQuestion.FOLLOW_UP)return request.focus(false);
@@ -319,6 +324,8 @@ final class WatchMoment {
                 query.matches("(?s).*(?:谁说|的是谁|是谁|哪位[呀啊呢吗？?！!。 ]*$|刚才谁|几[秒分度](?!钟?就)|哪个|型号|到了哪|在哪[里儿]|叫啥|叫什么).*")&&
                 !query.matches("(?s).*(?:猜中|猜对|打赌|认输|你押|我押|咱俩|凭什么).*"))
             return "这句只要答案，答完人名、地点或数字就停，不复述，不附点评。";
+        if(request==WatchQuestion.SCENE&&query.matches(".*(?:哪|谁|是不是|是.{1,18}吗|有没有|确定|到底).*"))
+            return "核实朋友问的细节。只凭刚才和现在看得清的证据，别把问法当事实。没有拍到的部分直说分不出来，别靠惯例选一边。";
         return "";
     }
     static final String UNTIMED="有条评论没标时间，";
@@ -394,7 +401,9 @@ final class WatchMoment {
         if(reactions.isEmpty()&&!request.image&&!include&&request!=WatchQuestion.EARLIER)return "一起看的作品="+JSONObject.quote(name);
         if(request==WatchQuestion.FOLLOW_UP)
             return "一起看的作品="+JSONObject.quote(name)+publicCard()
-                +(target.isEmpty()||notes.isEmpty()?"":"\n原话之前看到的片段（可能看错，发言也可能与此无关）"+notes)
+                +(target.isEmpty()||notes.isEmpty()?"":anchor==Anchor.POST
+                    ?"\n同片可能相关的画面（仅供联想，没法对时）="+notes
+                    :"\n原话之前看到的片段（可能看错，发言也可能与此无关）"+notes)
             +"\n刚才那次接话时的观众引文："+reactions;
         boolean audio=!aside&&checkAudio(query);
         return "播放器位置 "+playhead()+"，标题="+JSONObject.quote(name)

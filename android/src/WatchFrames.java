@@ -167,10 +167,27 @@ final class WatchFrames {
             WatchMoment old=thread.clip;
             String text=old.audience(q,false,thread==readBack,fromComment);
             if(text.isEmpty())return live;
-            // An upload-level comment has no scene. Do not attach the
-            // playhead, a visual memory or other on-screen lines to it.
-            if(thread==readBack&&fromComment&&old.comment.isEmpty())
-                return live.postReply(text,old.forum,quoteFrom);
+            // A post has no timecode. A shared topic can be a clue, never
+            // evidence that the post was about this moment.
+            if(thread==readBack&&fromComment&&old.comment.isEmpty()){
+                WatchMoment cited=live.postReply(text,old.forum,quoteFrom);
+                if(window<0||!WatchQuestion.allowVisualRecall(q)||cited.intent(q,false)!=WatchQuestion.FOLLOW_UP)
+                    return cited;
+                expireNotes(now);
+                java.util.function.ToIntFunction<String> score=BiliFeed.sharedTopic(old.forum,old.name);
+                int best=0;
+                for(java.util.Iterator<Note> it=notes.descendingIterator();it.hasNext();){
+                    Note n=it.next();
+                    if(!n.key.equals(old.key)||!n.title.equals(old.title)||n.at>thread.at
+                            ||n.position>old.position||old.position-n.position>15000)continue;
+                    int hits=score.applyAsInt(n.text);
+                    if(hits>best){
+                        cited=cited.withNotes(org.json.JSONObject.quote(n.text));
+                        best=hits;
+                    }
+                }
+                return cited;
+            }
             String prior=thread==readBack&&!fromComment&&old.around.isEmpty()?leadIn(old,now):"";
             String threadText="\n"+old.playhead()+text+prior;
             if(thread==readBack){

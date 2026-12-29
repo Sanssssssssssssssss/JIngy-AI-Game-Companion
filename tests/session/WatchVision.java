@@ -222,6 +222,8 @@ final class WatchVision {
             WatchMoment empty=follow.followDelivery("",System.currentTimeMillis()+1);
             String hidden=ask(agent,empty,"为什么？").toString();
             assert !hidden.contains(second)&&!hidden.contains(line)&&!hidden.contains(aside);
+            assert !hidden.contains(shot.name):hidden;
+            assert !ask(agent,next.inViewing(System.currentTimeMillis()+1),"为什么？").toString().contains(shot.name);
             for(String blocked:new String[]{"他捧着手机在看短信。","他盯着手机在想，号码是五六七。","他低头看手机在发私信。"})
                 assert Backlog.deviceAction("",blocked).isEmpty();
         }
@@ -310,6 +312,22 @@ final class WatchVision {
         }
         assert first.bullet.equals(bullet)&&first.forum.equals(post);
         assert !first.evidence().contains(post);
+        WatchFrames topics=new WatchFrames();
+        topics.ready(11000,9);
+        String evidence="银杏树下的道路铺满了黄叶";
+        WatchMoment walk=new WatchMoment(false,"银杏大道散步","park",20000,true,1,
+            "", "",20000,20000,0,"",0,"",post,"");
+        topics.remember(walk,evidence,9,15000);
+        topics.delivered(walk,read,20000);
+        topics.remember(walk,"银杏树下来了辆面包车",9,24000);
+        WatchMoment background=topics.recall(walk,"什么意思？",25000);
+        String context=background.evidence("什么意思？",false);
+        assert context.contains(evidence)&&context.contains(post)&&context.contains("没法对时"):context;
+        assert !context.contains("面包车")&&!context.contains("00:20");
+        topics.delivered(first,read,28000);
+        assert topics.recall(first,"什么意思？",29000).notes.isEmpty();
+        topics.ready(30000,10);
+        assert topics.recall(walk,"什么意思？",31000).notes.isEmpty();
         for(String user:new String[]{"现在评论说什么？","此刻评论区都在说啥？","当前的评论区怎么说？"})
             assert WatchQuestion.quoteOnly(user)&&first.quote(user).isEmpty():user;
         ProviderCheck.sent.clear();ProviderCheck.replies.clear();
@@ -404,7 +422,31 @@ final class WatchVision {
             assert !prompt.contains(wrong):prompt;
         System.out.println("PASS delayed explanation uses the buildup before the quoted bullet and public tags");
     }
+    private static void formats()throws Exception{
+        String cast="帮它回一句吧";
+        String nested="我刚才没读到原话。";
+        JSONObject item=new JSONObject().put("type","text").put("line",nested).put("mood","思考");
+        JSONObject wrapper=new JSONObject().put("type","json_object").put("replies",new JSONArray().put(item));
+        String ok=ProviderCheck.answer(wrapper.toString());
+        assert PocketAgent.parse(ok,false,PocketAgent.Input.VIDEO_TEXT,"这话什么意思？").spoken.endsWith(nested);
+        String rejected=ProviderCheck.answer(new JSONObject(wrapper.toString()).put("refusal","stop").toString());
+        for(String raw:new String[]{rejected,ProviderCheck.answer(wrapper.put("replies",new JSONArray().put(item).put(item)).toString()),
+                ProviderCheck.answer(wrapper.put("replies",new JSONArray().put(item.put("tool_calls",new JSONArray()))).toString())}){
+            try{PocketAgent.parse(raw,false,PocketAgent.Input.VIDEO_TEXT,cast);throw new AssertionError();}
+            catch(PocketAgent.Notice expected){}
+        }
+        String words="就我一个，那我排第一，也排最后。";
+        JSONObject top=new JSONObject().put("mood","吐槽").put("line","（鸭子伸长脖子）"+words);
+        String response=ProviderCheck.answer(top.toString());
+        assert PocketAgent.parse(response,false,PocketAgent.Input.VIDEO_TEXT,cast).spoken.equals("吐槽|"+words);
+        for(String q:new String[]{"你看它在干嘛？",cast}){
+            if(q.equals(cast))response=ProviderCheck.answer(top.put("line","（如果它抬起头）"+words).toString());
+            try{PocketAgent.parse(response,false,PocketAgent.Input.VIDEO_TEXT,q);throw new AssertionError();}
+            catch(PocketAgent.Notice expected){}
+        }
+    }
     static void check(AiriSession airi,Path root,Path folder)throws Exception{
+        formats();
         ImageIO.setUseCache(false);
         opening(airi);
         followDetail(airi);

@@ -508,6 +508,14 @@ final class BiliFeed implements AutoCloseable {
         Request request=new Request(question);
         return value->request.hits(fold(value));
     }
+    // Require the same term in the comment, title and visual note.
+    static java.util.function.ToIntFunction<String> sharedTopic(String post,String title){
+        Request request=new Request(post);
+        String heading=fold(title);
+        request.terms.removeIf(t->!heading.contains(t)||t.matches(
+            ".*[这那谁我他她它你们都的一了真太又还就没不有很才会着个把要也去到来让能给].*"));
+        return value->request.hits(fold(value));
+    }
     private static int upperBound(ArrayList<Line> lines,long now){
         // Start just past the last elapsed timestamp. A seek never reuses a
         // cursor, and another comment stamped at the same second is still eligible.

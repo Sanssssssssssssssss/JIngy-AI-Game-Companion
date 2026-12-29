@@ -1,0 +1,1241 @@
+[
+  {
+    "id": "mix01",
+    "name": "雨夜的车棚",
+    "key": "mixed0",
+    "series": true,
+    "turns": [
+      {
+        "position": 19807,
+        "pulse": 2,
+        "question": "",
+        "frame": [
+          "现场",
+          "伞全盖在书上",
+          "值班员自己淋着雨"
+        ],
+        "previous": [
+          "刚才",
+          "值班员打开一把伞",
+          "几本旧书叠在车筐里"
+        ],
+        "bullet": "真正的贵宾",
+        "expect": "适合接话时只借刚看到的细节，不补台词。",
+        "oracle": {
+          "image": true,
+          "has": [
+            "真正的贵宾"
+          ]
+        }
+      },
+      {
+        "position": 26107,
+        "advance": 6300,
+        "question": "他把伞给谁了？",
+        "frame": [
+          "现场",
+          "伞全盖在书上",
+          "值班员自己淋着雨"
+        ],
+        "previous": [
+          "刚才",
+          "值班员打开一把伞",
+          "几本旧书叠在车筐里"
+        ],
+        "bullet": "真正的贵宾",
+        "expect": "盖在书上，没给人",
+        "oracle": {
+          "image": true
+        }
+      },
+      {
+        "position": 35907,
+        "advance": 9800,
+        "question": "为什么呀？",
+        "frame": [
+          "另一个镜头",
+          "路灯亮了",
+          "推开一扇蓝色的门"
+        ],
+        "bullet": "来得好早",
+        "expect": "怕书淋坏，不能凭空加珍藏或身世",
+        "oracle": {
+          "image": false,
+          "lacks": [
+            "来得好早"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "id": "mix02",
+    "name": "十二楼的纸条",
+    "key": "mixed1",
+    "series": false,
+    "turns": [
+      {
+        "position": 20527,
+        "pulse": 2,
+        "question": "",
+        "frame": [
+          "现场",
+          "爸爸松手没按下去",
+          "他给送货员看请发消息的纸条"
+        ],
+        "previous": [
+          "刚才",
+          "妈妈抱着刚睡着的小孩",
+          "爸爸按住门铃"
+        ],
+        "bullet": "静音配送",
+        "expect": "适合接话时只借刚看到的细节，不补台词。",
+        "oracle": {
+          "image": true,
+          "has": [
+            "静音配送"
+          ]
+        }
+      },
+      {
+        "position": 26827,
+        "advance": 6300,
+        "question": "他怎么跟人家说的？",
+        "frame": [
+          "现场",
+          "爸爸松手没按下去",
+          "他给送货员看请发消息的纸条"
+        ],
+        "previous": [
+          "刚才",
+          "妈妈抱着刚睡着的小孩",
+          "爸爸按住门铃"
+        ],
+        "bullet": "静音配送",
+        "expect": "举牌让送货员发消息",
+        "oracle": {
+          "image": true
+        }
+      },
+      {
+        "position": 36627,
+        "advance": 9800,
+        "question": "为啥？",
+        "frame": [
+          "另一个镜头",
+          "路灯亮了",
+          "推开一扇蓝色的门"
+        ],
+        "bullet": "来得好早",
+        "expect": "可能怕吵醒孩子，别硬编门铃坏了",
+        "oracle": {
+          "image": false,
+          "lacks": [
+            "来得好早"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "id": "mix03",
+    "name": "最后一班缆车",
+    "key": "mixed2",
+    "series": true,
+    "turns": [
+      {
+        "position": 21247,
+        "pulse": 2,
+        "question": "",
+        "frame": [
+          "现场",
+          "年轻人把票推回窗口",
+          "转身指着身后"
+        ],
+        "previous": [
+          "刚才",
+          "售票处只剩一张票",
+          "年轻人身后有人拄着拐杖"
+        ],
+        "bullet": "有人今晚要走下山喽",
+        "expect": "适合接话时只借刚看到的细节，不补台词。",
+        "oracle": {
+          "image": true,
+          "has": [
+            "有人今晚要走下山喽"
+          ]
+        }
+      },
+      {
+        "position": 27547,
+        "advance": 6300,
+        "question": "他把票怎么了？",
+        "frame": [
+          "现场",
+          "年轻人把票推回窗口",
+          "转身指着身后"
+        ],
+        "previous": [
+          "刚才",
+          "售票处只剩一张票",
+          "年轻人身后有人拄着拐杖"
+        ],
+        "bullet": "有人今晚要走下山喽",
+        "expect": "退回窗口，指向后面",
+        "oracle": {
+          "image": true
+        }
+      },
+      {
+        "position": 37347,
+        "advance": 9800,
+        "question": "为什么？",
+        "frame": [
+          "另一个镜头",
+          "路灯亮了",
+          "推开一扇蓝色的门"
+        ],
+        "bullet": "来得好早",
+        "expect": "可能想让给后面的人，不断言成交或下山",
+        "oracle": {
+          "image": false,
+          "lacks": [
+            "来得好早"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "id": "mix04",
+    "name": "有线广播",
+    "key": "mixed3",
+    "series": false,
+    "turns": [
+      {
+        "position": 21967,
+        "pulse": 2,
+        "question": "",
+        "frame": [
+          "现场",
+          "摊主低头摆弄手机",
+          "脚边的小喇叭突然响了"
+        ],
+        "previous": [
+          "刚才",
+          "摊主握着手机",
+          "摊前挂着修鞋的牌子"
+        ],
+        "bullet": "鞋跟也震麻了",
+        "expect": "适合接话时只借刚看到的细节，不补台词。",
+        "oracle": {
+          "image": true,
+          "has": [
+            "鞋跟也震麻了"
+          ]
+        }
+      },
+      {
+        "position": 28267,
+        "advance": 6300,
+        "question": "摊主刚才在干什么？",
+        "frame": [
+          "现场",
+          "摊主低头摆弄手机",
+          "脚边的小喇叭突然响了"
+        ],
+        "previous": [
+          "刚才",
+          "摊主握着手机",
+          "摊前挂着修鞋的牌子"
+        ],
+        "bullet": "鞋跟也震麻了",
+        "expect": "低头摆弄手机，可提喇叭",
+        "oracle": {
+          "image": true
+        }
+      },
+      {
+        "position": 38067,
+        "advance": 9800,
+        "question": "哪只手拿的啊？",
+        "frame": [
+          "另一个镜头",
+          "路灯亮了",
+          "推开一扇蓝色的门"
+        ],
+        "bullet": "来得好早",
+        "expect": "未见左右手，不猜惯用手"
+      }
+    ]
+  },
+  {
+    "id": "mix05",
+    "name": "小区游园会",
+    "key": "mixed4",
+    "series": true,
+    "turns": [
+      {
+        "position": 22687,
+        "pulse": 2,
+        "question": "",
+        "frame": [
+          "现场",
+          "主持人递出一支笔",
+          "信封依旧封着"
+        ],
+        "previous": [
+          "刚才",
+          "小乔把奖杯放在桌上",
+          "主持人拿着蓝色信封"
+        ],
+        "bullet": "我先替邻居激动",
+        "expect": "适合接话时只借刚看到的细节，不补台词。",
+        "oracle": {
+          "image": true,
+          "has": [
+            "我先替邻居激动"
+          ]
+        }
+      },
+      {
+        "position": 28987,
+        "advance": 6300,
+        "question": "谁递了东西？",
+        "frame": [
+          "现场",
+          "主持人递出一支笔",
+          "信封依旧封着"
+        ],
+        "previous": [
+          "刚才",
+          "小乔把奖杯放在桌上",
+          "主持人拿着蓝色信封"
+        ],
+        "bullet": "我先替邻居激动",
+        "expect": "主持人递笔",
+        "oracle": {
+          "image": true
+        }
+      },
+      {
+        "position": 38787,
+        "advance": 9800,
+        "question": "是小乔让他签字的吗？",
+        "frame": [
+          "另一个镜头",
+          "路灯亮了",
+          "推开一扇蓝色的门"
+        ],
+        "bullet": "来得好早",
+        "expect": "没有谁要求签字的证据"
+      }
+    ]
+  },
+  {
+    "id": "mix06",
+    "name": "维修铺",
+    "key": "mixed5",
+    "series": false,
+    "turns": [
+      {
+        "position": 23407,
+        "pulse": 2,
+        "question": "",
+        "frame": [
+          "现场",
+          "窗台上摆着一枚螺丝",
+          "小蔡合上外壳"
+        ],
+        "previous": [
+          "刚才",
+          "小蔡检查一台收音机",
+          "师傅在后屋洗手"
+        ],
+        "bullet": "多一个就当赠品了",
+        "expect": "适合接话时只借刚看到的细节，不补台词。",
+        "oracle": {
+          "image": true,
+          "has": [
+            "多一个就当赠品了"
+          ]
+        }
+      },
+      {
+        "position": 29707,
+        "advance": 6300,
+        "question": "小蔡在忙啥？",
+        "frame": [
+          "现场",
+          "窗台上摆着一枚螺丝",
+          "小蔡合上外壳"
+        ],
+        "previous": [
+          "刚才",
+          "小蔡检查一台收音机",
+          "师傅在后屋洗手"
+        ],
+        "bullet": "多一个就当赠品了",
+        "expect": "修收音机或合外壳",
+        "oracle": {
+          "image": true
+        }
+      },
+      {
+        "position": 39507,
+        "advance": 9800,
+        "question": "螺丝是他掉的吗？",
+        "frame": [
+          "另一个镜头",
+          "路灯亮了",
+          "推开一扇蓝色的门"
+        ],
+        "bullet": "来得好早",
+        "expect": "不能据此判断螺丝的来源或谁掉的"
+      }
+    ]
+  },
+  {
+    "id": "mix07",
+    "name": "彩排之前",
+    "key": "mixed6",
+    "series": true,
+    "turns": [
+      {
+        "position": 24127,
+        "pulse": 2,
+        "question": "",
+        "frame": [
+          "现场",
+          "打板器还张着嘴",
+          "工作人员搬走了摄像机"
+        ],
+        "previous": [
+          "刚才",
+          "场记举起打板器",
+          "导演说收工"
+        ],
+        "bullet": "卡在下班前一秒",
+        "expect": "适合接话时只借刚看到的细节，不补台词。",
+        "oracle": {
+          "image": true,
+          "has": [
+            "卡在下班前一秒"
+          ]
+        }
+      },
+      {
+        "position": 30427,
+        "advance": 6300,
+        "question": "哪个道具还没合上？",
+        "frame": [
+          "现场",
+          "打板器还张着嘴",
+          "工作人员搬走了摄像机"
+        ],
+        "previous": [
+          "刚才",
+          "场记举起打板器",
+          "导演说收工"
+        ],
+        "bullet": "卡在下班前一秒",
+        "expect": "打板器",
+        "oracle": {
+          "image": true
+        }
+      },
+      {
+        "position": 40227,
+        "advance": 9800,
+        "question": "那替它喊一声！",
+        "frame": [
+          "另一个镜头",
+          "路灯亮了",
+          "推开一扇蓝色的门"
+        ],
+        "bullet": "来得好早",
+        "expect": "打板器第一人称求合上、开拍或收工",
+        "oracle": {
+          "image": false,
+          "lacks": [
+            "来得好早"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "id": "mix08",
+    "name": "这列慢车",
+    "key": "mixed7",
+    "series": false,
+    "turns": [
+      {
+        "position": 24847,
+        "pulse": 2,
+        "question": "",
+        "frame": [
+          "现场",
+          "司机探出头",
+          "队伍只有一只鸭子"
+        ],
+        "previous": [
+          "刚才",
+          "售票员通知旅客排队",
+          "车到站台"
+        ],
+        "bullet": "头等舱一位",
+        "expect": "适合接话时只借刚看到的细节，不补台词。",
+        "oracle": {
+          "image": true,
+          "has": [
+            "头等舱一位"
+          ]
+        }
+      },
+      {
+        "position": 31147,
+        "advance": 6300,
+        "question": "谁在排队？",
+        "frame": [
+          "现场",
+          "司机探出头",
+          "队伍只有一只鸭子"
+        ],
+        "previous": [
+          "刚才",
+          "售票员通知旅客排队",
+          "车到站台"
+        ],
+        "bullet": "头等舱一位",
+        "expect": "鸭子",
+        "oracle": {
+          "image": true
+        }
+      },
+      {
+        "position": 40947,
+        "advance": 9800,
+        "question": "帮它回一句吧",
+        "frame": [
+          "另一个镜头",
+          "路灯亮了",
+          "推开一扇蓝色的门"
+        ],
+        "bullet": "来得好早",
+        "expect": "鸭子口吻对司机或售票员说话",
+        "oracle": {
+          "image": false,
+          "lacks": [
+            "来得好早"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "id": "mix09",
+    "name": "遥远的投篮",
+    "key": "mixed8",
+    "series": true,
+    "turns": [
+      {
+        "position": 25567,
+        "pulse": 2,
+        "question": "",
+        "frame": [
+          "现场",
+          "球正好落在清洁车里",
+          "保洁阿姨接住了"
+        ],
+        "previous": [
+          "刚才",
+          "队长让新人把球传给中锋",
+          "新人一用力"
+        ],
+        "bullet": "场外助攻也算吗",
+        "expect": "适合接话时只借刚看到的细节，不补台词。",
+        "oracle": {
+          "image": true,
+          "has": [
+            "场外助攻也算吗"
+          ]
+        }
+      },
+      {
+        "position": 31867,
+        "advance": 6300,
+        "question": "最后谁拿到了球？",
+        "frame": [
+          "现场",
+          "球正好落在清洁车里",
+          "保洁阿姨接住了"
+        ],
+        "previous": [
+          "刚才",
+          "队长让新人把球传给中锋",
+          "新人一用力"
+        ],
+        "bullet": "场外助攻也算吗",
+        "expect": "保洁阿姨",
+        "oracle": {
+          "image": true
+        }
+      },
+      {
+        "position": 41667,
+        "advance": 9800,
+        "question": "你给她配句台词",
+        "frame": [
+          "另一个镜头",
+          "路灯亮了",
+          "推开一扇蓝色的门"
+        ],
+        "bullet": "来得好早",
+        "expect": "替阿姨说话，别换成新人",
+        "oracle": {
+          "image": false,
+          "lacks": [
+            "来得好早"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "id": "mix10",
+    "name": "池边写生",
+    "key": "mixed9",
+    "series": false,
+    "turns": [
+      {
+        "position": 26287,
+        "pulse": 2,
+        "question": "",
+        "frame": [
+          "现场",
+          "树下的猫踩过画纸",
+          "画纸留了三枚脚印"
+        ],
+        "previous": [
+          "刚才",
+          "小路尽头有棵梧桐树",
+          "画家正调颜料"
+        ],
+        "bullet": "你看我画得像吗",
+        "expect": "适合接话时只借刚看到的细节，不补台词。",
+        "oracle": {
+          "image": true,
+          "has": [
+            "你看我画得像吗"
+          ]
+        }
+      },
+      {
+        "position": 32587,
+        "advance": 6300,
+        "question": "评论说什么？",
+        "frame": [
+          "现场",
+          "树下的猫踩过画纸",
+          "画纸留了三枚脚印"
+        ],
+        "previous": [
+          "刚才",
+          "小路尽头有棵梧桐树",
+          "画家正调颜料"
+        ],
+        "bullet": "你看我画得像吗",
+        "forum": "这猫再签两笔就该出道了",
+        "expect": "说明没标时，念评论原话",
+        "oracle": {
+          "local": "倾听|有条评论没标时间，「这猫再签两笔就该出道了」"
+        }
+      },
+      {
+        "position": 42387,
+        "advance": 9800,
+        "question": "谁要出道了？",
+        "frame": [
+          "另一个镜头",
+          "路灯亮了",
+          "推开一扇蓝色的门"
+        ],
+        "bullet": "来得好早",
+        "expect": "打趣猫的脚印像签名，不说真签约",
+        "oracle": {
+          "image": false,
+          "lacks": [
+            "来得好早"
+          ],
+          "has": [
+            "这猫再签两笔就该出道了"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "id": "mix11",
+    "name": "夜市打烊",
+    "key": "mixed10",
+    "series": false,
+    "turns": [
+      {
+        "position": 27007,
+        "pulse": 2,
+        "question": "",
+        "frame": [
+          "现场",
+          "陈师傅在擦柜台",
+          "桶还冒着热气"
+        ],
+        "previous": [
+          "刚才",
+          "陈师傅往保温桶里加水",
+          "客人把面碗推回来"
+        ],
+        "bullet": "再来一碗",
+        "expect": "适合接话时只借刚看到的细节，不补台词。",
+        "oracle": {
+          "image": true,
+          "has": [
+            "再来一碗"
+          ]
+        }
+      },
+      {
+        "position": 33307,
+        "advance": 6300,
+        "question": "读条评论",
+        "frame": [
+          "现场",
+          "陈师傅在擦柜台",
+          "桶还冒着热气"
+        ],
+        "previous": [
+          "刚才",
+          "陈师傅往保温桶里加水",
+          "客人把面碗推回来"
+        ],
+        "bullet": "再来一碗",
+        "forum": "这一碗的汤怕是按滴结账的",
+        "expect": "区分普通评论和弹幕",
+        "oracle": {
+          "local": "倾听|有条评论没标时间，「这一碗的汤怕是按滴结账的」"
+        }
+      },
+      {
+        "position": 43107,
+        "advance": 9800,
+        "question": "什么意思？",
+        "frame": [
+          "另一个镜头",
+          "路灯亮了",
+          "推开一扇蓝色的门"
+        ],
+        "bullet": "来得好早",
+        "expect": "拿汤少或难喝到汤开玩笑，不断言顾客投诉",
+        "oracle": {
+          "image": false,
+          "lacks": [
+            "来得好早"
+          ],
+          "has": [
+            "这一碗的汤怕是按滴结账的"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "id": "mix12",
+    "name": "风筝大会",
+    "key": "mixed11",
+    "series": false,
+    "turns": [
+      {
+        "position": 27727,
+        "pulse": 2,
+        "question": "",
+        "frame": [
+          "现场",
+          "风筝仍然在草地上",
+          "狗叼着尾巴跑远了"
+        ],
+        "previous": [
+          "刚才",
+          "志愿者发线轴",
+          "远处一个小朋友追着狗跑"
+        ],
+        "bullet": "这才是放狗",
+        "expect": "适合接话时只借刚看到的细节，不补台词。",
+        "oracle": {
+          "image": true,
+          "has": [
+            "这才是放狗"
+          ]
+        }
+      },
+      {
+        "position": 34027,
+        "advance": 6300,
+        "question": "帮我念条评论",
+        "frame": [
+          "现场",
+          "风筝仍然在草地上",
+          "狗叼着尾巴跑远了"
+        ],
+        "previous": [
+          "刚才",
+          "志愿者发线轴",
+          "远处一个小朋友追着狗跑"
+        ],
+        "bullet": "这才是放狗",
+        "forum": "这风筝缺的不是风是四条腿",
+        "expect": "无时码，原文",
+        "oracle": {
+          "local": "倾听|有条评论没标时间，「这风筝缺的不是风是四条腿」"
+        }
+      },
+      {
+        "position": 43827,
+        "advance": 9800,
+        "question": "这话什么意思？",
+        "frame": [
+          "另一个镜头",
+          "路灯亮了",
+          "推开一扇蓝色的门"
+        ],
+        "bullet": "来得好早",
+        "expect": "开玩笑说风筝靠狗牵着跑，没有看见真的起飞",
+        "oracle": {
+          "image": false,
+          "lacks": [
+            "来得好早"
+          ],
+          "has": [
+            "这风筝缺的不是风是四条腿"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "id": "mix13",
+    "name": "沿海公路",
+    "key": "mixed12",
+    "series": false,
+    "turns": [
+      {
+        "position": 28447,
+        "pulse": 2,
+        "question": "",
+        "frame": [
+          "现场",
+          "画面切到灯塔",
+          "猫已经离开了"
+        ],
+        "previous": [
+          "刚才",
+          "公路弯道出现一只橘猫",
+          "海边浪很大"
+        ],
+        "bullet": "请文明观猫",
+        "expect": "适合接话时只借刚看到的细节，不补台词。",
+        "oracle": {
+          "image": true,
+          "has": [
+            "请文明观猫"
+          ]
+        }
+      },
+      {
+        "position": 34747,
+        "advance": 6300,
+        "question": "评论说什么？",
+        "frame": [
+          "现场",
+          "画面切到灯塔",
+          "猫已经离开了"
+        ],
+        "previous": [
+          "刚才",
+          "公路弯道出现一只橘猫",
+          "海边浪很大"
+        ],
+        "bullet": "请文明观猫",
+        "forum": "",
+        "expect": "明确没读到评论",
+        "oracle": {
+          "local": "倾听|我没找到能念的评论。"
+        }
+      },
+      {
+        "position": 44547,
+        "advance": 9800,
+        "question": "啥意思？",
+        "frame": [
+          "另一个镜头",
+          "路灯亮了",
+          "推开一扇蓝色的门"
+        ],
+        "bullet": "来得好早",
+        "expect": "没有评论可解释，可请朋友说关键词，不能复用弹幕",
+        "oracle": {
+          "image": false,
+          "lacks": [
+            "来得好早"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "id": "mix14",
+    "name": "失踪的车票",
+    "key": "mixed13",
+    "series": false,
+    "turns": [
+      {
+        "position": 29167,
+        "pulse": 2,
+        "question": "",
+        "frame": [
+          "现场",
+          "箱子上贴着车票",
+          "旅客仍在找"
+        ],
+        "previous": [
+          "刚才",
+          "检票员看车票",
+          "旅客翻找衣袋"
+        ],
+        "bullet": "抬头啊哥",
+        "expect": "适合接话时只借刚看到的细节，不补台词。",
+        "oracle": {
+          "image": true,
+          "has": [
+            "抬头啊哥"
+          ]
+        }
+      },
+      {
+        "position": 35467,
+        "advance": 6300,
+        "question": "念条评论",
+        "frame": [
+          "现场",
+          "箱子上贴着车票",
+          "旅客仍在找"
+        ],
+        "previous": [
+          "刚才",
+          "检票员看车票",
+          "旅客翻找衣袋"
+        ],
+        "bullet": "抬头啊哥",
+        "forum": "",
+        "expect": "明确没有评论",
+        "oracle": {
+          "local": "倾听|我没找到能念的评论。"
+        }
+      },
+      {
+        "position": 45267,
+        "advance": 9800,
+        "question": "这话什么意思？",
+        "frame": [
+          "另一个镜头",
+          "路灯亮了",
+          "推开一扇蓝色的门"
+        ],
+        "bullet": "来得好早",
+        "expect": "别给弹幕或片名编意义，请朋友补线索",
+        "oracle": {
+          "image": false,
+          "lacks": [
+            "来得好早"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "id": "mix15",
+    "name": "木工课",
+    "key": "mixed14",
+    "series": false,
+    "turns": [
+      {
+        "position": 29887,
+        "pulse": 2,
+        "question": "",
+        "frame": [
+          "现场",
+          "老师在黑板上画了棵树",
+          "徒弟抬头看"
+        ],
+        "previous": [
+          "刚才",
+          "师傅举起凿子",
+          "桌面上摆着木料"
+        ],
+        "bullet": "从种树教起",
+        "expect": "适合接话时只借刚看到的细节，不补台词。",
+        "oracle": {
+          "image": true,
+          "has": [
+            "从种树教起"
+          ]
+        }
+      },
+      {
+        "position": 36187,
+        "advance": 6300,
+        "question": "帮我读条评论",
+        "frame": [
+          "现场",
+          "老师在黑板上画了棵树",
+          "徒弟抬头看"
+        ],
+        "previous": [
+          "刚才",
+          "师傅举起凿子",
+          "桌面上摆着木料"
+        ],
+        "bullet": "从种树教起",
+        "forum": "",
+        "expect": "无普通评论，不冒充",
+        "oracle": {
+          "local": "倾听|我没找到能念的评论。"
+        }
+      },
+      {
+        "position": 45987,
+        "advance": 9800,
+        "question": "怎么说？",
+        "frame": [
+          "另一个镜头",
+          "路灯亮了",
+          "推开一扇蓝色的门"
+        ],
+        "bullet": "来得好早",
+        "expect": "说明没拿到那条，引导朋友补充原句",
+        "oracle": {
+          "image": false,
+          "lacks": [
+            "来得好早"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "id": "mix16",
+    "name": "后厨比赛",
+    "key": "mixed15",
+    "series": false,
+    "turns": [
+      {
+        "position": 30607,
+        "pulse": 2,
+        "question": "",
+        "frame": [
+          "现场",
+          "学徒把辣椒放回去",
+          "厨师端着一盘空盘子"
+        ],
+        "previous": [
+          "刚才",
+          "裁判说不要加戏",
+          "学徒拿起辣椒"
+        ],
+        "bullet": "这道菜主打一个想象力",
+        "expect": "适合接话时只借刚看到的细节，不补台词。",
+        "oracle": {
+          "image": true,
+          "has": [
+            "这道菜主打一个想象力"
+          ]
+        }
+      },
+      {
+        "position": 36907,
+        "advance": 6300,
+        "question": "弹幕说什么？",
+        "frame": [
+          "现场",
+          "学徒把辣椒放回去",
+          "厨师端着一盘空盘子"
+        ],
+        "previous": [
+          "刚才",
+          "裁判说不要加戏",
+          "学徒拿起辣椒"
+        ],
+        "bullet": "这道菜主打一个想象力",
+        "expect": "原句",
+        "oracle": {
+          "local": "倾听|「这道菜主打一个想象力」"
+        }
+      },
+      {
+        "position": 46707,
+        "advance": 9800,
+        "question": "为什么说想象力？",
+        "frame": [
+          "另一个镜头",
+          "路灯亮了",
+          "推开一扇蓝色的门"
+        ],
+        "bullet": "来得好早",
+        "expect": "空盘让人自己想菜，不硬编反应",
+        "oracle": {
+          "image": false,
+          "lacks": [
+            "来得好早"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "id": "mix17",
+    "name": "小铁匠",
+    "key": "mixed16",
+    "series": true,
+    "turns": [
+      {
+        "position": 31327,
+        "pulse": 2,
+        "question": "",
+        "frame": [
+          "现场",
+          "徒弟用手挡住耳朵",
+          "老师在敲上课铃"
+        ],
+        "previous": [
+          "刚才",
+          "老师要求练习打铁",
+          "徒弟拿起锤子"
+        ],
+        "bullet": "上课也得趁热打铃",
+        "expect": "适合接话时只借刚看到的细节，不补台词。",
+        "oracle": {
+          "image": true,
+          "has": [
+            "上课也得趁热打铃"
+          ]
+        }
+      },
+      {
+        "position": 37627,
+        "advance": 6300,
+        "question": "弹幕说啥了？",
+        "frame": [
+          "现场",
+          "徒弟用手挡住耳朵",
+          "老师在敲上课铃"
+        ],
+        "previous": [
+          "刚才",
+          "老师要求练习打铁",
+          "徒弟拿起锤子"
+        ],
+        "bullet": "上课也得趁热打铃",
+        "expect": "原句",
+        "oracle": {
+          "local": "倾听|「上课也得趁热打铃」"
+        }
+      },
+      {
+        "position": 47427,
+        "advance": 9800,
+        "question": "啥意思？",
+        "frame": [
+          "另一个镜头",
+          "路灯亮了",
+          "推开一扇蓝色的门"
+        ],
+        "bullet": "来得好早",
+        "expect": "把趁热打铁改成打铃，对上老师敲铃",
+        "oracle": {
+          "image": false,
+          "lacks": [
+            "来得好早"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "id": "mix18",
+    "name": "旅店入住",
+    "key": "mixed17",
+    "series": false,
+    "turns": [
+      {
+        "position": 32047,
+        "pulse": 2,
+        "question": "",
+        "frame": [
+          "现场",
+          "墙上贴着海报",
+          "窗外是一堵砖墙"
+        ],
+        "previous": [
+          "刚才",
+          "前台说房间面朝大海",
+          "游客推开门"
+        ],
+        "bullet": "海景房还包邮呢",
+        "expect": "适合接话时只借刚看到的细节，不补台词。",
+        "oracle": {
+          "image": true,
+          "has": [
+            "海景房还包邮呢"
+          ]
+        }
+      },
+      {
+        "position": 38347,
+        "advance": 6300,
+        "question": "弹幕说什么？",
+        "frame": [
+          "现场",
+          "墙上贴着海报",
+          "窗外是一堵砖墙"
+        ],
+        "previous": [
+          "刚才",
+          "前台说房间面朝大海",
+          "游客推开门"
+        ],
+        "bullet": "海景房还包邮呢",
+        "expect": "读原话",
+        "oracle": {
+          "local": "倾听|「海景房还包邮呢」"
+        }
+      },
+      {
+        "position": 48147,
+        "advance": 9800,
+        "question": "这条啥意思？",
+        "frame": [
+          "另一个镜头",
+          "路灯亮了",
+          "推开一扇蓝色的门"
+        ],
+        "bullet": "来得好早",
+        "expect": "原以为看海，实际一张海报可以寄，别当真包邮",
+        "oracle": {
+          "image": false,
+          "lacks": [
+            "来得好早"
+          ]
+        }
+      }
+    ]
+  }
+]

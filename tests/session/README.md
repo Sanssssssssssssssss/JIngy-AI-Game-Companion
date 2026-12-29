@@ -134,6 +134,8 @@ Grade the last turn blind with versions shuffled per story. Give 2 for a complet
 python tests/session/stories.py --offline --stories tests/session/watch-reactions.json --out build/reactions.jsonl
 ```
 
+Run the same command with `watch-cuts.json` for 18 more stories (54 turns). Grade the last turn after a change of subject, role, or scene. Compare requests about a comment with no timestamp against episodes with no readable comment at all. A possible visual association is acceptable, a claim that the comment happened at the playhead is not.
+
 Save each version in a fresh directory. Keep the exact request, rendered frames, delivery decision and reply together. Use `--compare` on the two runs and hide the key until scoring is complete. A packet check only verifies that evidence reached the right turn. Score the reply separately, including silence when the scene calls for it.
 
 `Conversation` accepts `parseWatch` with one recorded message (including its `finish_reason`), `frames`, `auto`, `question`, and `displayed` on a JSON line. It runs the Android video parser and reports `accepted`, then `silent` and `matches` for accepted replies. This isolates parser rejection from model errors and playback failures. Keep recorded inputs local.

@@ -8,7 +8,7 @@ import sys
 
 here = Path(__file__).resolve().parent
 video = {'key', 'name', 'series'}
-selected_reactions = {'bullet', 'comment', 'support', 'pulse', 'chorus'}
+selected_reactions = {'bullet', 'comment', 'forum', 'support', 'pulse', 'chorus'}
 inputs = video | selected_reactions | {'position', 'question', 'frame', 'advance', 'seek',
                                        'opening', 'previous', 'info', 'danmaku'}
 
