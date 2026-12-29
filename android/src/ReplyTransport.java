@@ -36,6 +36,8 @@ final class ReplyTransport {
     interface Events { void emit(String type,String text,String mood); }
     Events events;
     String origin="玩家输入";
+    enum ReadPage { CURRENT, PREVIOUS }
+    ReadPage readPage;
     void event(String type,String text,String mood){
         if(!cancelled&&events!=null)events.emit(type,text,mood);
     }

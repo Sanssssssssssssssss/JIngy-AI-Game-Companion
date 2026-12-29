@@ -63,6 +63,20 @@ final class AgentRoundTrip {
         try(var bridge=new SessionBridge(Path.of(args[0]),args[1])){
             ProviderCheck host=new ProviderCheck();
             PocketAgent a=new PocketAgent(host,bridge.airi);
+            String book="屋檐下",request="念一下上一句",quote="我来守门。";
+            var reading=net();
+            reading.readPage=ReplyTransport.ReadPage.PREVIOUS;
+            ProviderCheck.replies.add(ProviderCheck.answer(quote));
+            var page=a.reply(book,request,new byte[]{1,2,3},null,null,null,false,reading,()->true);
+            assert msgs().contains("上一页截图")&&msgs().contains("AQID");
+            a.reading(book,request,page);
+            Backlog.barrier();
+            var row=new JSONObject(a.dialoguePage(book,null,0,1,null,()->false)).getJSONArray("rows").getJSONObject(0);
+            assert row.getBoolean("reading")&&quote.equals(row.getString("answer"));
+            ask(a,book,"谁说的？",null,"门卫。",net());
+            assert msgs().contains(quote);
+            for(Object msg:last().getJSONArray("messages"))
+                assert !"assistant".equals(((JSONObject)msg).getString("role")):"screen quote attributed to JIngy";
             String game="风铃岛",q="他说「别说话」，你觉得呢？";
             var t=ask(a,game,q,null,"这回我想听你的。",net());
             assert t.spoken.endsWith("这回我想听你的。"):t.spoken;

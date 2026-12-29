@@ -580,12 +580,16 @@ function voiceClock(track,position=0){
   audio.duration=track.length*.08;
   Object.defineProperty(audio,"currentTime",{configurable:true,get:()=>Math.min(audio.duration,((interruption?.held??performance.now())-voiceStart)/1000)});
 }
+// Android's speakTurn and speakWatch accept at most 240 UTF-16 units.
+const longReplyNotice="这段较长，已用字幕显示全文。";
+function captionsOnly(line){return pressed(mute)||line?.length>240}
+function replayLabel(){return !last?"聊两句":captionsOnly(last.line)?"再看一遍":"再听听"}
 function animateLine(voiceTrack){
   if(!speaking||!audio.paused||interruption?.held!=null)return;
   const track=voiceTrack||Array.from(last.line,c=>/[。？！…]/.test(c)?"000":/[，、]/.test(c)?"00":"11").join("");
   voiceClock(track);
   audio.paused=false;
-  stageAct.play({...last,track,live:!pressed(mute),estimated:!voiceTrack});
+  stageAct.play({...last,track,live:!captionsOnly(last.line),estimated:!voiceTrack});
   audio.dispatchEvent(new Event("playing"));
 }
 function hint(text){
@@ -1030,7 +1034,7 @@ function cancelCurrent(){
   if(waiting){fail("好，先不接这句。",false);return}
   if(capturing)fill(beforeMic||(reviewFirst?failedQuestion:""));
   interrupt();
-  write(last?.line||"嗯？你说。",last?(pressed(mute)?"再看一遍":"再听听"):"聊两句");
+  write(last?.line||"嗯？你说。",replayLabel());
 }
 function resetMic(){
   el("recording").hidden=true;delete stage.dataset.hearing;
@@ -1057,15 +1061,17 @@ function finish(completed=false,idle={}){
   if(!interruption?.cut)stopInterruption(false);
   clearWait();
   const delivered=speaking;
+  // The reply can arrive after the last vowel but before the native end event.
+  if(completed&&continuingProgress&&!stageAct.speaking)acting.start(last.line,last.score.final);
   speaking=waiting=false;
   resetMic();audio.pause();endThought();
   syncQuickReads();
   if(delivered){
     if(completed)direct("rest",last);else direct("idle");
-    el("choice").textContent=pressed(mute)?"再看一遍":"再听听";
+    el("choice").textContent=replayLabel();
   }else{
     direct("idle",idle);
-    write(last?.line||"嗯？你说。",last?"再听听":"聊两句");
+    write(last?.line||"嗯？你说。",replayLabel());
   }
 }
 function cancelQueuedVoice(){
@@ -1074,26 +1080,28 @@ function cancelQueuedVoice(){
 }
 // Pass the ticket separately. Tapping a visible line to replay it is always manual.
 function play(m,watchTicket=0,progress=""){
-  const mouth=portrait.dataset.mouth;
+  const mouth=portrait.dataset.mouth,partial=study;
   clearWait();retryText=pendingText="";
   m={...m,score:stageAct.plan(m)};
   last=m;
   if(!m.auto){editRun=undefined;saveEdit()}
   waiting=false;resetMic();
-  direct("speak",{...m,live:!pressed(mute)});reader.rewind();reader.cite({via:m.citation});
+  const subtitles=captionsOnly(m.line);
+  direct("speak",{...m,live:!subtitles});reader.rewind();reader.cite({via:m.citation});
 
   speaking=true;syncQuickReads();
   // The native player already owns this exact utterance. Preserve the
   // playhead and let the final ticket confirm it once, even if audio ended.
-  if(progress==="done"){finish(true);return}
-  if(progress==="playing"&&!pressed(mute)){
-    continuingProgress=true;
-    portrait.dataset.mouth=mouth;
+  if(progress==="done"||progress==="playing"&&!subtitles){
+    continuingProgress=partial;
+    if(progress==="done"){finish(true);return}
+    progressMouth(mouth);
     el("choice").textContent="先别说";
     deadline=setTimeout(()=>{bridge?.cancel(++rid);finish()},35000);
     return;
   }
-  if(pressed(mute)){
+  if(subtitles){
+    if(!pressed(mute))hint(longReplyNotice);
     el("choice").textContent="先停下";
     animateLine();
     deadline=setTimeout(()=>finish(true),audio.duration*1000+350);
@@ -1108,6 +1116,28 @@ function play(m,watchTicket=0,progress=""){
     }else if(bridge?.speakTurn&&!reduced.matches&&!m.reading&&(cut||score.level!==2))
       bridge.speakTurn(m.line,cut?score.head:score.voice,rid,score.level,cut,cut?score.final:"");
     else bridge?.speak(m.line,score.voice,rid);
+  }
+}
+// A promoted line keeps receiving ackMouth instead of PCM and mouth events.
+// Join the current vowel, or wait for the next attack if native speech is quiet.
+function progressMouth(shape){
+  if(captionsOnly(study?.line)||!/^[0-3]$/.test(shape))return;
+  const covered=reduced.matches||document.hidden||sheet.open||closet.open;
+  if(waiting&&study?.line){
+    if(shape!=="0")study.voicedAt??=performance.now();
+    portrait.dataset.mouth=covered?"0":shape;
+  }else if(speaking&&continuingProgress){
+    if(covered){closeMouth();return}
+    const join=audio.paused&&shape!=="0";
+    if(join)animateLine();
+    stageAct.mouth(shape);
+    if(join&&continuingProgress.voicedAt!=null){
+      const elapsed=Math.min(performance.now()-continuingProgress.voicedAt,audio.duration*1000-1);
+      if(elapsed>0&&stageAct.align(last.line,voiceTrackNow,elapsed)){
+        voiceClock(voiceTrackNow,elapsed);
+        audio.dispatchEvent(new Event("timeupdate"));
+      }
+    }
   }
 }
 function guardReply(ms){
@@ -1158,11 +1188,14 @@ function researchEvent(m){
   clearTimeout(turn.settle);
   if(el("notice").textContent===slowNotice)hint("");
   turn.line=m.line;
+  turn.voicedAt=null;
   const mood=emotions.includes(m.mood)?m.mood:"讲解";
   direct("speak",{line:m.line,mood,live:false,score:{head:mood}});
   reader.rewind();
   el("choice").textContent="取消";
-  if(!pressed(mute)&&!sheet.open&&!closet.open&&Number(loudness.value)>0){
+  if(!pressed(mute)&&captionsOnly(m.line)){
+    bridge?.stopAck?.(rid);portrait.dataset.mouth="0";hint(longReplyNotice);
+  }else if(!pressed(mute)&&!sheet.open&&!closet.open&&Number(loudness.value)>0){
     try{bridge?.speakProgress?.(m.line,mood,rid)}catch{} // Progress remains readable without audio.
   }
   turn.settle=setTimeout(()=>{
@@ -1220,7 +1253,8 @@ function ask(text,retry=false,reading=false,quick=false,quote=null,scene=film){
     try{bridge.quoteLine?.(current,quote.run,quote.id,quote.prefix)}catch{} // Older builds can still send the text.
   }
   try{
-    if(spoken)bridge.askSpoken(from,rid,current,text,scene?.item||"",scene?.generation??-1,later);
+    if(reading&&bridge?.readPage)bridge.readPage(current,text,reading==="previous");
+    else if(spoken)bridge.askSpoken(from,rid,current,text,scene?.item||"",scene?.generation??-1,later);
     else if(scene&&bridge.askVideo)bridge.askVideo(current,text,retry,scene.item,scene.generation);
     else if(retry&&bridge.retry)bridge.retry(current,text);
     else bridge.ask(current,text);
@@ -1358,14 +1392,13 @@ window.whaleReceive=m=>{
           auto:!waiting,citation:study?.citation},
         m.watchGeneration!=null?m.ticket:0,waiting&&study?.line===m.line?m.progress:"");
       if(m.ticket){
-        const receipt=pendingDelivery={id:rid,line:last,ticket:m.ticket,muted:pressed(mute),covered:sheet.open||closet.open,
+        const receipt=pendingDelivery={id:rid,line:last,ticket:m.ticket,muted:captionsOnly(m.line),covered:sheet.open||closet.open,
           audible:continuingProgress&&Number(loudness.value)>0};
         requestAnimationFrame(()=>{if(pendingDelivery===receipt)confirmDelivery()});
       }
       break;
     case "ackMouth":
-      if((waiting&&study?.line||speaking&&continuingProgress)&&!pressed(mute)&&/^[0-3]$/.test(m.text))
-        portrait.dataset.mouth=reduced.matches||document.hidden||sheet.open||closet.open?"0":m.text;
+      progressMouth(m.text);
       break;
     case "voiceExpired":
       if(queuedVoice&&queuedVoice===Number(m.text))finish();
@@ -1493,17 +1526,17 @@ function syncQuickReads(){
   const visible=watching&&!film&&(inSheet?!el("more").hidden:!draft&&!capturing&&!micOpening);
   readLines.hidden=!visible;
   // Muted subtitles use the speech clock too. An explicit read can skip that clock.
-  const busy=waiting||interruption||(speaking&&!last?.auto&&!pressed(mute))||capturing||micOpening||tryingVoice||changingRun||draft;
+  const busy=waiting||interruption||(speaking&&!last?.auto&&!captionsOnly(last?.line))||capturing||micOpening||tryingVoice||changingRun||draft;
   el("readNow").disabled=el("readPrevious").disabled=!!busy;
   return visible&&!busy;
 }
-function readLine(text){
+function readLine(page){
   if(document.hidden||closet.open||!syncQuickReads())return;
   if(sheet.open)sheet.close();
-  ask(text,false,true);
+  ask(page==="previous"?"念一下上一句":"念一下这句",false,page);
 }
-el("readNow").onclick=()=>readLine("念一下这句");
-el("readPrevious").onclick=()=>readLine("念一下上一句");
+el("readNow").onclick=()=>readLine("current");
+el("readPrevious").onclick=()=>readLine("previous");
 function openSheet(id,title){
   if(id!=="rename"&&(id!=="records"||!el("rename").hidden))dropPick();
   if(id!=="diagnostics")turns.leave();
@@ -2564,7 +2597,7 @@ mute.onclick=()=>{
   if(silent&&waiting){bridge?.stopAck?.(rid);portrait.dataset.mouth="0"}
   mute.setAttribute("aria-pressed",silent);preference("silent",silent?"yes":"no");
   if(speaking){bridge.cancel(++rid);finish()}
-  if(last&&!waiting&&!capturing)el("choice").textContent=silent?"再看一遍":"再听听";
+  if(last&&!waiting&&!capturing)el("choice").textContent=replayLabel();
   hint(silent?"只看字幕":"声音已开");
   syncQuickReads();
 };
@@ -2591,7 +2624,7 @@ mic.onclick=()=>{
   if(smallKeys&&!smallKeys.commit())return;
   if(waiting&&pendingText&&!failedQuestion)saveRetry(pendingText,0,true);
   const replace=restoredQuestion();
-  const played=speaking&&(!audio.paused||interruption?.started)&&!pressed(mute)&&Number(loudness.value)>0?letters(last?.line||""):"";
+  const played=speaking&&(!audio.paused||interruption?.started)&&!captionsOnly(last?.line)&&Number(loudness.value)>0?letters(last?.line||""):"";
   sendPress=null;
   interrupt();last=null;capturing=micOpening=true;
   el("extra").disabled=true;

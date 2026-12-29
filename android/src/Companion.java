@@ -1,6 +1,7 @@
 package cn.xiaojing.duo;
 
 import static cn.xiaojing.duo.PageHistory.changed;
+import cn.xiaojing.duo.ReplyTransport.ReadPage;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.os.Handler;
@@ -578,19 +579,25 @@ public final class Companion {
         return uncertain&&firstMs>=0&&overlap>0?overlap:0;
     }
     @JavascriptInterface public void ask(String title,String query){askTurn(title,query,false,null,-1);}
+    @JavascriptInterface public void readPage(String title,String query,boolean previous){
+        askTurn(title,query,false,null,-1,-1,-1,false,previous?ReadPage.PREVIOUS:ReadPage.CURRENT);
+    }
     @JavascriptInterface public void retry(String title,String query){askTurn(title,query,true,null,-1);}
     @JavascriptInterface public void askVideo(String title,String query,boolean retry,String item,int generation){
         askTurn(title,query,retry,item==null?"":item,generation);
     }
     @JavascriptInterface public void askSpoken(int from,int request,String title,String query,String item,int generation,boolean later){
-        askTurn(title,query,false,item==null||item.isEmpty()?null:item,generation,from,request,later);
+        askTurn(title,query,false,item==null||item.isEmpty()?null:item,generation,from,request,later,null);
     }
     private void askTurn(String title,String query,boolean retry,String item,int generation){
-        askTurn(title,query,retry,item,generation,-1,-1,false);
+        askTurn(title,query,retry,item,generation,-1,-1,false,null);
     }
-    private void askTurn(String title,String query,boolean retry,String item,int generation,int from,int request,boolean later){
+    private void askTurn(String title,String query,boolean retry,String item,int generation,int from,int request,boolean later,ReadPage page){
         main.post(()->{
             if(!host.active()||query==null||title==null)return;
+            if(page!=null&&(!watching||party.on()||(!game.isEmpty()&&!game.equals(title)))){
+                send("pageChanged","上屏变了，重新选一句吧。");return;
+            }
             SpeechScene spoken=null;
             if(from>=0){
                 if(from!=client||request!=from+1)return;
@@ -634,7 +641,7 @@ public final class Companion {
             row.question(title,query);
             if(!retry){retryVersion=0;retryKey=null;retryWindow="";}
             if(party.on()){videoTurn(query,"",retry,spoken);return;}
-            run(query,null,false,retry,spoken);
+            run(query,null,false,retry,spoken,page);
         });
     }
     @JavascriptInterface public int readerState(){return GameReader.state(host);}
@@ -678,7 +685,7 @@ public final class Companion {
     }
 
 
-    private void run(String query,GameProjection.Frame seen,boolean aside,boolean retry,SpeechScene voice){
+    private void run(String query,GameProjection.Frame seen,boolean aside,boolean retry,SpeechScene voice,ReadPage page){
         if(late!=null)abort();
         int id=turn;
         String title=game;
@@ -692,6 +699,7 @@ public final class Companion {
         String originalName=retryWindow;
         answering=true;manual=!aside;awaitingFrame=needsFrame&&seen==null;
         ReplyTransport net=channel(id,aside,retry,aside?"上屏":voice==null?"玩家输入":"玩家语音");
+        net.readPage=page;
         net.atOpening=anchored!=null;
         trace=net;
         if(aside){
@@ -699,7 +707,7 @@ public final class Companion {
             row=log.begin("旁观","看屏");row.question(title,"");
         }
         final TurnLog.Row event=row;
-        event.attach(net,needsFrame?"看屏":"对话");
+        event.attach(net,page==ReadPage.PREVIOUS?"读上页":page==ReadPage.CURRENT?"读本页":needsFrame?"看屏":"对话");
         if(needsFrame)event.mark("取画面");
         main.removeCallbacks(watchdog);
         // A slow observation can still belong in memory. Speech has a shorter window.
@@ -771,13 +779,22 @@ public final class Companion {
                         retryKey=sample;retryWindow=window;retryVersion=version;retryAt=captured;
                     });
                 }
-                byte[] context=back==null?null:back.image;
+                boolean rewind=page==ReadPage.PREVIOUS;
+                if(rewind&&back==null){
+                    post(id,()->{
+                        answering=false;finish("没有上一页");send("pageChanged","刚才那页没留住。");
+                    });
+                    return;
+                }
+                byte[] source=rewind?back.image:jpg;
+                byte[] context=page!=null||back==null?null:back.image;
                 final boolean paired=context!=null;
                 if(jpg!=null&&!paired)net.singleFrame(version);
-                if(anchored!=null)event.source("开口画面");
+                if(rewind)event.source("上一页");
+                else if(anchored!=null)event.source("开口画面");
                 else if(paired)event.source("前后两图");
                 event.mark("组织上下文");
-                PocketAgent.Turn value=mind.reply(title,query,jpg,context,null,null,aside,net,
+                PocketAgent.Turn value=mind.reply(title,query,source,context,null,null,aside,net,
                     ()->current(id)&&(!aside||autoAllowed)&&(!needsFrame||(version>=0&&Recorder.revision(host)==version&&(anchored==null||sameGameWindow(anchored))&&(!net.retrying()||GameReader.stillVisible(version)))));
                 if(!current(id))return;
                 if(needsFrame && !GameReader.stillVisible(version)){
@@ -822,20 +839,22 @@ public final class Companion {
                         return;
                     }
                     if(aside&&!autoAllowed)return;
-                    if(anchored==null)mind.observe(title,turnResult,aside);
+                    if(anchored==null&&!rewind)mind.observe(title,turnResult,aside);
                     event.seen(turnResult.seen);
                     event.screenMemory(anchored!=null?"opening":paired?"comparison":turnResult.seen.isEmpty()?"empty":"observed");
                     if(!aside&&line.equals("安静")){
                         session.finish(null);finish("主动安静");send("quietMode","");return;
                     }
                     if(!aside){
-                        if(needsFrame&&anchored==null)spoken=sample;
+                        if(needsFrame&&anchored==null&&!rewind)spoken=sample;
                         timing(net,"已收到");
                         result(line,()->{
                             net.shown=net.elapsed();timing(net,net.audio>=0?"已起声":"已显示");
-                            mind.remember(title,query,line,anchored!=null?"":turnResult.seen);event.remembered();
+                            if(page!=null)mind.reading(title,query,turnResult);
+                            else mind.remember(title,query,line,anchored!=null?"":turnResult.seen);
+                            event.remembered();
                             metric("context_"+mind.folds()+"_"+turnResult.seen.length(),elapsed,jpg!=null,false);
-                        },false,turnResult.performance);
+                        },page!=null,turnResult.performance);
                     }
                     else {
                         metric("seen_"+turnResult.seen.length(),elapsed,true,false);
@@ -1507,7 +1526,7 @@ public final class Companion {
                         if(!current(id)||answering||!watching||revision!=Recorder.revision(host)
                                 ||!autoAllowed||waitingForPlayer||at<next||(attempt!=0&&at-attempt<AUTO_GAP)||at-frame.captured>1800)return;
                         attempt=at;unstableSince=0;
-                        run("",frame,true,false,null);
+                        run("",frame,true,false,null,null);
                     });
                 });
             });

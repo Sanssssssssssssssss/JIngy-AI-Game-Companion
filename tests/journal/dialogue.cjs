@@ -56,6 +56,7 @@ async function setup(p){
       sessions:()=>JSON.stringify([{active:true,id:mock.run}]),
       dialoguePage(game,run,before,ticket){mock.queue.push({game,run,before,ticket})},
       quoteLine(...args){mock.quoted.push(args)},ask(...args){mock.asked.push(args)},
+      readPage(...args){mock.read=args},
       backlog:()=>'{}',diagnostics:()=>'{"ready":true,"recent":[],"saved":[]}',diagnose(){},
       guide(){},notebook(){},voice(){},volume(){},ambient(){},watch(){},linkOptions:()=>3,
       editor(){},changeGame(){},games:()=>'[]'
@@ -289,6 +290,12 @@ async function exercise(browser,width){
     await menu('retry')
     await close()
     await p.evaluate(()=>saveRetry())
+    for(const [button,question,previous] of [['readNow','念一下这句',false],['readPrevious','念一下上一句',true]]){
+      await menu()
+      await el('#'+button).click()
+      assert.deepEqual(await p.evaluate(()=>mock.read),[first.game,question,previous])
+      await p.evaluate(()=>interrupt())
+    }
     for(const seek of [false,true]){
       await send({type:'media',state:{group:'一起看视频',name:'一封退信',playing:true,ms:89000}})
       const stale=await open(seek?undefined:'video')

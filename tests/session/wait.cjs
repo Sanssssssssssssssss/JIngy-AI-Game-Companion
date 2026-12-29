@@ -239,6 +239,31 @@ async function exercise(p){
     await submit(s.words)
     assert.deepEqual((await read()).calls.filter(c=>c.method==='ask').map(c=>c.args[1]),[s.words])
   })
+  for(const ending of ['鲸','🐳'])await test('voice-limit-'+ending,async()=>{
+    const id=await submit('可以详细说一下吗？')
+    const line='长'.repeat(239)+ending
+    await send('reply',{rid:id,ticket:81,line,mood:'讲解'})
+    await tick(64)
+    const s=await read()
+    assert.equal(s.caption,line)
+    assert.deepEqual(s.tickets.map(c=>c.args),[[id,81,ending==='🐳',false]])
+    if(ending==='鲸'){
+      assert.deepEqual(s.spoken.map(c=>c.args[0]),[line])
+      return
+    }
+    assert.equal(s.spoken.length,0)
+    assert.equal(s.paused,false)
+    await click('talk')
+    assert.equal((await read()).speaking,false)
+    assert.equal(await p.textContent('#choice'),'再看一遍')
+    const next=await submit('那下一步呢？')
+    await send('reply',{rid:next,ticket:82,line:'去码头。',mood:'讲解'})
+    await tick(64)
+    const later=await read()
+    assert.deepEqual(later.spoken.map(c=>c.args[0]),['去码头。'])
+    assert.deepEqual(later.tickets.map(c=>c.args[1]),[81,82])
+  })
+
   for(const progress of ['playing','done','cancel','unavailable','different'])await test('reuse-progress-'+progress,async()=>{
     const id=await submit('那座桥叫什么？'),line='叫月亮桥。'
     await send('agentProgress',{line,mood:'开心'})
@@ -271,6 +296,50 @@ async function exercise(p){
       await click('talk')
       assert.equal((await read()).spoken.length,1)
     }
+  })
+  for(const phase of ['before','vowel','breath','tail','done'])await test('progress-direction-'+phase,async()=>{
+    const id=await submit('那是什么声音？'),line='我听到了，原来是大鲸鱼。'
+    await send('agentProgress',{line,mood:'思考'})
+    if(phase!=='before')await send('ackMouth',{text:'2'})
+    await tick(160)
+    if(['breath','tail','done'].includes(phase)){
+      await tick(500)
+      await send('ackMouth',{text:'0'})
+      await tick(360)
+    }
+    await send('reply',{rid:id,ticket:64,line,mood:'思考',cue:2,beats:[{at:5,mood:'惊讶'}],
+      progress:phase==='done'?'done':'playing'})
+    const cue=()=>p.evaluate(()=>el('touch').getAnimations().some(a=>a.id==='cue-2'))
+    if(phase==='tail'||phase==='done'){
+      assert.equal(await cue(),false)
+      if(phase==='tail')await send('end')
+    }else{
+      if(phase!=='vowel'){
+        assert.equal((await read()).mouth,'0')
+        assert.equal(await cue(),false)
+        await send('ackMouth',{text:'2'})
+      }
+      assert.equal((await read()).mouth,'2')
+      assert.equal((await read()).paused,false)
+      if(phase!=='breath'){
+        assert.equal(await cue(),true)
+        assert.equal((await read()).pose,'思考')
+        await tick(660)
+        await send('ackMouth',{text:'0'})
+        await tick(360)
+        await send('ackMouth',{text:'3'})
+      }
+      assert.equal((await read()).pose,'惊讶')
+      await send('end')
+    }
+    await tick(32)
+    const s=await read()
+    assert.equal(s.pose,'惊讶')
+    assert.equal(s.mouth,'0')
+    assert.equal(s.beat,'rest')
+    assert.equal(s.tickets.length,1)
+    assert.equal(s.ack.length,1)
+    assert.equal(s.spoken.length,0)
   })
   await test('short-recall-keeps-current-pose',async()=>{
     const id=await submit('我们给船长起的外号是什么？')

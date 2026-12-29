@@ -247,6 +247,16 @@ public final class PocketAgent {
         return true;
     }
     synchronized int folds(){return scene.folds();}
+    // A delivered reading is a quote from the screen, not a line spoken by
+    // the character in a future turn. Reuse the journal's reading format.
+    synchronized void reading(String title,String query,Turn turn){
+        if(!game.equals(title)||turn.spoken.indexOf('|')<0)return;
+        if(pendingPage==turn)pendingPage=null;
+        else archivePage();
+        String text=turn.spoken.substring(turn.spoken.indexOf('|')+1);
+        if(session!=null)session.finish(text);
+        sessions.append(title,sessionId,query,"倾听","",text);
+    }
     void remember(String title,String user,String spoken){remember(title,user,spoken,"");}
     synchronized void remember(String title,String user,String spoken,String seen){
         if(!game.equals(title)||spoken.indexOf('|')<0)return;
@@ -392,6 +402,8 @@ public final class PocketAgent {
             while(observations.length()>50)observations.remove(0);
             JSONObject data=new JSONObject().put("当前",title).put("此前观察",observations)
                 .put("画面",frame==null?"未提供":previous==null?"当前帧":"先上一帧，后当前帧").put("来源",net.origin);
+            if(net.readPage!=null)data.put("来源","玩家点按朗读").put("画面",
+                net.readPage==ReplyTransport.ReadPage.PREVIOUS?"上一页截图":"本页截图");
             if(clip!=null)data.put("一起看",video(clip));
             if(review!=null)data.put("前页",review);
             if(caption!=null)data.put("字幕",caption);
