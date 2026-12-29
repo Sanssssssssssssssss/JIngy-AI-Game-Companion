@@ -109,6 +109,7 @@ final class Speech {
         volatile long requiredLead;
         final VoiceCurve curve;
         TurnLog.Row timing;
+        boolean quickAside;
         Utterance(VoiceCurve curve,int size){this.curve=curve;pcm=new float[size];}
         int rate;
         volatile boolean done,failed;
@@ -139,6 +140,9 @@ final class Speech {
         final int rate=VoiceCurve.playbackRate(expressive?HojoVoice.RATE:voice.sampleRate(speaker),expressive,mood);
         VoiceCurve curve=new VoiceCurve(rate,gain(speaker),mood,text,tone==NEAR&&expressive,level,cut,tail);
         Utterance line=new Utterance(curve,24000*22);
+        // Pair the smaller first block with a shorter player prebuffer. At
+        // 48 tokens the first block alone is slightly under a second.
+        line.quickAside=canStart!=null&&speaker==104&&expressive&&text.length()<27;
         line.timing=owner.speechRow(id);
         if(line.timing!=null)line.timing.synthesis();
         line.rate=rate;
@@ -147,7 +151,8 @@ final class Speech {
                 if(!owner.current(id)||line.failed)return;
                 prepare(speaker);
                 if(!owner.current(id)||line.failed)return;
-                if(expressive)hojo.stream(VoiceCurve.prompt(text),speaker,()->owner.current(id)&&!line.failed,line::append);
+                if(line.quickAside)hojo.aside(VoiceCurve.prompt(text),()->owner.current(id)&&!line.failed,line::append);
+                else if(expressive)hojo.stream(VoiceCurve.prompt(text),speaker,()->owner.current(id)&&!line.failed,line::append);
                 else line.append(voice.synthesize(text.replace("等会儿","等一下").replace("欸","诶"),mood,speaker));
             }catch(Exception|LinkageError e){
                 failMetric(id,"synth",e,line.requested);
@@ -167,7 +172,8 @@ final class Speech {
         AudioTrack track=null;
         try{
             // Wait for the first contiguous block.
-            while(owner.current(id)&&!line.done&&line.frames<rate){
+            int prebuffer=line.quickAside?rate*4/5:rate;
+            while(owner.current(id)&&!line.done&&line.frames<prebuffer){
                 if(canStart!=null&&!canStart.getAsBoolean()){line.failed=true;return;}
                 if(SystemClock.elapsedRealtime()-line.requested>7000)throw new IllegalStateException();
                 Thread.sleep(10);

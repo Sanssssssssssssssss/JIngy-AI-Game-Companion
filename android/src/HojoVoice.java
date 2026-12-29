@@ -217,7 +217,16 @@ public final class HojoVoice implements AutoCloseable {
         promptTable = preset;
     }
 
+    // Only the primary preset was profiled for short, time-sensitive asides.
+    void aside(String text,BooleanSupplier active,Consumer<float[]> sink) throws OrtException {
+        generate(text,active,sink,true,48);
+    }
+
     void generate(String text, BooleanSupplier active, Consumer<float[]> sink, boolean streaming) throws OrtException {
+        generate(text,active,sink,streaming,FIRST);
+    }
+
+    private void generate(String text, BooleanSupplier active, Consumer<float[]> sink, boolean streaming,int initial) throws OrtException {
         if (!active.getAsBoolean()) return;
         if (lm==null) throw new IllegalStateException("Voice is closed");
         int[] ids=prompt(text);
@@ -226,7 +235,7 @@ public final class HojoVoice implements AutoCloseable {
         int limit=Math.min(MAX,Math.max(150,40+text.length()*24));
         boolean[] seen=new boolean[END+1];
         float[] embeddings=new float[limit*H], states=new float[limit*H], step=new float[H];
-        int sent=0, count=0, target=FIRST;
+        int sent=0, count=0, target=initial;
         float[] overlap=null;
         OrtSession.Result result=null;
         try (OnnxTensor empty=floats(new float[0],1,1,0,128)) {
