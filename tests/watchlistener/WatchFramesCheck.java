@@ -71,6 +71,12 @@ public final class WatchFramesCheck {
         assert !preview.contains("去隔壁")&&!preview.contains("另一条评论")&&!preview.contains("今天吃面"):preview;
         String meta="这个投稿打了哪些标签？";
         assert WatchQuestion.of(meta,false)==WatchQuestion.METADATA;
+        assert WatchQuestion.listTags(meta)&&WatchQuestion.listTags("这个视频有什么标签？");
+        assert !WatchQuestion.listTags("投稿标签里哪个是反话？")&&!WatchQuestion.listTags("有什么标签和简介？");
+        assert live.tagLine().contains("流浪猫")&&!live.tagLine().contains("动物");
+        assert line.tagLine().contains("没拿到");
+        assert WatchQuestion.liveAction("这个在干嘛？")&&WatchQuestion.liveAction("现在画面里她在做什么");
+        assert !WatchQuestion.liveAction("你在干嘛？")&&!WatchQuestion.liveAction("他到底为什么这么做？");
         assert live.evidence(meta,false).contains("流浪猫")&&!live.evidence(meta,false).contains("隔壁");
         assert f.recall(live,"别看弹幕，什么情况",38000)==live;
         f.ready(40000,2);

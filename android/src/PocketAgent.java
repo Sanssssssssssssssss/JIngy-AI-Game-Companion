@@ -1289,6 +1289,14 @@ public final class PocketAgent {
         long revision=DeviceKey.revision();
         try {
             if(clip!=null&&!aside){
+                WatchQuestion request=clip.intent(words,false);
+                boolean list=request==WatchQuestion.METADATA&&WatchQuestion.listTags(words);
+                if(list||frame==null&&request==WatchQuestion.SCENE&&WatchQuestion.liveAction(words)){
+                    net.sceneBound();net.projection=list?"投稿资料":"当前帧缺失";
+                    if(active!=net||!allowed.getAsBoolean())return SKIP;
+                    if(net.probe!=null)net.probe.memory(0,0,clip.stamp());
+                    return new Turn("倾听|"+(list?clip.tagLine():"刚好这一下我没看着。"),"");
+                }
                 String quote=clip.quote(words);
                 if(!quote.isEmpty()||WatchQuestion.quoteOnly(words)){
                     net.sceneBound();net.projection=quote.isEmpty()?"未取到引文":"原句直读";

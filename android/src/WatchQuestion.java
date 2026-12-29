@@ -313,6 +313,18 @@ enum WatchQuestion {
         return SCENE;
     }
 
+    // Only a literal list can bypass interpretation. Mixed requests still need
+    // the dialogue turn, including comparisons and suggested tags.
+    static boolean listTags(String q){
+        return q.matches("(?:小鲸[，, ]*)?(?:念念|说说|读一下|看看|你看看)?(?:[这那](?:个|条|支|部|期)?)?(?:视频|投稿|作品|片子|它)?"
+            +"(?:里|的|都|打了|加了|带了|有|是|挂了|都打了|都有){0,3}(?:哪些|什么|啥|哪几个|哪些个)?(?:投稿|视频)?标签"
+            +"(?:有|是|都有哪些|都是|都有)?(?:哪些|什么|啥|哪几个)?[呀啊嘛呢吗？?。！! ]*");
+    }
+    static boolean liveAction(String q){
+        return q.matches("(?:小鲸[，, ]*)?(?:你看|看看|你看看)?(?:这会儿|现在|眼下|此时)?"
+            +"(?:屏幕|画面|镜头|上屏|视频)?(?:上|里|中|头)?(?:这[个位只条]?|那[个位只条]?|[他她它谁]们?)?(?:人|家伙|角色|男女主|主角)?"
+            +"(?:这会儿|现在|到底|又|是|在|正|正在|都){0,5}(?:干嘛|干吗|干啥|干什么|做啥|做什么|演啥|演什么|发生了什么)[啊呀嘛呢吗啦？?。！! ]*");
+    }
     String focus(boolean notes){
         switch(this){
             case METADATA:return "只报实际拿到的投稿资料。标签说的是题材，不是眼前的剧情。没有这项就说还没拿到，别自己补。";

@@ -160,7 +160,28 @@ final class WatchMoment {
         if(!aside&&!reactions.isEmpty()&&WatchQuestion.inference(query))return WatchQuestion.FOLLOW_UP;
         return WatchQuestion.of(query,aside);
     }
+    // Tags come from the approved public card, never from a previous turn,
+    // the title or the screen subtitles. Do not claim the filtered list is complete.
+    String tagLine(){
+        for(String field:publicCard().split("\n")){
+            if(!field.startsWith("投稿标签（")||!field.contains("）="))continue;
+            try{
+                org.json.JSONArray labels=new org.json.JSONArray(field.substring(field.indexOf("）=")+2));
+                List<String> parts=new ArrayList<>();
+                for(int i=0;i<Math.min(8,labels.length());i++){
+                    if(!(labels.opt(i) instanceof String))continue;
+                    String word=BiliFeed.clean(labels.optString(i),22);
+                    if(!word.isEmpty()&&!word.matches(".*[|｜<>].*"))parts.add(word);
+                }
+                if(!parts.isEmpty())return "我这边看到的有"+String.join("、",parts)+"。";
+            }catch(org.json.JSONException ignored){}
+        }
+        return "标签我这边还没拿到。";
+    }
     String focus(String query,boolean image,WatchQuestion request){
+        if(request==WatchQuestion.METADATA)return request.focus(false);
+        if(!image&&request==WatchQuestion.SCENE)
+            return "这个时刻没有图。需要看画面的部分要明说没看到。可以聊朋友提供的线索，引用旧事时说清是之前的，别当作现在。";
         String subject="从同一段发言找谁做了哪件事，哪一点正好对上这句。线索一致就说更像谁和理由；只有一句空泛评价、多个人都符合就别挑。";
         if(request==WatchQuestion.FOLLOW_UP&&!target.isEmpty()){
             String ask="朋友在问我刚念的观众原话 "+JSONObject.quote(target)+"。其他发言只用来找它的前因，别跑去讲旁边的梗。";
