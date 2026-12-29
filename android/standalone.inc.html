@@ -891,7 +891,7 @@ function interrupt(collecting=false){
   waiting=speaking=false;
   resetMic();direct("idle");syncQuickReads();
 }
-function finish(completed=false){
+function finish(completed=false,idle={}){
   if(!speaking&&!waiting&&!capturing)return;
   clearWait();
   const delivered=speaking;
@@ -902,7 +902,7 @@ function finish(completed=false){
     if(completed)direct("rest",last);else direct("idle");
     el("choice").textContent=pressed(mute)?"再看一遍":"再听听";
   }else{
-    direct("idle");
+    direct("idle",idle);
     write(last?.line||"嗯？你说。",last?"再听听":"聊两句");
   }
 }
@@ -1116,7 +1116,7 @@ window.whaleReceive=m=>{
       if(sheet.open&&!el("records").hidden)showRuns();
       break;
     case "quietMode":
-      if(waiting){finish();write(m.text,"聊两句");pendingText=retryText="";saveEdit()}
+      if(waiting){finish(false,{quiet:true});write(m.text,"聊两句");pendingText=retryText="";saveEdit()}
       break;
     case "reply":
       if(!m.line||document.hidden||capturing||(!waiting&&window.whaleBusy()))return;

@@ -10,20 +10,19 @@ final class SceneMemory {
     static final long DIALOGUE_TTL = 30 * 60_000L;
     // Only a request addressed to the companion should silence her. A quote,
     // a game objective or a question about a quiet scene is still dialogue.
+    // After a direct hush, accept a reason in the first person. What the
+    // player is listening for is open-ended. Keep requests to hear *us* live.
+    private static final String LISTENING="(?:让我|我(?:想|要|得|先)|咱俩?先)(?:先|光|就|只|自己|好好|仔细|再){0,3}听"
+        +"(?![一-鿿]{0,24}(?:你|小鲸|帮我|给我|吗|能不能))[一-鿿]{0,24}";
+    private static final String ADDRESS="(?:(?:小鲸|哎|等下|等等)[，, ]*){0,2}";
     private static final Pattern QUIET=Pattern.compile(
-        "(?:小鲸[，, ]*)?(?:这(?:一?小?段|一?会儿?|里)[，, ]*)?(?:你)?(?:"
-        +"(?:先)?(?:别|不要)(?:(?:说话|出声|插话|插嘴|打岔|陪我聊|跟我聊)了?|(?:说|聊|吐槽)了)"
-        // A listening request can explain a pause. Keep questions, quotes,
-        // requests for another action and invitations to speak as dialogue.
-        +"(?:[啊呀吧啦哈，,。 ]*(?:让我|我想|我先)(?:先|光|就|只|自己|好好|仔细){0,3}听"
-        +"(?![一-鿿]{0,12}(?:你|小鲸))[一-鿿]{0,12}(?:声(?:音)?|配乐|音乐|台词|对白|歌|旁白|动静))?|"
-        +"(?:让我|我想)?(?:先)?(?:自己)?(?:安静|静一静|静静)(?:点|一下|一?会儿?)?|"
-        +"(?:先别讲笑话啦?[，, ]*)?我想安静一会儿?|陪我安静(?:地)?(?:坐|待|看)一会儿?)[吧啦啊哈。！! ]*");
-    // A hush followed by the player's wish to listen is addressed to us.
-    // Don't try to identify the sound or claim to hear the player's audio.
+        ADDRESS+"(?:这(?:一?小?段|一?会儿?|里)[，, ]*)?你?(?:"
+        +"先?(?:别|不要)(?:(?:说话|出声|插话|插嘴|打岔|陪我聊|跟我聊)了?|(?:说|聊|吐槽)了)"
+        +"(?:[啊呀吧啦哈，,。 ]*"+LISTENING+")?|"
+        +"(?:让我|我想)?先?(?:自己)?(?:安静|静一静|静静)(?:点|一下|一?会儿?)?|"
+        +"(?:先别讲笑话啦?[，, ]*)?我想安静一会儿?|陪我安静地?(?:坐|待|看)一会儿?)[吧啦啊哈。！! ]*");
     private static final Pattern LISTEN=Pattern.compile(
-        "(?:小鲸[，, ]*)?嘘+[，,、…！!。— ]*(?:[一-鿿]{1,24}[，,。 ]+)?"
-        +"(?:让我|我想|我先|咱俩?先)(?:好好|仔细|再)?听(?:听|一听|一下|一会儿?)[吧啊呀。！! ]*");
+        ADDRESS+"嘘+[，,、…！!。— ]*(?:(?![一-鿿]{0,24}(?:你|帮我|给我|请))[一-鿿]{1,24}[，,。 ]+)?"+LISTENING+"[。！! ]*");
     static boolean requestsQuiet(String query){
         String q=query.trim();
         return QUIET.matcher(q).matches()||LISTEN.matcher(q).matches();

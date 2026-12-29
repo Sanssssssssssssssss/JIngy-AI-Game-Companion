@@ -390,6 +390,7 @@ group('playingAlong',[
   {question:'主持人把奖给谁了？',line:'获奖者是去年的队长。',mood:'讲解',avoid:'finMedal'},
   {question:'这头盔合适吗？',line:'帽檐再压低一点，连路都省得看了。',mood:'吐槽',cue:12,want:'倾听 吐槽',avoid:'chat-0'}
 ])
+group('hush',[{skin:'fox',want:'nod'},{reduce:true,avoid:'nod'},{cut:true}])
 if(args['direction-only'])fixtures.splice(0,directionStart)
 const sessions=new Map()
 const replays=args.turns?fs.readFileSync(args.turns,'utf8').trim().split(/\r?\n/).filter(Boolean).map((raw,i)=>{
@@ -503,6 +504,11 @@ async function drive(c){
     if(kind==='guard'&&(cues.includes('开心')||props.some(id=>['shower','fan','finMedal'].includes(id))))errors.push('false win')
     if((kind==='reduce'||c.reduce)&&(mouth!=='0'||cloud.length||el('touch').getAnimations().length))errors.push('motion')
     if(kind==='idle'&&mouth!=='0')errors.push('idle mouth')
+    if(kind==='hush'){
+      if(speaking||mouth!=='0'||waiting)errors.push('talking after hush')
+      const body=new DOMMatrixReadOnly(getComputedStyle(el('touch')).transform)
+      if(body.m42>innerWidth*.005)cues.push('nod')
+    }
     if((kind==='cancel'||kind==='cutTurns')&&stage.dataset.beat==='idle'&&(mouth!=='0'||props.length||cloud.length))errors.push('stale')
     if(mouth!=='0')cues.push('voiced')
     if(takes.get(portrait)?.step>0){
@@ -523,6 +529,21 @@ async function drive(c){
   if(kind==='idle'){
     packet('watch',{on:!!c.watch})
     for(let n=0;n<270&&!seen.nap&&!seen.peek;n++)await observe(100,100)
+  }else if(kind==='hush'){
+    ask('这段你先别说话')
+    packet('quietMode',{text:'好，等你叫我。'})
+    await observe(c.cut?150:1010)
+    if(el('caption').textContent!=='好，等你叫我。'||el('touch').getAttribute('aria-busy')==='true')
+      errors.push('did not settle')
+    if(c.cut){
+      const previous=rid,nods=el('touch').getAnimations()
+      ask('我回来了，刚刚放的是什么？')
+      packet('quietMode',{rid:previous,text:'过期的留白'})
+      await wait(440)
+      if(!waiting||el('caption').textContent==='过期的留白'||nods.some(a=>a.playState==='running'))
+        errors.push('stale hush')
+      interrupt()
+    }
   }else if(kind==='mic'){
     mic.click();packet('listening');await observe(460)
     packet('partial',{text:c.partial});await observe(980)

@@ -953,7 +953,18 @@ window.stageAct=(()=>{
   }
   function attend(name,m){
     const now=performance.now();
-    if(name==="idle"&&["speak","wait","guide"].includes(beatName)&&now-entered>320){
+    if(name==="idle"&&m.quiet){
+      // Acknowledge a request for silence without opening a speaking turn.
+      // Leave enough time for the listening face to settle before the dip.
+      move(touch,[
+        {transform:"none"},
+        {transform:"translateY(-.32%) rotate(.35deg)",offset:.22},
+        {transform:"translateY(1.85%) rotate(-1.75deg)",offset:.53},
+        {transform:"translateY(-.12%) rotate(.13deg)",offset:.86},
+        {transform:"none"}
+      ],860,0,1,"ease-in-out");
+      later(365,()=>tryBlink(portrait));
+    }else if(name==="idle"&&["speak","wait","guide"].includes(beatName)&&now-entered>320){
       interrupted=now;
       move(touch,{transform:["none","translateY(.9%) rotate(-1.6deg)","rotate(.42deg)","none"]},365);
     }
