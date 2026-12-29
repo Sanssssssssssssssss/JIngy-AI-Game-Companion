@@ -271,6 +271,10 @@ public final class Companion {
         main.postDelayed(watchTick,900);
     }
     void send(String type,String text){
+        if(("draft".equals(type)||"candidate".equals(type)||"preview".equals(type))
+                &&atMic!=null&&party.on()&&party.community()&&atMic.audience!=null
+                &&party.matches(atMic.audience,false)&&filmVersion()>=0
+                &&atMic.resemblesPlayback(text,SystemClock.elapsedRealtime()))send("reviewMic","");
         if("error".equals(type)||"pageChanged".equals(type))endAck();
         if(row!=null)switch(type){
             case "error":finish(row.shown>=0?"声音中断":"出错");break;
@@ -502,7 +506,7 @@ public final class Companion {
     private void openMic(boolean auto,boolean quick){
         main.post(()->{
             if(!host.active())return;
-            abort();row=log.begin("语音","本机听写");
+            abort();row=log.begin("语音","本机听写",client);
             autoEnd=auto;quickMic=quick;
             speech.hold(false);host.microphone();
         });
@@ -634,7 +638,7 @@ public final class Companion {
             }
             if(game.isEmpty())game=title;
             else if(!game.equals(title)){if(watching)stop();game=title;mind.reset();}
-            row=log.begin(retry?"重试":"提问","本机");
+            row=log.begin(retry?"重试":"提问","本机",from);
             waitingForPlayer=SceneMemory.requestsQuiet(query);
             GuideThread.Turn task=null;
             if(waitingForPlayer||party.on()||PocketAgent.readAloud(query)||PocketAgent.readPrevious(query))
@@ -1018,6 +1022,8 @@ public final class Companion {
         }
         metric("audio_"+gaps+"_"+duration,lead,false,gaps==0);
     }
+    // Capture ownership on the main thread before dispatching to speech workers.
+    TurnLog.Row speechRow(int id){return id>=0&&id==turn?row:null;}
     void speechMetric(String kind,long start){metric(kind,SystemClock.elapsedRealtime()-start,false,kind.equals("tts"));}
     // Store counts and latency only. No frame, transcript, identifier or game title.
     private void metric(String kind,long ms,boolean frame,boolean spoke){

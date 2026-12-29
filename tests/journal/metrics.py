@@ -219,6 +219,33 @@ assert not ambient["delivery"]["confirmed"] and not ambient["delivery"]["audioSt
 assert "EXTRA_MARKER" not in json.dumps(report) and not export([turn])["watch"]
 print("PASS viewing selection, sent evidence, redacted frames, retained replies and confirmed playback")
 
+# Microphone and question clocks have different origins. A draft can stay
+# in the editor for seconds, and a muted or cancelled answer has no TTFS.
+mic=("已转写","本机听写","",-1,-1,"")
+capture=dict(kind="语音",sent=-1,ended=1760,speech=dict(schema=1,micReady=50,firstSound=170,
+             partial=510,lastVoice=950,endpoint=1680,extra="EXTRA_MARKER"))
+reply=dict(offered=820,ended=1500,speech=dict(schema=1,micSequence=1,micToAsk=2110,
+           firstUpload=120,synthesis=840,firstPcm=920,playhead=980))
+report=export([mic,turn,mic,("已显示字幕","本机","A",230,-1,"")],
+              extra=[capture,reply,capture,dict(sent=-1,offered=130,speech=dict(schema=1,micSequence=3,micToAsk=9500))])
+speech=report["speech"]
+assert speech["mic"]["n"]==speech["linked"]["n"]==2
+assert speech["mic"]["ms"]["soundToPartial"]["p50"]==340
+assert speech["mic"]["ms"]["lastVoiceToEndpoint"]["p50"]==730
+assert speech["mic"]["ms"]["endpointToDraft"]["p50"]==80
+assert speech["synthesis"]["ms"]["firstPcmToPlayhead"]["p50"]==60
+times=speech["linked"]["ms"]
+assert times["draftToAsk"]["n"]==2 and times["draftToAsk"]["max"]==7740
+assert times["lastVoiceToPlayhead"]==dict(n=1,p50=2140,p95=2140,max=2140)
+assert times["endpointToPlayhead"]["p50"]==1410 and times["firstUploadToOffer"]["p50"]==700
+for invalid in [dict(micSequence=True),dict(micSequence=7),dict(micToAsk=1750),dict(schema=2)]:
+    broken=dict(reply,speech=dict(reply["speech"],**invalid))
+    assert "linked" not in export([mic,turn],extra=[capture,broken])["speech"]
+assert "linked" not in export([mic,turn],extra=[capture,{}])["speech"]
+assert "linked" not in export([("已打断",*mic[1:]),turn],extra=[capture,reply])["speech"]
+assert not export([turn])["speech"]
+print("PASS speech stage durations, review delay, valid mic tickets only and missing playback")
+
 
 for state in ["已找到","未找到","已取消"]:
     report=export([(state,"搜索","A",-1,-1,""),("等玩家开口","本机","A",-1,-1,""),

@@ -407,6 +407,46 @@ public final class JournalCheck {
         check(m.getBoolean("byAudio")== (test!=2)&&m.getBoolean("remembered")== (test!=2),"wrong receipt");
         if(test!=2)check(m.getInt("shown")>m.getInt("audio"),"confirmation clock");
     }
+    private void speech(int test)throws Exception{
+        start();
+        int ticket=731589263;
+        var mic=log.begin("语音","本机听写",ticket);
+        now+=50;
+        long ready=now;
+        now+=460;mic.partial();now+=70;mic.partial();
+        now+=1100;
+        mic.recorded(ready,120,900);
+        now+=80;mic.finish("已转写");
+        flush(); // The rolling row can be released before the editor sends it.
+        if(test==2){log.endRun();start();}
+        now+=350;
+        var ask=log.begin("提问","本机",test==1?ticket+1:ticket);
+        now+=120;ask.written();
+        now+=700;ask.reply("到了。");ask.mark("待显示");
+        now+=20;ask.synthesis();
+        now+=80;ask.firstPcm();
+        now+=20;ask.firstPcm();
+        if(test==1)ask.cut();
+        else{
+            now+=40;ask.playhead();now+=12;ask.mark("已起声");
+            confirm(ask,false,false,false);ask.playback(0);
+        }
+        now+=1000;ask.playhead();mic.partial();
+        var records=export(2);
+        var from=records.stream().filter(t->"语音".equals(t.meta.getString("kind"))).findFirst().orElseThrow();
+        var to=records.stream().filter(t->"提问".equals(t.meta.getString("kind"))).findFirst().orElseThrow();
+        var a=from.meta.getJSONObject("speech");
+        var b=to.meta.getJSONObject("speech");
+        check(from.files.size()==1&&!from.meta.toString().contains(""+ticket)&&!to.meta.toString().contains(""+ticket),
+              "stored microphone input or ticket");
+        check(a.getInt("micReady")==50&&a.getInt("firstSound")==170&&a.getInt("partial")==510
+              &&a.getInt("lastVoice")==950&&a.getInt("endpoint")==1680,"wrong recording clock");
+        check(b.getInt("synthesis")==840&&b.getInt("firstPcm")==920,"wrong synthesis clock");
+        check(b.optInt("playhead",-1)==(test==1?-1:980),"late playback callback");
+        if(test==0)check(b.getInt("micSequence")==1&&b.getInt("micToAsk")==2110&&b.getInt("firstUpload")==120,
+              "lost microphone association");
+        else check(!b.has("micSequence")&&!b.has("micToAsk"),"crossed ticket or recording");
+    }
     private void videoNotes(int test)throws Exception{
         start();
         var row=log.begin("提问","视频");
@@ -499,6 +539,7 @@ public final class JournalCheck {
             case "cancel" -> cancel(n);
             case "mute" -> mute(n);
             case "audioFirst" -> audioFirst(n);
+            case "speech" -> speech(n);
             case "video" -> video(n);
             case "notes" -> videoNotes(n);
             case "privacy" -> privacy(n);
@@ -509,7 +550,7 @@ public final class JournalCheck {
     public static void main(String[] args)throws Exception{
         Path out=Path.of(args[0]);
         int failed=0;
-        for(String group:"marathon rolling usage snapshot archive cold cancel mute audioFirst privacy video notes clear recovery".split(" ")){
+        for(String group:"marathon rolling usage snapshot archive cold cancel mute audioFirst speech privacy video notes clear recovery".split(" ")){
             for(int n=0;n<3;n++){
                 String id=group+"-"+(n+1);
                 try{

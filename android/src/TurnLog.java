@@ -19,6 +19,7 @@ final class TurnLog {
     private final File dir,rolling,journeys;
     private String journey="";
     private int ordinal;
+    private int micClient=-1;
     // A video turn can keep the text and delivery timings, but not the captured pixels.
     // Rebuild only the text pieces. An unfamiliar payload is never saved as a fallback.
     private static byte[] videoText(byte[] packet,String notes){
@@ -131,7 +132,7 @@ final class TurnLog {
         return s!=null&&s.matches("wrong|silent|slow|memory|other")?s:"";
     }
     synchronized void stop(){
-        enabled=restore=false;journey="";
+        enabled=restore=false;journey="";micClient=-1;
         for(Row row:recent)row.erase();
         prior.clear();
         enqueue(this::clearDisk);
@@ -166,8 +167,18 @@ final class TurnLog {
             }
         }
     }
-    synchronized Row begin(String kind,String route){
+    Row begin(String kind,String route){return begin(kind,route,-1);}
+    synchronized Row begin(String kind,String route,int client){
+        Row previous=recent.peekFirst();
         Row row=new Row(kind,route,enabled);
+        // Only askSpoken returns the microphone's ticket. A typed question or
+        // retry next to a dictation is not proof that it came from that mic.
+        if(client>=0&&client==micClient&&"提问".equals(kind)&&previous!=null&&previous.terminal
+                &&"语音".equals(previous.kind)&&"已转写".equals(previous.stage)&&row.run.equals(previous.run)){
+            row.stamp("micSequence",previous.order);
+            row.stamp("micToAsk",row.start-previous.start);
+        }
+        micClient=enabled&&row.order>0&&"语音".equals(kind)?client:-1;
         recent.addFirst(row);trim();
         return row;
     }
@@ -182,6 +193,28 @@ final class TurnLog {
         private String game="",question="",line="",seen="",context="",mood="";
         private int folds=-1,history=-1;
         private JSONObject usage,watch;
+        private Map<String,Integer> speech;
+        // Relative times only. Never retain a ticket, waveform or transcript.
+        private void stamp(String key,long value){
+            if(!capture||terminal||order==0||value<0||value>Integer.MAX_VALUE)return;
+            if(speech==null){speech=new HashMap<>();speech.put("schema",1);}
+            speech.putIfAbsent(key,(int)value);
+        }
+        void recorded(long ready,int firstMs,int lastMs){
+            synchronized(TurnLog.this){
+                if(ready<=0||ready<start)return;
+                long open=ready-start,end=ms();
+                if(open>end)return;
+                stamp("micReady",open);
+                stamp("endpoint",end);
+                if(firstMs>=0&&open+firstMs<=end)stamp("firstSound",open+firstMs);
+                if(lastMs>=0&&open+lastMs<=end)stamp("lastVoice",open+lastMs);
+            }
+        }
+        void partial(){synchronized(TurnLog.this){stamp("partial",ms());}}
+        void synthesis(){synchronized(TurnLog.this){stamp("synthesis",ms());}}
+        void firstPcm(){synchronized(TurnLog.this){stamp("firstPcm",ms());}}
+        void playhead(){synchronized(TurnLog.this){stamp("playhead",ms());}}
         private Performance performance=Performance.AUTO;
         private boolean queued;
         private JSONObject committed;
@@ -216,7 +249,10 @@ final class TurnLog {
                     text.substring(0,4096)+"\n…中间省略，完整上下文在导出记录中…\n"+text.substring(text.length()-4096);
             }
         }
-        @Override public void written(){synchronized(TurnLog.this){schedule();}}
+        @Override public void written(){synchronized(TurnLog.this){
+            if(speech!=null&&speech.containsKey("micSequence"))stamp("firstUpload",ms());
+            schedule();
+        }}
         void folded(int count){synchronized(TurnLog.this){folds=count;schedule();}}
         private Snapshot snapshot(String tag){
             byte[] turn=preview()?json("game",game,"question",question,"answer",line,"mood",mood,"seen",seen,
@@ -261,7 +297,7 @@ final class TurnLog {
         byte[] body,answer;
         Row(String kind,String route,boolean capture){this.kind=kind;this.route=route;this.capture=capture;if(order>0)pending++;}
         private int ms(){return (int)Math.min(Integer.MAX_VALUE,clock.getAsLong()-start);}
-        void erase(){performance=Performance.AUTO;capture=false;body=null;answer=null;usage=null;watch=null;committed=null;game=question=line=seen=context=mood="";}
+        void erase(){performance=Performance.AUTO;capture=false;body=null;answer=null;usage=null;watch=null;speech=null;committed=null;game=question=line=seen=context=mood="";}
         void attach(ReplyTransport transport,String path){
             synchronized(TurnLog.this){net=transport;net.probe=this;route=path;}
         }
@@ -402,7 +438,7 @@ final class TurnLog {
             return json("schema",1,"journey",run,"sequence",order,"rollingOrder",sequence,"version",version,"id",id,"time",time,"label",tag,"kind",kind,"stage",now,
                 "route",route,"screenMemory",memory,"remembered",remembered,"muted",muted,"byAudio",byAudio,"ms",elapsed,"status",t==null?0:t.status,"frames",frames,"shown",shown,"audio",audio,
                 "preview",preview(),"history",history,"folds",folds,"full",body!=null,"omitted",omitted,"hasAnswer",answer!=null,"ended",ended,"offered",offered,
-                "prepared",prepared,"gaps",gaps,"model",model,"usage",usage,
+                "prepared",prepared,"gaps",gaps,"model",model,"usage",usage,"speech",speech==null?null:new JSONObject(speech),
                 "connected",t==null?-1:t.connected,"sent",t==null?-1:t.sent,"headers",t==null?-1:t.headers,
                 "received",t==null?-1:t.received,"retrySeconds",t==null?0:t.retrySeconds,"reconnected",t!=null&&t.reconnected,
                 "retriedEmpty",t!=null&&t.retriedEmpty,"retriedStatus",t==null?0:t.retriedStatus,"projection",t==null?"":t.projection,

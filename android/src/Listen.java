@@ -22,7 +22,9 @@ public final class Listen {
     private volatile boolean speechDetected;
     private boolean earlyOnly;
     private int firstSoundMs = -1;
+    private int lastVoiceMs = -1;
     int firstSoundMs(){ return firstSoundMs; }
+    int lastVoiceMs(){ return lastVoiceMs; }
     // A speaker tail may be decoded as the same short word by both recognizers.
     // Keep all PCM and the draft. Only suppress unattended delivery on linked speakers.
     boolean earlyOnly(){ return earlyOnly; }
@@ -146,6 +148,7 @@ public final class Listen {
             speechDetected = false;
             earlyOnly = false;
             firstSoundMs = -1;
+            lastVoiceMs = -1;
             current = c;
         }
         Recorder mic = null;
@@ -186,6 +189,7 @@ public final class Listen {
             }
             if (c.cancelled || !active.getAsBoolean()) return EMPTY;
             float[] result = gate.samples();
+            if (gate.last > 0) lastVoiceMs = gate.last * 1000 / RATE;
             earlyOnly = gate.last > 0 && gate.last <= RATE * 2 / 5;
             if (result.length != 0 && !speechDetected) markSpeech(c);
             if (samples != null && gate.count > sent && !c.cancelled && active.getAsBoolean())

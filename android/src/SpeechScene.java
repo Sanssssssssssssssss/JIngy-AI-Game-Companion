@@ -40,6 +40,35 @@ final class SpeechScene {
             return new SpeechScene(null,null,audience,opened,visit,title,run);
         return null;
     }
+    // Caption evidence is available only in an authorized playback window.
+    // Do the comparison locally. Never send the caption itself to the editor,
+    // and never erase or silently discard a plausible user utterance.
+    boolean resemblesPlayback(String heard,long now){
+        if(audience==null||!audience.playing||now<opened||now>=expiresAt()||heard==null||heard.length()>240)return false;
+        String part=compact(heard);
+        if(part.length()<4)return false;
+        return echoed(audience.card,part)||video!=null&&video!=audience&&echoed(video.card,part);
+    }
+    private static String compact(String s){
+        return java.text.Normalizer.normalize(s,java.text.Normalizer.Form.NFKC)
+            .toLowerCase(java.util.Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]","");
+    }
+    private static boolean echoed(String card,String text){
+        String key="\n屏上字幕=";
+        int start=card.indexOf(key);
+        if(start<0)return false;
+        String line=compact(card.substring(start+key.length()).split("\n",2)[0]);
+        if(line.contains(text))return true;
+        if(text.length()<7||text.length()>line.length())return false;
+        // One ASR substitution inside a longer stretch is still suspect.
+        for(int offset=0;offset<=line.length()-text.length();offset++){
+            int n=0;
+            for(int i=0;i<text.length()&&n<2;i++)
+                if(text.charAt(i)!=line.charAt(offset+i))n++;
+            if(n<=1)return true;
+        }
+        return false;
+    }
     long expiresAt(){return (page==null?opened:page.at)+LIFE;}
     boolean relevant(String query,long now){
         // Requests for the newest screen and explicit comparisons use the

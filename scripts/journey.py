@@ -222,6 +222,19 @@ def watch_audit(records):
     return totals
 
 
+def speech_times(meta):
+    values = meta.get("speech")
+    if not isinstance(values, dict) or type(values.get("schema")) is not int or values["schema"] != 1:
+        return {}
+    fields = ("micReady", "firstSound", "lastVoice", "partial", "endpoint", "micSequence",
+              "micToAsk", "firstUpload", "synthesis", "firstPcm", "playhead")
+    times = {k: values[k] for k in fields if type(values.get(k)) is int and 0 <= values[k] < 2**31}
+    for k in ("ended", "offered"):
+        if type(meta.get(k)) is int and 0 <= meta[k] < 2**31:
+            times[k] = meta[k]
+    return times
+
+
 def mobile(source):
     # The exported file contains the same individual ZIPs as the pin viewer.
     with ZipFile(source) as outer:
@@ -243,7 +256,7 @@ def mobile(source):
                 if not projection and meta["route"]=="本机原文":
                     projection="字幕直读"
                 yield dict(id=meta["id"], run=meta["journey"], index=meta["sequence"]-1,
-                           watch=watch_counts(meta,turn,request,answer),
+                           watch=watch_counts(meta,turn,request,answer), speech=speech_times(meta),
                            frameReference=meta["frames"]>0, chatDateGap=chat_date_gap(request) if request else None,
                            rawLineMatches=matches_line(answer,turn.get("answer")),
                            usage=usage, tokens=usage.get("total_tokens"),
@@ -285,7 +298,7 @@ def desktop(source):
             raise ValueError(key+" discontinuous checkpoint")
         prior[run]=after
         usage = token_counts(response.get("usage"), v.get("tokens"))
-        yield dict(v, usage=usage, tokens=usage.get("total_tokens"), watch=None, run=run, status=v["state"], full=request is not None, delivered=v["state"]=="delivered",
+        yield dict(v, usage=usage, tokens=usage.get("total_tokens"), watch=None, speech=None, run=run, status=v["state"], full=request is not None, delivered=v["state"]=="delivered",
                    frameReference=bool(v.get("png") or plan.get("png")), chatDateGap=chat_date_gap(request) if request else None,
                    rawLineMatches=matches_line(response,v.get("line")),
                    http=response.get("status",0),frameHash=current_frame(request))
@@ -318,6 +331,57 @@ def trace_audit(rows):
 def distribution(values):
     a=sorted(x for x in values if x>=0)
     return dict(n=len(a),p50=(a[(len(a)-1)//2]+a[len(a)//2])/2,p95=a[ceil(len(a)*.95)-1],max=a[-1]) if a else None
+
+
+def speech_audit(runs):
+    # All times come from the same monotonic clock. "lastVoice" estimates
+    # the last voiced frame, while "playhead" measures AudioTrack progress.
+    # The interval from draft to submission can include manual review.
+    groups = dict(mic=defaultdict(list), synthesis=defaultdict(list), linked=defaultdict(list))
+    counts = Counter()
+
+    def span(group, name, start, end):
+        if start is not None and end is not None and start <= end:
+            groups[group][name].append(end - start)
+
+    for rows in runs.values():
+        for i, row in enumerate(rows):
+            t = row.get("speech")
+            if not t:
+                continue
+            if row["kind"] == "语音" and "endpoint" in t:
+                counts["mic"] += 1
+                span("mic", "open", 0, t.get("micReady"))
+                span("mic", "soundToPartial", t.get("firstSound"), t.get("partial"))
+                span("mic", "lastVoiceToEndpoint", t.get("lastVoice"), t["endpoint"])
+                if row["status"] == "已转写":
+                    span("mic", "endpointToDraft", t["endpoint"], t.get("ended"))
+            if "synthesis" in t:
+                counts["synthesis"] += 1
+                span("synthesis", "requestToFirstPcm", t["synthesis"], t.get("firstPcm"))
+                span("synthesis", "firstPcmToPlayhead", t.get("firstPcm"), t.get("playhead"))
+                span("synthesis", "requestToPlayhead", t["synthesis"], t.get("playhead"))
+            # The preceding row's one-based sequence must match the ticket
+            # recorded by the app. Never infer a link solely from proximity.
+            if i == 0 or row["kind"] != "提问" or t.get("micSequence") != i:
+                continue
+            prior = rows[i-1]
+            mic = prior.get("speech") or {}
+            ask = t.get("micToAsk")
+            if (prior["kind"] != "语音" or prior["status"] != "已转写" or ask is None
+                    or not 0 <= mic.get("endpoint", -1) <= mic.get("ended", -1) <= ask):
+                continue
+            counts["linked"] += 1
+            span("linked", "draftToAsk", mic["ended"], ask)
+            span("linked", "askToFirstUpload", 0, t.get("firstUpload"))
+            span("linked", "firstUploadToOffer", t.get("firstUpload"), t.get("offered"))
+            span("linked", "offerToSynthesis", t.get("offered"), t.get("synthesis"))
+            if "playhead" in t:
+                span("linked", "askToPlayhead", 0, t["playhead"])
+                span("linked", "endpointToPlayhead", mic["endpoint"], ask + t["playhead"])
+                span("linked", "lastVoiceToPlayhead", mic.get("lastVoice"), ask + t["playhead"])
+    return {name: dict(n=counts[name], ms={k: distribution(v) for k, v in times.items()})
+            for name, times in groups.items() if counts[name]}
 
 
 def campaigns(runs):
@@ -387,7 +451,7 @@ def analyze(rows):
             watch[name] = watch_audit(records)
     return dict(campaigns=campaigns(runs),turns=len(rows),runs=len(runs),games=len({r["game"] for r in rows if r["game"]}),
                 traceAudit=dict(manual=trace_audit(asks),auto=trace_audit(auto)),
-                watch=watch,
+                watch=watch,speech=speech_audit(runs),
                 requests=sum(r["full"] for r in rows),tokens=usage.get("total_tokens",{}).get("sum"),usage=usage,
                 direct=len(asks),delivered=sum(r["delivered"] for r in asks),
                 localCompany=[r["id"] for r in asks if r.get("route")=="本机陪伴"],

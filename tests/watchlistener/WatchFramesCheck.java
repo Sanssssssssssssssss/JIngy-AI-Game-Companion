@@ -205,6 +205,16 @@ public final class WatchFramesCheck {
         System.out.println("PASS queued capture deadline, clock drift, pause and speech age");
     }
     private static void spoken(){
+        WatchFrames playback=new WatchFrames();
+        WatchMoment scene=new WatchMoment(false,"纸船","canal",29000,true,1,"看那只纸船","桥上好多人",
+            28200,28100,0,"",-1,BiliFeed.caption("划到桥那边去，别让风吹走了！"),"","");
+        SpeechScene mic=SpeechScene.video(playback,scene,4,4000,"b");
+        assert mic.resemblesPlayback("划到桥那边去别让风吹走了。",5200);
+        assert mic.resemblesPlayback("划到桥那边去别让风吹皱了",5700);
+        assert mic.resemblesPlayback("别让风吹走了",6700);
+        assert !mic.resemblesPlayback("划到桥那边去是什么意思呀",6600);
+        assert !mic.resemblesPlayback("看那只纸船",6600)&&!mic.resemblesPlayback("桥上好多人",6600);
+        assert !mic.resemblesPlayback("别让风吹走了",17000);
         Object visit=new Object();
         byte[] tap={11},later={22};
         PageHistory game=PageHistory.EMPTY.retain(tap,key(200),4,900,"港口.iso");

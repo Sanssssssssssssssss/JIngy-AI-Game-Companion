@@ -108,6 +108,7 @@ final class Speech {
         volatile int frames;
         volatile long requiredLead;
         final VoiceCurve curve;
+        TurnLog.Row timing;
         Utterance(VoiceCurve curve,int size){this.curve=curve;pcm=new float[size];}
         int rate;
         volatile boolean done,failed;
@@ -118,6 +119,7 @@ final class Speech {
         }
         int available(){return done?end:frames;}
         void append(float[] samples){
+            if(timing!=null&&frames==0&&samples.length>0)timing.firstPcm();
             requiredLead=Math.max(requiredLead,SystemClock.elapsedRealtime()-requested-frames*1000L/rate);
             frames=curve.append(samples,pcm,frames);
         }
@@ -137,6 +139,8 @@ final class Speech {
         final int rate=VoiceCurve.playbackRate(expressive?HojoVoice.RATE:voice.sampleRate(speaker),expressive,mood);
         VoiceCurve curve=new VoiceCurve(rate,gain(speaker),mood,text,tone==NEAR&&expressive,level,cut,tail);
         Utterance line=new Utterance(curve,24000*22);
+        line.timing=owner.speechRow(id);
+        if(line.timing!=null)line.timing.synthesis();
         line.rate=rate;
         worker.execute(()->{
             try{
@@ -217,6 +221,7 @@ final class Speech {
                 }
                 if(!line.done||written<line.available())dropouts=track.getUnderrunCount();
                 if(last<0&&id>=0){
+                    if(line.timing!=null)line.timing.playhead();
                     origin=pos;
                     String cadence=line.done?VoiceCurve.cadence(line.pcm,pos,line.available(),rate):"";
                     pending=cadence.isEmpty();
@@ -320,7 +325,7 @@ final class Speech {
         }catch(PocketVoice.AsrFailure ignored){}
     }
     void listen(int id,boolean auto,boolean quick){
-
+        TurnLog.Row timing=owner.speechRow(id);
         capture.execute(()->{
             if(!owner.current(id))return;
             boolean restored=false;
@@ -330,6 +335,7 @@ final class Speech {
                 java.util.concurrent.atomic.AtomicLong readyAt=new java.util.concurrent.atomic.AtomicLong();
                 live.begin(part->{
                     if(listener.heard()){
+                        if(timing!=null)timing.partial();
                         int first=listener.firstSoundMs();
                         owner.post(id,()->{
                             owner.firstSound(readyAt.get(),first);
@@ -347,6 +353,7 @@ final class Speech {
                     ()->{readyAt.set(SystemClock.elapsedRealtime());owner.post(id,()->owner.send("listening",""));},()->held,soft,correction::start,
                     quick?pcm->owner.fastMic(opened,listener.firstSoundMs())&&correction.agrees(pcm):null);
                 int onset=listener.firstSoundMs();
+                if(timing!=null)timing.recorded(readyAt.get(),onset,listener.lastVoiceMs());
                 owner.post(id,()->owner.firstSound(readyAt.get(),onset));
                 int overlap=owner.recorded(id,opened,onset,listener.earlyOnly());
                 restored=true;
