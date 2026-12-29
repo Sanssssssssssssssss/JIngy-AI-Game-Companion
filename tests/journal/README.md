@@ -57,3 +57,22 @@ python -B scripts/watch_cases.py $zip "$out/rated.jsonl" --sha256 $info.sourceSh
 `candidates` 记录候选和取帧，`selected` 保存入选引文的摘要，`request.sentFields` 是上传内容中可核对的字段，`reply` 和 `delivery` 分别代表返回和交付。帧只记数量。`follow.sameSpokenQuote` 核对追问主引文与同段上次播完的原话，证据不足时为 `null`。断点按媒体戳和时间窗口推断。以上统计不衡量回答正确率。用 `python -B tests/journal/test_watch_cases.py` 跑合成回归。
 
 新版 `candidates.frameChoice` 记录用图决策。`LIVE`、`CACHE`、`MIC` 分别表示现场、缓存、开口时的画面，`frameAgeMs` 记录被选中的画面有多旧。`playing` 记录取样时的播放状态。没有请求、未授权、没取到、过晚、过期和不可用分开计。旧记录缺字段时不推断原因。是否带图仍以实际请求为准。
+
+## 合并累计导出并按视频留出
+
+每次把要保留的原包一起传入，用新文件名重建索引。下例将第 0 折留作验证，其余已分折的样本用于开发。
+
+```powershell
+$out = 'E:\私有目录'
+python -B scripts/watch_library.py "$out/early.zip" "$out/later.zip" --index "$out/library.jsonl" --folds 5
+$rows = Get-Content -Encoding UTF8 "$out/library.jsonl" | ForEach-Object { $_ | ConvertFrom-Json }
+$holdout = $rows | Where-Object { $_.fold -eq 0 }
+$dev = $rows | Where-Object { $null -ne $_.fold -and $_.fold -ne 0 }
+python -B tests/journal/test_watch_library.py
+```
+
+首次成功建库在索引旁创建随机盐 `.watch-library.salt`。换目录时用 `--salt-file` 指向原文件。保管好盐、原包和索引，全部留在本机。沿用相同盐和折数，新增导出或改变包的顺序都不会改变已有的趟次、轮次、视频指纹及分折。单包评分表继续配合 `watch_cases.py` 使用。
+
+相同 SHA-256 的包只计一次。跨包按趟次、轮号、记录标识和完整记录内容去重，忽略 ZIP 打包差异与 JSON 对象键序。同趟重号、标识错位或内容冲突会报错并停止写出。先合并再逐趟分段和连接引文。每个陪看轮次只占一行，`sourceSha256` 是包含该轮的所有原包摘要数组。汇总的 `appearances`、`duplicates` 和 `turns` 统计所有记录，`cases`、`runs` 和 `segments` 只统计陪看。
+
+同一媒体戳中的视频标识对应同一个 `video` 指纹，跨段、跨趟仍分在同一折。`folds` 按折号从 0 起列出轮数，各折样本量可能不同。缺失媒体戳的 `fold` 为 `null`，计入 `unassigned`，两侧都排除。同一内容若被重新发布为不同视频标识，需另行核对。
