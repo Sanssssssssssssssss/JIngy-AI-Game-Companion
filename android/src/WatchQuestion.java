@@ -193,6 +193,29 @@ enum WatchQuestion {
     private static final Pattern QUOTED=Pattern.compile(
         "(?:[这那]一?(?:句话?|条|段话|话|个梗|个说法)|刚[才刚]?念的|上句).{0,20}"
         +"(?:[说讲提]的|原[话文]|当真|真的|真有|真是|真[假实]|作数|实锤|官宣|[证确]实|确定|确认|有依据|可信吗|算不算|坐实|谁说|台词|出处|消息)");
+    private static final Pattern SUBJECT=Pattern.compile(
+        "(?:指|说|讲|夸|骂|帮|替|影射|形容|在损|调侃|喊)的?(?:是|的)?(?:谁|哪位|哪个)");
+    static boolean quotedSubject(String q){
+        return SUBJECT.matcher(q).find()
+            &&!q.matches("(?s).*(?:画面|屏幕|这一幕|现在|眼前|字幕|角色|你猜|说的原话|对得?上|[我你]说).*");
+    }
+    // Only a recent, actually delivered quote can fill a missing subject.
+    // Don't let a bare "why" steal a question about a new action.
+    private static final Pattern ELLIPSIS=Pattern.compile(
+        "^(?:[那这又就是还个的]|所以|到底|为啥|为什么|咋|干嘛|这么|那么|该|能|一?[条句]){0,6}"
+        +"(?:怎么[说讲]|这么说|[咋怎]么?理解|为什么|为啥|怎么回事|指什么|指啥|有梗|没懂|扯上)"
+        +"(?:[呀啊呢吗吧？！?!，,。 ]|$)|^[那这](?:还|又)?扯上"
+        +"|(?:这句|那句|这话|那话|这条|那条).{0,5}(?:是说|意思|指|真|在说|就是|等于)");
+    static boolean aboutQuote(String q,String words){
+        if(quotedSource(q))return true;
+        if(q.length()>56||HERE.matcher(q).find()||VISIBLE.matcher(q).find()||SOUND.matcher(q).find()
+                ||ignoreCrowd(q)||drafting(q)||PAIR.matcher(q).find()||SOCIAL.matcher(q).find()
+                ||TASTE.matcher(q).find()||LIFE.matcher(q).find()||quoteOnly(q)||repeatQuote(q))return false;
+        if(FEED.matcher(q).find())return BACK.matcher(q).find()&&quotedSubject(q);
+        if(quotedSubject(q)&&SUBJECT.matcher(q.replaceFirst("^(?:[那这](?:条|句|是|在)?|刚[才刚]?(?:念的)?|上句)","")).lookingAt())return true;
+        if(q.matches("(?s).*(?:主角|片中|片里|剧情|角色|长相|衣服|镜头|这人|他现在|听见|换了|刚说的|你说|我说).*"))return false;
+        return ELLIPSIS.matcher(q).find()||words.length()>=2&&q.contains(words)&&QUESTION.matcher(q).find();
+    }
     static boolean quotedSource(String q){
         return QUOTED.matcher(q).find()&&!HERE.matcher(q).find()&&!alignment(q)
             &&!ignoreCrowd(q)&&!drafting(q)&&!repeatQuote(q)&&!quoteOnly(q)

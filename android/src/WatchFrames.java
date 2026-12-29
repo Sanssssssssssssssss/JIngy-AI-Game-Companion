@@ -52,10 +52,16 @@ final class WatchFrames {
     private final java.util.ArrayDeque<Reaction> audience=new java.util.ArrayDeque<>();
     private Reaction thread,readBack;
     private boolean fromComment;
+    private boolean aboutQuote(String q){
+        if(thread==null||thread!=readBack)return false;
+        if(fromComment?WatchQuestion.bullets(q):WatchQuestion.comments(q))return false;
+        WatchMoment quote=readBack.clip;
+        return WatchQuestion.aboutQuote(q,fromComment?quote.comment:quote.bullet);
+    }
     synchronized void delivered(WatchMoment clip,String q,long now){
         // Quiet observations must not steal the referent of a short follow-up.
         if(q!=null&&(WatchQuestion.continuation(q)||WatchQuestion.alignment(q)
-                ||thread!=null&&thread==readBack&&WatchQuestion.quotedSource(q)))return;
+                ||aboutQuote(q)))return;
         if(q!=null&&WatchQuestion.repeatQuote(q)){
             thread=readBack;
             return;
@@ -85,14 +91,19 @@ final class WatchFrames {
             return live.withReactions("「"+(fromComment?read.comment:read.bullet)+"」");
         }
         boolean follow=WatchQuestion.continuation(q)||WatchQuestion.alignment(q)
-            ||thread!=null&&thread==readBack&&WatchQuestion.quotedSource(q);
+            ||aboutQuote(q);
         if(follow){
             if(thread==null||!relevant(live,thread,now))return live;
             WatchMoment old=thread.clip;
             String text=old.audience(q,false,thread==readBack,fromComment);
             if(text.isEmpty())return live;
             String prior=thread==readBack&&!fromComment&&old.around.isEmpty()?leadIn(old,now):"";
-            return live.withReactions("\n"+old.playhead()+text+prior);
+            String threadText="\n"+old.playhead()+text+prior;
+            if(thread==readBack){
+                String target=fromComment?old.comment:old.bullet;
+                return live.withQuote(threadText,target);
+            }
+            return live.withReactions(threadText);
         }
         if(audience.isEmpty()
                 ||!WatchQuestion.refersBack(q))return live;
