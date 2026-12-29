@@ -1042,6 +1042,7 @@ public final class PocketAgent {
         double temperature;
         if(turn!=null&&turn.deal!=Deal.NONE)temperature=0.28;
         else if(reading||!attribution(query).isEmpty())temperature=0.1;
+        else if(clip!=null&&!clip.target.isEmpty()&&!aside)temperature=0.35;
         else if(aside)temperature=expected!=null&&expected.prime?0.15:0.76;
         else if(frame==null&&caption==null&&(DialogueContext.pastEvent(query)||DialogueContext.playerRecall(query)))temperature=0.05;
         else if((frame!=null||caption!=null)&&(verifyQuote(query)||storyLink(query)||screenFacts(query))

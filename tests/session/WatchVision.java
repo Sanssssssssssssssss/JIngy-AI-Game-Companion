@@ -264,7 +264,8 @@ final class WatchVision {
     }
     private static void delayedQuote(AiriSession airi)throws Exception{
         airi.finish(null);
-        PocketAgent agent=new PocketAgent(new ProviderCheck(),airi);
+        ProviderCheck agentApp=new ProviderCheck();
+        PocketAgent agent=new PocketAgent(agentApp,airi);
         WatchFrames cache=new WatchFrames();
         cache.ready(10000,3);
         WatchMoment lead=new WatchMoment(false,"修鞋摊","boots",10000,true,1,
@@ -277,6 +278,9 @@ final class WatchVision {
         WatchMoment quote=new WatchMoment(false,lead.name,"boots",32000,true,1,
                 "那得包月吧","鞋底是橡胶的",26000,31100,0);
         String read="弹幕说什么？";
+        PlaySessions journal=new PlaySessions(agentApp);
+        journal.append(lead.title,journal.current(lead.title),read,"讲解","上一回合说的是门把手",lead.stamp());
+        Backlog.barrier();
         ProviderCheck.sent.clear();ProviderCheck.replies.clear();
         PocketAgent.Turn local=agent.reply(quote.title,read,null,null,null,null,false,
                 new ReplyTransport(false,false),()->true,quote);
@@ -290,6 +294,7 @@ final class WatchVision {
         String q="刚才那条是什么意思？";
         JSONArray messages=ask(agent,cache.recall(now,q,57000),q);
         String prompt=messages.getJSONObject(messages.length()-1).getString("content");
+        assert !messages.toString().contains("门把手")&&messages.length()==4:messages.length();
         assert prompt.contains(quote.bullet)&&prompt.contains(lead.bullet)&&prompt.contains("民间手艺"):prompt;
         for(String wrong:new String[]{later.bullet,quote.comment,now.bullet,"收摊了"})
             assert !prompt.contains(wrong):prompt;

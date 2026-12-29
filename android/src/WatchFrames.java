@@ -55,6 +55,7 @@ final class WatchFrames {
     }
     private final java.util.ArrayDeque<Reaction> audience=new java.util.ArrayDeque<>();
     private Reaction thread,readBack;
+    private long quoteFrom;
     private Reaction described;
     private long deliveredFrom;
     // Keep the shot at delivery and its lead-in, never a later change of scene.
@@ -99,6 +100,7 @@ final class WatchFrames {
         }
         if(q!=null&&WatchQuestion.quoteOnly(q)&&!clip.quote(q).isEmpty()){
             readBack=new Reaction(clip,now);
+            quoteFrom=System.currentTimeMillis();
             thread=readBack;
             noticed(clip,now);
             fromComment=WatchQuestion.comments(q);
@@ -132,7 +134,7 @@ final class WatchFrames {
             String threadText="\n"+old.playhead()+text+prior;
             if(thread==readBack){
                 String target=fromComment?old.comment:old.bullet;
-                WatchMoment cited=live.withQuote(threadText,target);
+                WatchMoment cited=live.withQuote(threadText,target,quoteFrom);
                 if(window<0||cited.intent(q,false)!=WatchQuestion.FOLLOW_UP||!WatchQuestion.allowVisualRecall(q))return cited;
                 // Match the observation against the old *line*, not the time
                 // the player asked. Never give the next shot to an older joke.

@@ -77,8 +77,8 @@ final class WatchMoment {
     WatchMoment withReactions(String earlier){
         return earlier.isEmpty()?this:new WatchMoment(this,notes,earlier,"");
     }
-    WatchMoment withQuote(String earlier,String target){
-        return new WatchMoment(this,notes,earlier,target);
+    WatchMoment withQuote(String earlier,String target,long wall){
+        return new WatchMoment(this,notes,earlier,target,wall);
     }
     String playhead(){
         long sec=Math.max(0,position/1000);
@@ -201,7 +201,9 @@ final class WatchMoment {
             if(WatchQuestion.quotedSubject(query))return ask+subject;
             if(WatchQuestion.quotedSource(query))
                 return ask+"明确说出这是评论还是弹幕，分清在替谁配话、猜测还是打趣，结合动作解释。不能从中断定人物说过或没说过，别杜撰台词。";
-            return "朋友在问我刚念的观众原话 "+JSONObject.quote(target)+"。要解释的是上面这条原话。先把它翻成聊天时听得懂的一句，否定、反问和谁对谁做了什么都得留住。旁边的发言来自不同人，别串成一个故事。遇到作品或圈内梗，认得就把典故跟眼前的事连上。不认得也能解释字面那层，别编出处、谐音和动机。普通话不用强找梗。用朋友间的口气，让我听完能接着笑。";
+            return "朋友在问我刚念的观众原话 "+JSONObject.quote(target)
+                +"。把它单独拎出来看，先辨认专名和用法。熟悉的作品或行话，用一句普通话说清原型或规则，谁是谁、发生了什么、为什么会提到它。"
+                +"陌生的专名不确定就说不认识。日常话直接译出话里的态度，尤其留意反问和省略的主语。邻近弹幕可能各说各的，不能把另一位观众的典故扣到这句上。简短好懂，尽量一口气说完。";
         }
         if(request==WatchQuestion.FOLLOW_UP&&!reactions.isEmpty()&&WatchQuestion.inference(query))
             return "朋友要核实上一个判断。说出前面具体哪条证据，能不能推出他的结论，还有哪些可能。";
