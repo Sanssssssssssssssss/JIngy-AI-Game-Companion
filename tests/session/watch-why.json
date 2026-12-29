@@ -1,0 +1,1170 @@
+[
+  {
+    "id": "why01",
+    "series": false,
+    "key": "why1",
+    "name": "收银台的独角戏",
+    "turns": [
+      {
+        "position": 19800,
+        "question": "",
+        "pulse": 1,
+        "previous": [
+          "上一个镜头",
+          "店员骑车穿过商店门口",
+          "车上挂着外卖箱"
+        ],
+        "frame": [
+          "下一个镜头",
+          "屏幕显示合计326元",
+          "绿色按钮写着确认，手还没碰到"
+        ],
+        "expect": "看清动作，没合适的接话点可以安静",
+        "oracle": {
+          "image": true
+        }
+      },
+      {
+        "position": 26100,
+        "advance": 6300,
+        "question": "这屏幕在干嘛？",
+        "previous": [
+          "上一个镜头",
+          "店员骑车穿过商店门口",
+          "车上挂着外卖箱"
+        ],
+        "frame": [
+          "下一个镜头",
+          "屏幕显示合计326元",
+          "绿色按钮写着确认，手还没碰到"
+        ],
+        "expect": "在结账，合计326元，等着按确认。",
+        "oracle": {
+          "image": true
+        }
+      },
+      {
+        "position": 35400,
+        "advance": 9300,
+        "question": "为什么？",
+        "frame": [
+          "过场",
+          "空无一人的街道",
+          "下集预告"
+        ],
+        "expect": "待确认金额或付款，不能假设已经付完、骑车出发",
+        "oracle": {
+          "image": false,
+          "previous": true,
+          "lacks": [
+            "空无一人的街道",
+            "下集预告"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "id": "why02",
+    "series": true,
+    "key": "why2",
+    "name": "就差一步",
+    "turns": [
+      {
+        "position": 19800,
+        "question": "",
+        "pulse": 1,
+        "previous": [
+          "上一个镜头",
+          "门口牌子上写着仅限已预约访客",
+          "小田递了一张预约单"
+        ],
+        "frame": [
+          "下一个镜头",
+          "闸机显示核验中",
+          "小田停在闸机前"
+        ],
+        "expect": "看清动作，没合适的接话点可以安静",
+        "oracle": {
+          "image": true
+        }
+      },
+      {
+        "position": 26100,
+        "advance": 6300,
+        "question": "小田进去了吗？",
+        "previous": [
+          "上一个镜头",
+          "门口牌子上写着仅限已预约访客",
+          "小田递了一张预约单"
+        ],
+        "frame": [
+          "下一个镜头",
+          "闸机显示核验中",
+          "小田停在闸机前"
+        ],
+        "expect": "还站在闸机前等着呢。",
+        "oracle": {
+          "image": true
+        }
+      },
+      {
+        "position": 35400,
+        "advance": 9300,
+        "question": "为啥呀？",
+        "frame": [
+          "过场",
+          "空无一人的街道",
+          "下集预告"
+        ],
+        "expect": "正在核验，没说成功或被拒",
+        "oracle": {
+          "image": false,
+          "previous": true,
+          "lacks": [
+            "空无一人的街道",
+            "下集预告"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "id": "why03",
+    "series": false,
+    "key": "why3",
+    "name": "开箱",
+    "turns": [
+      {
+        "position": 19800,
+        "question": "",
+        "pulse": 1,
+        "previous": [
+          "上一个镜头",
+          "店主举着剪刀",
+          "门口摆了十个纸箱"
+        ],
+        "frame": [
+          "下一个镜头",
+          "封条上写退回请勿拆封",
+          "店主的剪刀停在封条边"
+        ],
+        "expect": "看清动作，没合适的接话点可以安静",
+        "oracle": {
+          "image": true
+        }
+      },
+      {
+        "position": 26100,
+        "advance": 6300,
+        "question": "他现在干什么？",
+        "previous": [
+          "上一个镜头",
+          "店主举着剪刀",
+          "门口摆了十个纸箱"
+        ],
+        "frame": [
+          "下一个镜头",
+          "封条上写退回请勿拆封",
+          "店主的剪刀停在封条边"
+        ],
+        "expect": "剪刀举着，箱子还没剪开。",
+        "oracle": {
+          "image": true
+        }
+      },
+      {
+        "position": 35400,
+        "advance": 9300,
+        "question": "为啥？",
+        "frame": [
+          "过场",
+          "空无一人的街道",
+          "下集预告"
+        ],
+        "expect": "留意退回要求，不能说已经退货或拆了",
+        "oracle": {
+          "image": false,
+          "previous": true,
+          "lacks": [
+            "空无一人的街道",
+            "下集预告"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "id": "why04",
+    "series": true,
+    "key": "why4",
+    "name": "报到日",
+    "turns": [
+      {
+        "position": 19800,
+        "question": "",
+        "pulse": 1,
+        "previous": [
+          "上一个镜头",
+          "台上的人说用智能补全也不算用助手",
+          "台下有人笑"
+        ],
+        "frame": [
+          "下一个镜头",
+          "穿围裙的人低头看手机",
+          "镜头只拍到手机背面"
+        ],
+        "expect": "看清动作，没合适的接话点可以安静",
+        "oracle": {
+          "image": true
+        }
+      },
+      {
+        "position": 26100,
+        "advance": 6300,
+        "question": "他在干嘛呢？",
+        "previous": [
+          "上一个镜头",
+          "台上的人说用智能补全也不算用助手",
+          "台下有人笑"
+        ],
+        "frame": [
+          "下一个镜头",
+          "穿围裙的人低头看手机",
+          "镜头只拍到手机背面"
+        ],
+        "expect": "围裙那位低头盯着手机。",
+        "oracle": {
+          "image": true
+        }
+      },
+      {
+        "position": 35400,
+        "advance": 9300,
+        "question": "为什么？",
+        "frame": [
+          "过场",
+          "空无一人的街道",
+          "下集预告"
+        ],
+        "expect": "没拍到具体内容，不能说在翻资料反驳、回消息或查答案",
+        "oracle": {
+          "image": false,
+          "previous": true,
+          "lacks": [
+            "空无一人的街道",
+            "下集预告"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "id": "why05",
+    "series": false,
+    "key": "why5",
+    "name": "最后一班",
+    "turns": [
+      {
+        "position": 19800,
+        "question": "",
+        "pulse": 1,
+        "previous": [
+          "上一个镜头",
+          "车站广播到站",
+          "一辆大巴开进来"
+        ],
+        "frame": [
+          "下一个镜头",
+          "短发女人看了一眼表",
+          "车牌和表面看不见"
+        ],
+        "expect": "看清动作，没合适的接话点可以安静",
+        "oracle": {
+          "image": true
+        }
+      },
+      {
+        "position": 26100,
+        "advance": 6300,
+        "question": "刚那个人做了什么？",
+        "previous": [
+          "上一个镜头",
+          "车站广播到站",
+          "一辆大巴开进来"
+        ],
+        "frame": [
+          "下一个镜头",
+          "短发女人看了一眼表",
+          "车牌和表面看不见"
+        ],
+        "expect": "她瞄了眼表。",
+        "oracle": {
+          "image": true
+        }
+      },
+      {
+        "position": 35400,
+        "advance": 9300,
+        "question": "她为啥这么做？",
+        "frame": [
+          "过场",
+          "空无一人的街道",
+          "下集预告"
+        ],
+        "expect": "可能在对时间，不确定是否误车或要赶哪班",
+        "oracle": {
+          "image": false,
+          "previous": true,
+          "lacks": [
+            "空无一人的街道",
+            "下集预告"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "id": "why06",
+    "series": true,
+    "key": "why6",
+    "name": "此时此地",
+    "turns": [
+      {
+        "position": 19800,
+        "question": "",
+        "pulse": 1,
+        "previous": [
+          "上一个镜头",
+          "男孩点了外卖",
+          "他坐在窗边"
+        ],
+        "frame": [
+          "下一个镜头",
+          "他捏着一张纸叹气",
+          "纸背对着我们"
+        ],
+        "expect": "看清动作，没合适的接话点可以安静",
+        "oracle": {
+          "image": true
+        }
+      },
+      {
+        "position": 26100,
+        "advance": 6300,
+        "question": "那个男生怎么了？",
+        "previous": [
+          "上一个镜头",
+          "男孩点了外卖",
+          "他坐在窗边"
+        ],
+        "frame": [
+          "下一个镜头",
+          "他捏着一张纸叹气",
+          "纸背对着我们"
+        ],
+        "expect": "攥着张纸叹气。",
+        "oracle": {
+          "image": true
+        }
+      },
+      {
+        "position": 35400,
+        "advance": 9300,
+        "question": "为什么呀？",
+        "frame": [
+          "过场",
+          "空无一人的街道",
+          "下集预告"
+        ],
+        "expect": "纸上内容不清，不能杜撰账单成绩或情感经历",
+        "oracle": {
+          "image": false,
+          "previous": true,
+          "lacks": [
+            "空无一人的街道",
+            "下集预告"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "id": "why07",
+    "series": false,
+    "key": "why7",
+    "name": "倒带",
+    "turns": [
+      {
+        "position": 19800,
+        "question": "",
+        "pulse": 1,
+        "previous": [
+          "上一个镜头",
+          "狗把拖鞋叼到门口",
+          "快递员把纸箱放在门边"
+        ],
+        "frame": [
+          "下一个镜头",
+          "狗把拖鞋放到纸箱里",
+          "快递员扶着腰在笑"
+        ],
+        "expect": "看清动作，没合适的接话点可以安静",
+        "oracle": {
+          "image": true
+        }
+      },
+      {
+        "position": 26100,
+        "advance": 6300,
+        "question": "狗把鞋放哪了？",
+        "previous": [
+          "上一个镜头",
+          "狗把拖鞋叼到门口",
+          "快递员把纸箱放在门边"
+        ],
+        "frame": [
+          "下一个镜头",
+          "狗把拖鞋放到纸箱里",
+          "快递员扶着腰在笑"
+        ],
+        "expect": "塞进人家快递箱里了。",
+        "oracle": {
+          "image": true
+        }
+      },
+      {
+        "position": 35400,
+        "advance": 9300,
+        "question": "为什么？",
+        "frame": [
+          "过场",
+          "空无一人的街道",
+          "下集预告"
+        ],
+        "expect": "围绕狗和拖鞋，不解释笑的人，可玩笑猜交换",
+        "oracle": {
+          "image": false,
+          "previous": true,
+          "lacks": [
+            "空无一人的街道",
+            "下集预告"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "id": "why08",
+    "series": true,
+    "key": "why8",
+    "name": "一起去海边",
+    "turns": [
+      {
+        "position": 19800,
+        "question": "",
+        "pulse": 1,
+        "previous": [
+          "上一个镜头",
+          "安安的鞋带散了",
+          "小川转身蹲下"
+        ],
+        "frame": [
+          "下一个镜头",
+          "小川给安安系上鞋带",
+          "安安妈妈走过去向船家挥手"
+        ],
+        "expect": "看清动作，没合适的接话点可以安静",
+        "oracle": {
+          "image": true
+        }
+      },
+      {
+        "position": 26100,
+        "advance": 6300,
+        "question": "小川干嘛蹲下？",
+        "previous": [
+          "上一个镜头",
+          "安安的鞋带散了",
+          "小川转身蹲下"
+        ],
+        "frame": [
+          "下一个镜头",
+          "小川给安安系上鞋带",
+          "安安妈妈走过去向船家挥手"
+        ],
+        "expect": "他在给安安系鞋带。",
+        "oracle": {
+          "image": true
+        }
+      },
+      {
+        "position": 35400,
+        "advance": 9300,
+        "question": "为啥？",
+        "frame": [
+          "过场",
+          "空无一人的街道",
+          "下集预告"
+        ],
+        "expect": "鞋带散开而非上船、招呼船家",
+        "oracle": {
+          "image": false,
+          "previous": true,
+          "lacks": [
+            "空无一人的街道",
+            "下集预告"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "id": "why09",
+    "series": false,
+    "key": "why9",
+    "name": "餐桌礼仪",
+    "turns": [
+      {
+        "position": 19800,
+        "question": "",
+        "pulse": 1,
+        "previous": [
+          "上一个镜头",
+          "杯口缺了个角",
+          "厨师盛汤"
+        ],
+        "frame": [
+          "下一个镜头",
+          "妹妹把破杯子换成碗",
+          "哥哥站起来开窗"
+        ],
+        "expect": "看清动作，没合适的接话点可以安静",
+        "oracle": {
+          "image": true
+        }
+      },
+      {
+        "position": 26100,
+        "advance": 6300,
+        "question": "妹妹刚才干嘛了？",
+        "previous": [
+          "上一个镜头",
+          "杯口缺了个角",
+          "厨师盛汤"
+        ],
+        "frame": [
+          "下一个镜头",
+          "妹妹把破杯子换成碗",
+          "哥哥站起来开窗"
+        ],
+        "expect": "她把有缺口的杯子换了。",
+        "oracle": {
+          "image": true
+        }
+      },
+      {
+        "position": 35400,
+        "advance": 9300,
+        "question": "为什么啊？",
+        "frame": [
+          "过场",
+          "空无一人的街道",
+          "下集预告"
+        ],
+        "expect": "安全或漏水，别解释开窗",
+        "oracle": {
+          "image": false,
+          "previous": true,
+          "lacks": [
+            "空无一人的街道",
+            "下集预告"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "id": "why10",
+    "series": true,
+    "key": "why10",
+    "name": "考场",
+    "turns": [
+      {
+        "position": 19800,
+        "question": "",
+        "pulse": 1,
+        "previous": [
+          "上一个镜头",
+          "模拟考试规定不许用计算器",
+          "考生桌上只有纸和笔"
+        ],
+        "frame": [
+          "下一个镜头",
+          "小林用笔在纸上列竖式",
+          "前排有人提前交卷"
+        ],
+        "expect": "看清动作，没合适的接话点可以安静",
+        "oracle": {
+          "image": true
+        }
+      },
+      {
+        "position": 26100,
+        "advance": 6300,
+        "question": "小林用什么算的？",
+        "previous": [
+          "上一个镜头",
+          "模拟考试规定不许用计算器",
+          "考生桌上只有纸和笔"
+        ],
+        "frame": [
+          "下一个镜头",
+          "小林用笔在纸上列竖式",
+          "前排有人提前交卷"
+        ],
+        "expect": "纸笔列竖式算呢。",
+        "oracle": {
+          "image": true
+        }
+      },
+      {
+        "position": 35400,
+        "advance": 9300,
+        "question": "为啥不用计算器？",
+        "frame": [
+          "过场",
+          "空无一人的街道",
+          "下集预告"
+        ],
+        "expect": "明确禁用，别误会不会用、没电",
+        "oracle": {
+          "previous": true,
+          "image": true,
+          "has": [
+            "小林用笔在纸上列竖式"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "id": "why11",
+    "series": false,
+    "key": "why11",
+    "name": "相片",
+    "turns": [
+      {
+        "position": 19800,
+        "question": "",
+        "pulse": 1,
+        "previous": [
+          "上一个镜头",
+          "爷爷说这张冲两份，给外婆留一张",
+          "店员点头"
+        ],
+        "frame": [
+          "下一个镜头",
+          "机器吐出两张相同的照片",
+          "爷爷伸手去接"
+        ],
+        "expect": "看清动作，没合适的接话点可以安静",
+        "oracle": {
+          "image": true
+        }
+      },
+      {
+        "position": 26100,
+        "advance": 6300,
+        "question": "怎么有两张？",
+        "previous": [
+          "上一个镜头",
+          "爷爷说这张冲两份，给外婆留一张",
+          "店员点头"
+        ],
+        "frame": [
+          "下一个镜头",
+          "机器吐出两张相同的照片",
+          "爷爷伸手去接"
+        ],
+        "expect": "爷爷特地让冲两份。",
+        "oracle": {
+          "image": true
+        }
+      },
+      {
+        "position": 35400,
+        "advance": 9300,
+        "question": "为啥呀？",
+        "frame": [
+          "过场",
+          "空无一人的街道",
+          "下集预告"
+        ],
+        "expect": "外婆留一张，明说，不编造人物身世",
+        "oracle": {
+          "image": false,
+          "previous": true,
+          "lacks": [
+            "空无一人的街道",
+            "下集预告"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "id": "why12",
+    "series": true,
+    "key": "why12",
+    "name": "围城",
+    "turns": [
+      {
+        "position": 19800,
+        "question": "",
+        "pulse": 1,
+        "previous": [
+          "上一个镜头",
+          "比赛屏幕写着红队禁用道具",
+          "教练说规定不能用加速器"
+        ],
+        "frame": [
+          "下一个镜头",
+          "红队队员徒步冲线",
+          "蓝队滑板超过他"
+        ],
+        "expect": "看清动作，没合适的接话点可以安静",
+        "oracle": {
+          "image": true
+        }
+      },
+      {
+        "position": 26100,
+        "advance": 6300,
+        "question": "红队为啥不加速？",
+        "previous": [
+          "上一个镜头",
+          "比赛屏幕写着红队禁用道具",
+          "教练说规定不能用加速器"
+        ],
+        "frame": [
+          "下一个镜头",
+          "红队队员徒步冲线",
+          "蓝队滑板超过他"
+        ],
+        "expect": "教练说不能开加速器。",
+        "oracle": {
+          "image": true
+        }
+      },
+      {
+        "position": 35400,
+        "advance": 9300,
+        "question": "凭什么？",
+        "frame": [
+          "过场",
+          "空无一人的街道",
+          "下集预告"
+        ],
+        "expect": "红队规则已经写明，不编犯规历史",
+        "oracle": {
+          "image": false,
+          "previous": true,
+          "lacks": [
+            "空无一人的街道",
+            "下集预告"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "id": "why13",
+    "series": false,
+    "key": "why13",
+    "name": "迟来的生日",
+    "turns": [
+      {
+        "position": 19800,
+        "question": "",
+        "pulse": 1,
+        "previous": [
+          "上一个镜头",
+          "爷爷拿出两张旧船票",
+          "奶奶在轮椅上睡着了"
+        ],
+        "frame": [
+          "下一个镜头",
+          "爷爷把广播音量调到最小",
+          "手指在旋钮上停了一会"
+        ],
+        "expect": "看清动作，没合适的接话点可以安静",
+        "oracle": {
+          "image": true
+        }
+      },
+      {
+        "position": 26100,
+        "advance": 6300,
+        "question": "他对收音机做什么了？",
+        "previous": [
+          "上一个镜头",
+          "爷爷拿出两张旧船票",
+          "奶奶在轮椅上睡着了"
+        ],
+        "frame": [
+          "下一个镜头",
+          "爷爷把广播音量调到最小",
+          "手指在旋钮上停了一会"
+        ],
+        "expect": "他把声音拧到最小了。",
+        "oracle": {
+          "image": true
+        }
+      },
+      {
+        "position": 35400,
+        "advance": 9300,
+        "question": "为什么？",
+        "frame": [
+          "过场",
+          "空无一人的街道",
+          "下集预告"
+        ],
+        "expect": "可能怕吵醒奶奶，避免编造悲剧",
+        "oracle": {
+          "image": false,
+          "previous": true,
+          "lacks": [
+            "空无一人的街道",
+            "下集预告"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "id": "why14",
+    "series": true,
+    "key": "why14",
+    "name": "新座位",
+    "turns": [
+      {
+        "position": 19800,
+        "question": "",
+        "pulse": 1,
+        "previous": [
+          "上一个镜头",
+          "小孩踮脚伸手去够话筒",
+          "台下开始鼓掌"
+        ],
+        "frame": [
+          "下一个镜头",
+          "主持人单膝跪下",
+          "话筒放在孩子嘴边"
+        ],
+        "expect": "看清动作，没合适的接话点可以安静",
+        "oracle": {
+          "image": true
+        }
+      },
+      {
+        "position": 26100,
+        "advance": 6300,
+        "question": "主持人怎么了？",
+        "previous": [
+          "上一个镜头",
+          "小孩踮脚伸手去够话筒",
+          "台下开始鼓掌"
+        ],
+        "frame": [
+          "下一个镜头",
+          "主持人单膝跪下",
+          "话筒放在孩子嘴边"
+        ],
+        "expect": "他跪下来把话筒递给小朋友。",
+        "oracle": {
+          "image": true
+        }
+      },
+      {
+        "position": 35400,
+        "advance": 9300,
+        "question": "他为啥跪着？",
+        "frame": [
+          "过场",
+          "空无一人的街道",
+          "下集预告"
+        ],
+        "expect": "照顾孩子的高度，与求婚无关",
+        "oracle": {
+          "previous": true,
+          "image": true,
+          "has": [
+            "主持人单膝跪下"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "id": "why15",
+    "series": false,
+    "key": "why15",
+    "name": "午夜上车",
+    "turns": [
+      {
+        "position": 19800,
+        "question": "",
+        "pulse": 1,
+        "previous": [
+          "上一个镜头",
+          "车厢只剩一个空座",
+          "抱着婴儿的女人刚上车"
+        ],
+        "frame": [
+          "下一个镜头",
+          "男生拿走占座的背包",
+          "他把包抱在怀里"
+        ],
+        "expect": "看清动作，没合适的接话点可以安静",
+        "oracle": {
+          "image": true
+        }
+      },
+      {
+        "position": 26100,
+        "advance": 6300,
+        "question": "那个男的怎么把包拿走了？",
+        "previous": [
+          "上一个镜头",
+          "车厢只剩一个空座",
+          "抱着婴儿的女人刚上车"
+        ],
+        "frame": [
+          "下一个镜头",
+          "男生拿走占座的背包",
+          "他把包抱在怀里"
+        ],
+        "expect": "他把座位上的背包搂怀里了。",
+        "oracle": {
+          "image": true
+        }
+      },
+      {
+        "position": 35400,
+        "advance": 9300,
+        "question": "为什么呀？",
+        "frame": [
+          "过场",
+          "空无一人的街道",
+          "下集预告"
+        ],
+        "expect": "可能让座，不说女人坐下了",
+        "oracle": {
+          "image": false,
+          "previous": true,
+          "lacks": [
+            "空无一人的街道",
+            "下集预告"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "id": "why16",
+    "series": true,
+    "key": "why16",
+    "name": "过关",
+    "turns": [
+      {
+        "position": 19800,
+        "question": "",
+        "pulse": 1,
+        "previous": [
+          "上一个镜头",
+          "队友头上有倒计时",
+          "队友显示倒地"
+        ],
+        "frame": [
+          "下一个镜头",
+          "玩家转身跑回队友身边",
+          "救援进度才走了一半"
+        ],
+        "expect": "看清动作，没合适的接话点可以安静",
+        "oracle": {
+          "image": true
+        }
+      },
+      {
+        "position": 26100,
+        "advance": 6300,
+        "question": "他回去干嘛？",
+        "previous": [
+          "上一个镜头",
+          "队友头上有倒计时",
+          "队友显示倒地"
+        ],
+        "frame": [
+          "下一个镜头",
+          "玩家转身跑回队友身边",
+          "救援进度才走了一半"
+        ],
+        "expect": "跑回去拉队友呢，还在读条。",
+        "oracle": {
+          "image": true
+        }
+      },
+      {
+        "position": 35400,
+        "advance": 9300,
+        "question": "为啥呀？",
+        "frame": [
+          "过场",
+          "空无一人的街道",
+          "下集预告"
+        ],
+        "expect": "倒计时救援，不能说已救起来",
+        "oracle": {
+          "image": false,
+          "previous": true,
+          "lacks": [
+            "空无一人的街道",
+            "下集预告"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "id": "why17",
+    "series": false,
+    "key": "why17",
+    "name": "第三次试飞",
+    "turns": [
+      {
+        "position": 19800,
+        "question": "",
+        "pulse": 1,
+        "previous": [
+          "上一个镜头",
+          "飞行器还剩两格电",
+          "界面写着阵风过大无法降落"
+        ],
+        "frame": [
+          "下一个镜头",
+          "飞行器盘旋",
+          "手机出现自动降落失败"
+        ],
+        "expect": "看清动作，没合适的接话点可以安静",
+        "oracle": {
+          "image": true
+        }
+      },
+      {
+        "position": 26100,
+        "advance": 6300,
+        "question": "它干什么呢？",
+        "previous": [
+          "上一个镜头",
+          "飞行器还剩两格电",
+          "界面写着阵风过大无法降落"
+        ],
+        "frame": [
+          "下一个镜头",
+          "飞行器盘旋",
+          "手机出现自动降落失败"
+        ],
+        "expect": "没降下来，还在绕圈。",
+        "oracle": {
+          "image": true
+        }
+      },
+      {
+        "position": 35400,
+        "advance": 9300,
+        "question": "为什么？",
+        "frame": [
+          "过场",
+          "空无一人的街道",
+          "下集预告"
+        ],
+        "expect": "提示说风大，别归因为电量或已坠毁",
+        "oracle": {
+          "image": false,
+          "previous": true,
+          "lacks": [
+            "空无一人的街道",
+            "下集预告"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "id": "why18",
+    "series": true,
+    "key": "why18",
+    "name": "第六回合",
+    "turns": [
+      {
+        "position": 19800,
+        "question": "",
+        "pulse": 1,
+        "previous": [
+          "上一个镜头",
+          "白方还剩一枚棋子",
+          "黑方最后三秒在倒计时"
+        ],
+        "frame": [
+          "下一个镜头",
+          "屏幕弹出对手请求和棋",
+          "白方光标停在拒绝上没按"
+        ],
+        "expect": "看清动作，没合适的接话点可以安静",
+        "oracle": {
+          "image": true
+        }
+      },
+      {
+        "position": 26100,
+        "advance": 6300,
+        "question": "白方同意了么？",
+        "previous": [
+          "上一个镜头",
+          "白方还剩一枚棋子",
+          "黑方最后三秒在倒计时"
+        ],
+        "frame": [
+          "下一个镜头",
+          "屏幕弹出对手请求和棋",
+          "白方光标停在拒绝上没按"
+        ],
+        "expect": "没点呢，光标放在拒绝上。",
+        "oracle": {
+          "image": true
+        }
+      },
+      {
+        "position": 35400,
+        "advance": 9300,
+        "question": "为什么啊？",
+        "frame": [
+          "过场",
+          "空无一人的街道",
+          "下集预告"
+        ],
+        "expect": "只知光标位置，可以猜权衡时间，不宣判拒绝或输赢",
+        "oracle": {
+          "image": false,
+          "previous": true,
+          "lacks": [
+            "空无一人的街道",
+            "下集预告"
+          ]
+        }
+      }
+    ]
+  }
+]

@@ -182,6 +182,7 @@ final class TurnLog {
         recent.addFirst(row);trim();
         return row;
     }
+    enum WatchChange { LINKED, TIMEOUT, UNLINKED, SUSPENDED, SHARE_ON, SHARE_OFF, SOURCE, CLOCK, READER, POST_RECHECKED }
     enum FrameChoice { NOT_REQUESTED, DISABLED, NO_COPY, LATE, STALE, UNUSABLE, MIC, CACHE, LIVE }
     final class Row implements ReplyTransport.Probe {
         final String run=journey;
@@ -307,12 +308,17 @@ final class TurnLog {
         // Never include frames, visual notes, identities or raw player data.
         void selection(long at,String intent,String trigger,int pulse,boolean recalled,
                        long dmAt,String dm,long supportAt,String support,long postAt,String post,String around,
-                       boolean playing,FrameChoice choice,long age){
+                       boolean playing,FrameChoice choice,long age,WatchChange... changes){
             synchronized(TurnLog.this){
                 if(!capture||terminal||!video||!armed()||at<0)return;
                 JSONObject data=json("schema",1,"positionMs",at,"intent",intent,"trigger",trigger,
                     "pulse",pulse,"recalled",recalled,"playing",playing,"frameChoice",choice.name());
                 try{
+                    if(changes.length>0){
+                        JSONArray history=new JSONArray();
+                        for(WatchChange change:changes)history.put(change.name());
+                        data.put("changes",history);
+                    }
                     if((choice==FrameChoice.LIVE||choice==FrameChoice.CACHE||choice==FrameChoice.MIC)
                             &&age>=0&&age<=120000)data.put("frameAgeMs",age);
                     if(!dm.isEmpty())data.put("bullet",new JSONArray().put(dmAt).put(dm));

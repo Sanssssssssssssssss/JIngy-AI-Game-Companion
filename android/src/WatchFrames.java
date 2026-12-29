@@ -64,7 +64,7 @@ final class WatchFrames {
     // Keep the shot at delivery and its lead-in, never a later change of scene.
     // A filtered or missing note must not revive an answer from an older viewing.
     WatchMoment subject(WatchMoment live,String q,boolean aside,long version,long now){
-        return !aside&&WatchQuestion.voiceOver(q)?followScene(live,q,version,now):live;
+        return !aside&&WatchQuestion.sceneContinuation(q)?followScene(live,q,version,now):live;
     }
     synchronized WatchMoment followScene(WatchMoment live,String q,long version,long now){
         if(version<0||version!=window||described==null||now<described.at||now-described.at>90000
@@ -82,6 +82,34 @@ final class WatchFrames {
         }
         return live.followDelivery(exact?prior.toString():"",deliveredFrom);
     }
+    // At first playback the linked player can briefly replace its reader.
+    // Keep only a match key for a post we actually read while paused. A fresh
+    // snapshot must independently select the same untimed public comment.
+    static final class PausedPost {
+        final String key,post;
+        final long position,at,wall,suspended;
+        PausedPost(Reaction read,long wall,long now){
+            key=read.clip.key;post=PlaySessions.watchKey(read.clip.forum);
+            position=read.clip.position;at=read.at;this.wall=wall;suspended=now;
+        }
+    }
+    synchronized PausedPost suspendPost(long now){
+        return thread!=null&&thread==readBack&&fromComment&&!thread.clip.playing
+            &&thread.clip.comment.isEmpty()&&!thread.clip.forum.isEmpty()
+            &&now>=thread.at&&now-thread.at<30000?new PausedPost(thread,quoteFrom,now):null;
+    }
+    synchronized boolean restorePost(PausedPost saved,WatchMoment candidate,long now){
+        if(saved==null||candidate==null||thread!=null||missed!=null||described!=null
+                ||now<saved.suspended||now-saved.suspended>4200||now-saved.at>30000
+                ||candidate.position<saved.position||candidate.position-saved.position>now-saved.suspended+1000
+                ||!candidate.key.equals(saved.key)||!candidate.title.equals(WatchMoment.VIDEO)
+                ||!candidate.comment.isEmpty()||candidate.forum.isEmpty()
+                ||!PlaySessions.watchKey(candidate.forum).equals(saved.post))return false;
+        readBack=thread=new Reaction(candidate,saved.at);
+        fromComment=true;
+        quoteFrom=saved.wall;
+        return true;
+    }
     private boolean fromComment;
     private boolean canRepeat(WatchMoment clip,String q,long now){
         return readBack!=null&&relevant(clip,readBack,now)
@@ -96,7 +124,7 @@ final class WatchFrames {
     }
     void delivered(WatchMoment clip,String q,long now){delivered(clip,q,now,true);}
     synchronized void delivered(WatchMoment clip,String q,long now,boolean community){
-        if(q==null||!WatchQuestion.continuation(q)&&!WatchQuestion.voiceOver(q)){
+        if(q==null||!WatchQuestion.continuation(q)&&!WatchQuestion.sceneContinuation(q)){
             described=q!=null&&WatchQuestion.of(q,false)==WatchQuestion.SCENE?new Reaction(clip,now):null;
             deliveredFrom=described==null?0:System.currentTimeMillis();
         }

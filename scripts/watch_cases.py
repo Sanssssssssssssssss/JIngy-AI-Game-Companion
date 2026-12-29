@@ -101,6 +101,12 @@ def freeze(salt, meta, turn, packet, answer):
         selection = turn["watch"]
         position = selection["positionMs"]
         candidates = candidates.copy()
+        changes = selection.get("changes")
+        allowed = {"LINKED", "TIMEOUT", "UNLINKED", "SUSPENDED", "SHARE_ON", "SHARE_OFF", "SOURCE", "CLOCK", "READER", "POST_RECHECKED"}
+        if (isinstance(changes, list) and 0 < len(changes) <= len(allowed)
+                and all(isinstance(item, str) and item in allowed for item in changes)
+                and len(set(changes)) == len(changes)):
+            candidates["changes"] = changes
         phase = selection.get("frameChoice")
         if phase in ("NOT_REQUESTED", "DISABLED", "NO_COPY", "LATE", "STALE", "UNUSABLE", "MIC", "CACHE", "LIVE"):
             candidates["frameChoice"] = phase

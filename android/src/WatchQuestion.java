@@ -281,6 +281,12 @@ enum WatchQuestion {
         +"(?:[也再来去]|试着){0,3}(?:说|回|怼|答|补|接|配|念|喊|编|想)(?:上|个|一下)?(?:[个一两半]?[句声段]|几句|台词|旁白){1,2}"
         +"[呗嘛吧呢啊呀啦哦了？?。！!~… ]*");
     static boolean voiceOver(String q){return q!=null&&VOICE_OVER.matcher(q).matches();}
+    private static final Pattern MOTIVE=Pattern.compile(
+        "(?:[，,那嗯 ]|所以|可是|刚才){0,4}(?:[他她它]们?)?(?:到底)?(?:为什么|为啥|为何|干嘛)(?:还|要|会|非要)?"
+        +"(?:[这那][样么](?:做|说|想|干|讲|回答|反应|选|决定|对[他她它]们?)?|这么办)[呢啊呀嘛呗啦哦？！?！!。，,~… ]*");
+    static boolean sceneContinuation(String q){
+        return q!=null&&(voiceOver(q)||MOTIVE.matcher(q).matches());
+    }
     static boolean continuation(String q){
         return CONTINUE.matcher(q).matches()||EXPLAIN.matcher(q).matches()
             ||TONE.matcher(q).matches()&&!VISIBLE.matcher(q).find()&&!FEED.matcher(q).find()

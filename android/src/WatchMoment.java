@@ -182,7 +182,7 @@ final class WatchMoment {
         return "这轮没有画面和原声，进度只做定位。只有问现场才需要这些。\n"+evidence;
     }
     WatchQuestion intent(String query,boolean aside){
-        if(!aside&&sceneReply()&&WatchQuestion.voiceOver(query))return WatchQuestion.FOLLOW_UP;
+        if(!aside&&sceneReply()&&WatchQuestion.sceneContinuation(query))return WatchQuestion.FOLLOW_UP;
         if(!aside&&!target.isEmpty()&&WatchQuestion.aboutQuote(query,target))
             return WatchQuestion.FOLLOW_UP;
         if(!aside&&!reactions.isEmpty()&&WatchQuestion.inference(query))return WatchQuestion.FOLLOW_UP;
@@ -257,8 +257,8 @@ final class WatchMoment {
         if(request.image&&(WatchQuestion.alignment(query)||!reactions.isEmpty()&&WatchQuestion.checkAgainstFrame(query)))
             return "对照刚才那句话和目前看得清的事实，点明谁对谁错。若几位观众说法相反，指出分歧。弹幕可能在说上个镜头，也可能只是开玩笑。对不上就直说哪里不搭，别编联系。";
         if(request==WatchQuestion.FOLLOW_UP&&reactions.isEmpty()&&!notes.isEmpty()
-                &&query.matches(".*(?:为什么|为啥|凭啥|凭什么).*"))
-            return "朋友想和你琢磨刚才那件事。把最后一个动作和之前的处境连起来，看这个动作解决了什么、照顾了谁，或者哪儿有反差。用一处具体细节说出你的猜法。只补可能的联系，不补没出现的细节。没有根据就直说没看出来。";
+                &&query.matches(".*(?:为什么|为啥|凭啥|凭什么|为何|干嘛).*"))
+            return "先弄清朋友追问的是谁的哪个动作。镜头切了、旁人动了，别替他换话题。想做、正在做和做完是三回事。明说过原因就点出来。能从当时的处境看出这个动作有什么用，就顺着那个细节猜一句。没有线索也别替人编动机。";
         if(request==WatchQuestion.FOLLOW_UP&&reactions.isEmpty())
             return "他在追问你刚刚那句话。先对齐上一问里的人和动作，问原因就说那件事为什么会发生。说得出具体线索才猜，动作能看懂但原因还不清楚就直说，别把动作改几个字当原因。";
         if(request==WatchQuestion.FOLLOW_UP)return request.focus(false);

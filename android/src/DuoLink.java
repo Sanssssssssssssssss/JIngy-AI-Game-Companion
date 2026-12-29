@@ -156,11 +156,12 @@ final class DuoLink extends BroadcastReceiver {
         clearListening();
         connected=false;changing=false;playingUntil=0;pausedAt=-1;senderUid=-1;reader=null;cid=0;revision++;
     }
-    private final Runnable timeout=this::finish;
-    private void finish(){
+    private final Runnable timeout=()->finish(true);
+    private void finish(){finish(false);}
+    private void finish(boolean expired){
         if(!connected)return;
         disconnect();
-        companion.endLinkedPlayer();
+        companion.endLinkedPlayer(expired);
     }
     @Override public void onReceive(Context context,Intent source){
         if(!registered||!enabled()||!host.active()||!ACTION.equals(source.getAction())

@@ -203,7 +203,7 @@ final class WatchVision {
             assert delivered.get()==1;
             frames.remember(next,"商店关门",3,240);
             WatchMoment follow=frames.followScene(next,"为什么？",3,280);
-            for(String role:new String[]{"你替它说一句呗","那帮她接半句","给他们配个旁白"}){
+            for(String role:new String[]{"你替它说一句呗","那帮她接半句","给他们配个旁白","她为什么会这样？","那他干嘛那么做","为啥要这样说？"}){
                 WatchMoment context=frames.subject(next,role,false,3,280);
                 assert context.intent(role,false)==WatchQuestion.FOLLOW_UP;
                 String reply=ask(agent,context,role).toString();
@@ -212,7 +212,7 @@ final class WatchVision {
                 assert frames.subject(next,role,false,4,280)==next;
                 assert frames.subject(next,role,false,3,91000)==next;
             }
-            for(String fresh:new String[]{"给门口那个人配一句","替他写一条弹幕","现在替她说一句","替我问一句"})
+            for(String fresh:new String[]{"给门口那个人配一句","替他写一条弹幕","现在替她说一句","替我问一句","为什么要换车？","现在他为什么这样？","他为啥跪着？","她为什么这样说别人"})
                 assert frames.subject(next,fresh,false,3,280)==next;
             assert follow.notes.contains(observed);
             String packet=ask(agent,follow,"为什么？").toString();
@@ -314,6 +314,27 @@ final class WatchVision {
         assert !first.evidence().contains(post);
         WatchFrames topics=new WatchFrames();
         topics.ready(11000,9);
+        WatchMoment paused=new WatchMoment(false,"秋游","park",0,false,1,"","",0,0,0,"",0,"",post,"");
+        WatchMoment resumed=new WatchMoment(false,"秋游","park",600,true,3,"","",0,0,0,"",0,"",post,"");
+        WatchFrames interrupted=new WatchFrames();
+        interrupted.delivered(paused,read,1000);
+        WatchFrames.PausedPost ticket=interrupted.suspendPost(14814);
+        assert ticket!=null;
+        WatchFrames replacement=new WatchFrames();
+        replacement.ready(14900,5);
+        for(String[] pair:new String[][]{{"park","看错评论了"},{"zoo",post}}){
+            WatchMoment other=new WatchMoment(false,"秋游",pair[0],600,true,3,"","",0,0,0,"",0,"",pair[1],"");
+            assert !replacement.restorePost(ticket,other,15400);
+        }
+        assert !replacement.restorePost(ticket,new WatchMoment(false,"秋游","park",17000,true,3,"","",0,0,0,"",0,"",post,""),15400);
+        assert !replacement.restorePost(ticket,resumed,21000);
+        assert replacement.restorePost(ticket,resumed,15400);
+        WatchMoment again=replacement.recall(resumed,"啥意思？",17349);
+        assert again.target.equals(post)&&again.notes.isEmpty()&&!again.reactions.contains("00:");
+        replacement.ready(18000,-1);
+        assert replacement.recall(resumed,"啥意思？",18001).target.isEmpty();
+        interrupted.delivered(first,read,18100);
+        assert interrupted.suspendPost(18150)==null;
         String evidence="银杏树下的道路铺满了黄叶";
         WatchMoment walk=new WatchMoment(false,"银杏大道散步","park",20000,true,1,
             "", "",20000,20000,0,"",0,"",post,"");

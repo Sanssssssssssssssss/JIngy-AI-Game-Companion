@@ -1063,7 +1063,9 @@ public final class Companion {
     @JavascriptInterface public void setLink(boolean enabled,boolean frames,boolean audience){
         main.post(()->applyLink(enabled,frames,audience));
     }
+    private WatchFrames.PausedPost pendingPost;
     private void applyLink(boolean enabled,boolean frames,boolean audience){
+        pendingPost=null;
         if(!host.active())return;
         boolean prior=link.active();
         link.configure(enabled,frames,audience);
@@ -1082,6 +1084,8 @@ public final class Companion {
         if(!host.active())return;
         long arrived=SystemClock.elapsedRealtime();
         boolean first=!party.linked();
+        WatchFrames.PausedPost resume=pendingPost;
+        pendingPost=null;
         boolean window=times!=null&&lines!=null&&times.length>0&&times.length==lines.length;
         WatchMoment before=!first&&window&&party.community()?party.current:null;
         if(first){
@@ -1091,10 +1095,17 @@ public final class Companion {
         }
         party.link(player,aid,cid,series,link.audience(),onePart,info,times,lines);
         if(first){
+            changes.add(TurnLog.WatchChange.LINKED);
             party.sample();game=party.current.title;
             party.notifyPage();schedule(100);
         }else refreshVideo(false);
         syncSharing();
+        if(!first&&resume!=null&&party.community()&&link.active()){
+            WatchMoment current=party.current;
+            filmFrames.ready(arrived,filmVersion());
+            if(filmFrames.restorePost(resume,party.lookup(current,"念条评论").apply(current.position),arrived))
+                changes.add(TurnLog.WatchChange.POST_RECHECKED);
+        }
         if(before!=null&&before.playing&&party.community()&&party.matches(before,true)
                 &&autoAllowed&&!answering&&!waitingForPlayer&&!sampling&&guideJob==null&&turn!=advancedTurn&&link.fresh()){
             WatchMoment live=party.current;
@@ -1105,14 +1116,18 @@ public final class Companion {
     }
     void suspendLinkedPlayer(){
         if(!party.linked())return;
+        changes.add(TurnLog.WatchChange.SUSPENDED);
+        pendingPost=party.community()&&watching?filmFrames.suspendPost(SystemClock.elapsedRealtime()):null;
         // A seek can land on the same CID and even the same reported second.
         // Retire that scene without sending the WebView back to the game.
         party.clock.disconnect();
         abort();clearFrames();syncSharing();
         host.js("window.whaleReceive?.({type:'mediaChange',seek:true})");
     }
-    void endLinkedPlayer(){
+    void endLinkedPlayer(){endLinkedPlayer(false);}
+    void endLinkedPlayer(boolean expired){
         if(!party.linked())return;
+        changes.add(expired?TurnLog.WatchChange.TIMEOUT:TurnLog.WatchChange.UNLINKED);
         leaveDuo();
     }
     private void leaveDuo(){
@@ -1182,6 +1197,10 @@ public final class Companion {
         return passive?GameProjection.frame(350):GameProjection.frame();
     }
     private final WatchParty party;
+    // Since the last video dispatch. The set stores the order of first
+    // occurrence, bounded by the enum. Never transfer data across a reset.
+    private final java.util.LinkedHashSet<TurnLog.WatchChange> changes=new java.util.LinkedHashSet<>();
+    private long priorReader=Long.MIN_VALUE;
     private WatchFrames filmFrames=new WatchFrames();
     @JavascriptInterface public void playerSettings(){main.post(()->{
         if(host.active()&&!WatchListener.openSettings(host))send("hint","请在系统的通知使用权中找到小鲸。");
@@ -1265,6 +1284,7 @@ public final class Companion {
         if(current==null)return true;
         boolean changed=party.sourceChanged()||before!=null&&(!before.key.equals(current.key)||!before.title.equals(current.title));
         if(changed||jumped){
+            changes.add(changed?TurnLog.WatchChange.SOURCE:TurnLog.WatchChange.CLOCK);
             dropMicScene();
             filmFrames=new WatchFrames();
             if(changed&&watching&&!party.linked())endShare();
@@ -1395,6 +1415,10 @@ public final class Companion {
         net.atOpening=anchored!=null;
         net.prime=slot.endsWith("~");
         net.routine=net.prime||aside&&party.routineScan();
+        if(priorReader!=Long.MIN_VALUE&&priorReader!=version)changes.add(TurnLog.WatchChange.READER);
+        priorReader=version;
+        TurnLog.WatchChange[] boundaries=changes.toArray(new TurnLog.WatchChange[0]);
+        changes.clear();
         event.attachVideo(net);event.mark("组织上下文");
         if(anchored!=null)event.source("开口画面");
         else if(voice!=null&&clip==voice.audience)event.source("开口弹幕");
@@ -1432,7 +1456,7 @@ public final class Companion {
                     aside?(net.prime?"opening":slot.endsWith("!")?"burst":"watch"):voice==null?"text":"voice",
                     crowd?moment.pulse:0,!evidence.reactions.isEmpty(),
                     moment.bulletMs,crowd?moment.bullet:"",moment.supportMs,crowd?moment.support:"",
-                    moment.commentMs,crowd?moment.comment:"",crowd?moment.around:"",moment.playing,origin,now-sampledAt);
+                    moment.commentMs,crowd?moment.comment:"",crowd?moment.around:"",moment.playing,origin,now-sampledAt,boundaries);
                 if(!aside&&picture&&jpg==null&&!missed&&!party.linked()&&GameReader.biliDuoActive()){
                     post(id,()->{answering=false;main.removeCallbacks(watchdog);send("error","请在上屏展开全屏控件，再问一次。");});return;
                 }
@@ -1533,8 +1557,9 @@ public final class Companion {
     private void syncSharing(){
         boolean active=sharing();
         if(active!=watching){
+            if(party.on()||!changes.isEmpty())changes.add(active?TurnLog.WatchChange.SHARE_ON:TurnLog.WatchChange.SHARE_OFF);
             watching=active;
-            host.js("window.whaleReceive?.({type:'watch',on:"+active+"})");
+            host.js("window.whaleReceive?.({type:'watch',on:"+active+",switching:"+link.changing()+"})");
             clearFrames();quietFrames=0;attempt=unstableSince=lastComment=0;
             next=active?SystemClock.elapsedRealtime()+6000:0;
             if(!active&&answering&&(frameTurn||party.on())){
@@ -1654,8 +1679,9 @@ public final class Companion {
         watching=false;clearFrames();
         host.js("window.whaleReceive?.({type:'watch',on:false})");
     }
-    void stop(){speech.setInterruption(false);endShare();abort();waitingForPlayer=false;guideSource=null;guideThread.clear();}
+    void stop(){pendingPost=null;speech.setInterruption(false);endShare();abort();waitingForPlayer=false;guideSource=null;guideThread.clear();}
     void pause(boolean requestingMic){
+        pendingPost=null;
         speech.setInterruption(false);
         dropMicScene();
         turn++;answering=false;
