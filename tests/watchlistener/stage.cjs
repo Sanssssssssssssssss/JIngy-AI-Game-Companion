@@ -496,6 +496,84 @@ async function duo(browser,width){
   console.log('PASS BiliDuo',width)
  }finally{await p.close()}
 }
+async function betweenFilms(browser,width){
+ const errors=[],p=await pageFor(browser,'base',width,errors,{initialize:page=>page.clock.install()})
+ p.setDefaultTimeout(3000)
+ const receive=m=>p.evaluate(m=>whaleReceive(m),m)
+ const end=()=>receive({type:'duoEnd'})
+ const start=(item,generation)=>receive({type:'media',state:{group:'一起看视频',item,generation,
+   name:'旧片名',internal:true,duo:true,playing:true,ms:53000,pulse:true,publicData:true}})
+ try{
+  const original=await p.evaluate(()=>{
+   window.linkMask=7
+   window.actions=[]
+   Object.assign(Pocket,{
+    linkOptions:()=>linkMask,
+    setLink(on){linkMask=on?7:0},
+    changeGame(n){actions.push(['game',n])},
+    askVideo(...args){actions.push(['video',...args])},
+    ask(...args){actions.push(['chat',...args])},
+    mic(){actions.push(['mic'])}
+   })
+   fill('游戏里的草稿')
+   return current
+  })
+  await start('west',7)
+  const old=await p.evaluate(()=>{fill('刚才谁撑的伞');el('ask').requestSubmit();return rid})
+  await end()
+  await receive({type:'reply',rid:old,ticket:50,line:'过期的回答',mood:'讲解'})
+  await receive({type:'reply',watchGeneration:7,ticket:51,line:'过期的弹幕',mood:'讲解'})
+  assert.deepEqual(await p.evaluate(()=>[current,words.value,watch.textContent,watching,waiting,speaking,
+   !!film?.item,!!film?.name,!!film?.pulse,whaleSampleMode(),mic.disabled,words.readOnly,sendButton.disabled]),
+   ['一起看视频','','回游戏',false,false,false,false,false,false,0,false,false,false])
+  assert.doesNotMatch(await p.innerText('#stage'),/旧片名|过期的|换这个玩|游戏里的草稿/)
+  await p.screenshot({path:path.join(out,'betweenFilms'+width+'.png')})
+  await p.clock.fastForward(7000)
+  await start('east',8)
+  await p.clock.fastForward(5000)
+  assert.deepEqual(await p.evaluate(()=>[film?.item,words.value,actions.map(a=>a[0])]),['east','',['video']])
+  // A duplicate end cannot postpone the deadline. Automatic expiry must not
+  // tell Android to change games and dismiss a player still loading.
+  await end()
+  await p.clock.fastForward(7000)
+  await end()
+  assert.equal(await p.textContent('#watch'),'回游戏')
+  await p.clock.fastForward(4000)
+  assert.deepEqual(await p.evaluate(()=>[current,words.value,actions.length]),[original,'游戏里的草稿',1])
+  assert.doesNotMatch(await p.innerText('#stage'),/换这个玩/)
+  await start('west',9)
+  assert.equal(await p.inputValue('#words'),'刚才谁撑的伞')
+  await end()
+  await p.fill('#words','陪我聊两句')
+  await p.click('#ask button[type=submit]')
+  assert.deepEqual(await p.evaluate(()=>actions.at(-1)),['chat',original,'陪我聊两句'])
+  await p.evaluate(()=>interrupt())
+  await start('west',10)
+  await end()
+  await p.click('#mic')
+  assert.deepEqual(await p.evaluate(()=>[current,capturing,beforeMic,actions.at(-1)]),[original,true,'',['mic']])
+  await p.evaluate(()=>cancelCurrent())
+  await start('west',11)
+  await end()
+  await p.click('#watch')
+  assert.equal(await p.evaluate(()=>current),original)
+  await start('west',12)
+  await end()
+  await p.click('#extra');await p.click('#watchTogether');await p.click('#classicPlayer')
+  assert.equal(await p.isVisible('#filmEditor'),true)
+  assert.doesNotMatch(await p.innerText('#sheet'),/旧片名|有弹幕或热评/)
+  await p.click('#fold')
+  await start('west',13)
+  await end()
+  await p.click('#extra');await p.click('#watchTogether');await p.uncheck('#autoLink')
+  assert.deepEqual(await p.evaluate(()=>[current,film,linkMask]),[original,null,0])
+  await p.fill('#words','关掉以后继续聊')
+  await p.clock.fastForward(11000)
+  assert.equal(await p.inputValue('#words'),'关掉以后继续聊')
+  assert.deepEqual(errors,[])
+  console.log('PASS between films',width,'expiry, reconnect, stale reply, draft isolation, chat, mic, explicit exit')
+ }finally{await p.close()}
+}
 ;(async()=>{
  const browser=await chromium.launch()
  try{
@@ -504,6 +582,7 @@ async function duo(browser,width){
  await dictation(browser)
  await reviewMic(browser)
  for(const width of [480,640])await duo(browser,width)
+ for(const width of [480,640])await betweenFilms(browser,width)
  for(const width of [480,640,960]){
   const errors=[],p=await pageFor(browser,'base',width,errors)
   p.setDefaultTimeout(3600)

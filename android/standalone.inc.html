@@ -1013,6 +1013,7 @@ function deferBusy(text){
 }
 function ask(text,retry=false,reading=false,quick=false,quote=null,scene=film){
   if(!text)return;
+  if(film?.between){returnFromVideo(true);scene=null}
   // Pass the microphone request and the question together. A regular cancel
   // would release its screen sample before the question reached Android.
   const from=rid;
@@ -1048,7 +1049,7 @@ function ask(text,retry=false,reading=false,quick=false,quote=null,scene=film){
 let editAt=performance.now();
 for(const event of ["input","blur"])words.addEventListener(event,()=>{editAt=performance.now()});
 window.whaleSampleMode=()=>{
-  if(!(watching||film)||document.hidden||closet.open||changingRun||tryingVoice)return 0;
+  if(film?.between||!(watching||film)||document.hidden||closet.open||changingRun||tryingVoice)return 0;
   if(sheet.open)return el("more").hidden?0:1;
   if(waiting||capturing||speaking||micOpening||alternate||micFragment||document.activeElement===words)return 1;
   if(words.value.trim()){
@@ -1080,10 +1081,11 @@ window.whaleReceive=m=>{
     filmLabel();return;
   }
   if(m.type==="duoEnd"){
-    if(!film?.duo||current!==film.group)return;
+    if(!film?.duo||film.between||current!==film.group)return;
     duoReady=false;
     if(watching)window.whaleReceive({type:"watch",on:false});
-    selectGame(duoGame||preference("gameName")||"秋之回忆");
+    if(film.internal)endLinkedFilm();
+    else selectGame(duoGame||preference("gameName")||"秋之回忆");
     return;
   }
   if(m.type==="mediaChange"){
@@ -2112,6 +2114,7 @@ function filmTime(ms){
 }
 function filmLabel(){
   if(!film){watch.textContent=watching?"停止看屏":duoReady?"看 B 站":"看上屏";return}
+  if(film.between){watch.textContent="回游戏";return}
   const t=filmTime(film.ms);
   watch.textContent=film.ms<0?(film.duo?"展开控件":"对时"):(film.estimated?"≈ ":film.playing?"▶ ":"Ⅱ ")+t;
   el("filmTitle").textContent=film.name||"等上屏开始播放";
@@ -2177,7 +2180,7 @@ function confirmDuo(){
 function syncLinkControls(){
   const on=el("autoLink").checked;
   el("linkImages").disabled=el("linkChat").disabled=!on;
-  const live=!!film?.internal;
+  const live=!!film?.internal&&!film.between;
   el("liveInfo").hidden=!live;
   el("classicPlayer").hidden=live;
   if(live){
@@ -2197,8 +2200,12 @@ function linkSettings(){
 for(const id of ["autoLink","linkImages","linkChat"])el(id).onchange=()=>{
   syncLinkControls();
   bridge.setLink(el("autoLink").checked,el("linkImages").checked,el("linkChat").checked);
+  if(!el("autoLink").checked&&film?.between)returnFromVideo();
 };
-el("classicPlayer").onclick=()=>openFilm();
+el("classicPlayer").onclick=()=>{
+  if(film?.between)returnFromVideo();
+  openFilm();
+};
 el("linkDone").onclick=()=>sheet.close();
 function openFilm(requestedShelf){
   if(!film){
@@ -2209,8 +2216,24 @@ function openFilm(requestedShelf){
   if(requestedShelf)chooseShelf(requestedShelf);
   filmLabel();openSheet("viewing",requestedShelf?"一起看":film?.group||"一起看");
 }
+// The native subscription has already ended. Keep only the shelf visible
+// while the player loads, without carrying the previous item into a question.
+function endLinkedFilm(){
+  const options=bridge?.linkOptions?.()??0;
+  if(options<=0||!(options&1)){returnFromVideo();return}
+  window.whaleReceive({type:"mediaChange"});
+  const gap=film={between:true,duo:true,internal:true,group:current,playing:false};
+  switchContext(current,true);
+  delete watch.dataset.video;
+  filmLabel();hint("");reader.cite();write("等上屏开播，咱俩先聊会儿？");
+  gap.timer=setTimeout(()=>{if(film===gap)returnFromVideo()},10000);
+}
+function returnFromVideo(fresh=false){
+  switchContext(duoGame||preference("gameName")||"秋之回忆",false,{returning:true,fresh});
+}
 function mediaState(state){
-  const changed=!film||current!==state.group||film.item!==state.item;
+  if(film?.between)clearTimeout(film.timer);
+  const changed=!film||film.between||current!==state.group||film.item!==state.item;
   if(!film&&state.duo)duoGame=current;
   if(changed||!state.playing)stageAct.leaveNotice();
   film=state;watch.dataset.video=state.playing?"playing":"paused";
@@ -2302,20 +2325,24 @@ function selectGame(name,fromRecords=false){
   switchContext(name,false);
   if(fromRecords)showRuns();
 }
-function switchContext(name,media,{matched=false,reopen=false}={}){
+function switchContext(name,media,{matched=false,reopen=false,returning=false,fresh=false}={}){
   suggestedGame="";sheet.close();
   if(name===current&&!media&&!reopen)return;
   // An automatic game or episode change has no tap to commit the outgoing IME.
-  words.blur();
+  if(!returning||!film?.between)words.blur();
   try{parked(localStorage.getItem(editKey))}catch{}
   interrupt();last=null;pendingQuote=null;saveRetry();
   if(!media){
-    film=null;duoGame="";delete watch.dataset.video;if(!matched)bridge.changeGame(name);
+    if(film?.between)clearTimeout(film.timer);
+    // A late automatic changeGame could dismiss a newly connected player.
+    film=null;duoGame="";delete watch.dataset.video;if(!matched&&!returning)bridge.changeGame(name);
     preference("gameName",name);filmLabel();
   }
   current=name;editItem=media&&film?.item||"";updateTitle();editRun=undefined;fill("");
-  if(!media)write("好，换这个玩。");
-  restoreEdit();syncQuickReads();syncSend();
+  if(!media)write(returning?"我在呢。":"好，换这个玩。");
+  // A tap on an empty editor or mic must not prepend a parked game draft.
+  if(!film?.between&&!fresh)restoreEdit();
+  syncQuickReads();syncSend();
 }
 function readerState(){return bridge?.readerState?.()||0}
 function renderReader(message=""){
@@ -2345,6 +2372,7 @@ el("readGame").onclick=()=>{sheet.close();bridge.readGame(current)};
 el("disableReader").onclick=()=>{sheet.close();bridge.disableReader()};
 el("stopWatch").onclick=()=>bridge.watch(false,current);
 watch.onclick=()=>{
+  if(film?.between){returnFromVideo();return}
   if(film){if(film.internal)linkSettings();else openFilm();return}
   if(watching)bridge.watch(false,current);
   else if(duoReady)confirmDuo();
@@ -2374,6 +2402,7 @@ el("talk").onclick=el("touch").onclick=e=>{
   else words.focus();
 };
 mic.onclick=()=>{
+  if(film?.between)returnFromVideo(true);
   if(capturing){
     handsFree=false;
     if(micOpening){cancelCurrent()}
@@ -2422,7 +2451,7 @@ mic.addEventListener("click",e=>{
   if(e.isTrusted&&e.detail>0&&mic.dataset.down==="1"){delete mic.dataset.down;e.stopImmediatePropagation()}
 },true);
 mic.addEventListener("pointerdown",e=>{mic.dataset.down=capturing?"0":"1"},true);
-words.addEventListener("focus",cancelQueuedVoice);
+words.addEventListener("focus",()=>{if(film?.between)returnFromVideo(true);cancelQueuedVoice()});
 words.addEventListener("input",()=>{
   cancelQueuedVoice();
   spokenDraft=null;
