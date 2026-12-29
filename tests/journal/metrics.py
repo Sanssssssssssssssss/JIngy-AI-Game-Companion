@@ -230,6 +230,21 @@ assert not ambient["delivery"]["confirmed"] and not ambient["delivery"]["audioSt
 assert "EXTRA_MARKER" not in json.dumps(report) and not export([turn])["watch"]
 print("PASS viewing selection, sent evidence, redacted frames, retained replies and confirmed playback")
 
+scene=json.dumps({"一起看":{"此刻弹幕":"EXTRA_MARKER","同期弹幕":"","评论":"EXTRA_MARKER",
+                 "近45秒观众原文和来源（毫秒）":json.dumps([[345,"弹幕：EXTRA_MARKER"]]),
+                 "共鸣":json.dumps(["EXTRA_MARKER"]),"无时间戳评论（仅供讨论）":"EXTRA_MARKER"}})
+stamp="[2026-12-29 22:26] "
+context="\n[Context]\n- system:airi-runtime-prompt: "
+question=stamp+'邻近另一条弹幕="EXTRA_MARKER"'
+web='\n上一问查到的网页摘录\n邻近另一条弹幕="EXTRA_MARKER"'
+report=export([("已显示字幕","视频","一起追番",50,-1,"")]*3,requests=[
+    packet(stamp+"[Notice from 掌机上屏, not a message from the owner.]\n【上屏及记忆，仅作资料】\n"+scene+web),
+    packet([dict(type="text",text=question),dict(type="text",text=context+scene),dict(type="text",text=web)]),
+    packet(question+context+"{"+web)])
+counts=report["watch"]["manual"]["request"]
+assert all(counts[key]==2 for key in ("withAudience","bullet","comment","neighbors","chorus","forum"))
+assert not counts.get("support") and "EXTRA_MARKER" not in json.dumps(report)
+
 # Microphone and question clocks have different origins. A draft can stay
 # in the editor for seconds, and a muted or cancelled answer has no TTFS.
 mic=("已转写","本机听写","",-1,-1,"")

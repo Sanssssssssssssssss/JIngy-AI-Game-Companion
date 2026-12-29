@@ -37,11 +37,24 @@ final class WatchReplay {
             assert ProviderCheck.sent.size()==1:id;
             JSONObject packet=ProviderCheck.sent.get(0).packet();
             JSONArray m=packet.getJSONArray("messages");
-            String content=m.toString();
-            assert content.contains(q)&&!content.contains(item.getString("expect")):id;
-            if(!item.optString("fail").isEmpty())assert !content.contains(item.getString("fail")):id;
-            if(image!=null)assert content.contains("image_url"):id;
-            if(video!=null&&!video.bullet.isEmpty())assert content.contains(video.bullet):id;
+            // JSONObject escapes punctuation such as the ellipsis when re-encoding.
+            // Inspect the actual player text, including messages with image parts.
+            Object body=m.getJSONObject(m.length()-1).get("content");
+            String text=body instanceof String?(String)body:"";
+            boolean hasImage=false;
+            if(body instanceof JSONArray parts)for(int j=0;j<parts.length();j++){
+                JSONObject part=parts.getJSONObject(j);
+                if("text".equals(part.optString("type")))text+=part.getString("text");
+                if("image_url".equals(part.optString("type")))hasImage=true;
+            }
+            assert text.contains(q):id;
+            for(int j=0;j<m.length();j++){
+                String content=j==m.length()-1?text:m.getJSONObject(j).optString("content");
+                assert !content.contains(item.getString("expect")):id;
+                if(!item.optString("fail").isEmpty())assert !content.contains(item.getString("fail")):id;
+            }
+            if(image!=null)assert hasImage:id;
+            if(video!=null&&!video.bullet.isEmpty())assert text.contains(video.bullet):id;
             if(!aside&&prev.length()>0){
                 var last=m.getJSONObject(m.length()-2);
                 assert last.getString("role").equals("assistant")&&last.getString("content").contains(prev.getString(prev.length()-1)):id;

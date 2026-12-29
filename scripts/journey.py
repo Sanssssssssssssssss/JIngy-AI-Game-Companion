@@ -48,6 +48,42 @@ def current_frame(request):
 
 
 STAMP = re.compile(r'^\[(\d{4}-\d\d-\d\d) \d\d:\d\d\]')
+RUNTIME_SCENE = "[Context]\n- system:airi-runtime-prompt: "
+OLD_SCENE = "【上屏及记忆，仅作资料】\n"
+
+
+def text_parts(content):
+    if isinstance(content, str):
+        return [content]
+    if isinstance(content, list):
+        return [p["text"] for p in content if isinstance(p, dict) and p.get("type") == "text"
+                and isinstance(p.get("text"), str)]
+    return []
+
+
+def message_text(content):
+    return "".join(text_parts(content))
+
+
+def unstamp(text):
+    return (STAMP.sub("", text).lstrip().removeprefix("[Notice from 掌机上屏, not a message from the owner.]")
+            .removeprefix("[上屏游戏原文，不是玩家发言]").lstrip())
+
+
+def airi_scene(text):
+    # AIRI appends one JSON line after the question. Older envelopes put
+    # it before the question. Neither web excerpts nor questions are evidence.
+    _, marker, raw = text.rpartition(RUNTIME_SCENE)
+    if not marker:
+        text = unstamp(text)
+        if not text.startswith(OLD_SCENE):
+            return None
+        raw = text[len(OLD_SCENE):]
+    try:
+        scene = json.loads(raw.partition("\n")[0])
+        return scene if isinstance(scene, dict) else {}
+    except (ValueError, RecursionError):
+        return {}  # A broken envelope must not fall back to quote matching.
 
 
 def chat_date_gap(request):
@@ -56,12 +92,10 @@ def chat_date_gap(request):
     users = [m.get("content") for m in request["messages"] if m.get("role") == "user"]
     if len(users) < 2:
         return None
-    previous, current = users[-2:]
-    if isinstance(current, list):
-        current = next((p.get("text") for p in current if isinstance(p, dict) and p.get("type") == "text"), None)
-    if isinstance(previous, str) and isinstance(current, str):
+    previous, current = map(message_text, users[-2:])
+    if previous and current:
         old = STAMP.match(previous)
-        new = STAMP.match(current.rsplit('\n朋友现在说："', 1)[-1].removeprefix('朋友现在说："'))
+        new = STAMP.match(current) or STAMP.match(current.rsplit('\n朋友现在说："', 1)[-1].removeprefix('朋友现在说："'))
         if old and new:
             try:
                 return abs((date.fromisoformat(new[1]) - date.fromisoformat(old[1])).days)
@@ -122,16 +156,9 @@ def timed_quote(pair):
 
 
 def last_text(request):
-    # Only the final user message contains
-    # this turn's evidence. Neither history nor instructions are observations.
+    # Neither history nor instructions are current observations.
     last = request["messages"][-1]
-    if last.get("role") != "user":
-        return set()
-    content = last.get("content")
-    parts = [content]
-    if isinstance(content, list):
-        parts = [p.get("text") for p in content if isinstance(p, dict) and p.get("type") == "text"]
-    return [part for part in parts if isinstance(part, str)]
+    return text_parts(last.get("content")) if last.get("role") == "user" else []
 
 
 def hidden_notes(meta, request):
@@ -152,7 +179,34 @@ def hidden_notes(meta, request):
 
 def sent_quotes(request):
     sources = set()
-    for part in last_text(request):
+
+    def record(source, value):
+        # BiliFeed encodes these two arrays as JSON inside the scene.
+        if source in ("neighbors", "chorus") and isinstance(value, str):
+            try:
+                value = json.loads(value)
+            except (ValueError, RecursionError):
+                return
+        if source == "neighbors":
+            present = isinstance(value, list) and any(map(timed_quote, value))
+        elif source == "chorus":
+            present = isinstance(value, list) and any(isinstance(s, str) and s.strip() for s in value)
+        else:
+            present = isinstance(value, str) and value.strip()
+        if present:
+            sources.add(source)
+
+    parts = last_text(request)
+    scene = airi_scene("".join(parts))
+    if scene is not None:
+        watch = scene.get("一起看")
+        if isinstance(watch, dict):
+            for name, key in (("bullet", "此刻弹幕"), ("support", "同期弹幕"), ("comment", "评论"),
+                              ("forum", "无时间戳评论（仅供讨论）"), ("chorus", "共鸣"),
+                              ("neighbors", "近45秒观众原文和来源（毫秒）")):
+                record(name, watch.get(key))
+        return sources
+    for part in parts:
         for line in part.split("\n"):
             key, _, value = line.partition("=")
             key = re.sub(r"^早先 [0-9]{2,4}:[0-9]{2} ", "", key)
@@ -163,14 +217,7 @@ def sent_quotes(request):
                 quote = json.loads(value)
             except (ValueError, RecursionError):
                 continue
-            if source == "neighbors":
-                present = isinstance(quote, list) and any(map(timed_quote, quote))
-            elif source == "chorus":
-                present = isinstance(quote, list) and any(isinstance(s, str) and s.strip() for s in quote)
-            else:
-                present = isinstance(quote, str) and quote.strip()
-            if present:
-                sources.add(source)
+            record(source, quote)
     return sources
 
 

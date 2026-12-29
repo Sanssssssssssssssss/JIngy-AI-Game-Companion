@@ -20,10 +20,11 @@ final class Performance {
     };
     static final String PROMPT=prompt();
     private static String prompt(){
-        StringBuilder s=new StringBuilder("\nmood 是小鲸开口的语气。分清剧中人、观众和朋友，别照搬引文的情绪。揣测动机用思考，确认事实用讲解。cue 按笑点或语气只选一个，平常或安静填0。别替别人认输，也别在朋友失落时笑。");
+        StringBuilder s=new StringBuilder("mood 选倾听、思考、讲解、吐槽、关心、开心、惊讶。intensity 选1轻声、2自然、3强烈。cue 平常为0，有合适的动作可选");
         for(int i=1;i<ACTIONS.length;i++)s.append(i).append(ACTIONS[i][0]).append('(').append(ACTIONS[i][1]).append(") ");
-        return s+"intensity 必填：1轻声或陪伴，2自然，3情绪强烈。"
-            +"先想好这句怎么说。前半句在听、回想或犹豫，后半句才下结论、打趣或安慰时，mood 只写开头，beats 标出后半句的神态。例如先想再笑：思考→[{\"word\":\"结果\",\"mood\":\"吐槽\"}]。用你台词里紧跟标点、引文外、唯一的开头1到12字。最多两处。短句、同一神态就填 []，不为动作加词。";
+        return s+"话锋转了可给 beats，如[{\"word\":\"结果\",\"mood\":\"惊讶\"}]，word 取标点后、引文外、只出现一次的开头1到12字。"
+            +"\n最终回复只给一个 JSON，台词放在 line 里说一次，seen 可选填一条画面事实。格式示意"
+            +"{\"line\":\"一句口语\",\"mood\":\"倾听\",\"cue\":0,\"intensity\":2,\"beats\":[]}。";
     }
     final int cue,intensity;
     final JSONArray beats;

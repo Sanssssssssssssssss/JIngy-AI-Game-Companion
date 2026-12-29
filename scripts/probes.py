@@ -7,7 +7,7 @@ from pathlib import Path
 import re
 from zipfile import ZipFile
 
-from journey import analyze, desktop, mobile, packed
+from journey import OLD_SCENE, RUNTIME_SCENE, airi_scene, analyze, desktop, message_text, mobile, packed, unstamp
 
 
 # Read older line-oriented exports alongside AIRI's scene object.
@@ -25,17 +25,17 @@ def history(request):
     if not users:
         raise ValueError("missing user turn")
     for content in users[:-1]:
-        if isinstance(content, str):
-            yield re.sub(r"^\[(?:\d{4}-\d\d-\d\d \d\d:\d\d|上屏游戏原文，不是玩家发言)\]\s*", "", content)
-    last = users[-1]
-    if isinstance(last, list):
-        last = "\n".join(part["text"] for part in last if part.get("type") == "text")
-    label="【上屏及记忆，仅作资料】\n"
-    if last.startswith(label):
-        scene, _ = json.JSONDecoder().raw_decode(last[len(label):])
-        for observation in scene.get("此前观察", []):
-            if isinstance(observation, str):
-                yield observation
+        text = unstamp(message_text(content).partition(RUNTIME_SCENE)[0]).rstrip()
+        if text.startswith(OLD_SCENE):
+            text = text.partition("\n【朋友现在说】\n")[2]
+        if text:
+            yield text
+    last = message_text(users[-1])
+    scene = airi_scene(last)
+    if scene is not None:
+        observations = scene.get("此前观察")
+        if isinstance(observations, list):
+            yield from (item for item in observations if isinstance(item, str))
         for key in ("笔记", "前页"):
             if isinstance(scene.get(key), str):
                 yield scene[key]

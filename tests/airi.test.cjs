@@ -11,6 +11,7 @@ global.Pocket = {
   agentStep(id, seq, json) {
     const step = JSON.parse(json)
     if (step.op === 'model') {
+      assert.equal(step.historyPairs, step.packet.messages.filter(m => m.role === 'assistant').length)
       packets.set(id, step.packet.messages)
       global.JIngySession.resume(id, seq, { choices: [{ message: { content: '小鲸回答' } }] })
     } else if (step.op === 'final') {
@@ -221,7 +222,7 @@ test('AIRI follows native tool calls, shares verified progress, then speaks the 
   assert.equal(initial.op, 'model')
   assert.equal(initial.packet.reasoning_effort, 'off')
   assert.ok(initial.packet.messages[0].content.includes('我是小鲸'))
-  assert.match(initial.packet.messages.at(-1).content, /上屏下起了雨。.*上次去的地方？/s)
+  assert.match(initial.packet.messages.at(-1).content, /上次去的地方？\n\[Context\]\n- system:airi-runtime-prompt: 上屏下起了雨。$/)
   const find = call('s1', 'search', { query: '纸船镇 西门' })
   const search = await model(initial, { tool_calls: [find] })
   assert.equal(search.name, 'search')
@@ -252,6 +253,8 @@ test('AIRI follows native tool calls, shares verified progress, then speaks the 
 test('an observation can use memory and stay silent, then a person can interrupt pending tools', { timeout: 3000 }, async t => {
   const { start, resume, model, sent } = driver(t)
   const observer = await start(1001, true)
+  assert.match(observer.packet.packet.messages.at(-1).content, /Notice from 掌机上屏.*\[Context\].*上屏下起了雨。/s)
+  assert.doesNotMatch(JSON.stringify(observer.packet.packet.messages), /秘密|只告诉我/)
   const note = await model(observer.packet, { tool_calls: [call('m1', 'remember', { line: '桥上有只猫' })] })
   assert.equal(note.name, 'remember')
   const next = await resume(note, '记住了')
@@ -306,7 +309,7 @@ test('only the next matching foreground question can inherit a delivered source'
     const { done, packet } = await start(++id, ambient, previous, scope)
     const content = packet.packet.messages.at(-1).content
     assert.equal(content.includes('码头在桥北'), expected)
-    assert.equal(packet.packet.reasoning_effort, expected ? 'high' : 'off')
+    assert.equal(packet.packet.reasoning_effort, 'off', 'a citation alone does not request extended thinking')
     assert.doesNotMatch(content, /超出范围/)
     assert.doesNotMatch(packet.packet.messages[0].content, /码头在桥北/)
     const reply = await model(packet, { content: '好。' })

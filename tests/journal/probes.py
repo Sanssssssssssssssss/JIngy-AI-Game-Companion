@@ -17,6 +17,23 @@ packet = {"messages": [
 ]}
 assert list(history(packet)) == ["栈桥上写着明早再来", "行李名叫山雀"]
 
+stamp = "[2026-12-29 22:26] "
+notice = "[Notice from 掌机上屏, not a message from the owner.]\n"
+packet["messages"][-1]["content"][0]["text"] = stamp + notice + packet["messages"][-1]["content"][0]["text"]
+assert list(history(packet)) == ["栈桥上写着明早再来", "行李名叫山雀"]
+
+context = "\n[Context]\n- system:airi-runtime-prompt: "
+parts = [dict(type="text", text=stamp+"上屏「私密问题」\n朋友现在说：？"),
+         dict(type="image_url", image_url=dict(url="私密图片")),
+         dict(type="text", text=context+json.dumps(dict(scene, 前页="借了把伞"))),
+         dict(type="text", text="\n上一问查到的网页摘录\n上屏「私密网页」")]
+packet["messages"] = [dict(role="user", content=stamp+"【上屏及记忆，仅作资料】\n{}\n私密网页\n【朋友现在说】\n看左边"),
+                      dict(role="user", content=[dict(type="text", text=stamp+"绿队"+context+"私密历史")]),
+                      dict(role="user", content=parts)]
+assert list(history(packet)) == ["看左边", "绿队", "栈桥上写着明早再来", "行李名叫山雀", "借了把伞"]
+parts[2]["text"] = context+"{"
+assert list(history(packet)) == ["看左边", "绿队"]
+
 
 ate = r"(?:^|[，,。:：；;！!?？…]|最后|最终|后来|几天后|终于|还是|忍不住|却)[^，,。:：；;！!?？…没未不拒\n]{0,32}(?:吃掉|吃了|吃下|咬了|吞下)"
 hidden = "私密暗号"

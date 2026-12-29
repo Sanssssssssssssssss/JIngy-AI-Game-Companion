@@ -3,7 +3,8 @@
 import { createChatOrchestratorRuntime } from 'airi/runtime/chat-orchestrator-runtime'
 import { createContextRegistry } from 'airi/runtime/context-registry'
 import { streamFrom } from 'airi/runtime/llm-service'
-import { guidance, provider, type Context } from './provider'
+import { createRuntimePromptContext } from 'airi-stage/stores/chat/context-providers/runtime-prompt'
+import { guidance, noticeGuidance, provider, type Context } from './provider'
 
 type Pair = [time: number, player: string, answer: string, observation: string]
 const notice = { source: '掌机上屏' }
@@ -52,6 +53,10 @@ function previousPages(scope: string, history: Pair[]) {
 
 class Round {
   rows: Row[] = []
+  historyPairs = 0
+  identity = ''
+  stage?: string
+  scene = ''
   waiting?: ReturnType<typeof Promise.withResolvers<any>>
   awaitingReceipt = false
   excerpts: string[] = []
@@ -71,6 +76,7 @@ class Round {
       if (pending !== this || active !== this) throw new Error('Expired turn')
       const reply = this.waiting = Promise.withResolvers<any>()
       this.awaitingReceipt = step.op === 'final'
+      if (step.op === 'model') step.historyPairs = this.historyPairs
       bridge.agentStep(this.id, ++this.request, JSON.stringify(step))
       return reply.promise.then(value => {
         if (!this.ambient && step.op === 'tool' && (step.name === 'read' || step.name === 'search')
@@ -95,6 +101,7 @@ let active: Round | undefined
 let pending: Round | undefined
 let newest = 0
 const current = (scope: string) => active?.scope === scope ? active : undefined
+const contexts = createContextRegistry()
 const runtime = createChatOrchestratorRuntime({
   session: {
     getSessionMessages: scope => current(scope)?.rows ?? [],
@@ -111,7 +118,10 @@ const runtime = createChatOrchestratorRuntime({
         turn.committed = true
     },
   },
-  context: createContextRegistry(),
+  context: contexts,
+  getSystemPrompt: scope => current(scope)?.identity,
+  getSystemPromptSupplement: () => [guidance, active?.stage, active?.ambient && noticeGuidance].filter(Boolean).join('\n'),
+  runtimeContextProviders: [() => createRuntimePromptContext(active?.scene ?? '')],
   foregroundStream: { patch() {}, reset() {} },
   getActiveSessionId: () => active?.scope ?? '',
   getActiveProvider: () => 'android',
@@ -146,6 +156,7 @@ function finish(id: number, line?: string) {
     pages = { scope: turn.scope, question: turn.input, answer: line, excerpts: turn.excerpts }
   if (!line) {
     clear()
+    contexts.reset()
     active = undefined
     runtime.cancelPendingSends(turn.scope)
   }
@@ -172,12 +183,10 @@ async function begin(id: number, pairs: Pair[], input: string, ambient: boolean,
   try {
     if (pages && pages.scope !== scope) clear()
     const references = ambient ? '' : previousPages(scope, pairs)
-    // Notices bypass AIRI's ordinary cut. Stay inside the supplied session
-    // window while excluding private exchanges from background requests.
-    const history = ambient ? pairs.filter(([, player, answer]) => !player && answer) : pairs
-    if (ambient && history.length >= limit) history.splice(0, history.length - limit + 1)
-    for (const [time, player, answer, observation] of history) {
-      if (!answer) continue
+    // Only public observations may accompany a notice. Let AIRI apply the
+    // same history window and runtime context providers to both kinds of input.
+    for (const [time, player, answer, observation] of pairs) {
+      if (!answer || (ambient && player)) continue
       const turnId = turn.next()
       turn.rows.push({
         id: turnId, role: 'user', content: player || observation, createdAt: time,
@@ -187,22 +196,14 @@ async function begin(id: number, pairs: Pair[], input: string, ambient: boolean,
         ...(!player && { proactive: { turnId, source: notice.source } }),
       })
     }
-    const systemPromptSupplement = [context.system, guidance].filter(Boolean).join('\n')
-    const scene = [context.scene, references].filter(Boolean).join('\n')
-    const content = scene ? '【上屏及记忆，仅作资料】\n' + scene + '\n【' + (ambient ? '当前观察' : '朋友现在说') + '】\n' + input : input
-    const chatProvider = provider(context, turn.exchange, !!references)
-    await runtime.ingest(content, {
-      model: context.model, chatProvider, tools: chatProvider.tools, systemPromptSupplement,
-      messageId: String(id), ...(ambient && { notice, contextScope: {
-        id: String(id),
-        assertCurrent() { if (active !== turn) throw new Error('cancelled') },
-        async record() {},
-        selectHistory(messages) {
-          return messages.filter(row => row.role === 'assistant'
-            ? row.proactive && !row.interrupted
-            : row.role === 'user' && row.notice?.source === notice.source)
-        },
-      } }),
+    turn.identity = context.system
+    turn.stage = context.stage
+    turn.scene = [context.scene, references].filter(Boolean).join('\n')
+    const chatProvider = provider(context, turn.exchange)
+    await runtime.ingest(input, {
+      model: context.model, chatProvider, tools: chatProvider.tools,
+      readHistory(rows) { turn.historyPairs = rows.filter(row => row.role === 'assistant').length },
+      messageId: String(id), ...(ambient && { notice }),
     }, scope)
   } catch {
     // Never forward upstream exception text, requests or provider fields.
@@ -211,6 +212,7 @@ async function begin(id: number, pairs: Pair[], input: string, ambient: boolean,
       bridge.agentStep(id, ++turn.request, JSON.stringify({ op: 'error', message: '本轮没有收到完整答复' }))
     if (pending === turn) pending = undefined
     if (active === turn) {
+      contexts.reset()
       active = undefined
       // AIRI also releases its history cursor on a session reset. The native
       // journal supplies the next window; only acknowledged pages carry over.

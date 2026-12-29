@@ -478,6 +478,27 @@ public final class JournalCheck {
         if(test==2)check(!t.files.containsKey("request.json"),"mismatched note leaked");
         else check(t.json("request").toString().contains("台阶旁边呢")&&t.json("answer").toString().contains("安静"),
                 "lost the question or the spoken mood");
+        watchScene(test);
+    }
+    private void watchScene(int test)throws Exception{
+        var row=log.begin("提问","视频");
+        row.attachVideo(new ReplyTransport(false,false));
+        row.question("一起追番","谁在桥边？");
+        String prefix="[2026-12-29 22:26] [Notice from 掌机上屏, not a message from the owner.]\n";
+        String scene=new JSONObject().put("笔记","私密笔记").put("一起看",new JSONObject()
+                .put("此刻弹幕","桥边那只猫").put("之前的画面","私密画面")
+                .put("评论",new JSONObject().put("私密","内嵌资料"))).toString();
+        String web="\n上一问查到的网页摘录\n观众弹幕=\"私密网页\"";
+        Object content=test==0?prefix+"【上屏及记忆，仅作资料】\n"+scene+web+"\n【当前观察】\n新的上屏观察":
+            new JSONArray().put(new JSONObject().put("type","text").put("text",prefix+"观众弹幕=\"私密问题\""))
+                .put(new JSONObject().put("type","text").put("text","\n[Context]\n- system:airi-runtime-prompt: "+(test==1?scene:"{")))
+                .put(new JSONObject().put("type","text").put("text",web));
+        var messages=new JSONArray().put(new JSONObject().put("role","user").put("content","观众弹幕=\"私密历史\""))
+                .put(new JSONObject().put("role","user").put("content",content));
+        row.prepared(new JSONObject().put("messages",messages).toString().getBytes(UTF_8),1,"synthetic");
+        row.finish("结束");flush();
+        String preview=log.preview(row.id,false).optString("context");
+        check(!preview.contains("私密")&&preview.contains("桥边那只猫")==(test!=2),"watch scene parsing or privacy");
     }
     private void video(int test)throws Exception{
         start();

@@ -576,6 +576,10 @@ final class TurnLog {
 
     // Use the actual last request, including older records. Never forward a
     // whole prompt, prior chats, a frame or the private observation to the UI.
+    private static final String RUNTIME_SCENE="[Context]\n- system:airi-runtime-prompt: ";
+    private static final String OLD_SCENE="【上屏及记忆，仅作资料】\n";
+    private static final Pattern AIRI_PREFIX=Pattern.compile("^\\[\\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d\\]\\s*"
+        +"(?:\\[Notice from 掌机上屏, not a message from the owner\\.\\]\\s*)?");
     private static String watchPreview(byte[] packet,int frames){
         try{
             JSONArray all=new JSONObject(new String(packet,UTF_8)).getJSONArray("messages");
@@ -585,24 +589,34 @@ final class TurnLog {
             String raw=body instanceof String?(String)body:"";
             if(body instanceof JSONArray){
                 JSONArray parts=(JSONArray)body;
+                StringBuilder text=new StringBuilder();
                 for(int i=0;i<parts.length();i++){
                     JSONObject part=parts.getJSONObject(i);
-                    if("text".equals(part.optString("type")))raw=part.getString("text");
+                    if("text".equals(part.optString("type")))text.append(part.getString("text"));
                 }
+                raw=text.toString();
             }
-            if(raw.length()>16384||SECRET.matcher(raw).find())return "";
+            raw=AIRI_PREFIX.matcher(raw).replaceFirst("");
+            if(SECRET.matcher(raw).find())return "";
             StringBuilder out=new StringBuilder(frames==0?"这一句没带画面":frames==1?"带了当时的画面":"带了前后两张画面");
-            // Only the current observation's public fields may appear in the preview.
-            // Preserve support for previously exported line-oriented requests.
-            if(raw.startsWith("【上屏及记忆，仅作资料】\n")){
-                int start=raw.indexOf('\n')+1,end=raw.indexOf("\n【",start);
-                JSONObject watch=end<0?null:new JSONObject(raw.substring(start,end)).optJSONObject("一起看");
+            // The scene is one JSON line. Player text and following web excerpts
+            // must never be scanned as legacy quotes, even if the scene is invalid.
+            int marker=raw.lastIndexOf(RUNTIME_SCENE);
+            if(marker>=0||raw.startsWith(OLD_SCENE)){
+                int start=marker>=0?marker+RUNTIME_SCENE.length():OLD_SCENE.length();
+                int end=raw.indexOf('\n',start);
+                String scene=raw.substring(start,end<0?raw.length():end);
+                if(scene.length()>65536)return "";
+                JSONObject watch=new JSONObject(scene).optJSONObject("一起看");
                 if(watch!=null)for(String key:new String[]{"此刻弹幕","同期弹幕","评论","无时间戳评论（仅供讨论）","投稿"}){
-                    String value=watch.optString(key,"");
-                    if(!value.isEmpty()&&value.length()<=2048)out.append('\n').append(key).append("  ").append(JSONObject.quote(value));
+                    if(!(watch.opt(key) instanceof String))continue;
+                    String value=watch.getString(key);
+                    if(!value.isEmpty()&&value.length()<=2048&&!SECRET.matcher(value).find())
+                        out.append('\n').append(key).append("  ").append(JSONObject.quote(value));
                 }
                 return out.toString();
             }
+            if(raw.length()>16384)return "";
             for(String line:raw.split("\n")){
                 int eq=line.indexOf('=');
                 if(eq<1||eq>85||line.length()>2048)continue;

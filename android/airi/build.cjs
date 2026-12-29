@@ -9,7 +9,13 @@ const read = p => fs.readFileSync(p, 'utf8').replace(/\r\n/g, '\n').trim()
 const pkg = p => path.join(src, 'packages', p, 'src')
 const result = esbuild.buildSync({
   absWorkingDir: root, entryPoints: [path.join(__dirname, 'session.ts')],
-  alias: { airi: pkg('core-agent'), '@proj-airi/stream-kit': path.join(pkg('stream-kit'), 'queue.ts') },
+  alias: {
+    airi: pkg('core-agent'),
+    'airi-stage': pkg('stage-ui'),
+    '@proj-airi/stream-kit': path.join(pkg('stream-kit'), 'queue.ts'),
+    // The stage provider needs only the SDK's re-export of ContextUpdateStrategy.
+    '@proj-airi/server-sdk': path.join(pkg('plugin-protocol'), 'types/events.ts'),
+  },
   nodePaths: [path.join(root, 'node_modules')], platform: 'browser', format: 'iife',
   target: 'chrome100', write: false, minify: true, bundle: true, metafile: true,
   legalComments: 'inline', charset: 'utf8',

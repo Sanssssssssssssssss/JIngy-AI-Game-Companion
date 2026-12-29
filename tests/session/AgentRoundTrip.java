@@ -30,6 +30,12 @@ final class AgentRoundTrip {
     }
     private static ReplyTransport net(){return new ReplyTransport(false,false);}
     private static String msgs()throws Exception{return last().getJSONArray("messages").toString();}
+    private static String recalled()throws Exception{
+        JSONArray messages=last().getJSONArray("messages");
+        JSONObject tool=messages.getJSONObject(messages.length()-1);
+        assert tool.getString("tool_call_id").equals("t_recall");
+        return tool.getString("content");
+    }
     private static void windows(PocketAgent a)throws Exception{
         String path=System.getProperty("session.trace");
         for(int i=0;i<3;i++){
@@ -87,6 +93,17 @@ final class AgentRoundTrip {
             assert msgs().contains("那是旧钥匙")&&msgs().contains("信封开了")&&!msgs().contains("海盐号");
             ask(a,film.title,"还有什么？",film,"看见了。",net());
             assert msgs().contains("锁孔在后面")&&msgs().contains("盒子里有块徽章");
+            String quiet="{\"line\":\"\",\"mood\":\"安静\"}";
+            ProviderCheck.replies.add(call("remember","line","树枝上有只纸鹤"));
+            ask(a,film.title,"",film,quiet,new ReplyTransport(true,false));
+            assert !msgs().contains("盒子里有块徽章"):"foreground note in ambient scene";
+            ProviderCheck.replies.add(call("recall","query",""));
+            ask(a,film.title,"",film,quiet,new ReplyTransport(true,false));
+            assert recalled().contains("树枝上有只纸鹤")&&!msgs().contains("盒子里有块徽章")
+                    &&!msgs().contains("锁孔在后面"):"mixed private and public viewing notes";
+            ProviderCheck.replies.add(call("recall","query","徽章"));
+            ask(a,film.title,"刚才记下什么了？",film,"看到了。",net());
+            assert recalled().contains("盒子里有块徽章"):"owner could no longer recall the note";
             var earlier=new WatchMoment(true,"树梢","part1",22000,true,1,"木盒","");
             ProviderCheck.replies.add(call("recall","query","徽章"));
             ask(a,earlier.title,"这里呢？",earlier,"木盒。",net());

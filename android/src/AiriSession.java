@@ -62,8 +62,9 @@ final class AiriSession {
             finish(null);
             int through=generation;
             pending=turn=new Turn(++generation,ambient);
+            // AIRI counts the incoming turn and trims older complete pairs.
             send("begin",new JSONArray().put(turn.id).put(history).put(input).put(ambient)
-                .put(history.length()+1).put(scope).put(through).put(System.currentTimeMillis()).put(context));
+                .put(51).put(scope).put(through).put(System.currentTimeMillis()).put(context));
         }
         boolean delivered=false;
         try{

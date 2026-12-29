@@ -273,7 +273,7 @@ public final class PocketAgent {
             sessions.backlog.fetch(title,run,0,limit,()->!valid.getAsBoolean());
     }
     private static boolean visible(Backlog.Entry e,WatchMemory here,boolean ambient){
-        return (!ambient||e.question.isEmpty())&&(here==null||here.atPlayhead(e.seen));
+        return (!ambient||WatchMemory.publicObservation(e,here))&&(here==null||here.atPlayhead(e.seen));
     }
     private String recall(String title,String run,WatchMoment clip,String query,boolean ambient,BooleanSupplier valid){
         return WatchMemory.search(journal(title,run,Backlog.CAPACITY,valid),clip,query,ambient);
@@ -389,7 +389,6 @@ public final class PocketAgent {
                 }
                 for(String text:scene.excerpts())observations.put(text);
             }
-            while(pairs.length()>50)pairs.remove(0);
             while(observations.length()>50)observations.remove(0);
             JSONObject data=new JSONObject().put("当前",title).put("此前观察",observations)
                 .put("画面",frame==null?"未提供":previous==null?"当前帧":"先上一帧，后当前帧").put("来源",net.origin);
@@ -402,10 +401,9 @@ public final class PocketAgent {
                     if(e.id==anchor&&visible(e,here,false))data.put("朋友引用",e.view(true));
             }
             String sceneText=data.toString();
-            JSONObject context=new JSONObject().put("system",persona()+Performance.PROMPT)
+            JSONObject context=new JSONObject().put("system",persona()).put("stage",Performance.PROMPT)
                 .put("scene",sceneText).put("model",provider.model).put("tools",true)
                 .put("images",frame==null?0:previous==null?1:2);
-            if(net.probe!=null)net.probe.memory(folds(),pairs.length(),clip==null?sceneText:clip.stamp());
             java.util.Map<String,String> thinking=new java.util.HashMap<>();
             String escaped=clip==null?"":JSONObject.quote(clip.notes);
             String transientNotes=escaped.length()<=2?"":escaped.substring(1,escaped.length()-1);
@@ -416,6 +414,8 @@ public final class PocketAgent {
                 net.check(live);
                 if("model".equals(step.optString("op"))){
                     JSONObject packet=step.getJSONObject("packet");
+                    if(net.probe!=null&&net.modelCalls==0)
+                        net.probe.memory(folds(),step.getInt("historyPairs"),clip==null?sceneText:clip.stamp());
                     if("high".equals(packet.optString("reasoning_effort")))net.extend(false);
                     return complete(packet,provider,net,live,previous,frame,thinking,transientNotes);
                 }
@@ -439,7 +439,7 @@ public final class PocketAgent {
                             net.check(live);
                             if(clip==null&&!ambient)return note(title,line);
                             // Keep time-sensitive observations inside their original timeline.
-                            String mark=(clip==null?"":clip.stamp())+" ·小鲸记下 "+line;
+                            String mark=WatchMemory.note(clip,ambient,line);
                             if(line.isEmpty()||PlaySessions.safe(mark,100).isEmpty()||mark.length()>100)
                                 return "没写下，请用更短的非隐私摘要。";
                             java.util.concurrent.CountDownLatch stored=new java.util.concurrent.CountDownLatch(1);

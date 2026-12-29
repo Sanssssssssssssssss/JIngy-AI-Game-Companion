@@ -15,6 +15,17 @@ final class WatchMemory {
     private final String prefix;
     WatchMemory(WatchMoment clip){this.clip=clip;prefix=clip.key+"·";}
 
+    // Older viewing notes had no author. Keep those available to the player
+    // only. A new observation made during playback carries its own label.
+    private static final String PLAYER_NOTE=" ·小鲸记下 ";
+    static String note(WatchMoment clip,boolean ambient,String line){
+        if(clip==null)return PLAYER_NOTE+line;
+        return clip.stamp()+(ambient?" ·上屏观察 ":PLAYER_NOTE)+line;
+    }
+    static boolean publicObservation(Backlog.Entry e,WatchMemory here){
+        return e.question.isEmpty()&&(here==null||!e.answer.isEmpty()||!e.seen.contains(PLAYER_NOTE));
+    }
+
     // Start with rows visible to this request. Neighbours obey exactly the
     // same scope, including ambient privacy and rewinding within one second.
     private boolean available(Backlog.Entry e){
@@ -39,7 +50,7 @@ final class WatchMemory {
         List<Integer> matches=new ArrayList<>();
         for(int i=n-1;i>=0;i--){
             Backlog.Entry e=history.get(i);
-            if(ambient&&!e.question.isEmpty()||here!=null&&!here.available(e)){
+            if(ambient&&!publicObservation(e,here)||here!=null&&!here.available(e)){
                 score[i]=-1;continue;
             }
             available++;

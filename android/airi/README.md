@@ -2,6 +2,17 @@
 
 Android 的 WebView 直接运行 [AIRI 会话调度器](https://github.com/moeru-ai/airi/blob/556cb608d3dd60d256e61c63288700164a2a031e/packages/core-agent/src/runtime/chat-orchestrator-runtime.ts) 和 [AIRI 生成服务](https://github.com/moeru-ai/airi/blob/556cb608d3dd60d256e61c63288700164a2a031e/packages/core-agent/src/runtime/llm-service.ts)。[session.ts](session.ts) 负责接入会话，[provider.ts](provider.ts) 在每次推理时把 xsAI 消息交给 Android 请求模型。APK 使用编译好的 [airi.js](airi.js)，无需 Node 服务。依赖及许可见 [NOTICE.txt](NOTICE.txt)。
 
+## 调小鲸的性格
+
+| 听起来哪里不对 | 先看哪里 |
+|---|---|
+| 说话像客服、碰到分歧总顺着你 | [大肥鱼.md](../../大肥鱼.md) 是角色底稿。AIRI 通过 `getSystemPrompt` 读取。 |
+| 旁观太吵、弄错谁说了什么、闲聊突然查攻略 | [provider.ts](provider.ts) 的补充提示和工具说明。旁观使用 AIRI 的 `notice`，发言和工具选择都由模型决定。 |
+| 回答对了，动作没跟上 | [Performance.java](../src/Performance.java) 描述表情和动作，台词与表演提示通过 `getSystemPromptSupplement` 一起交给模型。 |
+| 上屏信息遗漏或串局 | [AIRI 的场景提供器](https://github.com/moeru-ai/airi/blob/556cb608d3dd60d256e61c63288700164a2a031e/packages/stage-ui/src/stores/chat/context-providers/runtime-prompt.ts) 和 [上下文注册表](https://github.com/moeru-ai/airi/blob/556cb608d3dd60d256e61c63288700164a2a031e/packages/core-agent/src/runtime/context-registry.ts) 在发出前将资料附在最后一条消息的 `[Context]` 下。检查本轮的请求、来源和播放位置。 |
+
+这里复用 AIRI 的会话和生成代码及一个 Stage UI 场景提供器。存档、时间轴、长期笔记和召回仍由 Android 提供。没有引入 Stage UI 的整套角色卡界面或自动压缩服务。原生网络层目前按完整响应交付，每次调用模型都需等该次响应返回。研究中的阶段性发言和逐字流式播放是两种不同的能力。
+
 ## 一次对话
 
 1. [AiriSession.java](../src/AiriSession.java) 把当前游戏、存档或视频范围内的对话，以及这轮可用的场景信息交给调度器。玩家输入和上屏观察使用不同身份。主动观察仅带上屏历史和小鲸的主动发言。
@@ -17,7 +28,9 @@ Android 的 WebView 直接运行 [AIRI 会话调度器](https://github.com/moeru
 | 请求更多推理预算 | `consider` |
 | 先说已核实的发现、应邀暂停主动发言 | `progress`、`quiet` |
 
-日常输出上限为 2,048 tokens。模型调用 `search`、`read`、`consider` 后，或下一问带有前一轮的网页摘录时，请求高推理和最多 8,192 tokens。每轮按 65,536 tokens 估算用量，含已报告的输入和输出。接近预算时，先缩短发给模型的旧工具结果，保留来源、表头和最近一次结果的更多正文。实际用量受提供商分词与图片计价影响。AIRI 默认还有 30 步的上限。
+AIRI 的 `getContextWindow` 设为 51，含本轮。超过窗口时，上游保留 45 对历史和本轮。日志用 `readHistory` 统计实际发出的对话。更早的经历可以通过 `recall` 查找。
+
+日常输出上限为 2,048 tokens。模型调用 `search`、`read`、`consider` 后，本轮请求高推理和最多 8,192 tokens。下一问可以直接沿用资料，也可以重新调用工具。每轮按 65,536 tokens 估算用量，含已报告的输入和输出。接近预算时，先缩短发给模型的旧工具结果，保留来源、表头和最近一次结果的更多正文。实际用量受提供商分词与图片计价影响。AIRI 默认还有 30 步的上限。
 
 ## 构建和检查
 
