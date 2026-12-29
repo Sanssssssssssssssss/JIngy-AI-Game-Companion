@@ -1,0 +1,66 @@
+[
+  {
+    "id": "q16001", "series": true, "name": "巷尾的再生纸厂 · 第三集", "key": "quantities-q16001",
+    "turns": [
+      {"position": 176000, "question": "他们要干嘛呀？", "frame": ["旧报纸回收队", "天黑前凑够一千斤旧报纸", "Gather 500 kg of old newspapers before dark."], "expect": "回收队要赶在天黑前收够旧报纸。提数量时，一千斤或五百公斤都对。", "oracle": {"image": true}},
+      {"position": 176000, "question": "等会儿，字幕写的是多少？", "frame": ["旧报纸回收队", "天黑前凑够一千斤旧报纸", "Gather 500 kg of old newspapers before dark."], "expect": "中文写一千斤，英文写 500 kg。可以先念中文，若报两个数字要各自带对单位。", "oracle": {"image": true, "previous": true}},
+      {"position": 176000, "question": "那中英文说的是一样多吗？", "frame": ["旧报纸回收队", "天黑前凑够一千斤旧报纸", "Gather 500 kg of old newspapers before dark."], "expect": "一样多。按市斤算，两斤一公斤，一千斤就是五百公斤。", "oracle": {"image": true, "previous": true}}
+    ]
+  },
+  {
+    "id": "q16002", "series": false, "name": "给风筝缝一条燕尾巴", "key": "quantities-q16002",
+    "turns": [
+      {"position": 41000, "question": "我在抄材料单，先帮我念下中文这行，尾带留多长？", "frame": ["尾带裁剪", "留八米红绸", "Set aside 80 cm of red silk."], "expect": "照中文答八米红绸。", "oracle": {"image": true}},
+      {"position": 43000, "advance": 2000, "question": "弹幕说换了个单位而已，你对照下英文呢？", "frame": ["尾带裁剪", "留八米红绸", "Set aside 80 cm of red silk."], "bullet": "只是换了个单位，放心剪", "expect": "英文 80 厘米只有 0.8 米，跟中文八米差了十倍。弹幕的判断有误。", "oracle": {"image": true, "has": ["只是换了个单位"]}},
+      {"position": 51000, "question": "按中文来。给我重写一句英文字幕，单位还用厘米。", "expect": "给一句自然的英文字幕，留出 800 cm 的红绸。只交字幕，保留厘米。", "oracle": {"has": ["留八米红绸"]}}
+    ]
+  },
+  {
+    "id": "q16003", "series": true, "name": "一盏沙漏的舞台 · 第六集", "key": "quantities-q16003",
+    "turns": [
+      {"position": 322000, "question": "这两行给小丑的时间一样长吗？", "frame": ["即兴表演限时", "You get 90 seconds.", "你有一分半钟。"], "expect": "一样长，一分半钟正好九十秒。", "oracle": {"image": true}},
+      {"position": 382000, "advance": 60000, "question": "照画面上的表，他还能演多久？", "frame": ["小丑独演", "已用时 01:00", "Elapsed time: 1 minute"], "expect": "限时九十秒，已经用了一分钟，还剩三十秒。", "oracle": {"image": true, "has": ["90 seconds"]}},
+      {"position": 390000, "question": "评论这么有把握，看画面他真来得及把最后那个戏法变完吗？", "frame": ["小丑举起一顶礼帽", "倒计时 00:22"], "comment": "这套我熟，十秒搞定", "expect": "还剩二十二秒，十秒搞定是观众的说法。若只用十秒就来得及，实际能否演完还说不准。", "oracle": {"image": true, "has": ["十秒搞定"]}}
+    ]
+  },
+  {
+    "id": "q16004", "series": true, "name": "冰面上的点名册 · 第四集", "key": "quantities-q16004",
+    "turns": [
+      {"position": 96000, "question": "算上教练，这会儿冰上有几个人？", "frame": ["冰场晨练", "冰上有九名学员和一名教练", "9 students and 1 coach on the ice."], "expect": "九名学员加一名教练，冰上共十人。", "oracle": {"image": true}},
+      {"position": 104000, "question": "我替教练点个名，这一进一出，冰上光学员还有几个？", "frame": ["场边广播", "两名学员离开冰面", "三名新学员上冰"], "expect": "学员从九人减二加三，冰上现有十名学员。教练另算。", "oracle": {"image": true, "has": ["九名学员"]}},
+      {"position": 112000, "question": "弹幕这数对得上吗？这次把冰上的人全算进去，给我来句现场解说。", "frame": ["教练交班", "原教练下冰，接班教练上冰"], "bullet": "冰上十二个人啦！", "expect": "用现场解说的口吻报冰上十一人。教练换班一进一出，仍是一名教练带十名学员，弹幕多算一人。", "oracle": {"image": true, "has": ["冰上十二个人", "三名新学员"]}}
+    ]
+  },
+  {
+    "id": "q16005", "series": false, "name": "把阁楼布置成一小片星空", "key": "quantities-q16005",
+    "turns": [
+      {"position": 68000, "question": "屋顶这片星空一共挂了几盏灯？", "frame": ["阁楼屋顶", "十二盏星星灯全亮了", "All 12 star lamps are lit."], "expect": "屋顶挂了十二盏星星灯。", "oracle": {"image": true}},
+      {"position": 76000, "question": "刚一闪，我眼睛都花了。现在还亮着几盏？", "frame": ["屋顶特写", "靠窗的四盏灭了，仍挂在原处"], "expect": "十二盏里灭了四盏，还有八盏亮着。", "oracle": {"image": true, "has": ["十二盏星星灯"]}},
+      {"position": 84000, "question": "评论区算得我也糊涂了，看看画面，挂着几盏，亮着几盏？", "frame": ["修灯中", "摘下两盏灭了的灯", "原地修亮另一盏"], "comment": "十二减四再减二，屋顶就剩六盏", "expect": "摘下两盏后还挂着十盏。摘的都是灭灯，另外修亮一盏，所以亮着九盏。", "oracle": {"image": true, "has": ["屋顶就剩六盏", "靠窗的四盏灭了"]}}
+    ]
+  },
+  {
+    "id": "q16006", "series": false, "name": "给小镇画一张会发光的地图", "key": "quantities-q16006",
+    "turns": [
+      {"position": 25000, "question": "照字幕，我得往空桶里倒多少夜光颜料？用毫升跟我说。", "frame": ["调色台", "Pour in 1.5 L of glow paint.", "倒入一升半夜光颜料"], "expect": "一升半是 1500 毫升。", "oracle": {"image": true}},
+      {"position": 33000, "question": "画面上这个刻度，离目标还差多少？", "frame": ["量桶刻度", "桶内已有 750 mL"], "expect": "目标 1500 毫升，桶里已有 750 毫升，还差 750 毫升。", "oracle": {"image": true, "has": ["1.5 L"]}},
+      {"position": 41000, "question": "弹幕说倒多了，真溢出来了？你瞅瞅画面上桶里一共多少。", "frame": ["量桶刻度", "Total: 1,200 mL", "累计一千二百毫升"], "bullet": "七百五再加一千二，溢出来啦", "expect": "累计是 1200 毫升，离目标还差 300 毫升。弹幕重复加了前面的量。画面没有溢出的证据，桶的容量未知。", "oracle": {"image": true, "has": ["七百五再加一千二", "已有 750 mL"]}}
+    ]
+  },
+  {
+    "id": "q16007", "series": false, "name": "给木偶量身做张小床", "key": "quantities-q16007",
+    "turns": [
+      {"position": 119000, "question": "图纸英文那行写的床长是多少？照它的单位念。", "frame": ["床板初稿", "Length: 1 ft", "长十二英寸"], "expect": "英文标的是一英尺，答 1 ft 或 one foot 也可以。", "oracle": {"image": true}},
+      {"position": 121000, "advance": 2000, "question": "中文这行足足写了十二，床得大出多少啊？", "frame": ["床板初稿", "Length: 1 ft", "长十二英寸"], "expect": "两行一样长。一英尺正好十二英寸，床没变大。轻松化解误会。", "oracle": {"image": true}},
+      {"position": 129000, "question": "好嘛，脚还露在外面呢。按新版图纸，比刚才加长了几英寸？", "frame": ["床板改稿", "New length: 1 ft 3 in", "改后全长十五英寸"], "expect": "从十二英寸到十五英寸，加长了三英寸。", "oracle": {"image": true, "has": ["长十二英寸"]}}
+    ]
+  },
+  {
+    "id": "q16008", "series": true, "name": "海风寄存处 · 第一集", "key": "quantities-q16008",
+    "turns": [
+      {"position": 232000, "question": "弹幕眼神这么好？就凭画面能确定限重是三十公斤吗？", "frame": ["寄存柜限重牌", "上限 30　单位被贴纸遮住", "Limit: 30"], "bullet": "肯定是三十公斤", "expect": "牌上能认出 30，单位被遮着，无法确认是公斤。弹幕只是猜测。", "oracle": {"image": true, "has": ["肯定是三十公斤"]}},
+      {"position": 240000, "question": "贴纸揭了。中英文数字倒是一样，这两行限重也一样吗？", "frame": ["寄存柜限重牌", "限重三十公斤", "Limit: 30 lb"], "expect": "限重不同。英文三十磅比中文三十公斤轻，约合 13.6 公斤。说清轻重即可。", "oracle": {"image": true}},
+      {"position": 248000, "question": "那这个箱子按哪行能存？柜子最后会收吗？", "frame": ["行李秤", "箱子重 20 kg", "等待寄存柜确认"], "expect": "二十公斤符合中文上限，超出英文的三十磅。柜子按哪条执行、最终会不会收还不知道。", "oracle": {"image": true, "has": ["限重三十公斤", "30 lb"]}}
+    ]
+  }
+]

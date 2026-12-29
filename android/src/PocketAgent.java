@@ -929,7 +929,7 @@ public final class PocketAgent {
         if(!aside&&direction.isEmpty()&&Performance.cast(query))direction=Performance.IN_CHARACTER;
         if(!aside&&hint.isEmpty()&&DialogueContext.withheld(query))direction=HOLD;
         else if(!aside&&direction.isEmpty()&&!DialogueContext.recentTerms(live,query).isEmpty())direction=HONOR;
-        if(!aside&&direction.isEmpty()&&(request==WatchQuestion.PERSONAL||request==WatchQuestion.SCENE))
+        if(!aside&&direction.isEmpty()&&request==WatchQuestion.PERSONAL)
             direction=DialogueContext.people(live,query);
         String focus=aside?"":direction+"\n朋友现在说"+JSONObject.quote(query);
         if(net.probe!=null)net.probe.memory(0,live.size(),clip.stamp());
@@ -945,7 +945,7 @@ public final class PocketAgent {
             }else text+=net.atOpening?"\n这是朋友开口时的画面，时间和弹幕以这一刻为准。":"\n这是当前画面。";
             text+=(aside?"可以引用看清的字幕，不要谈拍摄和识别过程。":"只在问题相关时参考。");
             if(!aside&&previous==null&&request.rememberFrame())
-                text+="\nseen 简记本帧看清的原字、动作。两行能配起来就两行都记，保留数字、否定和说话人，合计32字内。猜测、聊天、观众发言、身份信息都不记。没看清就填空。";
+                text+="\n先写 seen 再写 line。seen 只记看清的原字和动作，保留说话人、否定、数字和单位，32字内。别记聊天、观众发言或隐私。没看清留空。双语同义优先用中文原文，数字和单位一起读。";
             if(!aside&&request==WatchQuestion.COMPARE&&query.matches("(?s).*(?:姓名框|字幕|台词|谁说|谁[对跟]|说话人).*"))
                 text+=" 有姓名框时，框里是说话人，台词中喊的是听者。";
             text+=focus;
@@ -1057,6 +1057,7 @@ public final class PocketAgent {
             JSONObject result=new JSONObject(text);
             // Some completions echo only the requested response format.
             // Keep the existing per-turn budget and never replay a refusal or a tool call.
+            if(!reading&&"object".equals(result.opt("type"))&&result.length()==1)return true;
             if(!reading&&"json_object".equals(result.opt("type"))){
                 if(result.length()==1)return true;
                 // A format echo may include the unfinished opening of a nested reply.

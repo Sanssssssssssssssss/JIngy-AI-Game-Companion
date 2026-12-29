@@ -343,7 +343,7 @@ final class ProviderCheck extends Context {
             assert PocketAgent.parse(raw,false,PocketAgent.Input.VIDEO,who).spoken.endsWith(unsure);
         }
         String line=answer("{\"mood\":\"关心\",\"line\":\"陪你坐会儿。\"}");
-        for(String mode:List.of("ok","empty","format-echo","twice","wrong-model","refusal","old-key","filtered","quiet","quiet-draft","replace","resubmit","empty-busy")){
+        for(String mode:List.of("ok","empty","format-echo","object-echo","twice","wrong-model","refusal","old-key","filtered","quiet","quiet-draft","replace","resubmit","empty-busy")){
             ProviderCheck host=new ProviderCheck();
             PocketAgent agent=new PocketAgent(host);
             boolean quiet=mode.startsWith("quiet");
@@ -352,6 +352,7 @@ final class ProviderCheck extends Context {
             switch(mode){
                 case "replace","resubmit","empty-busy" -> replies.add(answer("{}"));
                 case "empty" -> {replies.add(answer("{ }"));replies.add(line);}
+                case "object-echo" -> {replies.add(answer("{\"type\": \"object\"}"));replies.add(line);}
                 case "format-echo" -> {replies.add(answer("{\"type\":\"json_object\"}"));replies.add(line);}
                 case "twice" -> {replies.add(answer("{}"));replies.add(answer(""));}
                 case "wrong-model" -> replies.add(line.replace(ReplyTransport.MODEL,other));
@@ -372,7 +373,7 @@ final class ProviderCheck extends Context {
                 if(limited)assert !PocketAgent.publicMessage(expected).startsWith("CMD_429:");
             }
             assert replies.size()==(revoke?1:0):mode;
-            boolean repaired=mode.equals("empty")||mode.equals("format-echo");
+            boolean repaired=mode.equals("empty")||mode.endsWith("-echo");
             assert sent.size()==(mode.equals("old-key")?0:repaired||mode.equals("twice")||limited?2:1):mode;
             if(sent.size()==2)assert Arrays.equals(sent.get(0).data.toByteArray(),sent.get(1).data.toByteArray());
             if(quiet)assert turn.spoken.equals("安静")&&turn.seen.equals("暂停");

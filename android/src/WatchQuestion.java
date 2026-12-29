@@ -133,15 +133,20 @@ enum WatchQuestion {
     // A friend can be sharing a feeling, making up a name or handing
     // us a part while pointing at either the screen or a comment.
     // Keep the requested delivery independent of the input sources.
+    // A claim about what was said can originate in the scrolling reactions
+    // even when the viewer does not name the source.
+    private static final Pattern ATTRIBUTION=Pattern.compile(
+        "(?:亲[耳口自]|当[真面]|真的?|确实|明确)(?:有|是|这么|这样)?(?:说|提|承认|讲)|[他她它](?:有|真|自己)(?:说过|讲过|提过|这么说)|原话是");
+    static boolean verifying(String q){return ATTRIBUTION.matcher(q).find();}
     private static final Pattern FEELING=Pattern.compile(
-        "(?:我|看完|听完|突然|忽然|一下子|有点|想起|想到).{0,14}(?:鼻子|难过|泪|想[起我家]|酸|心疼|心里|好想|怀念|想念|舍不得|委屈|哽|怕|难受)");
+        "(?:我|看完|听完|突然|忽然|一下子|有点|想起|想到|想想|还挺).{0,18}(?:鼻子|难过|泪|想[起我家]|酸|心疼|心里|好想|怀念|想念|舍不得|委屈|哽|怕|难受)");
     private static final Pattern CALLBACK=Pattern.compile(
-        "(?:咱们?|咱俩|我俩|你我|我们|你给|刚[才刚]?|之前|上次).{0,10}(?:那.{0,3}[词句]|起的|取的|叫法|说法|暗号|黑话|外号|绰号|咱俩的话)"
+        "(?:咱们?|咱俩|我俩|你我|我们|你给|我起的|刚[才刚]?|之前|上次).{0,10}(?:那.{0,3}[词句]|起的|取的|叫法|说法|暗号|黑话|外号|绰号|咱俩的话)"
         +"|(?:套|用|按|借).{0,6}(?:咱俩|我俩|我们).{0,8}(?:话|叫法|说法|词|梗)");
     private static final Pattern BRIEF=Pattern.compile("(?:就|只|限|要|来|给|用|不超|最多|恰好|正好).{0,6}[一二两三四五六七八九十0-9]个?字(?!幕|体|段)");
     static String delivery(String q){
         if(!QUESTION.matcher(q).find()&&FEELING.matcher(q).find())
-            return "朋友在说自己的事。先陪他一会儿，轻轻接住他刚才的心情。片子只是一点由头，不分析台词、不纠错。";
+            return "朋友在说自己的事。接住他记忆里那个小细节，温柔陪一句，别说教、替他后悔或假设另一种结局。";
         if(drafting(q))
             return "替朋友拟一句现在能发出去的话，只交成品。顺着当前画面的细节写，不引用你俩的私事，别真的发送。";
         if(BRIEF.matcher(q).find())
@@ -215,6 +220,8 @@ enum WatchQuestion {
             return (visible||context)&&!quoteOnly(q)?COMPARE:DISCUSSION;
         }
         if(imagine(q))return IMAGINE;
+        if(!exclude&&!noScreen&&!guarded&&verifying(q)&&!q.matches("(?s).*(?:[我你]俩|[你我].{0,2}(?:亲口|说过|原话)|原声|配音).*"))
+            return COMPARE;
         if(!exclude&&!visible&&addressed(q))return noScreen?DISCUSSION:COMPARE;
         if(noScreen)return SOUND.matcher(q).find()?AUDIO:PERSONAL;
         // An earlier event can be the subject of a question about the
