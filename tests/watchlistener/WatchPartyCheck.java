@@ -575,7 +575,31 @@ public final class WatchPartyCheck {
         for(String q:new String[]{"猜一个，不准看评论！","不许参考弹幕，你猜呢？","不兴看弹幕。他到终点了吗？"})
             assert !WatchQuestion.of(q,false).crowd:q;
     }
+    private static void sceneFollowUp(){
+        for(boolean community:new boolean[]{true,false}){
+            WatchFrames history=new WatchFrames();
+            history.ready(1000,8);
+            WatchMoment old=moment("ep17","门诊",12000),now=moment("ep17","门诊",18000);
+            history.delivered(old,"桌上那两个人在做什么？",1500,community);
+            history.remember(old,"小齐拿走了空杯，阿四刚伸出手。",8,1500);
+            history.remember(now,"风筝飞上了房顶。",8,2000);
+            String q="为什么？";
+            WatchMoment recalled=history.followScene(now,q,8,4000);
+            if(community)recalled=history.recall(recalled,q,4000);
+            String evidence=recalled.evidence(q,false);
+            assert evidence.contains("空杯")&&!evidence.contains("风筝")&&!evidence.contains("观众")&&!evidence.contains("门诊"):evidence;
+            assert !recalled.focus(q,false,WatchQuestion.FOLLOW_UP).contains("谐音");
+            assert history.followScene(now,"别看画面，为什么？",8,4010).notes.isEmpty();
+            assert history.followScene(moment("ep18","门诊",19000),q,8,4020).notes.isEmpty();
+            assert history.followScene(moment("ep17","门诊",11000),q,8,4030).notes.isEmpty();
+            assert history.followScene(now,q,9,4040).notes.isEmpty();
+            assert history.followScene(now,q,8,95000).notes.isEmpty();
+            history.delivered(now,"这个视频有哪些标签？",5000,community);
+            assert history.followScene(now,q,8,5100).notes.isEmpty();
+        }
+    }
     private static void dialogueRecap(){
+        sceneFollowUp();
         WatchFrames history=new WatchFrames();
         history.ready(1000,1);
         WatchMoment last=moment("ep17","门诊",12000);

@@ -1336,7 +1336,9 @@ public final class Companion {
         PageHistory history=cache.snapshot();
         boolean recall=!aside&&party.community();
         java.util.function.LongFunction<WatchMoment> clock=party.frameClock(clip);
-        WatchMoment prior=version>=0&&request.includeNotes()
+        WatchMoment prior=request==WatchQuestion.FOLLOW_UP
+                ?cache.followScene(clip,query,version,anchored==null?start:anchored.at)
+                :version>=0&&request.includeNotes()
             ?cache.context(clip,version,anchored==null?start:anchored.at):clip;
         if(aside){
             releaseRow("切到旁观");row=log.begin("旁观","视频");row.question(clip.title,"");
@@ -1418,7 +1420,7 @@ public final class Companion {
                     String line=value.spoken;
                     if("安静".equals(line)){finish("主动安静");return;}
                     Runnable show=()->result(line,()->{
-                        if(party.community()&&cache==filmFrames)cache.delivered(moment,aside?null:query,start);
+                        if(cache==filmFrames)cache.delivered(moment,aside?null:query,start,party.community());
                         // A manually inspected detail is useful on the next cut too.
                         // The observation can span the two shots up to this point.
                         if(!aside&&jpg!=null&&cache==filmFrames&&filmVersion()==version

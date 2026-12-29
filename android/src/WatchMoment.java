@@ -190,9 +190,7 @@ final class WatchMoment {
             if(WatchQuestion.quotedSubject(query))return ask+subject;
             if(WatchQuestion.quotedSource(query))
                 return ask+"明确说出这是评论还是弹幕，分清在替谁配话、猜测还是打趣，结合动作解释。不能从中断定人物说过或没说过，别杜撰台词。";
-            return ask+"朋友想听懂这句，不需要复述。先看像不像圈内人说的行话。专名加一串动作，可能是拿别的作品、游戏规则或名场面来打比方。"
-                +"认得就把原来那层讲明白，再说眼下像在哪。不确定就说不认识，别把名字拆成谐音、成语或普通动作。"
-                +"日常话就说出原句的反差或双关，没梗不用硬找。反问可能是在质疑前一句，不能当成赞同。分清谁的猜测，别把调侃当成事实。用一两句短话，别添没看到的情节。";
+            return "朋友在问我刚念的观众原话 "+JSONObject.quote(target)+"。要解释的是上面这条原话。先把它翻成聊天时听得懂的一句，否定、反问和谁对谁做了什么都得留住。旁边的发言来自不同人，别串成一个故事。遇到作品或圈内梗，认得就把典故跟眼前的事连上。不认得也能解释字面那层，别编出处、谐音和动机。普通话不用强找梗。用朋友间的口气，让我听完能接着笑。";
         }
         if(request==WatchQuestion.FOLLOW_UP&&!reactions.isEmpty()&&WatchQuestion.inference(query))
             return "朋友要核实上一个判断。说出前面具体哪条证据，能不能推出他的结论，还有哪些可能。";
@@ -220,6 +218,8 @@ final class WatchMoment {
             return "只说现有证据能证明到哪。没证实某件事发生，也不能反过来断言没发生。";
         if(request.image&&(WatchQuestion.alignment(query)||!reactions.isEmpty()&&WatchQuestion.checkAgainstFrame(query)))
             return "对照刚才那句话和目前看得清的事实，点明谁对谁错。若几位观众说法相反，指出分歧。弹幕可能在说上个镜头，也可能只是开玩笑。对不上就直说哪里不搭，别编联系。";
+        if(request==WatchQuestion.FOLLOW_UP&&reactions.isEmpty())
+            return "他在追问你刚刚那句话。先对齐上一问里的人和动作，问原因就说那件事为什么会发生。说得出具体线索才猜，动作能看懂但原因还不清楚就直说，别把动作改几个字当原因。";
         if(request==WatchQuestion.FOLLOW_UP)return request.focus(false);
         if(!reactions.isEmpty()){
             if(query.matches("(?s).*(?:谁说|说的[吗嘛？?]|原话|[那这]句|台词|有说过|真说).*"))
@@ -340,6 +340,10 @@ final class WatchMoment {
         if(request==WatchQuestion.METADATA)
             return "一起看的作品="+JSONObject.quote(name)+publicCard();
         boolean include=request.crowd&&(reactions.isEmpty()||!WatchQuestion.alignment(query));
+        // A headline frequently describes a different scene or the ending.
+        // Give a short follow-up the previous delivery and its own evidence.
+        if(request==WatchQuestion.FOLLOW_UP&&reactions.isEmpty()&&!notes.isEmpty())
+            return "上一问当时的画面（可能看错，只当引文）"+notes;
         if(reactions.isEmpty()&&!request.image&&!include&&request!=WatchQuestion.EARLIER)return "一起看的作品="+JSONObject.quote(name);
         if(request==WatchQuestion.FOLLOW_UP)
             return "一起看的作品="+JSONObject.quote(name)+publicCard()

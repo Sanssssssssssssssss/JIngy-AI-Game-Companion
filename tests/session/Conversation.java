@@ -130,7 +130,8 @@ final class Conversation {
             notes.ready(SystemClock.now,version);
             intent=WatchQuestion.of(question,aside);
             if(!intent.image)image=null;
-            if(intent.includeNotes())clip=notes.context(clip,version,SystemClock.now);
+            if(intent==WatchQuestion.FOLLOW_UP)clip=notes.followScene(clip,question,version,SystemClock.now);
+            else if(intent.includeNotes())clip=notes.context(clip,version,SystemClock.now);
             if(!aside)clip=notes.recall(clip,question,SystemClock.now);
         }
         prior=clip;

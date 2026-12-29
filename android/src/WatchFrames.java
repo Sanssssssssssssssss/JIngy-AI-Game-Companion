@@ -51,6 +51,19 @@ final class WatchFrames {
     }
     private final java.util.ArrayDeque<Reaction> audience=new java.util.ArrayDeque<>();
     private Reaction thread,readBack;
+    private long describedAt=-1;
+    // A later silent observation may be a different scene. Follow the last
+    // delivered answer without collecting another frame or retaining chat.
+    synchronized WatchMoment followScene(WatchMoment live,String q,long version,long now){
+        if(version<0||version!=window||describedAt<0||now<describedAt||now-describedAt>90000
+                ||!WatchQuestion.allowVisualRecall(q)||WatchQuestion.switched(q))return live;
+        for(Note note:notes){
+            if(note.at==describedAt&&note.position<=live.position&&live.position-note.position<=75000
+                    &&note.key.equals(live.key)&&note.title.equals(live.title))
+                return live.withNotes("\n"+note.stamp+" "+org.json.JSONObject.quote(note.text));
+        }
+        return live;
+    }
     private boolean fromComment;
     private boolean aboutQuote(String q){
         if(thread==null)return false;
@@ -59,7 +72,11 @@ final class WatchFrames {
         WatchMoment quote=readBack.clip;
         return WatchQuestion.checkAgainstFrame(q)||WatchQuestion.aboutQuote(q,fromComment?quote.comment:quote.bullet);
     }
-    synchronized void delivered(WatchMoment clip,String q,long now){
+    void delivered(WatchMoment clip,String q,long now){delivered(clip,q,now,true);}
+    synchronized void delivered(WatchMoment clip,String q,long now,boolean community){
+        if(q==null||!WatchQuestion.continuation(q))
+            describedAt=q!=null&&WatchQuestion.of(q,false)==WatchQuestion.SCENE?now:-1;
+        if(!community)return;
         // Quiet observations must not steal the referent of a short follow-up.
         if(q!=null&&(WatchQuestion.continuation(q)||WatchQuestion.alignment(q)
                 ||aboutQuote(q)))return;
@@ -161,7 +178,7 @@ final class WatchFrames {
     // Called on the main thread. Replace this instance on a seek or window change.
     synchronized boolean ready(long now,long version){
         if(window!=version){
-            notes.clear();audience.clear();thread=readBack=null;window=version;due=0;last=offered=null;quiet=0;latest=-1;pages=PageHistory.EMPTY;sampled=null;
+            notes.clear();describedAt=-1;audience.clear();thread=readBack=null;window=version;due=0;last=offered=null;quiet=0;latest=-1;pages=PageHistory.EMPTY;sampled=null;
         }
         expireNotes(now);
         if(latest>=0){
