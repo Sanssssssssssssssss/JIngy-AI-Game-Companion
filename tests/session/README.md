@@ -128,4 +128,12 @@ Grade the last turn blind with versions shuffled per story. Give 2 for a complet
 
 `watch-callbacks.json` adds 18 stories and 54 turns. It pairs an opening reaction or quiet moment with a question and a follow-up that changes focus. Previously used for blind evaluation, these stories are now regression cases. Run the command for `watch-edges.json` with this file and a fresh output path. Grade the action the viewer requested (e.g. naming something or giving a toast) separately from reading the visible words. An accurate screen description can still miss the request.
 
+`watch-shifts.json` and `watch-reactions.json` each contain 18 three-turn stories. They cover scene cuts, conflicting audience claims, who is speaking, uncertainty, and requests to speak in character. A new visual detail can be relevant to a fresh question and misleading in a follow-up. Replay both sides of that transition. The harness clears visual memory on a seek or a change of work.
+
+```sh
+python tests/session/stories.py --offline --stories tests/session/watch-reactions.json --out build/reactions.jsonl
+```
+
+Save each version in a fresh directory. Keep the exact request, rendered frames, delivery decision and reply together. Use `--compare` on the two runs and hide the key until scoring is complete. A packet check only verifies that evidence reached the right turn. Score the reply separately, including silence when the scene calls for it.
+
 `Conversation` accepts `parseWatch` with one recorded message (including its `finish_reason`), `frames`, `auto`, `question`, and `displayed` on a JSON line. It runs the Android video parser and reports `accepted`, then `silent` and `matches` for accepted replies. This isolates parser rejection from model errors and playback failures. Keep recorded inputs local.

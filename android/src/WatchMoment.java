@@ -13,7 +13,7 @@ final class WatchMoment {
     final long deliveredFrom;
     final int pulse;
     final int generation;
-    final boolean playing;
+    final boolean playing,sceneReply;
     WatchMoment(boolean series,String name,String item,long ms,boolean playing,int generation,String bullet,String comment){
         this(series,name,item,ms,playing,generation,bullet,comment,ms,ms,0);
     }
@@ -37,10 +37,10 @@ final class WatchMoment {
     private WatchMoment(boolean series,String name,String item,long ms,boolean playing,int generation,
             String bullet,String comment,long dmAt,long postAt,int pulse,String support,long supportMs,
             String context,String forum,String chorus,String around){
-        deliveredFrom=0;
+        deliveredFrom=0;sceneReply=false;
         this.around=around;
         this.chorus=chorus;
-        this.forum=forum;
+        this.forum=series||ms<0?"":PlaySessions.safe(BiliFeed.clean(forum,48),48);
         notes="";reactions="";target="";card=context;
         this.supportMs=supportMs;
         this.support=ms>=supportMs&&supportMs>=0&&!bullet.isEmpty()?BiliFeed.clean(support,48):"";
@@ -58,6 +58,10 @@ final class WatchMoment {
         this(clip,prior,reactions,target,clip.deliveredFrom);
     }
     private WatchMoment(WatchMoment clip,String prior,String reactions,String target,long deliveredFrom){
+        this(clip,prior,reactions,target,deliveredFrom,clip.sceneReply);
+    }
+    private WatchMoment(WatchMoment clip,String prior,String reactions,String target,long deliveredFrom,boolean sceneReply){
+        this.sceneReply=sceneReply;
         this.deliveredFrom=deliveredFrom;
         this.target=target;
         this.reactions=reactions;around=clip.around;card=clip.card;forum=clip.forum;chorus=clip.chorus;support=clip.support;supportMs=clip.supportMs;
@@ -69,13 +73,13 @@ final class WatchMoment {
         return prior.isEmpty()?this:new WatchMoment(this,prior,reactions,target);
     }
     WatchMoment followDelivery(String prior,long wall){
-        return new WatchMoment(this,prior,"","",wall);
+        return new WatchMoment(this,prior,"","",wall,true);
     }
     WatchMoment inViewing(long start){
         return deliveredFrom>=start?this:new WatchMoment(this,notes,reactions,target,start);
     }
     WatchMoment withoutContext(){
-        return notes.isEmpty()&&reactions.isEmpty()&&deliveredFrom==0?this:new WatchMoment(this,"","","",0);
+        return notes.isEmpty()&&reactions.isEmpty()&&deliveredFrom==0?this:new WatchMoment(this,"","","",0,false);
     }
     WatchMoment withReactions(String earlier){
         return earlier.isEmpty()?this:new WatchMoment(this,notes,earlier,"");
@@ -169,6 +173,7 @@ final class WatchMoment {
         return "这轮没有画面和原声，进度只做定位。只有问现场才需要这些。\n"+evidence;
     }
     WatchQuestion intent(String query,boolean aside){
+        if(!aside&&sceneReply&&WatchQuestion.voiceOver(query))return WatchQuestion.FOLLOW_UP;
         if(!aside&&!target.isEmpty()&&WatchQuestion.aboutQuote(query,target))
             return WatchQuestion.FOLLOW_UP;
         if(!aside&&!reactions.isEmpty()&&WatchQuestion.inference(query))return WatchQuestion.FOLLOW_UP;
@@ -226,6 +231,8 @@ final class WatchMoment {
         if(request.crowd&&WatchQuestion.addressed(query))
             return audience(query,false).isEmpty()?"没看到对应的观众原话，别替谁认领。"
                 :"这条观众发言可能在招呼朋友。顺着朋友的语气接，别当成你俩说好的事。";
+        if(request==WatchQuestion.FOLLOW_UP&&WatchQuestion.voiceOver(query))
+            return "让上一问刚说到的人或东西开口，就来一句它自己的台词。沿用刚才发生的事和它的处境，别换主角。";
         if(query.matches("(?s).*(?:(?:替|帮)[他她它我].{0,9}(?:道|谢|说|答|怼|回|接|续)|扮演|假装|[续接回配](?:上|下去|一|半|个|两){1,2}句).*")
                 &&!query.matches("(?s).*(?:不用|不许|不要|别|没让|谁在|有没有|是不是).{0,6}(?:演|替|帮|接|续|回|配).*"))
             return "朋友在递台词。替谁说，谁就是句子里的“我”，被喊到的是对方。按朋友要的口吻接半句，把刚才闹的笑话用上。别跳回去回答先前的问题。";
@@ -238,6 +245,8 @@ final class WatchMoment {
             return "他在追问你刚刚那句话。先对齐上一问里的人和动作，问原因就说那件事为什么会发生。说得出具体线索才猜，动作能看懂但原因还不清楚就直说，别把动作改几个字当原因。";
         if(request==WatchQuestion.FOLLOW_UP)return request.focus(false);
         if(!reactions.isEmpty()){
+            if(WatchQuestion.counterclaim(query))
+                return "朋友拿弹幕来反问。对照当时的原话和上一句答复，说清两边指的对象和动作，真有矛盾就认，玩笑别当事实。";
             if(query.matches("(?s).*(?:谁说|说的[吗嘛？?]|原话|[那这]句|台词|有说过|真说).*"))
                 return "分清字幕署名、画面里的人和观众。先核对朋友提的原话是什么来源，在对谁说。几个人接了相似的梗，按当时能看见的分别答。不确定出处就明说。";
             return "对照当时原字逐项答。区分片里的人、小鲸、弹幕和评论，别混称。字幕里的‘我’是片中人。玩笑和真实发生的分清。没提就别补，别提短记或记录。";
@@ -299,16 +308,23 @@ final class WatchMoment {
             return "这句只要答案，答完人名、地点或数字就停，不复述，不附点评。";
         return "";
     }
+    static final String UNTIMED="有条评论没标时间，";
+    boolean untimedRead(String query){
+        if(WatchQuestion.repeatQuote(query))return reactions.startsWith(UNTIMED+"「");
+        return !forum.isEmpty()&&comment.isEmpty()&&BiliFeed.readPost(query);
+    }
+    String commentText(){return comment.isEmpty()?forum:comment;}
     String quote(String query){
         if(position<0)return "";
         if(WatchQuestion.repeatQuote(query)){
             // A previously spoken quote is selected by WatchFrames, never
             // guessed from whatever happens to be on screen now.
-            if(!reactions.startsWith("「")||!reactions.endsWith("」"))return "";
-            return BiliFeed.clean(reactions.substring(1,reactions.length()-1),48);
+            String read=untimedRead(query)?reactions.substring(UNTIMED.length()):reactions;
+            if(!read.startsWith("「")||!read.endsWith("」"))return "";
+            return BiliFeed.clean(read.substring(1,read.length()-1),48);
         }
         if(!WatchQuestion.quoteOnly(query))return "";
-        String line=WatchQuestion.comments(query)?comment:bullet;
+        String line=untimedRead(query)?forum:WatchQuestion.comments(query)?comment:bullet;
         // Re-check before speaking even if this cue came from another player.
         return BiliFeed.clean(line,48);
     }
@@ -349,13 +365,15 @@ final class WatchMoment {
         else if(!dm.isEmpty()&&!chorus.isEmpty()&&(aside||!WatchQuestion.quoteOnly(query)&&!WatchQuestion.addressed(query)))
             nearby+="\n这几秒里接同一个话头的其他弹幕="+chorus;
         return post("观众弹幕",dm,bulletMs,5500)+nearby+post("到点评论",post,commentMs,10000)
-                +(!readBack&&!aside&&below&&!forum.isEmpty()&&!WatchQuestion.quoteOnly(query)&&!WatchQuestion.addressed(query)
+            +(!aside&&!forum.isEmpty()&&(readBack?fromComment&&comment.isEmpty():
+                below&&!WatchQuestion.quoteOnly(query)&&!WatchQuestion.addressed(query))
                     ?"\n投稿下有一条相关评论（无时间码，不代表本段、剧情或共识）="+JSONObject.quote(forum):"");
     }
     String evidence(String query,boolean aside,WatchQuestion request){
         if(request==WatchQuestion.METADATA)
             return "一起看的作品="+JSONObject.quote(name)+publicCard();
-        boolean include=request.crowd&&(reactions.isEmpty()||!WatchQuestion.alignment(query));
+        boolean include=request.crowd&&(reactions.isEmpty()
+                ||!WatchQuestion.alignment(query)&&!WatchQuestion.counterclaim(query));
         // A headline frequently describes a different scene or the ending.
         // Give a short follow-up the previous delivery and its own evidence.
         if(request==WatchQuestion.FOLLOW_UP&&reactions.isEmpty()&&!notes.isEmpty())

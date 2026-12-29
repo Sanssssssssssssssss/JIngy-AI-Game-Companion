@@ -1309,18 +1309,20 @@ public final class PocketAgent {
                     return new Turn("倾听|"+(list?clip.tagLine():"刚好这一下我没看着。"),"");
                 }
                 String quote=clip.quote(words);
-                if(!quote.isEmpty()||WatchQuestion.quoteOnly(words)){
-                    net.sceneBound();net.projection=quote.isEmpty()?"未取到引文":"原句直读";
+                if(!quote.isEmpty()||WatchQuestion.quoteOnly(words)||WatchQuestion.repeatQuote(words)){
+                    boolean untimed=clip.untimedRead(words);
+                    net.sceneBound();net.projection=quote.isEmpty()?"未取到引文":untimed?"普通评论直读":"原句直读";
                     if(active!=net||!allowed.getAsBoolean())return SKIP;
                     if(net.probe!=null)net.probe.memory(0,0,quote.isEmpty()?"未取得可引用的原句":
-                        (WatchQuestion.comments(words)?"到点评论":"观众弹幕")+"  「"+quote+"」");
+                        (untimed?"投稿评论（无时间码）":WatchQuestion.comments(words)?"到点评论":"观众弹幕")+"  「"+quote+"」");
                     if(quote.isEmpty()){
+                        if(BiliFeed.readPost(words))return new Turn("倾听|我没找到能念的评论。","");
                         String kind=WatchQuestion.comments(words)?"评论":"弹幕";
                         return new Turn("倾听|这段的"+kind+"我没读到。","");
                     }
                     boolean older=!WatchQuestion.repeatQuote(words)&&!WatchQuestion.comments(words)
                             &&clip.bulletMs>=0&&clip.position-clip.bulletMs>5500;
-                    return new Turn((older?"倾听|刚才有条，":"倾听|")+"「"+quote+"」","");
+                    return new Turn("倾听|"+(untimed?WatchMoment.UNTIMED:older?"刚才有条，":"")+"「"+quote+"」","");
                 }
             }
             Provider provider;

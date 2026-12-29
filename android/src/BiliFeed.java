@@ -141,6 +141,13 @@ final class BiliFeed implements AutoCloseable {
         warmPlayer(id,page,aid,cid);
         if(!active.equals(id+"/"+page+"/"+aid+"/"+cid))return;
         single=onePart&&page==1&&!id.startsWith("ep");
+        // A video card may finish loading after the first playback update.
+        // Comments parsed with different part boundaries cannot be reused.
+        Entry cached=cache.get(active);
+        if(cached!=null&&cached.player&&cached.singleUpload!=single){
+            cache.remove(active);
+            warmPlayer(id,page,aid,cid);
+        }
         anchor=at;
         intro=intro(info,single);
         caption=info!=null&&info.length==4?safe(info[3],96):"";
@@ -226,7 +233,7 @@ final class BiliFeed implements AutoCloseable {
     }
     private Snapshot snapshot(long positionMs,String query){
         Entry remote=partial!=null?partial:cache.get(active);
-        if(remote!=null&&remote.expires<=now())remote=null;
+        if(remote!=null&&(remote.expires<=now()||remote.player&&remote.singleUpload!=single))remote=null;
         Entry e=playerLines==null?remote:playerLines;
         if(e==null){
             // A player can send metadata before the first community request.
@@ -315,10 +322,17 @@ final class BiliFeed implements AutoCloseable {
                     String body=source.get(dm?"x/v1/dm/list.so?oid="+e.cid
                             :"x/v2/reply?type=1&sort=2&pn=1&ps=12&oid="+e.aid,until);
                     WatchPulse pulse=dm?new WatchPulse():null;
-                    ArrayList<Line> items=(dm?bullets(body,e,pulse):comments(body,e,page)).finish(pulse);
+                    ArrayList<String> board=dm?null:new ArrayList<>();
+                    ArrayList<Line> items=(dm?bullets(body,e,pulse):comments(body,e,page,board)).finish(pulse);
                     synchronized(this){
                         if(!current(ticket))return;
-                        if(dm){e.bullets=items;e.pulse=pulse;}else e.comments=items;
+                        if(dm){e.bullets=items;e.pulse=pulse;}
+                        else{
+                            // The partial entry is visible to readers. Publish the
+                            // timed replies and their untimed fallback together.
+                            e.comments=items;
+                            e.discussion.addAll(board);
+                        }
                     }
                 }catch(Exception unavailable){success=false;}
             }
@@ -342,7 +356,7 @@ final class BiliFeed implements AutoCloseable {
                     partial=null;
                     // Keep a working source visible even if its peer failed.
                     e.expires=now()+(complete?900_000:60_000);
-                    cache.put(key,e);
+                    if(!e.player||e.singleUpload==single)cache.put(key,e);
                     if(cache.size()>3)cache.remove(cache.keySet().iterator().next());
                 }
             }
@@ -488,6 +502,12 @@ final class BiliFeed implements AutoCloseable {
             return n;
         }
     }
+    // Use the same normalization for the live window and the last few
+    // reactions seen by the companion. Nothing from the question goes online.
+    static java.util.function.ToIntFunction<String> phraseScore(String question){
+        Request request=new Request(question);
+        return value->request.hits(fold(value));
+    }
     private static int upperBound(ArrayList<Line> lines,long now){
         // Start just past the last elapsed timestamp. A seek never reuses a
         // cursor, and another comment stamped at the same second is still eligible.
@@ -627,15 +647,27 @@ final class BiliFeed implements AutoCloseable {
         return best;
     }
 
-    // Untimed posts cannot trigger speech or be presented as a live quote.
-    // Match only a topic the viewer named, never a guess at what happens next.
+    // Only a complete, unqualified request for a post may select an untimed
+    // sample. Questions about this moment, a specific person or a plot point
+    // cannot use this fallback.
+    static final String POST="(?:评论区?里?|热评|(?:普通|热门|高赞)评论|高赞回复)";
+    static final String WHAT_SAID="(?:都|又)?(?:在)?(?:(?:怎么|咋)说的?|(?:说|写)(?:的|了)?(?:些|点)?(?:什么|啥)了?)";
+    private static final Pattern READ_POST=Pattern.compile(
+            "(?:小鲸|麻烦你|请|给我|帮我|能不能|随便){0,4}"
+            +"(?:(?:念|读|朗读|挑|选|来)(?:一下|一?[条句]|一个)?"+POST+"(?:给我听|听听)?"
+            +"|"+POST+"(?:"+WHAT_SAID+"|念一条|读一条))"
+            +"(?:吧|呀|呢|啊|呗|吗)?");
+    static boolean readPost(String query){
+        return query.length()<=64&&READ_POST.matcher(query.replaceAll("[\\s，,。！？!?、…]","")).matches();
+    }
     private static final Pattern BOARD=Pattern.compile("评论|热评|留言|楼下|底下|高赞");
     private static final Pattern TIMED=Pattern.compile("刚才|刚刚|这一?(?:秒|刻|段|句|幕)|到这|同步|这时候|时间[轴点]|剧透|后面|接下来|第几|原话|只[听看]|哪一条|现在");
     private static final Pattern BOARD_NOISE=Pattern.compile(
             "评论区?|留言|热评|网友|有没有|怎么[说看]|有人|提[过到]|说[了的过]|知道|那个|这个|这条|那条|什么|也是|是不是|觉得|有人说");
     private static String discussion(Entry e,Request request,String query){
-        if(!e.singleUpload||e.discussion.isEmpty()||request.live||request.previous||
-                !BOARD.matcher(query).find()||TIMED.matcher(query).find())return "";
+        if(!e.singleUpload||e.discussion.isEmpty()||request.live||request.previous||TIMED.matcher(query).find())return "";
+        if(readPost(query))return e.discussion.get(0);
+        if(!BOARD.matcher(query).find())return "";
         String topic=BOARD_NOISE.matcher(query).replaceAll(" ");
         Request terms=new Request(topic);
         String best="";int matched=0;
@@ -645,7 +677,7 @@ final class BiliFeed implements AutoCloseable {
         }
         return best;
     }
-    private static Pool comments(String body,Entry e,int page) throws Exception {
+    private static Pool comments(String body,Entry e,int page,ArrayList<String> board) throws Exception {
         Pool result=new Pool();
         JSONObject root=new JSONObject(body);
         if(root.optInt("code",-1)!=0)throw new IOException();
@@ -667,13 +699,11 @@ final class BiliFeed implements AutoCloseable {
             if(OTHER_PART.matcher(msg).find())continue;
             Matcher t=TIME.matcher(msg);
             if(!t.find()){
-                // Untimed comments about an upload belong to the post-watch discussion.
-                // Episode and multipart threads may describe more than the current part.
+                // Even at the end of a video an untimed comment has no playhead.
                 if(e.singleUpload&&!msg.contains(":")){
-                    if(e.duration>0)result.add(e.duration,msg,e,null);
                     String line=clean(msg,48);
                     if(line.length()>=4&&!SKIP_SUPPORT.matcher(line).find()&&!NOISE.matcher(line).matches())
-                        e.discussion.add(line);
+                        board.add(line);
                 }
                 continue;
             }

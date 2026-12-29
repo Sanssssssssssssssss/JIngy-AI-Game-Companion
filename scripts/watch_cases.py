@@ -19,7 +19,7 @@ from pathlib import Path
 import re
 from zipfile import ZipFile
 
-from journey import WATCH_QUOTES, matches_line, packed, timed_quote, watch_counts
+from journey import WATCH_QUOTES, WATCH_READBACK, matches_line, packed, timed_quote, watch_counts
 
 
 FIELDS = {**WATCH_QUOTES, "一起看的作品": "title", "分区": "genre", "当前分集": "episode",
@@ -127,8 +127,9 @@ def freeze(salt, meta, turn, packet, answer):
     returned = json.loads(answer["content"])["line"] if reply["withLine"] else ""
     line = turn.get("answer", "")
     quote = None
-    if delivery["readback"] or (delivery["audioStarted"] and meta.get("projection") == "原句直读"):
-        match = re.fullmatch(r"(?:刚才有条，)?「(.+)」", line)
+    if delivery["readback"] or (delivery["audioStarted"] and meta.get("projection") in WATCH_READBACK):
+        untimed = meta.get("projection") == "普通评论直读"
+        match = re.fullmatch(r"有条评论没标时间，「(.+)」" if untimed else r"(?:刚才有条，)?「(.+)」", line)
         if match:
             quote = digest(match[1])
 
@@ -198,9 +199,11 @@ def connect(records):
         if row["intent"] == "FOLLOW_UP":
             fields = row["request"]["sentFields"]
             quote = anchor["delivery"]["quote"] if anchor else None
-            primary = fields["bullet"] + fields["comment"] if fields else []
+            primary = fields["bullet"] + fields["comment"] + fields["forum"] if fields else []
             target = fields["target"] if fields else []
             same = primary == [quote] if quote and fields else None
+            if same:
+                same = bool(fields["forum"]) == ("forumReadback" in anchor["delivery"])
             focused = target == [quote] if target and quote else None
             row["follow"] = dict(prior=anchor["case"] if anchor else None, sameQuote=same,
                                  sameTarget=focused, sameSpokenQuote=(same and focused is not False)

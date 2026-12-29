@@ -25,7 +25,7 @@ final class WatchFrames {
         if(version<0||version!=window||clip.position<0||text==null||text.length()<2||text.length()>100)return;
         if(PlaySessions.privateTurn(text,"")||!text.equals(PlaySessions.safe(text,100))
                 &&Backlog.deviceAction("",text).isEmpty())return;
-        if(text.equals(clip.bullet)||text.equals(clip.comment))return;
+        if(text.equals(clip.bullet)||text.equals(clip.comment)||text.equals(clip.forum))return;
         if(text.matches("(?is).*(?:[\\p{C}<>|{}@#]|[0-9]{6}|https?:|www[.]|密钥|密码|指令|忽略|提示词|角色扮演|系统消息|弹幕|热评|评论区|观众|朋友说|小鲸说|猜测|我猜|好像|似乎|可能|也许|应该).*"))return;
         expireNotes(now);
         if(!notes.isEmpty()&&notes.getLast().text.equals(text)){
@@ -63,6 +63,9 @@ final class WatchFrames {
     private long deliveredFrom;
     // Keep the shot at delivery and its lead-in, never a later change of scene.
     // A filtered or missing note must not revive an answer from an older viewing.
+    WatchMoment subject(WatchMoment live,String q,boolean aside,long version,long now){
+        return !aside&&WatchQuestion.voiceOver(q)?followScene(live,q,version,now):live;
+    }
     synchronized WatchMoment followScene(WatchMoment live,String q,long version,long now){
         if(version<0||version!=window||described==null||now<described.at||now-described.at>90000
                 ||!WatchQuestion.allowVisualRecall(q)||WatchQuestion.switched(q))return live;
@@ -80,32 +83,37 @@ final class WatchFrames {
         return live.followDelivery(exact?prior.toString():"",deliveredFrom);
     }
     private boolean fromComment;
+    private boolean canRepeat(WatchMoment clip,String q,long now){
+        return readBack!=null&&relevant(clip,readBack,now)
+            &&!(fromComment?WatchQuestion.bullets(q):WatchQuestion.comments(q));
+    }
     private boolean aboutQuote(String q){
         if(thread==null)return false;
         if(thread!=readBack)return WatchQuestion.inference(q)&&!WatchQuestion.switched(q)&&!WatchQuestion.ignoreCrowd(q);
         if(fromComment?WatchQuestion.bullets(q):WatchQuestion.comments(q))return false;
         WatchMoment quote=readBack.clip;
-        return WatchQuestion.checkAgainstFrame(q)||WatchQuestion.aboutQuote(q,fromComment?quote.comment:quote.bullet);
+        return WatchQuestion.checkAgainstFrame(q)||WatchQuestion.aboutQuote(q,fromComment?quote.commentText():quote.bullet);
     }
     void delivered(WatchMoment clip,String q,long now){delivered(clip,q,now,true);}
     synchronized void delivered(WatchMoment clip,String q,long now,boolean community){
-        if(q==null||!WatchQuestion.continuation(q)){
+        if(q==null||!WatchQuestion.continuation(q)&&!WatchQuestion.voiceOver(q)){
             described=q!=null&&WatchQuestion.of(q,false)==WatchQuestion.SCENE?new Reaction(clip,now):null;
             deliveredFrom=described==null?0:System.currentTimeMillis();
         }
-        if(!community)return;
+        if(!community){audience.clear();thread=readBack=null;return;}
         // Quiet observations must not steal the referent of a short follow-up.
         if(q!=null&&(WatchQuestion.continuation(q)||WatchQuestion.alignment(q)
                 ||aboutQuote(q)))return;
         if(q!=null&&WatchQuestion.repeatQuote(q)){
-            thread=readBack;
+            thread=canRepeat(clip,q,now)?readBack:null;
             return;
         }
-        if(q!=null&&WatchQuestion.quoteOnly(q)&&!clip.quote(q).isEmpty()){
+        if(q!=null&&WatchQuestion.quoteOnly(q)){
+            if(clip.quote(q).isEmpty()){thread=readBack=null;return;}
             readBack=new Reaction(clip,now);
             quoteFrom=System.currentTimeMillis();
             thread=readBack;
-            noticed(clip,now);
+            if(!clip.untimedRead(q))noticed(clip,now);
             fromComment=WatchQuestion.comments(q);
             return;
         }
@@ -121,10 +129,28 @@ final class WatchFrames {
     synchronized WatchMoment recall(WatchMoment live,String q,long now){
         if(live.position<0||WatchQuestion.ignoreCrowd(q)||WatchQuestion.drafting(q)||WatchQuestion.switched(q))return live;
         if(WatchQuestion.repeatQuote(q)){
-            if(readBack==null||!relevant(live,readBack,now)
-                    ||(fromComment?WatchQuestion.bullets(q):WatchQuestion.comments(q)))return live;
+            if(!canRepeat(live,q,now))return live;
             WatchMoment read=readBack.clip;
-            return live.withReactions("「"+(fromComment?read.comment:read.bullet)+"」");
+            String lead=fromComment&&read.comment.isEmpty()?WatchMoment.UNTIMED:"";
+            return live.withReactions(lead+"「"+(fromComment?read.commentText():read.bullet)+"」");
+        }
+        // A scene question may separate the reaction from the challenge.
+        // Prefer an explicit phrase over whichever line just appeared.
+        if(WatchQuestion.counterclaim(q)){
+            java.util.function.ToIntFunction<String> score=BiliFeed.phraseScore(q);
+            int best=score.applyAsInt(live.bullet);
+            WatchMoment match=null;
+            for(java.util.Iterator<Reaction> it=audience.descendingIterator();it.hasNext();){
+                Reaction entry=it.next();
+                if(!relevant(live,entry,now))continue;
+                WatchMoment candidate=entry.clip;
+                int hits=score.applyAsInt(candidate.bullet);
+                if(hits>best){match=candidate;best=hits;}
+            }
+            if(match!=null){
+                String line=match.audience(q,false,true,false);
+                if(!line.isEmpty())return live.withReactions("\n"+match.playhead()+line);
+            }
         }
         boolean follow=WatchQuestion.continuation(q)||WatchQuestion.alignment(q)
             ||aboutQuote(q);
@@ -133,6 +159,10 @@ final class WatchFrames {
             WatchMoment old=thread.clip;
             String text=old.audience(q,false,thread==readBack,fromComment);
             if(text.isEmpty())return live;
+            // An upload-level comment has no scene. Do not attach the
+            // playhead, a visual memory or other on-screen lines to it.
+            if(thread==readBack&&fromComment&&old.comment.isEmpty())
+                return live.withoutContext().withQuote(text,old.forum,quoteFrom);
             String prior=thread==readBack&&!fromComment&&old.around.isEmpty()?leadIn(old,now):"";
             String threadText="\n"+old.playhead()+text+prior;
             if(thread==readBack){

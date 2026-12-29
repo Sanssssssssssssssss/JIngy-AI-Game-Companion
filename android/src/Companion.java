@@ -1338,19 +1338,20 @@ public final class Companion {
         final int id=turn;
         final long start=SystemClock.elapsedRealtime();
         final long version=filmVersion();
-        WatchQuestion request=WatchQuestion.of(query,aside);
+        WatchFrames cache=filmFrames;
+        cache.ready(start,version);
+        WatchMoment live=cache.subject(party.current,query,aside,version,start);
+        WatchQuestion request=live.intent(query,aside);
         boolean picture=version>=0&&request.image;
         PageHistory.Page anchored=picture&&voice!=null?voice.page:null;
         final WatchMoment clip=voice!=null&&request.crowd?voice.audience:
-            anchored!=null?voice.video:party.current;
+            anchored!=null?voice.video:live;
         java.util.function.LongFunction<WatchMoment> audience=!aside&&request.crowd&&party.community()
                 ?party.lookup(clip,query):null;
-        WatchFrames cache=filmFrames;
-        cache.ready(start,version);
         PageHistory history=cache.snapshot();
         boolean recall=!aside&&party.community();
         java.util.function.LongFunction<WatchMoment> clock=party.frameClock(clip);
-        WatchMoment prior=request==WatchQuestion.FOLLOW_UP
+        WatchMoment prior=clip.sceneReply?clip:request==WatchQuestion.FOLLOW_UP
                 ?cache.followScene(clip,query,version,anchored==null?start:anchored.at)
                 :version>=0&&request.includeNotes()
             ?cache.context(clip,version,anchored==null?start:anchored.at):clip;

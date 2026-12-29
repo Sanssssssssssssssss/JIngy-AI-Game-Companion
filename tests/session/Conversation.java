@@ -17,7 +17,7 @@ final class Conversation {
         return ProviderCheck.answer(new JSONObject(line).getString("reply"));
     }
 
-    private final WatchFrames notes=new WatchFrames();
+    private WatchFrames notes=new WatchFrames();
     private WatchMoment prior;
     private long version;
     private boolean waitingForPlayer;
@@ -125,13 +125,18 @@ final class Conversation {
         WatchQuestion intent=null;
         if(clip!=null){
             if(prior==null||!clip.key.equals(prior.key)||!clip.title.equals(prior.title)
-                    ||clip.position<prior.position||item.optBoolean("seek"))version++;
+                    ||clip.position<prior.position||item.optBoolean("seek")){
+                version++;
+                notes=new WatchFrames();
+            }
             notes.ready(SessionHost.now,version);
-            intent=WatchQuestion.of(question,aside);
+            clip=notes.subject(clip,question,aside,version,SessionHost.now);
+            intent=clip.intent(question,aside);
             if(!intent.image)image=null;
-            if(intent==WatchQuestion.FOLLOW_UP)clip=notes.followScene(clip,question,version,SessionHost.now);
+            if(intent==WatchQuestion.FOLLOW_UP&&!clip.sceneReply)clip=notes.followScene(clip,question,version,SessionHost.now);
             else if(intent.includeNotes())clip=notes.context(clip,version,SessionHost.now);
             if(!aside)clip=notes.recall(clip,question,SessionHost.now);
+            clip=clip.inViewing(notes.openedAt);
         }
         prior=clip;
         ReplyTransport net=new ReplyTransport(aside,false);

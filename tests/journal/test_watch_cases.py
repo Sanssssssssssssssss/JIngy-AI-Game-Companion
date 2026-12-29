@@ -36,6 +36,11 @@ def archive(path, *turns):
             stamp = f"{game}·00:09.010 ·PRIVATE电影"
             turn = dict(question="PRIVATE问题", answer="「PRIVATE一号」" if local else "PRIVATE回答",
                         context=stamp, watch=selection)
+            if local and options.get("forum"):
+                meta["projection"] = "普通评论直读"
+                turn["answer"] = "有条评论没标时间，「PRIVATE帖子」"
+                selection.pop("bullet")
+                selection.pop("neighbors")
             text = ('播放器位置 00:02，标题="PRIVATE电影"，播放中\n投稿标签（题材）=["PRIVATE标签"]\n'
                     + msg + '\n原句附近的弹幕（片内）=[[0,"PRIVATE一号"]]\n朋友现在说"PRIVATE问题"')
             packet = dict(messages=[dict(role="user", content='到点评论="PRIVATE历史"'),
@@ -64,6 +69,20 @@ class WatchCases(unittest.TestCase):
         self.assertNotIn(b"PRIVATE", result.stdout + result.stderr)
         if ok:
             return json.loads(result.stdout)
+
+    def test_untimed_readback_keeps_its_source_even_if_a_bullet_has_identical_words(self):
+        for label, expected in (("投稿下有一条相关评论（无时间码）", True), ("观众弹幕", False)):
+            msg = f'{label}="PRIVATE帖子"\n朋友在问我刚念的观众原话 "PRIVATE帖子"。'
+            archive(self.src, dict(read=True, forum=True), dict(msg=msg))
+            read, follow = cases(self.src)
+            self.assertTrue(read["delivery"]["forumReadback"])
+            self.assertTrue(read["delivery"]["readback"])
+            self.assertFalse(read["request"]["sent"])
+            self.assertTrue(follow["follow"]["sameTarget"])
+            self.assertEqual(follow["follow"]["sameSpokenQuote"], expected)
+            self.assertNotIn("PRIVATE", json.dumps([read, follow]))
+        archive(self.src, dict(read=True), dict(msg='投稿下有一条相关评论（无时间码）="PRIVATE一号"'))
+        self.assertFalse(cases(self.src)[1]["follow"]["sameSpokenQuote"])
 
     def test_target_comes_from_the_prompt_not_a_neighbor_or_the_question(self):
         for wording in ("在问", "追问"):

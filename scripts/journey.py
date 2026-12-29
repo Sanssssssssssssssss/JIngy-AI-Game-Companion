@@ -111,6 +111,7 @@ def performance(meta):
 WATCH_INTENTS = ("METADATA", "SCENE", "DISCUSSION", "COMPARE", "FOLLOW_UP", "IMAGINE", "AUDIO",
                  "PERSONAL", "PREFERENCE", "EXPERIENCE", "CORRECTION", "EARLIER", "REPUTATION", "SECRET")
 WATCH_TRIGGERS = ("text", "voice", "opening", "burst", "watch")
+WATCH_READBACK = ("原句直读", "普通评论直读")
 WATCH_QUOTES = {"观众弹幕": "bullet", "邻近另一条弹幕": "support", "到点评论": "comment",
                 "原句附近的弹幕": "neighbors", "这几秒里接同一个话头的其他弹幕": "chorus", "投稿下有一条相关评论": "forum"}
 
@@ -224,8 +225,10 @@ def watch_counts(meta, turn, request, answer):
     record["delivery"] = Counter(offered=int(meta.get("offered", -1) >= 0), confirmed=int(shown),
                                  audioStarted=int(meta["audio"] >= 0), quiet=int(meta["stage"] == "主动安静"),
                                  expressionOnly=int(meta["stage"] == "只做表情"),
-                                 readback=int(shown and meta.get("projection") == "原句直读"),
+                                 readback=int(shown and meta.get("projection") in WATCH_READBACK),
                                  unavailable=int(shown and meta.get("projection") == "未取到引文"))
+    if meta.get("projection") == "普通评论直读":
+        record["delivery"]["forumReadback"] = int(shown)
     return record
 
 
@@ -279,7 +282,7 @@ def mobile(source):
                            rawLineMatches=matches_line(answer,turn.get("answer")),
                            usage=usage, tokens=usage.get("total_tokens"),
                            **performance(meta),
-                           projection=projection if projection in ("AIRI","本机","字幕直读","原句直读","未取到引文","未就绪","超时","空返回","格式拒收") else None,
+                projection=projection if projection in ("AIRI","本机","字幕直读",*WATCH_READBACK,"未取到引文","未就绪","超时","空返回","格式拒收") else None,
                            retriedEmpty=meta.get("retriedEmpty") is True,
                            game=turn.get("game",""), question=turn.get("question",""),
                            auto=meta["kind"]=="旁观", line=turn.get("answer",""),mood=turn.get("mood",""),

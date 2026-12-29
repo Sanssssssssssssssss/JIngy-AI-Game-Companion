@@ -136,10 +136,17 @@ enum WatchQuestion {
     private static final Pattern SOURCE=Pattern.compile("谁说|谁[的讲]|说的[吗嘛？?]|原话|[他她它]们说|怎么说|真[的有是]|开玩笑|[是有].{1,20}[吗嘛？?]");
     private static final Pattern REPEAT=Pattern.compile(
         "(?:你|刚才|刚刚|前面|上回).{0,8}(?:念|读|引|说).{0,12}(?:弹幕|评论|热评|那条|那句).{0,9}(?:再[说读念来]|重复|复述|什么来着)"
-        +"|(?:再[读说念]|复述).{0,8}(?:你刚|上次|刚[才刚]).{0,8}(?:念|读|说).{0,8}(?:弹幕|热评|那条|那句)");
+        +"|(?:再[读说念]|复述).{0,8}(?:你刚|上次|刚[才刚]).{0,8}(?:念|读|说).{0,8}(?:弹幕|评论|热评|那条|那句)");
     static boolean repeatQuote(String q){
         return REPEAT.matcher(q).find()&&!ignoreCrowd(q)
             &&!q.matches("(?s).*(?:别再|不用再|意思[呢吗？?]|顺便|为什么|怎么[想看]|再解释|翻译).*");
+    }
+    private static final Pattern COUNTERCLAIM=Pattern.compile(
+        "(?:弹幕|飘过).{0,8}(?:不是|明明|不是还|不是都|却|刚才还|还在|怎么又)(?:在|都|还|有)?(?:说|写|刷|讲|提)"
+        +"|(?:可|但|明明|刚才|之前|刚刚).{0,4}弹幕.{0,5}(?:说|写|刷|讲|提)");
+    static boolean counterclaim(String q){
+        return bullets(q)&&!comments(q)&&COUNTERCLAIM.matcher(q).find()
+            &&!HERE.matcher(q).find()&&!quoteOnly(q)&&!ignoreCrowd(q)&&!switched(q);
     }
     static boolean refersBack(String q){
         return BACK.matcher(q).find()&&!HERE.matcher(q).find()
@@ -182,15 +189,15 @@ enum WatchQuestion {
     // Only a complete request for one audience line can override visual hints
     // such as "读一下" and "现在…是". A question about the picture still needs it.
     private static final String READ="(?:再)?(?:照着|逐字|原样)?(?:念|读|朗读|复述)(?:一遍|一下|出来|下)?";
-    private static final String AUDIENCE_LINE="(?:刚才|刚刚|现在|刚)?(?:飘过去|飘过|划过)?的?(?:[这那]一?[条句])?"
-        +"(?:弹幕|热评|评论|高赞回复)(?:[这那]一?[条句])?";
+    private static final String AUDIENCE_LINE="(?:刚才|刚刚|现在|当前|此刻|这会儿|这段|刚)?(?:飘过去|飘过|划过)?的?(?:[这那]一?[条句])?"
+        +"(?:弹幕|"+BiliFeed.POST+")(?:[这那]一?[条句])?";
     private static final Pattern RECITE=Pattern.compile(
         "(?:小鲸|哈{1,6}|请|帮我|给我|把|麻烦你|能不能){0,5}"
         +"(?:"+READ+AUDIENCE_LINE+"|"+AUDIENCE_LINE+"(?:再?给我|我想抄下来)?"
-        +"(?:"+READ+"|怎么说的|说(?:的|了)?(?:什么|啥)|原[句话文](?:是(?:什么|啥))?))"
+        +"(?:"+READ+"|"+BiliFeed.WHAT_SAID+"|原[句话文](?:是(?:什么|啥))?))"
         +"(?:来着|啊|呢|呀|吧|吗|呗)?(?:原话就行|照着念就行|一个字别改|别加点评|就好)?");
     static boolean quoteOnly(String query){
-        return query.length()<=64&&RECITE.matcher(query.replaceAll("[\\s，,。！？!?、…]","")).matches();
+        return BiliFeed.readPost(query)||query.length()<=64&&RECITE.matcher(query.replaceAll("[\\s，,。！？!?、…]","")).matches();
     }
 
     // A short follow-up inherits the last conversational subject. A new subject
@@ -267,6 +274,13 @@ enum WatchQuestion {
             &&!ignoreCrowd(q)&&!drafting(q)&&!repeatQuote(q)&&!quoteOnly(q)
             &&!q.matches("(?s).*(?:看屏|字幕|画面|镜头|表情|上一集|上次|别剧透.*结局|原话|说了什么|说的是啥).*");
     }
+    // With a recent scene answer, an unqualified pronoun inherits its subject.
+    // Names, stage directions, audience requests and "now" still need a new frame.
+    private static final Pattern VOICE_OVER=Pattern.compile(
+        "(?:[那再你就，, ]|小鲸|不如|要不|来吧){0,6}(?:帮|替|给)[他她它]们?"
+        +"(?:[也再来去]|试着){0,3}(?:说|回|怼|答|补|接|配|念|喊|编|想)(?:上|个|一下)?(?:[个一两半]?[句声段]|几句|台词|旁白){1,2}"
+        +"[呗嘛吧呢啊呀啦哦了？?。！!~… ]*");
+    static boolean voiceOver(String q){return q!=null&&VOICE_OVER.matcher(q).matches();}
     static boolean continuation(String q){
         return CONTINUE.matcher(q).matches()||EXPLAIN.matcher(q).matches()
             ||TONE.matcher(q).matches()&&!VISIBLE.matcher(q).find()&&!FEED.matcher(q).find()
@@ -287,7 +301,7 @@ enum WatchQuestion {
         boolean guarded=!task.equals(q);
         if(guarded)q=task.replaceFirst("^[，,。？！!? ]+","");
         if(continuation(q))return FOLLOW_UP;
-        if(repeatQuote(q))return DISCUSSION;
+        if(repeatQuote(q)||quoteOnly(q))return DISCUSSION;
         if(guarded&&!QUESTION.matcher(q).find())return SECRET;
         boolean exclude=ignoreCrowd(q);
         boolean noScreen=refused(NO_SCREEN,q);
