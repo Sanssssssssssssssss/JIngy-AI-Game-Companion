@@ -165,9 +165,25 @@ final class GuideSearch {
         Hit(String line,String url){this(line,url,"",0);}
         Hit(String line,String url,String title,int score){this(line,url,title,score,"");}
         private Hit(String line,String url,String title,int score,String reward){
-            this.line=line;this.url=url;this.title=title;this.score=score;this.reward=reward;
+            this.line=line;this.url=url;this.title=title==null?"":title;this.score=score;this.reward=reward;
         }
     }
+
+    // Keep the heading, subject and qualification distinct. Only these
+    // two parsers produce a gloss or a multi-column acquisition record.
+    static boolean namesField(Hit hit,String field,String note,String answer){
+        if(foldKanji(answer).contains(foldKanji(field)))return true;
+        String[] words=field.split(" +");
+        if(hit.url.equals(TOWER)&&words.length==2&&words[0].length()==1&&words[1].length()==1){
+            int code=SYMBOLS.indexOf(words[1]);
+            return code>=0&&AFFINITY[code].equals(note)&&answer.contains(words[0]);
+        }
+        if(hit.url.startsWith("https://fire-emblem.app/zh/")&&hit.url.endsWith("/missables")&&words.length==3)
+            return words[1].length()>=2&&answer.contains(words[1]);
+        return false;
+    }
+
+    static boolean shopping(String question){return MERCHANT.matcher(question).find();}
 
     private static String encode(String s){
         try{return URLEncoder.encode(s,"UTF-8").replace("+","%20");}
@@ -747,6 +763,7 @@ final class GuideSearch {
     private static final Pattern RECORD=Pattern.compile("(?is)<(tr|h2)\\b[^>]*>(.{1,2600}?)</\\1>");
     private static final Pattern CELL=Pattern.compile("(?is)<td\\b[^>]*>(.{1,900}?)</td>");
     private static final Pattern HUNT_CELL=Pattern.compile("(?is)<(td|th)\\b[^>]{0,300}>(.{0,900}?)</\\1>");
+    private static final String SYMBOLS="弱耐无反吸";
     private static final String[] AFFINITY={"弱点","耐性","无效","反射","吸收"};
     private static final Pattern NUMBERED=Pattern.compile("第?([0-9]{1,3}|[一二三四五六七八九十]{1,3}) *(章外传|外传|章|楼|层|号|[Ff]\\b)");
     private static final Pattern REQUEST_NO=Pattern.compile(
@@ -987,7 +1004,7 @@ final class GuideSearch {
                 StringBuilder row=new StringBuilder(cells.get(14)).append(" ").append(cells.get(2));
                 for(int i=5;i<14;i++){
                     String value=cells.get(i);
-                    int code="弱耐无反吸".indexOf(value);
+                    int code=SYMBOLS.indexOf(value);
                     if(value.length()!=1||code<0)continue;
                     row.append(" / ").append(header[i]).append(' ').append(value)
                             .append('（').append(AFFINITY[code]).append('）');
@@ -1356,6 +1373,14 @@ final class GuideSearch {
     private static final Pattern COMMENTS=Pattern.compile(
         "(?i)^(?:玩家|用户|网友)?(?:评论|留言|回复|讨论|问答)(?:区|列表)?|^(?:user )?(?:comments?|replies|discussion)\\b");
 
+    boolean wrongEdition(Hit hit){
+        if(wrongGame(hit.line)||NAMED_GAME.matcher(hit.title).find()&&wrongGame(hit.title))return true;
+        if(hit.url.startsWith(BG)||hit.url.startsWith(SUN)||hit.url.startsWith(FE)||hit.url.startsWith("https://darksouls")){
+            String base=wikiBase();
+            return base.isEmpty()||!hit.url.startsWith(base);
+        }
+        return false;
+    }
     private boolean wrongGame(String line){
         Matcher titles=NAMED_GAME.matcher(line);
         while(titles.find())if(!clean(canonical(titles.group(1))).equals(clean(name)))return true;

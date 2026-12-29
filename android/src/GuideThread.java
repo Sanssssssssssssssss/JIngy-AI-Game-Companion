@@ -60,12 +60,13 @@ final class GuideThread {
 
     // Only freshly fetched public passages can survive to the next question.
     static final class Pages {
-        final String subject;
+        final String subject,english;
         final List<GuideSearch.Hit> hits;
         final long saved;
         final boolean verified;
-        private Pages(String subject,List<GuideSearch.Hit> hits,long saved,boolean verified){
+        private Pages(String subject,String english,List<GuideSearch.Hit> hits,long saved,boolean verified){
             this.subject=subject;
+            this.english=english;
             this.hits=hits;
             this.saved=saved;
             this.verified=verified;
@@ -297,7 +298,7 @@ final class GuideThread {
         if(result!=null&&!result.fresh.isEmpty()&&!game.isEmpty()&&!topic.isEmpty()&&!answer.isEmpty()
                 &&!(selected.isEmpty()&&title!=null&&!title.isEmpty())&&(result.verified||!plan.subject.isEmpty())
                 &&!versioned(plan.topic)&&!versioned(plan.question.replace(plan.game,"")))
-            pages=new Pages(plan.subject,result.fresh,nowMs,result.verified);
+            pages=new Pages(plan.subject,english,result.fresh,nowMs,result.verified);
     }
 
     void remember(String game,String topic,String answer,long nowMs){

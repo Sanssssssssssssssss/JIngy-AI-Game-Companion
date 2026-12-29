@@ -150,6 +150,76 @@ public final class AssistantCheck {
         check(!assistant.answer(color,Collections.singletonList(location),9).includedPrior,"single common word is insufficient");
     }
 
+    private static void relations()throws Exception{
+        Recorder model=new Recorder();
+        GuideAssistant assistant=new GuideAssistant(model);
+        GuideAssistant.Plan plan=GuideAssistant.manual("风谷传说","守钟人 位置");
+        String url="https://www.gamersky.com/handbook/202001/1.shtml";
+        String claim="The keeper waits near the bell";
+        model.reply=response(1,"守钟人就在钟旁。",claim);
+        for(String text:new String[]{"In my opinion, "+claim+".",
+                claim+", I think.",claim+"."}){
+            GuideSearch.Hit hit=new GuideSearch.Hit(text,url,"《风谷传说》守钟人",1);
+            check(assistant.answer(plan,Collections.singletonList(hit)).verified==text.equals(claim+"."),"opinion in the cited sentence");
+        }
+        GuideSearch.Hit other=new GuideSearch.Hit(claim+".",url,"《风谷传说2》守钟人",1);
+        check(!assistant.answer(plan,Collections.singletonList(other)).verified,"article about a sequel");
+        GuideSearch.Hit event=new GuideSearch.Hit("If the bell rings, the gate opens. Only available during the festival.",url);
+        model.reply=response(1,"敲钟就能开门。","the gate opens");
+        check(!assistant.answer(plan,Collections.singletonList(event)).verified,"detached activation condition");
+        model.reply=response(1,"敲钟就能开门。","敲钟就能开门");
+        check(!assistant.answer(plan,Collections.singletonList(new GuideSearch.Hit("我觉得敲钟就能开门。",url))).verified,
+                "opinion cropped out of the quote");
+        GuideSearch.Hit spell=new GuideSearch.Hit("Learn Mist Lantern from a scroll.",url,"Mist Lantern",1);
+        model.reply=response(1,"雾灯能照出隐藏通道。","Mist Lantern");
+        check(!assistant.answer(plan,Collections.singletonList(spell)).verified,"title alone cannot prove an effect");
+
+        GuideThread thread=new GuideThread();
+        model.reply="{\"game\":\"风谷传说\",\"subject\":\"落星石\",\"english\":\"Star Shard\",\"topic\":\"属性\"}";
+        GuideAssistant.Plan item=assistant.plan(thread.route("","《风谷传说》落星石有什么属性？",1));
+        GuideSearch.Hit stone=new GuideSearch.Hit("Star Shard increases movement speed.",url,"Star Shard",1);
+        model.reply=response(1,"落星石增加移动速度。",stone.line);
+        GuideAssistant.Answer first=assistant.answer(item,Collections.singletonList(stone),2);
+        check(first.verified,"item setup");
+        thread.remember("",item,first,3);
+        model.reply="{\"game\":\"风谷传说\",\"subject\":\"北市\",\"english\":\"North Market\",\"topic\":\"商人\"}";
+        GuideAssistant.Plan shop=assistant.plan(thread.route("","那去北市找哪个商人买？",4));
+        check(shop.ready()&&model.data.has("上次主题"),"purchase follow-up");
+        for(String name:new String[]{"Moon Shard","Star Shard"}){
+            GuideSearch.Hit sale=new GuideSearch.Hit("Mar sells "+name+" at North Market.",url,"North Market",1);
+            model.reply=response(1,"去北市找玛尔买。",sale.line);
+            check(assistant.answer(shop,Collections.singletonList(sale),5).verified==name.startsWith("Star"),"check the item, not just the shop");
+        }
+    }
+
+    private static void annotations()throws Exception{
+        Recorder model=new Recorder();
+        GuideAssistant assistant=new GuideAssistant(model);
+        GuideAssistant.Plan plan=GuideAssistant.manual("女神异闻录3 携带版","塔楼 首领");
+        String tower="https://wiki.biligame.com/persona/P3P/"+java.net.URLEncoder.encode("塔尔塔洛斯","UTF-8");
+        GuideSearch.Hit row=new GuideSearch.Hit("22 F 白羽兽 / 冰 耐（耐性） / 火 弱（弱点）",tower);
+        for(String element:new String[]{"冰","火"}){
+            model.reply=response(1,"白羽兽的弱点是"+element+"属性。",row.line);
+            check(assistant.answer(plan,Collections.singletonList(row)).verified==element.equals("火"),"legend stays with its element");
+        }
+        GuideSearch.Hit chapter=new GuideSearch.Hit("第3章 白桦村 / 村庄 星月草 访问村庄（西侧）",
+                "https://fire-emblem.app/zh/fe6/missables");
+        plan=GuideAssistant.manual("火焰之纹章 封印之剑","星月草 位置");
+        for(String item:new String[]{"星月草","彩虹草"}){
+            model.reply=response(1,item+"在西侧村庄里。",chapter.line);
+            check(assistant.answer(plan,Collections.singletonList(chapter)).verified==item.equals("星月草"),"location stays with its item");
+        }
+        plan=GuideAssistant.manual("最终幻想战略版 狮子战争","飞跃 职业");
+        GuideSearch.Hit move=new GuideSearch.Hit("飞跃 / 白騎士（女性） / 350","https://gcgx.games/fft/move_ability");
+        model.reply=response(1,"白骑士都能学飞跃。",move.line);
+        check(!assistant.answer(plan,Collections.singletonList(move)).verified,"missing role condition");
+        for(String job:new String[]{"白骑士","红骑士"}){
+            model.reply=response(1,"女性"+job+"能学飞跃。",move.line);
+            check(assistant.answer(plan,Collections.singletonList(move)).verified==job.equals("白骑士"),"preserve qualified class across scripts");
+        }
+    }
+
+
     private static void reward()throws Exception{
         Recorder model=new Recorder();
         GuideAssistant assistant=new GuideAssistant(model);
@@ -211,6 +281,8 @@ public final class AssistantCheck {
         carryOver();
         sameArticle();
         reward();
+        relations();
+        annotations();
         Recorder model=new Recorder();
         GuideAssistant assistant=new GuideAssistant(model);
         GuideThread thread=new GuideThread();
