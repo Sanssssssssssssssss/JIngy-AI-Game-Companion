@@ -108,7 +108,13 @@ public final class WatchFramesCheck {
             assert both.indexOf("纸鹤")==both.lastIndexOf("纸鹤");
             assert f.recentAudience(scene("ep8",52000),21000).reactions.isEmpty();
             assert f.recentAudience(scene("ep7",31000),21000).reactions.isEmpty();
-            assert f.recentAudience(scene("ep7",98001),67001).reactions.isEmpty();
+            // A follow-up 70 s after the first sighting should still have the
+            // setup even if it appeared some seconds before the punchline.
+            String late=f.recentAudience(scene("ep7",102000),71000).reactions;
+            assert late.contains("蓝信封里是车票")&&late.contains("窗边那只纸鹤"):late;
+            String last=f.recentAudience(scene("ep7",107001),76001).reactions;
+            assert !last.contains("车票")&&last.contains("纸鹤"):last;
+            assert f.recentAudience(scene("ep7",116001),85001).reactions.isEmpty();
             assert f.recentAudience(later,100001).reactions.isEmpty();
         }
     }

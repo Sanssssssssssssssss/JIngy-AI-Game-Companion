@@ -105,11 +105,11 @@ final class WatchFrames {
             WatchMoment old=reaction.clip;
             if(now<reaction.at||now-reaction.at>90000||!old.key.equals(live.key)||!old.title.equals(live.title)
                     ||old.generation!=live.generation||old.position>live.position||live.position-old.position>75000)continue;
-            collect(prior,live.position,old);
+            collect(prior,old);
         }
         if(prior.isEmpty())return live.withReactions("");
         Map<String,Long> current=new LinkedHashMap<>();
-        collect(current,live.position,live);
+        collect(current,live);
         prior.keySet().removeAll(current.keySet());
         ArrayList<Map.Entry<String,Long>> rows=new ArrayList<>(prior.entrySet());
         rows.sort(Map.Entry.comparingByValue());
@@ -120,14 +120,14 @@ final class WatchFrames {
         }
         return live.withReactions(quotes.toString());
     }
-    private static void collect(Map<String,Long> rows,long live,WatchMoment m){
-        add(rows,live,m.bulletMs,"弹幕",m.bullet);
-        add(rows,live,m.supportMs,"弹幕",m.support);
-        add(rows,live,m.commentMs,"评论",m.comment);
-        add(rows,live,m.position,"看到的无时间戳评论",m.forum);
+    private static void collect(Map<String,Long> rows,WatchMoment m){
+        add(rows,m.bulletMs,"弹幕",m.bullet);
+        add(rows,m.supportMs,"弹幕",m.support);
+        add(rows,m.commentMs,"评论",m.comment);
+        add(rows,m.position,"看到的无时间戳评论",m.forum);
         if(m.around.isEmpty())return;
-        // BiliFeed.around is the already filtered, bounded player window.
-        // Expire rows by their own timestamps, not by the time we read them.
+        // Expire an observed window together. Dropping its earlier rows first
+        // can leave the punchline without the setup in the very next turn.
         try{
             org.json.JSONArray window=new org.json.JSONArray(m.around);
             for(int i=0;i<window.length();i++){
@@ -135,13 +135,13 @@ final class WatchFrames {
                 if(row==null)continue;
                 long at=row.optLong(0,-1);
                 String line=row.optString(1,"");
-                if(at<=m.position&&(line.startsWith("弹幕：")||line.startsWith("评论：")))
-                    add(rows,live,at,line.substring(0,2),line.substring(3));
+                if(at>=0&&at<=m.position&&(line.startsWith("弹幕：")||line.startsWith("评论：")))
+                    add(rows,at,line.substring(0,2),line.substring(3));
             }
         }catch(org.json.JSONException ignored){ /* Keep the primary quotes. */ }
     }
-    private static void add(Map<String,Long> rows,long live,long at,String source,String quote){
-        if(!quote.isEmpty()&&at>=0&&at<=live&&live-at<=75000)
+    private static void add(Map<String,Long> rows,long at,String source,String quote){
+        if(!quote.isEmpty())
             rows.merge(source+" "+org.json.JSONObject.quote(quote),at,Math::max);
     }
     private long due,latest=-1,window=Long.MIN_VALUE;
