@@ -96,7 +96,7 @@ def chains(segment):
             if prior is not None:
                 check(start < i and HASH.fullmatch(segment[start]["delivery"]["quote"]))
         while spans and spans[-1][1] >= start:
-            start = spans.pop()[0]
+            start = min(start, spans.pop()[0])
         spans.append((start, i))
     return spans
 
