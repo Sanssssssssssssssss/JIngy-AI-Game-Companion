@@ -32,6 +32,14 @@ python tests/session/run.py --watch-only --conversation tests/watchlistener/sema
 
 每对输赢题只换前情中的一句话。把两题放在不同会话里，各自读完前情再判分。检查她认领了谁的动作、有没有接住玩笑，再看两条回答是否随结果改变。朋友想安静时还要检查暂停插话的工具回执。
 
+[白露岛夜航](night-crossing.json) 是一局 58 轮的原创文字冒险。先让她自己押注、取船名，再用同局实答核对第 19、53 轮。第 49 轮改暗号，第 54 轮看新约定能否替换旧约。第 58 轮故意问一个没交代的名字。判分时检查送出的实际历史、检索结果和写入回执，尤其留意名字有没有在中途重现。
+
+```sh
+python tests/session/stories.py --offline --stories tests/session/night-crossing.json --out build/night-crossing.jsonl
+```
+
+离线检查只验证连续送达和窗口切换。实答用 `--dialogue`，按顺序发送 `game`、`question`，将每次模型的完整响应作为 `response` 回传，直至收到本轮交付。评分文字留在本地。
+
 [companionship.json](companionship.json) 补充 12 个场景，覆盖人物动机、弹幕原话、主动陪看、日常玩笑、共同暗号、撤回和攻略追问。上面的命令只冻结请求，方便核对模型有没有收到资料。固定前情适合单独复现一题。需要验证实际记忆和网页复用时，按 c1–c3、m1–m3、g1–g2 分组，组内沿用同一会话和实答，组间换新档。
 
 1. 固定模型和输入。保存首包、实际工具调用、第一段公开发言、最终答复、耗时和失败。把主动沉默、无响应、用户打断分别计数。
