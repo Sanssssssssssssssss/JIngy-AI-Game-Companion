@@ -18,7 +18,7 @@ final class WatchFrames {
     private void expireNotes(long now){
         while(!notes.isEmpty()&&now-notes.getFirst().at>=NOTE_LIFE)notes.removeFirst();
     }
-    void remember(WatchMoment clip,String text,long version,long now){
+    synchronized void remember(WatchMoment clip,String text,long version,long now){
         if(version<0||version!=window||clip.position<0||text==null||text.length()<2||text.length()>72)return;
         if(!text.equals(PlaySessions.safe(text,72))||PlaySessions.privateTurn(text,""))return;
         if(text.equals(clip.bullet)||text.equals(clip.comment))return;
@@ -28,7 +28,7 @@ final class WatchFrames {
         if(notes.size()==3)notes.removeFirst();
         notes.addLast(new Note(clip,text,now));
     }
-    WatchMoment context(WatchMoment clip,long version,long now){
+    synchronized WatchMoment context(WatchMoment clip,long version,long now){
         if(version<0||version!=window||clip.position<0)return clip;
         expireNotes(now);
         StringBuilder prior=new StringBuilder();
@@ -102,7 +102,19 @@ final class WatchFrames {
             String threadText="\n"+old.playhead()+text+prior;
             if(thread==readBack){
                 String target=fromComment?old.comment:old.bullet;
-                return live.withQuote(threadText,target);
+                WatchMoment cited=live.withQuote(threadText,target);
+                if(window<0||cited.intent(q,false)!=WatchQuestion.FOLLOW_UP||!WatchQuestion.allowVisualRecall(q))return cited;
+                // Match the observation against the old *line*, not the time
+                // the player asked. Never give the next shot to an older joke.
+                long at=fromComment?old.commentMs:old.bulletMs;
+                expireNotes(now);
+                for(java.util.Iterator<Note> it=notes.descendingIterator();it.hasNext();){
+                    Note n=it.next();
+                    if(n.key.equals(old.key)&&n.title.equals(old.title)&&n.at<=thread.at
+                            &&n.position<=at&&at-n.position<=15000)
+                        return cited.withNotes("\n"+n.stamp+" "+org.json.JSONObject.quote(n.text));
+                }
+                return cited;
             }
             return live.withReactions(threadText);
         }

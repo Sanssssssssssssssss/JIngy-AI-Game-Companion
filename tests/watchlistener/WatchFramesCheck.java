@@ -61,12 +61,18 @@ public final class WatchFramesCheck {
         // Six seconds passed after the quoted line, then a cut before the follow-up.
         WatchMoment line=new WatchMoment(false,"巷口","lane",102000,true,1,
             "我的也给它吧","另一条评论",96000,99900,0);
+        f.remember(lead,"猫爪在柜台上按了个印",1,100);
+        // Two cuts before the question. Only the observation from before
+        // the utterance, not even the one before it was read aloud, fits.
+        f.remember(new WatchMoment(false,"巷口","lane",98000,true,1,"",""),"巷尾的钟响了",1,18000);
         f.delivered(line,"弹幕说什么？",20000);
         WatchMoment live=new WatchMoment(false,"巷口","lane",119000,true,1,
             "今天吃面","新来的",119000,119000,0,"",-1,
             "\n分区=\"动物\"\n屏上字幕=\"去隔壁点碗面\"\n投稿标签（只作题材线索）=[\"流浪猫\"]","","");
         String q="啥意思？";
         String preview=f.recall(live,q,37000).evidence(q,false);
+        assert preview.contains("猫爪")&&!preview.contains("钟响"):preview;
+        assert f.recall(live,"别看画面，只看弹幕，这句啥意思？",37000).notes.isEmpty();
         assert preview.contains("给它吧")&&preview.contains("小鱼干")&&preview.contains("流浪猫"):preview;
         assert !preview.contains("去隔壁")&&!preview.contains("另一条评论")&&!preview.contains("今天吃面"):preview;
         String meta="这个投稿打了哪些标签？";

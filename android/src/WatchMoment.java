@@ -190,8 +190,9 @@ final class WatchMoment {
             if(WatchQuestion.quotedSubject(query))return ask+subject;
             if(WatchQuestion.quotedSource(query))
                 return ask+"明确说出这是评论还是弹幕，分清在替谁配话、猜测还是打趣，结合动作解释。不能从中断定人物说过或没说过，别杜撰台词。";
-            return ask+"先理清同一件事的起因、动作和结果。用一两句说清那几个字和具体哪件事扣在一起。"
-                +"先看有没有相反的说法，反问可能在质疑前一句，不能当成赞同。双关说出两层意思，反话点破反差。只有感受就说是谁的感受，指向不明别编。";
+            return ask+"朋友想听懂这句，不需要复述。先看像不像圈内人说的行话。专名加一串动作，可能是拿别的作品、游戏规则或名场面来打比方。"
+                +"认得就把原来那层讲明白，再说眼下像在哪。不确定就说不认识，别把名字拆成谐音、成语或普通动作。"
+                +"日常话就说出原句的反差或双关，没梗不用硬找。反问可能是在质疑前一句，不能当成赞同。分清谁的猜测，别把调侃当成事实。用一两句短话，别添没看到的情节。";
         }
         if(request==WatchQuestion.FOLLOW_UP&&!reactions.isEmpty()&&WatchQuestion.inference(query))
             return "朋友要核实上一个判断。说出前面具体哪条证据，能不能推出他的结论，还有哪些可能。";
@@ -342,7 +343,8 @@ final class WatchMoment {
         if(reactions.isEmpty()&&!request.image&&!include&&request!=WatchQuestion.EARLIER)return "一起看的作品="+JSONObject.quote(name);
         if(request==WatchQuestion.FOLLOW_UP)
             return "一起看的作品="+JSONObject.quote(name)+publicCard()
-                +"\n刚才那次接话时的观众引文："+reactions;
+                +(target.isEmpty()||notes.isEmpty()?"":"\n原话之前看到的片段（可能看错，发言也可能与此无关）"+notes)
+            +"\n刚才那次接话时的观众引文："+reactions;
         boolean audio=!aside&&checkAudio(query);
         return "播放器位置 "+playhead()+"，标题="+JSONObject.quote(name)
             +(playing?"，播放中":"，已暂停")

@@ -112,6 +112,8 @@ final class Conversation {
             String[] info={detail.getString(0),detail.getString(1),detail.getString(2),detail.getString(3)};
             card=BiliFeed.intro(info,!item.getBoolean("series"))+BiliFeed.caption(info[3]);
         }
+        if(item.has("tagResponse")&&!item.getBoolean("series"))
+            card+=BiliFeed.labels(item.getJSONObject("tagResponse").toString());
         WatchMoment clip=item.has("game")?null:item.has("danmaku")?live(item,question):new WatchMoment(item.getBoolean("series"),
             item.getString("name"),item.getString("key"),item.getLong("position"),true,1,
             BiliFeed.clean(item.optString("bullet"),48),BiliFeed.clean(item.optString("comment"),48),

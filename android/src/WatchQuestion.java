@@ -313,8 +313,10 @@ enum WatchQuestion {
         return SCENE;
     }
 
-    // Only a literal list can bypass interpretation. Mixed requests still need
-    // the dialogue turn, including comparisons and suggested tags.
+    static boolean allowVisualRecall(String q){
+        return !NO_SCREEN.matcher(q).find()&&!q.matches(".*(?:只|光|单)(?:看|念|按|说|讲|根据|解释)(?:这|那|上)?(?:句|条|段|个)?(?:弹幕|评论|原话|文字|字面).*");
+    }
+    // A literal list is different from a comparison or proposed tags.
     static boolean listTags(String q){
         return q.matches("(?:小鲸[，, ]*)?(?:念念|说说|读一下|看看|你看看)?(?:[这那](?:个|条|支|部|期)?)?(?:视频|投稿|作品|片子|它)?"
             +"(?:里|的|都|打了|加了|带了|有|是|挂了|都打了|都有){0,3}(?:哪些|什么|啥|哪几个|哪些个)?(?:投稿|视频)?标签"
