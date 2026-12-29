@@ -9,6 +9,12 @@ const realization=/想通了|恍然大悟|原来如此|我想到了|原来是这
 function unquoted(text=""){
   return text.replace(/「[^」]*」|“[^”]*”|『[^』]*』|‘[^’]*’|"[^"]*"/g,s=>" ".repeat(s.length));
 }
+// Only paired em dashes outside dialogue count as rests. Keep UTF-16 offsets.
+function beatPunctuation(line){
+  if(!line.includes("——"))return line;
+  const visible=unquoted(line);
+  return line.replace(/(?<!—)——(?!—)/gu,(pair,i)=>visible[i]==="—"?"……":pair);
+}
 const victory=/赢[了啦]|获胜|险胜|打过了|过关了|通关(?:了|啦|成功|[！!。]|$)|拿下了|反杀了|(?:终于|这关)过了|过啦/;
 const loss=/输[了啦]|翻车|失败|又死了|打不过|赢不了|过不去|过不了|[没未](?:有|能|算|真|成功|法)?(?:赢|通关|打过|拿下|反杀|通过|成功|过(?!多久|一会|几天))/;
 // Only adjacent opposites describe one draw. A new subject or round in
@@ -252,6 +258,7 @@ function sceneChange(query,line){
 // entire sequence before using it, so one bad offset cannot shift a later cue.
 function suggestedTurns(text,head,beats,line=text){
   if(!emotions.includes(head)||!Array.isArray(beats)||!beats.length||beats.length>2)return;
+  const pauses=beatPunctuation(text);
   let final=head,cut=0,mid;
   for(const beat of beats){
     if(!beat||Object.keys(beat).length!==2)return;
@@ -263,7 +270,7 @@ function suggestedTurns(text,head,beats,line=text){
       if(!word.length||[...word].length>12||at!==line.lastIndexOf(word)||!text.startsWith(word,at))return;
     }
     if(!emotions.includes(mood)||mood===final||!Number.isInteger(at)||at<=cut||at>=text.length||
-       !/[，。！？…；,!?;]/.test(text[at-1])||!/^[\p{L}\p{Nd}]/u.test(text.slice(at))||
+       !/[，。！？…；,!?;]/.test(pauses[at-1])||!/^[\p{L}\p{Nd}]/u.test(text.slice(at))||
        !/[\p{L}\p{Nd}]/u.test(text.slice(cut,at)))return;
     if(cut)mid={at:cut,pose:final};
     cut=at;

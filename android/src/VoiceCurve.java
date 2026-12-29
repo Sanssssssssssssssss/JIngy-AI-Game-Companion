@@ -42,11 +42,12 @@ final class VoiceCurve {
         // Preserve one-word interjections and spoken instructions. A new
         // speaker choice can be switched off without changing the original PCM.
         close=near&&text.codePoints().filter(Character::isLetter).limit(4).count()>=4;
+        String pauses=cut>0&&text.contains("——")?text.replaceAll("(?<!—)——(?!—)","……"):text;
         if(!mood.isEmpty()&&cut>0&&cut<text.length()&&text.length()<=52&&
-                "，。！？…；,!?;".indexOf(text.charAt(cut-1))>=0&&Character.isLetterOrDigit(text.codePointAt(cut))&&
+                "，。！？…；,!?;".indexOf(pauses.charAt(cut-1))>=0&&Character.isLetterOrDigit(text.codePointAt(cut))&&
                 next!=null&&next.length()==2&&!mood.equals(next)&&next.matches("倾听|思考|讲解|吐槽|关心|开心|惊讶")){
             // Reject a little catch in the first word or a much later pause.
-            String prefix=text.substring(0,cut);
+            String prefix=pauses.substring(0,cut);
             int chars=(int)prefix.codePoints().filter(Character::isLetterOrDigit).count();
             if(chars>0){
                 // Hojo can skip one comma or breathe twice within a clause.

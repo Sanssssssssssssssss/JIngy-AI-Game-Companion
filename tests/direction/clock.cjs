@@ -8,11 +8,11 @@ const app=execFileSync(process.env.PYTHON||'python',['-B','-c',
   {cwd:path.join(root,'android')})
 const keys=['pinyin','compose','keys'].map(k=>fs.readFileSync(path.join(root,'android/pinyin',k+'.js'),'utf8')).join('\n')
 
-async function measure({first,gap,calibrate,silent,intro,tail=10,mark,late}){
+async function measure({first,gap,calibrate,silent,intro,tail=10,mark,late,dash}){
   interrupt();fill('')
   ask('外面在响什么？')
   const send=(type,fields={})=>whaleReceive({type,rid,...fields})
-  const line=(intro?'似乎是雨声，咱们听一听，':'看上去是雨声，')+'居然是爆米花？！'
+  const line=(intro?'似乎是雨声，咱们听一听':'看上去是雨声')+(dash?'——':'，')+'居然是爆米花？！'
   const reply=silent||{line,mood:'思考',cue:2,beats:[{at:line.indexOf('居然'),mood:'惊讶'}]}
   send('reply',{...reply,intensity:2})
   if(!speaking)throw Error('rejected test reply')
@@ -21,6 +21,10 @@ async function measure({first,gap,calibrate,silent,intro,tail=10,mark,late}){
   const start=performance.now(),now=()=>Math.round(performance.now()-start)
   const second=silent?null:mark??((intro?.length||first)+gap)*80
   const cut=line.indexOf('居然')
+  if(dash){
+    if(performanceScore.voiceCut(last.score,line,104)!==cut)throw Error('missing paired dash voice cut')
+    if(speechTimes({line,track})(cut)!==second)throw Error('wrong dash breath')
+  }
   if(mark){
     const before=stageAct.timeFor(cut)
     send('voiceTurn',{rid:rid-1,text:cut+'|577'})
@@ -80,6 +84,7 @@ async function run(){
     {name:'silent surprise',silent:{line:'啊？！怎么又回来了？',mood:'惊讶',cue:7}},
     {name:'silent comfort',silent:{line:'别着急，我在这儿呢。',mood:'关心',cue:5}},
     {name:'first breath has no turn',intro:'111111111100001111111111',gap:5,calibrate:null},
+    {name:'paired dash after comma',intro:'111111111100001111111111',gap:5,dash:true},
     // The only visible dip in the coarse envelope belongs to an earlier
     // syllable. A later native turn can arrive before the sentence is ready.
     {name:'measured turn',first:8,gap:2,tail:11,mark:1230},

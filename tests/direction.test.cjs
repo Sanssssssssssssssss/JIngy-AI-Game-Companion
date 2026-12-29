@@ -84,6 +84,26 @@ test('模型的动作编号在三档强度下都符合公开协议',()=>{
   }
 })
 
+const dashPackets=[
+  ['外面有🐋——不过你问的是码头吧？',{word:'不过你问'},true],
+  ['雾还没散，灯亮了——不过你问的是船吧？',{word:'不过你问'},true],
+  ['灯亮了——也许是船。',{at:5},true],
+  ['灯亮了——也许是船。',{at:4},false],
+  ['灯亮了——也许是船。',{word:'许是'},false],
+  ['灯亮了——也许是船。',{word:'可能'},false],
+  ['也许没看清——也许是船。',{word:'也许'},false],
+  ['她说「灯亮了——也许是船」。',{word:'也许'},false],
+  ...['—','–','-','--','———','————'].map(mark=>['灯亮了'+mark+'也许是船。',{word:'也许'},false])
+].map(([line,anchor,valid])=>[{line,mood:'讲解',beats:[{...anchor,mood:'思考'}]},valid])
+
+test('一对破折号后按原文换神态，连接号、引文和错误位置不触发',()=>{
+  for(const [row,valid] of dashPackets){
+    const plan=score.plan(row,'')
+    assert.equal(!!plan.hinted,valid,row.line)
+    if(valid)assert.equal(plan.cut,row.line.indexOf('——')+2)
+  }
+})
+
 function contractPackets(){
   const rows=[]
   for(const mood of labels)for(let cue=0;cue<=schema.properties.cue.maximum;cue++)
@@ -110,7 +130,7 @@ test('同一批原始 JSON 经 Android 解析或直接在网页演出，决策�
   {skip:!process.env.JSON_JAR&&'Set JSON_JAR for the JVM comparison'},()=>{
   const {execFileSync}=require('node:child_process')
   const classes=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'jingy-parse-'))
-  const rows=contractPackets()
+  const rows=contractPackets().concat(dashPackets.map(([row])=>row))
   try{
     const jar=path.resolve(process.env.JSON_JAR)
     execFileSync('javac',['-encoding','UTF-8','-d',classes,'-cp',jar,

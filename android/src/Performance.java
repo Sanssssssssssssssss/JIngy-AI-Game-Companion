@@ -92,6 +92,8 @@ final class Performance {
         // Count offsets in UTF-16 just like DOM ranges. No guesswork on repeated words.
         if(hints!=null&&hints.length()>0&&hints.length()<=2){
             String text=unquoted(line);
+            // Treat exactly two em dashes as a pause without changing anchor offsets.
+            String pauses=text.contains("——")?text.replaceAll("(?<!—)——(?!—)","……"):text;
             int last=0;
             String prior=head;
             for(int i=0;i<hints.length();i++){
@@ -107,7 +109,7 @@ final class Performance {
                        at!=line.lastIndexOf(anchor)||!text.startsWith(anchor,at))break;
                 }
                 if(!mood(next)||next.equals(prior)||at<=last||at>=text.length()||
-                   "，。！？…；,!?;".indexOf(text.charAt(at-1))<0||
+                   "，。！？…；,!?;".indexOf(pauses.charAt(at-1))<0||
                    !Character.isLetterOrDigit(text.codePointAt(at))||!spoken(text,last,at))break;
                 steps.put(new JSONObject().put("at",at).put("mood",next));
                 prior=next;last=at;

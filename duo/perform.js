@@ -2,10 +2,12 @@
 // duration of the network request. Character offsets match DOM string offsets.
 const spokenLength=s=>s.replace(/[，。？！…、,!?；;\s]/gu,"").length;
 function clauseStarts(line){
+  line=beatPunctuation(line);
   return Array.from(line.matchAll(/[，。？！…、,!?；;]+/gu),m=>m.index+m[0].length)
     .filter(i=>spokenLength(line.slice(0,i))&&spokenLength(line.slice(i)));
 }
 function speechTimes({line,track="",marks=[],turn}){
+  line=beatPunctuation(line);
   const first=track.search(/[123]/), voiced=[];
   for(let i=0;i<track.length;i++)if(+track[i])voiced.push(i*80);
   const start=first<0?0:first*80, end=(voiced.at(-1)??0)+80;

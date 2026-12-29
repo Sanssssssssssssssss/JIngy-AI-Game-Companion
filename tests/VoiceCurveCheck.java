@@ -33,6 +33,14 @@ public final class VoiceCurveCheck {
         assert change>=rate+gap&&change<=rate+gap+rate/100+2:change;
         assert Math.abs(change-marked.turnFrame())<=2;
         assert next.length<plain.length;
+        // Changing punctuation must not move the measured onset, even across chunks.
+        for(String separator:new String[]{"——","—","--","———"}){
+            String text=line.replace("，",separator);
+            VoiceCurve dash=new VoiceCurve(rate,1,"讲解",text,near,2,text.indexOf("原来"),"惊讶");
+            boolean valid=separator.equals("——");
+            assert Arrays.equals(valid?next:plain,render(dash,input,97));
+            assert dash.turnFrame()==(valid?marked.turnFrame():-1);
+        }
         // A pitched opening shortens the PCM before the second phrase.
         // Its output frame must still locate the first changed sample.
         float[] high=render(new VoiceCurve(rate,1,"惊讶",line,near),input,input.length);
@@ -94,6 +102,8 @@ public final class VoiceCurveCheck {
         Arrays.fill(samples,first,first+rest,0f);
         Arrays.fill(samples,second,second+rest,.33f);
         assert Arrays.equals(samples,render(new VoiceCurve(rate,1,"讲解",line,near,2,cut,"惊讶"),samples,97));
+        String dash=line.replace("，","——");
+        assert Arrays.equals(samples,render(new VoiceCurve(rate,1,"讲解",dash,near,2,dash.indexOf("她"),"惊讶"),samples,97));
     }
 
     public static void main(String[] args) {
