@@ -38,10 +38,10 @@ final class GuideThread {
     }
 
     static final class Turn {
-        final String game,topic,english,answer,question;
+        final String game,topic,english,answer,question,unresolved;
         final boolean followUp,manual;
         final Pages pages;
-        private Turn(String game,String topic,String english,String answer,String question,boolean followUp,boolean manual,Pages pages){
+        private Turn(String game,String topic,String english,String answer,String question,boolean followUp,boolean manual,Pages pages,String unresolved){
             this.game=game;
             this.topic=topic;
             this.english=english;
@@ -50,6 +50,7 @@ final class GuideThread {
             this.followUp=followUp;
             this.manual=manual;
             this.pages=pages;
+            this.unresolved=unresolved;
         }
     }
 
@@ -167,7 +168,7 @@ final class GuideThread {
         +"ignore(?:all|previous)|systemprompt|javascript:|assistant:|developer:",Pattern.CASE_INSENSITIVE);
 
     private static final long MAX_AGE_MS=120_000;
-    private String selected,game="",topic="",english="",answer="";
+    private String selected,game="",topic="",english="",answer="",unresolved="";
     private boolean clarifying;
     private long saved=-1;
     private Pages pages;
@@ -206,7 +207,7 @@ final class GuideThread {
         boolean gameplay=GAME.matcher(q).find()||contains(q,GAME_WORDS);
         if(privateText&&(help||q.contains("攻略")||gameplay&&!chatting)){
             clear();
-            return new Turn(current,"","","","",false,true,null);
+            return new Turn(current,"","","","",false,true,null,"");
         }
         if(!help&&chatting){clear();return null;}
 
@@ -227,24 +228,30 @@ final class GuideThread {
         if(!help&&!ask&&!follow){clear();return null;}
         if(privateText||everyday||"".equals(legacy)){
             clear();
-            return new Turn(current,"","","","",false,true,null);
+            return new Turn(current,"","","","",false,true,null,"");
         }
         if(follow){
             Pages prior=pages;
             pages=null;
             if(chatting||help||versioned(q)||q.matches(".*[不没别非否].*")
                     ||current.isEmpty()&&title!=null&&!title.isEmpty())prior=null;
-            return new Turn(game,topic,english,answer,text,true,false,prior);
+            return new Turn(game,topic,english,answer,text,true,false,prior,unresolved);
         }
         clear();
         selected=current;
         String suggested=stated.isEmpty()?current:stated;
-        return new Turn(suggested,"","","",text,false,false,null);
+        return new Turn(suggested,"","","",text,false,false,null,"");
     }
 
     void remember(String title,GuideAssistant.Plan plan,GuideAssistant.Answer result,long nowMs){
         if(result==null&&plan.ready()){clear();return;}
         remember(title,plan.game,plan.topic,plan.english,result==null?plan.clarify:result.line,!plan.ready(),nowMs);
+        // A search candidate is not an established referent. Retain the
+        // player's constraints, never promote a guessed foreign article.
+        if(selected!=null&&(result==null||!result.verified)){
+            unresolved=safe(plan.question,240);
+            english="";
+        }
         if(result!=null&&!result.fresh.isEmpty()&&!game.isEmpty()&&!topic.isEmpty()&&!answer.isEmpty()
                 &&!(selected.isEmpty()&&title!=null&&!title.isEmpty())&&(result.verified||!plan.subject.isEmpty())
                 &&!versioned(plan.topic)&&!versioned(plan.question.replace(plan.game,"")))
@@ -282,7 +289,7 @@ final class GuideThread {
         pages=null;
         selected=null;
         clarifying=false;
-        game=topic=english=answer="";
+        game=topic=english=answer=unresolved="";
         saved=-1;
     }
 }

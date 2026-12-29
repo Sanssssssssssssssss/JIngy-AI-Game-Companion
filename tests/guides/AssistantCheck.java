@@ -77,11 +77,15 @@ public final class AssistantCheck {
         thread.remember("",plan,missing,13);
         model.reply=detail;
         GuideAssistant.Plan retry=assistant.plan(thread.route("",question,14));
+        check(model.data.optString("上次未解原问").contains("回声草怎么获得")
+            &&!model.data.has("上次主题")&&!model.data.has("上次英文条目"),"unconfirmed article in follow-up");
         model.reply=response(5,"恢复持续5秒。","恢复持续时间为5秒");
         List<GuideSearch.Hit> fresh=new java.util.ArrayList<>();
         for(int i=1;i<=5;i++)fresh.add(new GuideSearch.Hit("山林中的其他草药，第"+i+"类。",other.url));
         check(assistant.answer(retry,fresh,15).source==herb&&model.data.getJSONArray("证据").length()==5,
             "ordinary unknown may supply one relevant article without displacing new sources");
+        check(model.data.optString("上次未解原问").contains("回声草怎么获得")
+            &&!model.data.has("上次主题"),"writer lost player constraints");
         for(String bad:new String[]{abstain.replace("\"line\":\"\"","\"line\":\"未通过安全检查\""),
                 response(1,"恢复持续9秒。","恢复持续时间为5秒"),"{}"}){
             model.reply=bad;
