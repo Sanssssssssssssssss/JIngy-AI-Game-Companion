@@ -1128,7 +1128,7 @@ public final class PocketAgent {
         }
     }
 
-    enum Input { TEXT, GAME, VIDEO }
+    enum Input { TEXT, GAME, VIDEO, VIDEO_TEXT }
     static Turn parse(String response, boolean aside, Input input, String query) throws JSONException, Notice {
         boolean vision=input==Input.GAME;
         JSONObject choice = new JSONObject(response).getJSONArray("choices").getJSONObject(0);
@@ -1170,7 +1170,11 @@ public final class PocketAgent {
         // unmatched delimiters and anything outside this narrow form still fail.
         if(!aside&&!vision&&line.length()<=64&&DialogueContext.pastEvent(query))
             line=line.replaceAll("(?<=[\\p{IsHan}])（([A-Za-z]+(?: [A-Za-z]+){0,3})）(?=[\\p{IsHan}，。！？])"," $1 ");
-        if (line.isEmpty() || line.length() > (reading?240:DialogueContext.recap(query)?90:64) || !line.matches("[^\\p{Cntrl}<>|｜\\u2028\\u2029]+")
+        // A manual explanation can need the same space as a recap. No picture
+        // means no visual note, even if the model supplied a "seen" field.
+        boolean explanation=input==Input.VIDEO||input==Input.VIDEO_TEXT||DialogueContext.recap(query);
+        int limit=reading?240:explanation?90:64;
+        if (line.isEmpty() || line.length() > limit || !line.matches("[^\\p{Cntrl}<>|｜\\u2028\\u2029]+")
             || (!reading && !line.matches("[^()（）]+"))
             || line.matches("(?i).*(https?://|www\\.|(?:rc-|user_|sk-)[a-z0-9_-]{12,}|\\d{8,}).*"))
             throw new Notice("刚才那句断了，你的话还在。");
@@ -1360,7 +1364,8 @@ public final class PocketAgent {
                 if(net.probe!=null)net.probe.answered(response);
                 if(!unusableCompletion(envelope,clip==null&&frame!=null&&readAloud(words))||!net.retryEmpty())break;
             }
-            Input input=frame==null?Input.TEXT:clip==null?Input.GAME:Input.VIDEO;
+            Input input=clip==null?(frame==null?Input.TEXT:Input.GAME)
+                    :(frame==null?Input.VIDEO_TEXT:Input.VIDEO);
             Turn answer=parse(response,aside,input,words);
             if(clip!=null){
                 if(active!=net||!allowed.getAsBoolean())return SKIP;

@@ -342,6 +342,20 @@ final class ProviderCheck extends Context {
             String raw=answer(new JSONObject().put("line",unsure).put("mood","思考").toString());
             assert PocketAgent.parse(raw,false,PocketAgent.Input.VIDEO,who).spoken.endsWith(unsure);
         }
+        String explanation="他特意跑到山顶架好三脚架，把没摘镜头盖的相机对着天，等到天亮才看见盖子还在。观众说等了个寂寞，就是笑他守了一整夜，连一颗流星也没拍到，倒把日出等来了。";
+        assert explanation.length()>64;
+        String explained=answer(new JSONObject().put("line",explanation).put("mood","讲解").put("seen","后来的人").toString());
+        for(PocketAgent.Input input:List.of(PocketAgent.Input.VIDEO_TEXT,PocketAgent.Input.VIDEO)){
+            PocketAgent.Turn heard=PocketAgent.parse(explained,false,input,"那句是什么意思？");
+            assert heard.spoken.equals("讲解|"+explanation);
+            assert heard.excerpt().isEmpty()==(input==PocketAgent.Input.VIDEO_TEXT);
+            assert PocketAgent.parse(explained,true,input,"").spoken.equals("安静");
+            try{
+                String tooLong=answer(new JSONObject().put("line",explanation+explanation).toString());
+                PocketAgent.parse(tooLong,false,input,"怎么讲？");
+                throw new AssertionError("oversize video answer");
+            }catch(PocketAgent.Notice expected){}
+        }
         String line=answer("{\"mood\":\"关心\",\"line\":\"陪你坐会儿。\"}");
         for(String mode:List.of("ok","empty","format-echo","object-echo","twice","wrong-model","refusal","old-key","filtered","quiet","quiet-draft","replace","resubmit","empty-busy")){
             ProviderCheck host=new ProviderCheck();
