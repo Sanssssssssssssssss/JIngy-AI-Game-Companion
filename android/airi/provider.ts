@@ -94,7 +94,11 @@ function performance(text: string) {
   const tail = clean.startsWith('{') ? null : clean.match(/\n\s*(?:```(?:json)?\s*)?(\{[\s\S]*\})\s*(?:```)?$/i)
   const before = tail ? clean.slice(0, tail.index).trim() : ''
   try {
-    const value = JSON.parse(tail?.[1] ?? clean)
+    const parsed = JSON.parse(tail?.[1] ?? clean)
+    // A single performance sometimes arrives as [scene]. Multiple alternatives
+    // are ambiguous and must not turn into several spoken replies.
+    const value = Array.isArray(parsed) && parsed.length === 1 && typeof parsed[0]?.line === 'string'
+      ? parsed[0] : parsed
     if (typeof value?.line === 'string') {
       const { mood, beats, cue, intensity } = value
       const spoken = speech(value.line)

@@ -454,3 +454,15 @@ test('speech followed by a stage envelope is spoken once and preserves new words
     assert.equal(await done, true)
   }
 })
+
+test('a provider wrapping one performance in an array keeps speech and acting together', async t => {
+  const { start, model, sent } = driver(t)
+  const scene = { line: '停一下，刚才那是什么？', mood: '思考', cue: 2, intensity: 2,
+    beats: [{ word: '刚才', mood: '惊讶' }] }
+  const { done, packet } = await start(1510)
+  const final = await model(packet, { content: JSON.stringify([scene]) })
+  assert.deepEqual(sent.map(s => s.op), ['model', 'final'])
+  for (const key of Object.keys(scene)) assert.deepEqual(final[key], scene[key])
+  session.finish(final.id, final.line)
+  assert.equal(await done, true)
+})
