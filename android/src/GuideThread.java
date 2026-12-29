@@ -1,6 +1,7 @@
 package cn.xiaojing.duo;
 
 import java.text.Normalizer;
+import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -39,7 +40,8 @@ final class GuideThread {
     static final class Turn {
         final String game,topic,english,answer,question;
         final boolean followUp,manual;
-        private Turn(String game,String topic,String english,String answer,String question,boolean followUp,boolean manual){
+        final Pages pages;
+        private Turn(String game,String topic,String english,String answer,String question,boolean followUp,boolean manual,Pages pages){
             this.game=game;
             this.topic=topic;
             this.english=english;
@@ -47,7 +49,23 @@ final class GuideThread {
             this.question=question;
             this.followUp=followUp;
             this.manual=manual;
+            this.pages=pages;
         }
+    }
+
+    // Only freshly fetched public passages can survive to the next question.
+    static final class Pages {
+        final String subject;
+        final List<GuideSearch.Hit> hits;
+        final long saved;
+        final boolean verified;
+        private Pages(String subject,List<GuideSearch.Hit> hits,long saved,boolean verified){
+            this.subject=subject;
+            this.hits=hits;
+            this.saved=saved;
+            this.verified=verified;
+        }
+        boolean current(long now){return now>=saved&&now-saved<MAX_AGE_MS;}
     }
 
     private static final Pattern TITLE=Pattern.compile("《([^《》]{1,56})》");
@@ -127,6 +145,12 @@ final class GuideThread {
         +"(?:找不到|没找到|拿不到|打不过|进不去|没有).{0,8}怎么办)(?:呢|吗|啊|呀|吧)?");
     private static final Pattern SWITCH=Pattern.compile(
         "换(?:个|一款|到|成|了).{0,5}游戏|另(?:一款|一个)游戏|换个话题|改玩|现在玩的是");
+    private static final Pattern CORRECTION=Pattern.compile(
+        "撤回|作废|取消了|不对|不是|说错|搞错|弄错|问错|答错|理解错|我指的?是|重新问|换个问题|另一个问题");
+    private static final Pattern VERSION=Pattern.compile(
+        "(?i)版|重制|重置|复刻|移植|前作|续作|初代|第.{1,3}代|资料片|本体|掌机|手机|主机|安卓|补丁|[0-9]+\\.[0-9]+|"
+        +"(?<![a-z])(?:GBA|PSP|PS[1-5]|PC|Switch|Steam|Xbox|Android|iOS|DLC|remake|remaster|edition|version)");
+    static boolean versioned(String text){return VERSION.matcher(text).find();}
     private static final Pattern OTHER_TOPIC=Pattern.compile(
         "聚餐|约饭|火锅|午饭|晚饭|宵夜|吃饭|开会|会议|下班|上班|通勤|打车|公交|地铁|高铁|航班|"
         +"(?:在哪|哪里|哪儿|怎么|哪个|从哪|哪趟).{0,6}(?:上车|下车|车站|机场|车)|"
@@ -146,6 +170,7 @@ final class GuideThread {
     private String selected,game="",topic="",english="",answer="";
     private boolean clarifying;
     private long saved=-1;
+    private Pages pages;
 
     static String safe(String raw,int limit){
         if(raw==null||raw.length()>limit)return "";
@@ -181,7 +206,7 @@ final class GuideThread {
         boolean gameplay=GAME.matcher(q).find()||contains(q,GAME_WORDS);
         if(privateText&&(help||q.contains("攻略")||gameplay&&!chatting)){
             clear();
-            return new Turn(current,"","","","",false,true);
+            return new Turn(current,"","","","",false,true,null);
         }
         if(!help&&chatting){clear();return null;}
 
@@ -197,17 +222,33 @@ final class GuideThread {
         boolean how=HOW.matcher(inquiry).find();
         boolean ask=how||question&&(gameplay||hasTitle);
         boolean newGame=named||edition||!stated.isEmpty()&&!stated.equals(GuideSearch.canonical(game));
-        boolean follow=!everyday&&follows(inquiry,newGame,question,gameplay||how||contains(q,DETAIL));
+        boolean follow=!everyday&&!CORRECTION.matcher(q).find()
+            &&follows(inquiry,newGame,question,gameplay||how||contains(q,DETAIL));
         if(!help&&!ask&&!follow){clear();return null;}
         if(privateText||everyday||"".equals(legacy)){
             clear();
-            return new Turn(current,"","","","",false,true);
+            return new Turn(current,"","","","",false,true,null);
         }
-        if(follow)return new Turn(game,topic,english,answer,text,true,false);
+        if(follow){
+            Pages prior=pages;
+            pages=null;
+            if(chatting||help||versioned(q)||q.matches(".*[不没别非否].*")
+                    ||current.isEmpty()&&title!=null&&!title.isEmpty())prior=null;
+            return new Turn(game,topic,english,answer,text,true,false,prior);
+        }
         clear();
         selected=current;
         String suggested=stated.isEmpty()?current:stated;
-        return new Turn(suggested,"","","",text,false,false);
+        return new Turn(suggested,"","","",text,false,false,null);
+    }
+
+    void remember(String title,GuideAssistant.Plan plan,GuideAssistant.Answer result,long nowMs){
+        if(result==null&&plan.ready()){clear();return;}
+        remember(title,plan.game,plan.topic,plan.english,result==null?plan.clarify:result.line,!plan.ready(),nowMs);
+        if(result!=null&&!result.fresh.isEmpty()&&!game.isEmpty()&&!topic.isEmpty()&&!answer.isEmpty()
+                &&!(selected.isEmpty()&&title!=null&&!title.isEmpty())&&(result.verified||!plan.subject.isEmpty())
+                &&!versioned(plan.topic)&&!versioned(plan.question.replace(plan.game,"")))
+            pages=new Pages(plan.subject,result.fresh,nowMs,result.verified);
     }
 
     void remember(String game,String topic,String answer,long nowMs){
@@ -238,6 +279,7 @@ final class GuideThread {
     }
 
     void clear(){
+        pages=null;
         selected=null;
         clarifying=false;
         game=topic=english=answer="";

@@ -472,13 +472,13 @@ public final class Companion {
             (packet,net)->mind.guide(packet,net,revision,()->current(id)),
             ()->{if(current(id))send("guideOpen","");},()->{
             if(current(id))send("guideSearch","");
-        },answer->{
+        },(answer,plan,details)->{
             if(!current(id)||!host.active())return;
             guideJob=null;
             if(answer!=null&&row!=null)row.reply(answer.line,answer.found?"讲解":"思考");
             finish(answer==null?"已取消":answer.found?"已找到":"未找到");
             if(answer==null){guideThread.clear();send("guideCancel","");return;}
-            guideThread.remember(title,answer.game,answer.topic,answer.english,answer.line,answer.isClarification,SystemClock.elapsedRealtime());
+            guideThread.remember(title,plan,details,SystemClock.elapsedRealtime());
             guideSource=answer.url.isEmpty()?null:answer;
             host.js("window.whaleReceive?.({rid:"+client+",type:'guideReply',line:"+JSONObject.quote(answer.line)
                 +",via:"+JSONObject.quote(answer.source)+",found:"+answer.found+"})");

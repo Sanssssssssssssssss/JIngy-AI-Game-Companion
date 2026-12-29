@@ -29,7 +29,85 @@ public final class AssistantCheck {
             .put("source",source).put("quote",quote).toString();
     }
 
+    private static void carryOver()throws Exception{
+        Recorder model=new Recorder();
+        GuideAssistant assistant=new GuideAssistant(model);
+        GuideThread thread=new GuideThread();
+        String title="风谷传说",question="那它能持续多久？";
+        String lookup="{\"game\":\"风谷传说\",\"subject\":\"回声草\",\"english\":\"Echo Herb\",\"topic\":\"位置\"}";
+        String detail=lookup.replace("位置","持续时间");
+        String abstain="{\"kind\":\"unknown\",\"line\":\"\",\"source\":0,\"quote\":\"\"}";
+        GuideSearch.Hit herb=new GuideSearch.Hit("回声草在霜林获得。恢复持续时间为5秒。",
+            "https://www.gamersky.com/handbook/202001/1.shtml","《风谷传说》回声草",1);
+        GuideSearch.Hit other=new GuideSearch.Hit("月桂叶在黄昏才能获得，持续时间为9秒。",
+            "https://www.gamersky.com/handbook/202001/2.shtml","《风谷传说》月桂叶",1);
+        model.reply=lookup;
+        GuideAssistant.Plan plan=assistant.plan(thread.route("", "《风谷传说》回声草怎么获得？",1));
+        model.reply=response(1,"回声草在霜林获得。","回声草在霜林获得");
+        GuideAssistant.Answer first=assistant.answer(plan,Collections.singletonList(herb),2);
+        check(first.verified,"setup verified public article");
+        thread.remember("",plan,first,3);
+        model.reply=detail;
+        GuideAssistant.Plan follow=assistant.plan(thread.route("",question,4));
+        check(!model.data.toString().contains("5秒")&&!model.data.toString().contains("https"),"no article in planner");
+        model.reply=response(2,"恢复持续5秒。","恢复持续时间为5秒");
+        GuideAssistant.Answer second=assistant.answer(follow,Collections.singletonList(other),5);
+        JSONArray evidence=model.data.getJSONArray("证据");
+        check(second.verified&&second.source==herb&&second.includedPrior&&evidence.length()==2
+            &&evidence.getJSONObject(0).getString("正文").equals(other.line)
+            &&evidence.getJSONObject(1).getBoolean("上轮")&&evidence.getJSONObject(1).getInt("编号")==2
+            &&!model.data.toString().contains("https"),"fresh first, cited previous URL by merged index");
+        thread.remember("",follow,second,6);
+        check(thread.route("",question,7).pages==null,"never renew an old passage by quoting it again");
+        model.reply=response(1,"恢复持续5秒。","恢复持续时间为5秒");
+        check(!assistant.answer(follow,Collections.singletonList(other),8).verified,"wrong source index");
+        check(assistant.answer(follow,Collections.emptyList(),9).source==herb,"usable when new search is empty");
+        check(!assistant.answer(follow,Collections.singletonList(herb),10).includedPrior,"deduplicate fresh passage");
+        int before=model.calls;
+        for(GuideAssistant.Plan edit:new GuideAssistant.Plan[]{follow.confirmed(title,"其他材料"),
+                follow.confirmed("另一作品",follow.topic)}){
+            check(!assistant.answer(edit,Collections.emptyList(),11).verified,"edited request retained source");
+        }
+        check(!assistant.answer(follow,Collections.emptyList(),120003).verified
+            &&!assistant.answer(follow,Collections.emptyList(),1).verified&&model.calls==before,
+            "expiry while confirmation was open, or clock rollback");
+
+        model.reply=abstain;
+        GuideAssistant.Answer missing=assistant.answer(plan,Arrays.asList(other,herb),12);
+        thread.remember("",plan,missing,13);
+        model.reply=detail;
+        GuideAssistant.Plan retry=assistant.plan(thread.route("",question,14));
+        model.reply=response(5,"恢复持续5秒。","恢复持续时间为5秒");
+        List<GuideSearch.Hit> fresh=new java.util.ArrayList<>();
+        for(int i=1;i<=5;i++)fresh.add(new GuideSearch.Hit("山林中的其他草药，第"+i+"类。",other.url));
+        check(assistant.answer(retry,fresh,15).source==herb&&model.data.getJSONArray("证据").length()==5,
+            "ordinary unknown may supply one relevant article without displacing new sources");
+        for(String bad:new String[]{abstain.replace("\"line\":\"\"","\"line\":\"未通过安全检查\""),
+                response(1,"恢复持续9秒。","恢复持续时间为5秒"),"{}"}){
+            model.reply=bad;
+            thread.remember("",plan,assistant.answer(plan,Collections.singletonList(herb),16),17);
+            check(thread.route("",question,18).pages==null,"refusal, unsupported answer or invalid output");
+        }
+        for(String text:new String[]{"今天下班吃什么","不要攻略了","帮我查攻略，密码123456","撤回，回声草有什么效果",
+                "不是回声草，它有什么效果","手机移植版它持续多久","那它在补丁后持续多久","《另一作品》回声草怎么拿","那它没效果怎么办"}){
+            thread.remember("",plan,first,19);
+            GuideThread.Turn routed=thread.route("",text,20);
+            check(routed==null||routed.pages==null,"discard passages for "+text);
+        }
+        for(String changed:new String[]{detail.replace(title,title+" 重制版"),detail.replace(title,"PSP "+title),
+                detail.replace("Echo Herb","Glowing Herb"),detail.replace("回声草","回声草 +2"),detail.replace("回声草","薄荷叶")}){
+            thread.remember("",plan,first,21);
+            model.reply=changed;
+            GuideAssistant.Plan moved=assistant.plan(thread.route("",question,22));
+            check(!assistant.answer(moved,Collections.emptyList(),23).includedPrior,"different game, article or variant");
+        }
+        thread.remember("",plan,first,24);
+        thread.clear();
+        check(thread.route("","然后呢",25)==null,"cancelled search retained context");
+    }
+
     public static void main(String[] args)throws Exception{
+        carryOver();
         Recorder model=new Recorder();
         GuideAssistant assistant=new GuideAssistant(model);
         GuideThread thread=new GuideThread();

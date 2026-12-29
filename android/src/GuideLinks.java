@@ -21,6 +21,7 @@ import org.json.JSONObject;
 /** Plans a question first. Only confirmed public fields reach guide sites. */
 final class GuideLinks {
     interface Runner { String ask(JSONObject packet,ReplyTransport net)throws Exception; }
+    interface Done { void accept(Result result,GuideAssistant.Plan plan,GuideAssistant.Answer answer); }
     private interface Work<T> { T run(GuideAssistant assistant)throws Exception; }
 
     static String intent(String query){return GuideThread.intent(query);}
@@ -48,10 +49,10 @@ final class GuideLinks {
     private final Runner runner;
     private final Runnable editing,started;
     private AlertDialog dialog;
-    private Consumer<Result> done;
+    private Done done;
     private Job<?> pending;
 
-    private GuideLinks(MainActivity owner,Runner runner,Runnable editing,Runnable started,Consumer<Result> done){
+    private GuideLinks(MainActivity owner,Runner runner,Runnable editing,Runnable started,Done done){
         this.owner=owner;
         this.runner=runner;
         this.editing=editing;
@@ -122,15 +123,15 @@ final class GuideLinks {
         if(pending!=null)pending.stop();
         if(dialog!=null){dialog.dismiss();dialog=null;}
     }
-    private void finish(Result result){
-        Consumer<Result> callback=done;
+    private void finish(GuideAssistant.Plan plan,GuideSearch search,GuideAssistant.Answer answer){
+        Done callback=done;
         if(callback==null)return;
         cancel();
-        callback.accept(result);
+        callback.accept(plan==null?null:new Result(plan,search,answer),plan,answer);
     }
 
     static GuideLinks show(MainActivity owner,String selected,GuideThread.Turn turn,Runner runner,
-                           Runnable editing,Runnable started,Consumer<Result> done){
+                           Runnable editing,Runnable started,Done done){
         GuideLinks job=new GuideLinks(owner,runner,editing,started,done);
         if(turn==null||turn.manual)job.confirm(GuideAssistant.manual(selected,""));
         else job.plan(turn);
@@ -140,7 +141,7 @@ final class GuideLinks {
     private void plan(GuideThread.Turn turn){
         new Job<GuideAssistant.Plan>(null,7000,assistant->assistant.plan(turn),proposal->{
             if(proposal==null)confirm(GuideAssistant.manual(turn.game,turn.topic));
-            else if(!proposal.ready())finish(new Result(proposal,null,null));
+            else if(!proposal.ready())finish(proposal,null,null);
             else confirm(proposal);
         }).start();
     }
@@ -192,8 +193,8 @@ final class GuideLinks {
         scroll.addView(panel);
         dialog=MainActivity.showTouchDialog(new AlertDialog.Builder(owner).setTitle("搜攻略")
             .setMessage("问题由所选模型处理。点「查一下」后才会用下列公开词访问攻略站，结果可能剧透。")
-            .setView(scroll).setNegativeButton("取消",(d,i)->{if(d==dialog)finish(null);})
-            .setOnCancelListener(d->{if(d==dialog)finish(null);}).setPositiveButton("查一下",null));
+            .setView(scroll).setNegativeButton("取消",(d,i)->{if(d==dialog)finish(null,null,null);})
+            .setOnCancelListener(d->{if(d==dialog)finish(null,null,null);}).setPositiveButton("查一下",null));
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
             if(done==null||dialog==null||pending!=null||!owner.active())return;
             GuideAssistant.Plan plan=fields.read();
@@ -210,8 +211,8 @@ final class GuideLinks {
             if(done==null)return;
             GuideSearch search=new GuideSearch(plan.game,plan.topic,plan.english);
             new Job<GuideAssistant.Answer>(search,14500,
-                assistant->assistant.answer(plan,search.research(3500)),
-                answer->finish(new Result(plan,search,answer))).start();
+                assistant->assistant.answer(plan,search.research(3500),SystemClock.elapsedRealtime()),
+                answer->finish(plan,search,answer)).start();
         });
         if(!title.getText().toString().isEmpty())task.requestFocus();
     }

@@ -98,23 +98,25 @@ public final class GuideDialogue {
                 }
                 result.put("game",plan.game).put("topic",plan.topic).put("english",plan.english);
                 if(!plan.ready()){
-                    thread.remember("",plan.game,plan.topic,"",plan.clarify,true,now());
+                    thread.remember("",plan,null,now());
                     return done("clarify",plan.clarify);
                 }
 
                 phase="search";
                 t=now();
                 List<GuideSearch.Hit> hits;
-                try{hits=research(plan.confirmed(plan.game,plan.topic));}
+                plan=plan.confirmed(plan.game,plan.topic);
+                try{hits=research(plan);}
                 finally{result.put("searchMs",now()-t);}
                 result.put("hitCount",hits.size());
 
                 phase="answer";
                 t=now();
                 GuideAssistant.Answer answer;
-                try{answer=assistant.answer(plan,hits);}
+                try{answer=assistant.answer(plan,hits,now());}
                 finally{result.put("answerMs",now()-t);}
-                thread.remember("",plan.game,plan.topic,plan.english,answer.line,now());
+                thread.remember("",plan,answer,now());
+                if(answer.includedPrior)result.put("priorHit",true);
                 if(answer.verified){
                     result.put("verified",true);
                     if(!offline)result.getJSONArray("urls").put(answer.source.url);
@@ -122,7 +124,7 @@ public final class GuideDialogue {
                 }
                 if(kind.equals("general")&&!proposed.isEmpty()&&answer.line.endsWith(proposed))
                     return done("general",answer.line);
-                if(hits.isEmpty())return done("no_hits",answer.line);
+                if(hits.isEmpty()&&!answer.includedPrior)return done("no_hits",answer.line);
                 return done(kind.equals("unknown")?"unknown":"rejected",answer.line);
             }catch(Exception failure){
                 thread.clear();
