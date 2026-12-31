@@ -1,5 +1,8 @@
 package cn.xiaojing.duo;
 
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
 /** The audio thread reads the resulting PCM for both the clock and the mouth. */
 final class VoiceCurve {
     private final float baseGain, emphasis;
@@ -165,9 +168,43 @@ final class VoiceCurve {
         voicedUntil=count+1;
     }
 
+    // Only read short quantities with an explicit unit or a complete number
+    // sequence. Leave bare decimals, versions, URLs and identifiers alone.
+    private static final String DIGITS="零一二三四五六七八九", SMALL="[1-9]?[0-9]";
+    private static final Pattern QUANTITY=Pattern.compile(
+            "(?<![A-Za-z0-9_./:@?&=%#+→-])(?:"+
+            "(?:^…{2,} *)?("+SMALL+")\\.([0-9]+) *(?=毫秒|秒|分钟|小时|厘米|毫米|米|公里|度|倍|克|千克|公斤|元)"+
+            "|"+SMALL+"(?: *→ *"+SMALL+")+(?![A-Za-z0-9_./:@?&=%#+-]| *→))");
+
+    private static String number(String value){
+        int n=Integer.parseInt(value);
+        if(n<10)return String.valueOf(DIGITS.charAt(n));
+        String tens=n<20?"十":DIGITS.charAt(n/10)+"十";
+        return n%10==0?tens:tens+DIGITS.charAt(n%10);
+    }
+
+    private static String quantities(String text){
+        Matcher m=QUANTITY.matcher(text);
+        StringBuffer spoken=new StringBuffer();
+        while(m.find()){
+            if(text.substring(0,m.start()).trim().endsWith("→"))continue;
+            StringBuilder words=new StringBuilder();
+            if(m.group(2)!=null){
+                words.append(number(m.group(1))).append('点');
+                for(char digit:m.group(2).toCharArray())words.append(DIGITS.charAt(digit-'0'));
+            }else for(String step:m.group().split(" *→ *")){
+                if(words.length()>0)words.append('到');
+                words.append(number(step));
+            }
+            m.appendReplacement(spoken,words.toString());
+        }
+        return m.appendTail(spoken).toString();
+    }
+
     // This voice often reads an ellipsis straight through. Give the
     // synthesizer a real sentence break while preserving the caption.
     static String prompt(String text){
+        if(text.indexOf('.')>=0||text.indexOf('→')>=0)text=quantities(text);
         // Hojo's vocabulary has Chinese corners and commas. Curly quotes
         // and each half of a long dash would otherwise become unknown IDs.
         text=text.replace('“','「').replace('”','」').replaceAll("—+","，");

@@ -152,6 +152,13 @@ public final class VoiceCurveCheck {
             if(i>=2400&&(i<26000||i>=34000))speech[i]=.5f*(float)Math.sin(.08*i);
         assert VoiceCurve.prompt(line).equals("钥匙找着了。门呢？！");
         assert VoiceCurve.prompt("我。……刷子递我一下。").equals("我。……刷子递我一下。");
+        assert VoiceCurve.prompt("……0.01 秒？！").equals("零点零一秒？！");
+        assert VoiceCurve.prompt("快了1.20秒，距离12.5米。").equals("快了一点二零秒，距离十二点五米。");
+        assert VoiceCurve.prompt("温度 0→5→3→8，接着 9 → 10 → 24。")
+                .equals("温度 零到五到三到八，接着 九到十到二十四。");
+        for(String unchanged:new String[]{"版本 v1.2 和 1.2.3，地址 10.0.0.1。","剩下 1.5，键位 A1→2→3 或 1→2B。",
+                "https://game.test/0.01秒?q=1→2","编号 01→02、X7 → 3 → 8、10→12→A3。","先走→再停，计时 0:10.20秒。"})
+            assert VoiceCurve.prompt(unchanged).equals(unchanged):unchanged;
         for(String mood:new String[]{"惊讶","开心","关心","吐槽","讲解","倾听","思考"}){
             float[] whole=render(mood,line,speech,speech.length);
             float[] near=render(mood,line,speech,speech.length,true);
