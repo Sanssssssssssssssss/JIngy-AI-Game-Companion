@@ -168,6 +168,9 @@ final class VoiceCurve {
     // This voice often reads an ellipsis straight through. Give the
     // synthesizer a real sentence break while preserving the caption.
     static String prompt(String text){
+        // Hojo's vocabulary has Chinese corners and commas. Curly quotes
+        // and each half of a long dash would otherwise become unknown IDs.
+        text=text.replace('“','「').replace('”','」').replaceAll("—+","，");
         // This model can voice the doubled nasal as unrelated words.
         // Separate the syllables in its input only. Preserve questions.
         if(text.matches("^嗯嗯(?:[，,。！!].*)?$"))text="嗯，"+text.substring(1);
