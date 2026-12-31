@@ -80,8 +80,8 @@ final class ReplyTransport {
     volatile int connected=-1, sent=-1, headers=-1, received=-1, shown=-1, audio=-1, status;
     static final String MODEL="deepseek/deepseek-v4.1-flash";
     static final String ENDPOINT="https://api.commandcode.ai/provider/v1/chat/completions";
-    // A fresh request scope keeps memory in the local, game-specific projection.
-    private final String requestId=java.util.UUID.randomUUID().toString();
+    // PocketAgent supplies an opaque ID for the current conversation.
+    String conversationId;
     volatile boolean retriedEmpty;
     volatile int retriedStatus;
     private final boolean resubmitted;
@@ -240,7 +240,8 @@ final class ReplyTransport {
             HttpURLConnection c;
             OutputStream stream;
             try {
-                c=route.open(requestId);
+                if(conversationId==null)conversationId=java.util.UUID.randomUUID().toString();
+                c=route.open(conversationId);
                 connection=c;
                 c.setInstanceFollowRedirects(false);
                 c.setUseCaches(false);

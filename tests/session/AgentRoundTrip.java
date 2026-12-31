@@ -17,6 +17,10 @@ final class AgentRoundTrip {
     private static JSONObject last()throws Exception{
         return ProviderCheck.sent.get(ProviderCheck.sent.size()-1).packet();
     }
+    private static String conversation(){
+        String id=ProviderCheck.sent.get(ProviderCheck.sent.size()-1).getRequestProperty("CommandCode-Session-Id");
+        return UUID.fromString(id).toString();
+    }
     private static PocketAgent.Turn ask(PocketAgent a,String title,String q,WatchMoment clip,String reply,ReplyTransport net)throws Exception{
         ProviderCheck.replies.add(ProviderCheck.answer(reply));
         var t=a.reply(title,q,null,null,null,null,q.isEmpty(),net,()->true,clip);
@@ -200,8 +204,11 @@ final class AgentRoundTrip {
             Backlog.barrier();
             ask(a,label,"我刚问过啥？",null,"问店在哪。",net());
             assert msgs().contains("城门口。")&&!msgs().contains("网页价格五枚金币"):msgs();
+            String shop=conversation();
             String game="风铃岛",q="他说「别说话」，你觉得呢？";
             var t=ask(a,game,q,null,"这回我想听你的。",net());
+            String island=conversation();
+            assert !island.equals(shop):"game switch kept the network session";
             assert t.spoken.endsWith("这回我想听你的。"):t.spoken;
             assert last().getJSONArray("tools").length()>=8;
             List<String> events=new ArrayList<>();
@@ -213,12 +220,14 @@ final class AgentRoundTrip {
             assert t.performance.cue==7&&t.spoken.equals("惊讶|她还藏了一张。"):t.spoken;
             assert msgs().contains("这回我想听你的。")&&msgs().contains("t_progress")&&msgs().contains("已记下");
             assert events.contains("agentProgress/她把船票折起来了。"):events;
+            assert conversation().equals(island):"tool follow-up lost the network session";
             Backlog.barrier();
             t=ask(a,game,"咦？",null,"被逮到了。\n\n{\"line\":\"被逮到了。\",\"mood\":\"心虚躲闪\",\"cue\":14,\"seen\":[]}",net());
             assert t.spoken.equals("吐槽|被逮到了。")&&t.performance.cue==14&&t.seen.isEmpty():t.spoken;
             assert msgs().contains("她把船票折起来了。 她还藏了一张。"):msgs();
             a.reset();
             ask(a,game,"叫什么？",null,"海盐号！",net());
+            assert !conversation().equals(island):"reset kept the network session";
             assert msgs().contains("我们管这班船叫海盐号")&&msgs().contains("她还藏了一张。");
             var restored=last().getJSONArray("messages");
             var caption=new JSONObject(restored.getJSONObject(restored.length()-2).getString("content"));

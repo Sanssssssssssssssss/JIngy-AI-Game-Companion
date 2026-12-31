@@ -40,6 +40,8 @@ public final class PocketAgent {
     private Turn pendingPage;
     private final PlaySessions sessions;
     private String sessionId="",saved="";
+    private String networkScope="",conversationId;
+    private long networkRevision;
     private final AgentHost app;
     final WhaleBook book;
     private final ArrayDeque<String[]> recent = new ArrayDeque<>();
@@ -84,6 +86,7 @@ public final class PocketAgent {
         cancel();
         session.clear();
         game = sessionId = saved = quoteRun = quotePrefix = "";quoteId=0;
+        networkScope="";
         recent.clear();scene.clear();
     }
 
@@ -456,7 +459,8 @@ public final class PocketAgent {
         else if(!ambient&&frame==null&&previous==null)net.textOnly();
         final WebResearch web=new WebResearch(net.probe==null?null:net.probe::webAttempt);
         final String run;
-        final long anchor;
+        final long anchor,revision;
+        final String scope;
         synchronized(this){
             if(!allowed.getAsBoolean()||active!=null&&ambient)return SKIP;
             long delay=retryIn(ambient);
@@ -468,16 +472,24 @@ public final class PocketAgent {
             cancel();
             if(!game.equals(title)||sessionId.isEmpty())openSession(title);
             run=sessionId;
+            scope=PlaySessions.key(title)+"/"+run+(clip==null?"":"/"+clip.key);
+            revision=app.revision();
+            // Keep provider affinity for this AIRI conversation only. Never
+            // send local game, save or video identifiers in transport headers.
+            if(!networkScope.equals(scope)||networkRevision!=revision){
+                networkScope=scope;
+                networkRevision=revision;
+                conversationId=java.util.UUID.randomUUID().toString();
+            }
+            net.conversationId=conversationId;
             anchor=!ambient&&run.equals(quoteRun)&&query.startsWith(quotePrefix)?quoteId:0;
             if(!ambient){quoteRun=quotePrefix="";quoteId=0;}
             active=net;browsing=web;
         }
-        long revision=app.revision();
         BooleanSupplier live=()->active==net&&allowed.getAsBoolean()&&revision==app.revision();
         try{
             Provider provider=app.provider();
             net.provider=provider.label();net.projection="AIRI";
-            String scope=PlaySessions.key(title)+"/"+run+(clip==null?"":"/"+clip.key);
             WatchMemory here=clip==null?null:new WatchMemory(clip);
             JSONArray pairs=new JSONArray(),observations=new JSONArray();
             final int recentRows=128,historyLimit=50;
