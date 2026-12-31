@@ -56,7 +56,7 @@ AIRI 的 `getContextWindow` 设为 51，含本轮。超过窗口时，上游保�
 
 单位均为 tokens。单次输出包含推理、工具参数和回答。每次重发的历史和工具结果也计入累计用量。以提供商回执为准，未回报时使用估算。发包前用 AIRI 估算本次输入并预留输出，余量不足时优先缩短旧工具结果，保留调用编号。AIRI 默认每问至多 30 个决策步骤，一步可含多个工具。
 
-从玩家提问开始计时。前台无画面提问最多等 100 秒，游戏看屏 16 秒，视频陪看 12 秒。进入研究后整问共用 180 秒，切换来源不会重新计时。玩家可随时打断。
+从玩家提问开始计时。前台纯文字提问最多等 100 秒，游戏看屏和视频提问都给 16 秒。视频主动插话仍受较短的现场时限约束。进入研究后整问共用 180 秒，切换来源不会重新计时。玩家可随时打断。
 
 1. `search(query, objective?, source?)` 默认使用 [Exa 官方 MCP](https://github.com/exa-labs/exa-mcp-server) 的 `web_search_exa`，发送公开查询和可选公开目标，取 4 个结果。匿名端点有限流。模型可选 `WIKI` 搜 StrategyWiki 标题，或用 `CHAPTERS` 列出一个游戏的前 50 个章节。另有 `auto` 传统检索和单引擎选项。工具参数中的 `check` 留在对话里，`tell` 交给台词通道，两者都不发送给搜索站点。
 2. `read(url, find?, source?)` 默认从设备读取公开 HTTPS 页面并在本机定位原文。`EXA` 使用 `web_fetch_exa`，网址和定位词会发送给 Exa。两种 Exa 调用最多保留 16,000 个 UTF-16 单元。`WIKI` 通过 StrategyWiki 或 bg3.wiki 的 MediaWiki API 读取渲染后的文章，保留模板里的条件。标题、目录和正文三个操作参考 [walkthrough-mcp 的接口](https://github.com/mrfentmen/walkthrough-mcp/blob/main/src/api.ts)，Android 直接访问站点，无需启动 Node 服务。模型可自由选择来源。仅显式选择[传统 auto 选项](../../tests/webresearch/README.md)时，工具内部按固定顺序尝试引擎。

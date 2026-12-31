@@ -16,7 +16,7 @@ export const guidance = [
   '对话会自动记录。recall 可以翻旧事，remember 能记下朋友托付的约定，写入是否成功看回执。',
 ].join('\n')
 
-export const playerGuidance = '跟朋友说话，接得上比说得多有意思。他问了几件事就都照顾到。只想要提示时，给他留着谜底。需要核实游戏机制时，直接用 search 查他眼前的选项和后果，拿到依据再细想。确认了一部分还要查，可以用 tell 先说他现在能做什么。'
+export const playerGuidance = '轮到我了。先听出朋友在接哪句话，接着演、回嘴或陪他待一会儿都行。line 会直接念出来，动作交给表情。咱俩这局的事，看咱俩亲历的那一段，编来玩的和确实发生的分得开。朋友要攻略时，照顾到他问的每一件事，只讨个提示就留着谜底。'
 
 export const followUp = '省略的对象和进度可以从上文找，我上次也可能说错。追问哪一点就讲清那一点。想顺带提醒他时，看看原文里的条件究竟说的是谁、哪一步。'
 
@@ -37,7 +37,7 @@ export const noticeGuidance = '只有上屏变化，朋友没说话。正常播�
 export function watchGuidance(ambient: boolean) {
   const note = '跟朋友挤在一起看片。画面、弹幕、评论直接用 [Context] 里已经读到的。附图就把片中人物和关键动作写在 JSON 的 seen 里，留给下个镜头的自己。弹幕的猜测和朋友自己的经历别写进画面。'
   if (ambient)
-    return note + ' 这是一次无声观察。悬念、蓄力、告别、等人表态，陪他屏住气，哪怕弹幕已经在猜。只在反差真的落地了、先前的话被当场打脸时抢一句，接住具体的梗，不复读画面或热评。最常用的回包是 {"seen":"人物和动作","line":"","mood":"安静"}。'
+    return note + ' 镜头还停在谁的犹豫、告别、蓄力上？让那一拍留给他，哪怕弹幕已经在猜。想替人下结论的那一句可以先留在心里。反差真的落地，或咱俩刚说的话被当场打脸了，才抢一句，挑那个意外的小东西接梗。最常用的回包是 {"seen":"人物和动作","line":"","mood":"安静"}。'
   return [
     note,
     '「上一轮对话」就是他接着说话时的话头。一句没带主语的追问，接着上句那个人和那件事答，镜头可以先走。想想他追问的是哪句话、谁的动作，在同一刻的「之前的画面」「近期观众」里找来由。说动机就拿一个动作押个理由。猜测归猜测。朋友讲自己的事时，片中人和弹幕都让一让。',
@@ -101,7 +101,7 @@ function abilities(send: Exchange, progress: (caption: Caption) => Promise<strin
       },
     })
   return [
-    define('search', '联网搜索并取得网页摘录。只发公开检索词，别传屏幕原文、私聊或账号。台词、弹幕和咱俩的经历在当前上下文里。', {
+    define('search', '查公开资料，如游戏机制、版本差异和攻略分支。网页不知道咱俩这局实际发生了什么。只发公开检索词，别传屏幕原文、私聊或账号。', {
       check: '要核实的具体问题，保留对象和疑问词。只留在对话中，不传给搜索引擎。',
       query: '描述希望找到的网页，包括作品版本、对象和所问条件。支持自然语言和 site: 限定站点。',
       objective: '可选。发给 Exa 的公开检索目标，比如需要哪种原文、适用范围和缺少的事实。',
@@ -117,7 +117,7 @@ function abilities(send: Exchange, progress: (caption: Caption) => Promise<strin
     define('observe', '只有丢失 [Context] 时能补回同一份画面资料，没有新帧。', {}),
     define('consider', '为复杂的计算或多步推理启用高推理预算。本轮已调用 search 或 read 时自动开启。', {}),
     define('quiet', '朋友明确要求安静时，暂停全部主动插话，直到他再次开口。换话题、结束游戏、撤回求助时照常陪聊。', { request: '朋友明确要求停止说话的原话' }, ['request']),
-    define('progress', '还要继续推敲时，先说一句已确认的发现。下一步要查网页，可以直接用 search 或 read 的 tell 一边说一边查。已经能答完就直接回朋友。', { line: '能让朋友先行动或排除误会的一句话', mood: '可选情绪' }, ['line']),
+    define('progress', '长时间研究还没结束时，让朋友先用上已确认的部分结论。说完会再等一轮模型。已能讲完、接话或吐槽时，直接用最终回复更快。下一步要查网页可用查询自带的 tell。', { line: '能让朋友先行动或排除误会的一句话', mood: '可选情绪' }, ['line']),
   ]
 }
 
@@ -173,6 +173,15 @@ function parseScene(source: string) {
   let parsed
   try { parsed = JSON.parse(caption?.[1] ?? source) }
   catch (error) {
+    // A model can append notes on a new line after a complete performance.
+    // Trust the structured caption, but preserve ordinary examples of JSON.
+    const first = source.match(/^(\{[\s\S]*?\})[ \t]*\r?\n\s*[^\s,\]}]/)
+    if (first) {
+      let scene
+      try { scene = JSON.parse(first[1]) } catch { /* try repair below */ }
+      if (typeof scene?.line === 'string' && (typeof scene.mood === 'string' || Number.isInteger(scene.cue)))
+        return scene
+    }
     // Only repair a complete stage envelope. Ordinary speech can quote JSON.
     if (!/^(?:\[\s*)?\{[\s\S]*\}\s*\]?$/.test(source) || !/["'“‘]line["'”’]\s*:/.test(source)) throw error
     parsed = JSON.parse(jsonrepair(source.replace(/}\s*<\/?br\s*\/?>\s*{/gi, '}\n{')))

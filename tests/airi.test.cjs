@@ -596,6 +596,10 @@ test('recover a single caption from malformed model output without reading the s
     ['["我（小鲸）也算一个！"]', '我（小鲸）也算一个！', undefined],
     ['（甲班）\n[下一站]', '（甲班）\n[下一站]', undefined],
     ['{"line":"诶，他俩长这么像？"}\n\nmood 惊讶, cue 7.', '诶，他俩长这么像？', 7],
+    ['{"line":"那扇门还开着。","mood":"思考","cue":2}\n\n附注：过场。', '那扇门还开着。', 2],
+    [JSON.stringify({ line: '这里写了个 } 呀。', cue: 9, beats: [{ word: '呀', mood: '思考' }] }, null, 2)
+      + '\n附注里还有 {"cue":7}。', '这里写了个 } 呀。', 9],
+    ['{"line":"示例"}\n是这个写法吗？', '{"line":"示例"}\n是这个写法吗？', undefined],
   ]) {
     const { done, packet } = await start(++id)
     const final = await model(packet, { content })

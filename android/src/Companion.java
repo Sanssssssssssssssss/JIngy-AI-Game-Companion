@@ -1295,7 +1295,7 @@ public final class Companion {
         event.attachVideo(net);event.mark("组织上下文");
         if(anchored!=null)event.source("开口画面");
         else if(voice!=null&&clip==voice.audience)event.source("开口弹幕");
-        deadline=aside?5300:ReplyTransport.VIDEO_REPLY_MS;
+        deadline=aside?5300:ReplyTransport.PLAYER_REPLY_MS;
         main.removeCallbacks(watchdog);main.postDelayed(watchdog,deadline);
         if(!aside)send("waitLimit",Integer.toString(deadline));
         work.execute(()->{

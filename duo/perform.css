@@ -92,7 +92,9 @@
   max-height:none;padding:.65cqw 2.3cqw .25cqw 3.45cqw;gap:1.1cqw}
 #talk:after {font-size:2.46cqw;top:-4.18cqw;line-height:5.05cqw}
 #mascot {top:-3.93cqw}
-#action {font-size:max(12px,2.39cqw);min-height:max(32px,6.2cqw);justify-content:center;min-width:14.6cqw}
+#action {position:relative;font-size:max(12px,2.39cqw);min-height:max(32px,6.2cqw);justify-content:center;min-width:14.6cqw}
+/* Give the thumb vertical room without taking any width from the scrollable text. */
+#action::before {content:"";position:absolute;inset:50% 0 auto;height:min(44px,13cqh);translate:0 -50%}
 #caption,#measureLine {min-width:0;letter-spacing:.012em;color:#302942;font-size:var(--reading);font-weight:600;line-height:1.22;max-height:none}
 #caption {overflow-y:auto;overflow-x:hidden;scrollbar-width:none;overscroll-behavior:contain;
   touch-action:pan-y;scroll-snap-type:y mandatory}
@@ -170,7 +172,9 @@
 #touch[data-focus=drift] .swimmer,#touch[data-focus=care] .hug,
 #touch[data-focus=compass] .bearings,#touch[data-focus=treasure] .loot {display:inline}
 /* A single thought balloon follows the same tilt as the portrait. */
-#littleWhale,#touch[data-dream] #thought>g:not(#littleWhale),
+/* Keep the leaf on its own clock while the chibi covers the book. */
+#touch[data-dream] #thought>g:not(#littleWhale) {visibility:hidden}
+#littleWhale,
 #littleWhale :is(.sakuraPin,.earphones,.foxMask,.miniAsk,.miniPeek,.miniHug,.miniJoy,.miniNap,.miniLids,.miniWow,.miniRound,.miniNote),
 #touch[data-dream=wow] .miniGaze,#touch[data-dream=note] .paws,
 #portrait:not([data-skin=base])~#thought .frill,

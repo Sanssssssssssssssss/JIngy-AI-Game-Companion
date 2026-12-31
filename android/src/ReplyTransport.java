@@ -87,14 +87,13 @@ final class ReplyTransport {
     private final boolean resubmitted;
     private boolean scene;
     private int size;
-    static final int PLAYER_REPLY_MS=16_000,VIDEO_REPLY_MS=12_000,TEXT_REPLY_MS=100_000;
+    static final int PLAYER_REPLY_MS=16_000,TEXT_REPLY_MS=100_000;
     private boolean textOnly;
     // With no live frame the initial decision cannot go stale as the picture moves.
     void textOnly(){textOnly=true;}
     private int answerLimit(){
         if(aside)return 10_500;
-        if(scene)return VIDEO_REPLY_MS;
-        return textOnly?TEXT_REPLY_MS:PLAYER_REPLY_MS;
+        return textOnly&&!scene?TEXT_REPLY_MS:PLAYER_REPLY_MS;
     }
     int replyDeadline(){return extended?TOOL_MS:answerLimit();}
     void sceneBound(){scene=true;}

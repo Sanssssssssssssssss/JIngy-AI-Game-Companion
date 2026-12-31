@@ -846,6 +846,8 @@ window.stageAct=(()=>{
   function turnPage(){
     if(beatName!=="guide"||touch.dataset.focus!=="read"||reduced.matches||document.hidden||
        performance.now()-pageAt<5000||document.querySelector("dialog[open]")||el("words")?.value)return;
+    // A real source takes the balloon back from a passing thought.
+    delete touch.dataset.dream;
     const leaf=thought.querySelector(".pages path:last-child").getAnimations().find(a=>a.animationName==="leaf");
     if(leaf?.playState!=="finished")return;
     pageAt=performance.now();
@@ -983,13 +985,28 @@ window.stageAct=(()=>{
     });
     // The ordinary idle blink is suspended while the thought cloud is up.
     // Keep a single cancellable timer alive during a longer pause.
-    let lean=false;
+    let breaths=0;
     later(12800,function breathe(){
       if(!active())return;
-      if(!document.querySelector("dialog[open]")&&!el("words")?.value){
+      const words=el("words");
+      if(!document.querySelector("dialog[open]")&&!words?.value&&document.activeElement!==words){
+        // Reuse the idle pencil and glance. A quiet look is not a page
+        // turn, and a new line cancels both the drawing and its return.
+        const previous=touch.dataset.dream;
+        if((study&&!previous||previous==="think")&&breaths%3===0&&(!guide||performance.now()-pageAt>5000)){
+          const dream=breaths%6===0&&study?"note":"peek";
+          touch.dataset.dream=dream;
+          move(thought,{scale:[.85,1],opacity:[.3,1]},210);
+          later(2150,()=>{
+            if(touch.dataset.dream!==dream)return;
+            if(previous)touch.dataset.dream=previous;
+            else delete touch.dataset.dream;
+            move(thought,{scale:[.9,1],opacity:[.4,1]},190);
+          });
+        }
         blinkTogether();
-        if(lean)move(touch,{transform:["none","translateY(.55%) rotate(-.78deg)","none"]},1680);
-        lean=!lean;
+        if(breaths%2)move(touch,{transform:["none","translateY(.55%) rotate(-.78deg)","none"]},1680);
+        breaths++;
       }
       later(4900+Math.random()*2700,breathe);
     });

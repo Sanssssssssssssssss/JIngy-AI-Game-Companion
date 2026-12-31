@@ -84,7 +84,7 @@ public class TransportCheck {
         Channel channel=new Channel("ok");
         video.send(channel::open,new byte[]{1},()->true,()->{});
         int expires=channel.getReadTimeout()+video.elapsed();
-        assert expires>11214 && expires<ReplyTransport.VIDEO_REPLY_MS:expires;
+        assert expires>14698 && expires<ReplyTransport.PLAYER_REPLY_MS:expires;
         video.close();
         // A text question can still be waiting for its first tool call when
         // a screen-bound turn would already be stale.
