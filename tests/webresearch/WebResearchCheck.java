@@ -41,7 +41,26 @@ public final class WebResearchCheck {
                 +String.join("",Collections.nCopies(400,"<tr><td>other</td><td>120</td></tr>"))
                 +"<tr><td>blade</td><td>900</td></tr></table><script>bad text</script>";
         String extract=WebResearch.extract(source,"900");
+        check(extract.indexOf("[skill | cost] blade | 900")<250,"match survives a short excerpt");
+        String empty=WebResearch.extract(source,"unlisted blade");
+        check(empty.contains("未找到连续原文")&&!empty.contains("unlisted"),"a failed lookup never echoes the query");
         check(extract.contains("[skill | cost] blade | 900")&&!extract.contains("chance")&&!extract.contains("bad text"),"window and table units");
+        String table="<table><tr><th><div>item</div></th><th>price<br>coins</th></tr>"
+                +"<tr><th scope='row'><p>green herb</p></th><td><div>15</div></td></tr>"
+                +"<tr><td>blue herb</td><td>30</td></tr></table>tail";
+        String prices=WebResearch.extract(table,"green herb");
+        check(prices.contains("[item | price coins] green herb | 15")
+                &&prices.contains("[item | price coins] blue herb | 30")&&prices.endsWith("tail"),"nested cell and row headers");
+        String cards="<a href=\"https://search.yahoo.co.jp/video/search?p=harbor\" class=\"sw-Card__space\"><h3>Harbor</h3></a>"
+                +"<a href=\"https://media.example.org/tile\" class=\"sw-Card__space\"><h4>Harbor clip</h4></a>"
+                +"<a href=\"https://wiki.example.org/map\" class=\"sw-Card__space\"><h3>Harbor map</h3></a>"
+                +"<a href=\"https://guide.example.org/shop\" class=\"sw-Card__space\"><h3>Harbor store</h3>"
+                +"<p class=\"sw-Card__summary\">Sells herbs</p></a>";
+        String results=WebResearch.results(cards,WebResearch.Engine.JP,"harbor");
+        check(results.contains("Harbor map\nhttps://wiki.example.org/map\n")
+                &&results.contains("Harbor store\nhttps://guide.example.org/shop\nSells herbs")
+                &&results.indexOf("Sells herbs")==results.lastIndexOf("Sells herbs")
+                &&!results.contains("media.example.org")&&!results.contains("search.yahoo.co.jp"),"search card attribution");
         check(WebResearch.relevance("case book game wiki","unrelated video feed")==0,"irrelevant feed");
         check(WebResearch.relevance("rings dark duration","dark unrelated feed")==0,"single common word");
         check(WebResearch.relevance("ゲーム 攻略","ゲーム 攻略")>0,"Japanese results");

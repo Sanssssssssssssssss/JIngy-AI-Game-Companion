@@ -23,7 +23,9 @@ final class GuideBench extends SessionHost {
     @Override public long elapsedRealtime() { return System.nanoTime() / 1_000_000; }
 
     private static final class Trace implements ReplyTransport.Probe {
-        final JSONArray progress = new JSONArray(), calls = new JSONArray();
+        final JSONArray progress = new JSONArray(), calls = new JSONArray(), timing = new JSONArray();
+        final long started = System.nanoTime();
+        private long elapsedMs() { return (System.nanoTime() - started) / 1_000_000; }
         final Set<String> urls = new LinkedHashSet<>();
         final JSONObject usage = new JSONObject();
         final JSONArray packets;
@@ -32,7 +34,10 @@ final class GuideBench extends SessionHost {
         Trace(boolean capture) { packets = capture ? new JSONArray() : null; }
         public void prepared(byte[] packet, int frames, String model, String notes) {}
         public void memory(int count, int pairs, String context) { history = pairs; }
-        public void written() { requests++; }
+        public void written() {
+            requests++;
+            timing.put(new JSONObject().put("written_ms", elapsedMs()));
+        }
         public void uploaded(byte[] request) {
             if (packets == null) return;
             JSONObject body = new JSONObject(new String(request, UTF_8));
@@ -45,6 +50,7 @@ final class GuideBench extends SessionHost {
             packets.put(body);
         }
         public void answered(String response) {
+            timing.getJSONObject(requests - 1).put("answered_ms", elapsedMs());
             // Retain only the provider's filtered metering from model responses.
             JSONObject counts = new JSONObject(response).optJSONObject("usage");
             calls.put(counts == null ? JSONObject.NULL : counts);
@@ -86,7 +92,8 @@ final class GuideBench extends SessionHost {
                 .put("progress", trace.progress).put("history_pairs", trace.history)
                 .put("model", ReplyTransport.MODEL).put("model_calls", net.modelCalls)
                 .put("requests", trace.requests).put("http", net.status).put("retry_seconds", net.retrySeconds)
-                .put("usage", trace.usage).put("usage_by_call", trace.calls).put("packets", trace.packets);
+                .put("timing", trace.timing).put("usage", trace.usage)
+                .put("usage_by_call", trace.calls).put("packets", trace.packets);
     }
 
     public static void main(String[] args) throws Exception {

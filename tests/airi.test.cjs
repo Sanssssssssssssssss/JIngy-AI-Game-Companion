@@ -172,7 +172,7 @@ test('native foreground and ambient windows preserve all supplied pairs and the 
     const pending = session.begin(id, pairs, '现在', ambient, count + 1, 'game/a', id - 1, at)
     const [messages] = await request
     assert.equal(messages.length, count * 2 + 1)
-    assert.ok(messages.at(-1).content.startsWith('[2025-04-01 07:59] '))
+    assert.match(messages.at(-1).content, /(?:^|\n)\[2025-04-01 07:59\] /)
     for (const [i, pair] of pairs.entries()) {
       assert.ok(messages[i * 2].content.startsWith('[2025-04-01 07:58] '))
       assert.ok(messages[i * 2].content.endsWith(pair[1] || pair[3]))
@@ -222,7 +222,7 @@ test('AIRI follows native tool calls, shares verified progress, then speaks the 
   assert.equal(initial.op, 'model')
   assert.equal(initial.packet.reasoning_effort, 'off')
   assert.ok(initial.packet.messages[0].content.includes('我是小鲸'))
-  assert.match(initial.packet.messages.at(-1).content, /上次去的地方？\n\[Context\]\n- system:airi-runtime-prompt: 上屏下起了雨。$/)
+  assert.match(initial.packet.messages.at(-1).content, /\[Context\]\n- system:airi-runtime-prompt: .*\n上屏下起了雨。\n\n\[[^\]]+\] 上次去的地方？$/)
   const find = call('s1', 'search', { query: '纸船镇 西门' })
   const search = await model(initial, { tool_calls: [find] })
   assert.equal(search.name, 'search')
@@ -309,6 +309,7 @@ test('only the next matching foreground question can inherit a delivered source'
     const { done, packet } = await start(++id, ambient, previous, scope)
     const content = packet.packet.messages.at(-1).content
     assert.equal(content.includes('码头在桥北'), expected)
+    if (expected) assert.ok(content.lastIndexOf('码头在桥北') < content.lastIndexOf('上次去的地方？'))
     assert.equal(packet.packet.reasoning_effort, 'off', 'a citation alone does not request extended thinking')
     assert.doesNotMatch(content, /超出范围/)
     assert.doesNotMatch(packet.packet.messages[0].content, /码头在桥北/)
@@ -360,9 +361,28 @@ test('a long research turn makes room for a final answer without losing tool pai
   assert.match(recent[0].content, /^https:.*项目.*省略.*边注$/s)
   assert.ok(recent[0].content.length < 1000)
   assert.equal(recent[1].content, 'https://example.org/b\n钥匙 | 5')
+  assert.equal(next.packet.messages.at(-1).role, 'system')
+  assert.ok(next.packet.tools.some(t => t.function.name === 'read'))
   assert.ok(next.packet.max_tokens > 1000 && next.packet.max_tokens < 8000)
   const result = await model(next, { content: '钥匙五块。' })
   session.finish(result.id, result.line)
+  assert.equal(await done, true)
+})
+
+test('a search can speak before loading, without forwarding its caption to the search engine', async t => {
+  const { start, model, resume } = driver(t)
+  const { done, packet } = await start(1201)
+  const query = '海上书局 地图'
+  const tell = '咱们玩的是掌机版，得对一下楼层。'
+  const progress = await model(packet, { tool_calls: [call('a', 'search', { query, tell })] })
+  assert.equal(progress.name, 'progress')
+  assert.equal(progress.args.line, tell)
+  const search = await resume(progress, '已显示')
+  assert.deepEqual(search.args, { query })
+  const next = await resume(search, '入口在二层。')
+  assert.equal(next.packet.messages.at(-1).tool_call_id, 'a')
+  const final = await model(next, { content: '上二楼。' })
+  session.finish(final.id, final.line)
   assert.equal(await done, true)
 })
 
@@ -474,6 +494,8 @@ test('recover a single caption from malformed model output without reading the s
     ["{'line': '还差一趟。', 'mood':'吐槽', 'cue':12}", '还差一趟。', 12],
     ['{“line”:“嗷——海豹来了啊，嗷。”,”mood”:“吐槽”,“cue”:15}', '嗷——海豹来了啊，嗷。', 15],
     ['{"line":"先歇会儿。","cue":5}\n\n{"beats":[]}\n\n{"line":"先歇会儿。","cue":8}', '先歇会儿。', 5],
+    ['{"line":"球在门外。","cue":3,"seen":"门"}<\/br>{"line":"另一条","cue":2}', '球在门外。', 3],
+    ['{"line":"这行写的 }<br>{。","cue":3}', '这行写的 }<br>{。', 3],
     ['他说的 {“line”:“沿岸”} 是暗号。', '他说的 {“line”:“沿岸”} 是暗号。', undefined],
     ['{今晚早点睡}', '{今晚早点睡}', undefined],
     ['（歪了歪头）\n\n["好，我看你琢磨。"]', '好，我看你琢磨。', undefined],

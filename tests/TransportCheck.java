@@ -77,6 +77,15 @@ public class TransportCheck {
         System.out.println(mode+(aside?" aside":"")+"  channels="+opened[0]+" quota="+claimed[0]+" bytes="+(one.sent+two.sent));
     }
     public static void main(String[] args)throws Exception{
+        // A foreground video reply can arrive between the former socket
+        // timeout and the host deadline. Background turns get no extension.
+        var video=new ReplyTransport(false,false);
+        video.sceneBound();
+        Channel channel=new Channel("ok");
+        video.send(channel::open,new byte[]{1},()->true,()->{});
+        int expires=channel.getReadTimeout()+video.elapsed();
+        assert expires>11214 && expires<ReplyTransport.VIDEO_REPLY_MS:expires;
+        video.close();
         long now=1_700_000_000_000L;
         for(int i=0;i<8;i++){
             assert ReplyTransport.waitFor(false,now+i*1000,now,now-1,0)==0;

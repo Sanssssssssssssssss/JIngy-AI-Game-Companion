@@ -10,6 +10,28 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "guides"))
 import bank_check
 
 
+def scene_parts(text):
+    """Separate fresh reactions, older evidence, game observations and the current screen."""
+    for line in text.splitlines():
+        start = line.find("{")
+        if start < 0:
+            continue
+        try:
+            scene = json.loads(line[start:])
+        except ValueError:
+            continue
+        if not isinstance(scene, dict):
+            continue
+        video = scene.pop("一起看", {})
+        if "当前" in scene:
+            yield "observations", json.dumps(scene.pop("此前观察", []), ensure_ascii=False)
+            yield "scene", json.dumps(scene, ensure_ascii=False)
+            for name, value in video.items():
+                yield name, json.dumps(value, ensure_ascii=False)
+        elif "观众原文" in scene:
+            yield "readback", json.dumps(scene, ensure_ascii=False)
+
+
 def sources(request, question):
     """Inspect only the messages on the wire. Never count the rubric, output or a search query."""
     messages = request["messages"]
@@ -42,7 +64,8 @@ def sources(request, question):
                     pages = "\n".join(parsed["excerpts"] if isinstance(parsed, dict) else parsed)
                 except (ValueError, KeyError, TypeError):
                     pages = ""
-            parts.extend([("scene", scene), ("pages", pages), ("current", text)])
+            parts.extend(list(scene_parts(scene)) or [("scene", scene)])
+            parts.extend([("pages", pages), ("current", text)])
         elif role == "tool":
             parts.append(("tool", value))
         elif role == "assistant":
@@ -73,6 +96,7 @@ def inspect_turn(key, packets, question, required, forbidden=(), guide=False):
             if any(term in text for _, text in parts):
                 leaks.append(term)
         frames.append(dict(images=images, hits=hits, leaks=leaks,
+                           history_pairs=sum(k == "jingy" for k, _ in parts),
                            question_seen=any(k == "current" and question in v for k, v in parts)))
     complete = [i + 1 for i, frame in enumerate(frames) if all(frame["hits"])]
     if not frames:
@@ -94,7 +118,9 @@ def inspect_turn(key, packets, question, required, forbidden=(), guide=False):
 
 def audit(rows, trace_dir=None):
     bank = bank_check.read_bank(Path(bank_check.__file__).parent / "bank") if trace_dir else None
+    delivered = {}
     for row in rows:
+        scope, position = None, None
         if trace_dir:
             item = bank[row["id"]]
             turn = row["turn"]
@@ -104,11 +130,31 @@ def audit(rows, trace_dir=None):
             question = item["q" if turn == 1 else "follow"]
             result = inspect_turn(key, packets, question, item["must" if turn == 1 else "then"], guide=True)
             result["answer_match"] = bank_check.judge(item, turn, row)["hit"]
+            scope = row.get("scene") or row["id"]
+            success = row["status"] == "ok" and row.get("answer")
         else:
             oracle = row.get("oracle", {})
             packets = [c["request"] for c in row["calls"]]
-            result = inspect_turn(row["id"], packets, row["input"]["question"],
+            question = row["input"]["question"]
+            result = inspect_turn(row["id"], packets, question,
                                   oracle.get("has", []), oracle.get("lacks", []))
+            if row.get("group") in ("play", "marathon"):
+                scope = (row["id"].rsplit("-", 1)[0], row["input"].get("key"))
+                position = row["input"].get("position")
+            success = row.get("outcome") == "spoken"
+        if scope and packets:
+            # Check the original user messages only. The same words in a
+            # summary, screenshot or quoted response do not prove continuity.
+            parts, _ = sources(packets[0], question)
+            history = [v.rstrip() for k, v in parts if k == "history"]
+            prior = delivered.setdefault(scope, [])
+            result["missing_prior"] = [
+                key for key, prompt, time in prior
+                if (position is None or time is None or time <= position)
+                and not any(v.endswith(prompt) for v in history)
+            ]
+            if success and question:
+                prior.append((result["id"], question, position))
         yield result
 
 

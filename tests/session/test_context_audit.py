@@ -1,10 +1,30 @@
 import json
 import unittest
 
-from context_audit import inspect_turn
+from context_audit import audit, inspect_turn
 
 
 class ContextTest(unittest.TestCase):
+    def test_rewind_excludes_later_turns_and_a_summary_cannot_stand_in_for_a_message(self):
+        def sample(n, pos, prompt):
+            packet = {"messages": [{"role": "user", "content": prompt + "\n[Context]\n桥边"}]}
+            return {"id": f"t-{n}", "group": "marathon", "input": {"question": prompt, "position": pos},
+                    "calls": [{"request": packet}], "outcome": "spoken"}
+        result = list(audit([sample(1, 5, "桥边"), sample(2, 15, "商店"), sample(3, 8, "往回走")]))
+        self.assertEqual(result[2]["missing_prior"], ["t-1"])
+
+    def test_current_distractor_and_observed_quote_remain_distinguishable(self):
+        scene = {"当前": "看视频", "一起看": {"此刻弹幕": "新车", "近期观众": "纸船"}}
+        packet = {"messages": [
+            {"role": "assistant", "content": "纸船"},
+            {"role": "user", "content": [{"type": "image_url"}, {"type": "text",
+             "text": "[Context]\n- system:airi-runtime-prompt: " + json.dumps(scene) + "\n刚才说啥？"}]}
+        ]}
+        row = inspect_turn("quote", [packet], "刚才说啥？", ["纸船", "新车"], ["散场"])
+        self.assertEqual(row["calls"][0]["hits"], [["jingy", "近期观众"], ["此刻弹幕"]])
+        self.assertEqual(row["calls"][0]["images"], 1)
+        self.assertEqual(row["state"], "initial")
+
     def test_citations_survive_airi_timestamp_without_scoring_the_old_question(self):
         page = json.dumps(dict(question="找仓库还是港口？", excerpts=["码头在桥北。"]))
         packet = {"messages": [

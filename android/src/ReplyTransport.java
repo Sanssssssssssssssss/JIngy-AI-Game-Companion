@@ -83,7 +83,8 @@ final class ReplyTransport {
     private final boolean resubmitted;
     private boolean scene;
     private int size;
-    private static final int ANSWER_MS=10_500;
+    static final int VIDEO_REPLY_MS=12_000;
+    private int answerLimit(){return scene&&!aside?VIDEO_REPLY_MS:10_500;}
     void sceneBound(){scene=true;}
     boolean retrying(){return reconnected||retriedEmpty||retriedStatus!=0;}
     boolean canDefer(){return !aside&&!resubmitted&&!retrying();}
@@ -215,7 +216,7 @@ final class ReplyTransport {
     }
     void check(BooleanSupplier valid)throws InterruptedIOException{
         if(cancelled||Thread.currentThread().isInterrupted()||!valid.getAsBoolean())throw new InterruptedIOException();
-        if(extended?elapsed()>=TOOL_MS:retrying()&&sent<0&&elapsed()>=cutoff()||bounded()&&elapsed()>=ANSWER_MS)
+        if(extended?elapsed()>=TOOL_MS:retrying()&&sent<0&&elapsed()>=cutoff()||bounded()&&elapsed()>=answerLimit())
             throw new SocketTimeoutException();
     }
     HttpURLConnection send(Route route, byte[] bytes, BooleanSupplier valid, Claim claim) throws IOException {
@@ -234,7 +235,8 @@ final class ReplyTransport {
                 c.setUseCaches(false);
                 int connect=retrying()?Math.max(1,Math.min(1800,cutoff()-elapsed())):3500;
                 c.setConnectTimeout(connect);
-                c.setReadTimeout(extended?Math.max(1,TOOL_MS-elapsed()):bounded()?Math.max(1,ANSWER_MS-elapsed()-(retrying()?connect:800)):
+                int margin=retrying()?connect:scene?300:800;
+                c.setReadTimeout(extended?Math.max(1,TOOL_MS-elapsed()):bounded()?Math.max(1,answerLimit()-elapsed()-margin):
                     frameVersion>=0?Math.max(1,FRAME_LIMIT_MS-elapsed()):
                     aside?8800:recap&&bytes.length>=256*1024?32000:14500);
                 c.setRequestMethod("POST");

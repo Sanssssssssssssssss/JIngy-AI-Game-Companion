@@ -33,13 +33,14 @@ public final class WebResearch {
     private static final Pattern ENTITY=Pattern.compile("&(#x[0-9a-fA-F]{1,6}|#\\d{1,7}|amp|lt|gt|quot|apos|nbsp|ndash|mdash|times|plusmn);");
     private static final Pattern OMIT=Pattern.compile("(?is)<!--.*?-->|<(script|style|svg|noscript|nav|footer|form|template)\\b[^>]*>.*?(?:</\\1\\s*>|\\z)");
     private static final Pattern TAG=Pattern.compile("(?is)<[^<>]{0,4096}>");
-    private static final Pattern BLOCK=Pattern.compile("(?i)</?(?:p|div|br|hr|li|h[1-6]|section|article|dl|dt|dd|tbody|thead|table|tr)\\b[^<>]*>");
+    private static final Pattern BLOCK=Pattern.compile("(?i)</?(p|div|br|hr|li|h[1-6]|section|article|dl|dt|dd|tbody|thead|table|tr|th|td)\\b[^<>]*>");
     private static final Pattern TITLE=Pattern.compile("(?is)<title\\b[^>]*>(.*?)</title>");
     private static final Pattern DDG=Pattern.compile("(?is)<a\\b[^>]*class=['\"](?:result-link|result__a)['\"][^>]*>(.*?)</a>");
     private static final Pattern HREF=Pattern.compile("(?i)\\bhref=['\"]([^'\"]+)");
     private static final Pattern SO=Pattern.compile("(?is)data-pcurl=['\"]([^'\"]+)['\"][^>]*>.{0,3000}?<h3\\b[^>]*>(.*?)</h3>");
     private static final Pattern BING=Pattern.compile("(?is)<a\\b[^>]*href=['\"](https://[^'\"]+)['\"][^>]*>\\s*<h2[^>]*>(.*?)</h2>");
-    private static final Pattern YAHOO=Pattern.compile("(?is)<a href=\"(https://[^\"]+)\" class=\"sw-Card__space\".{0,20000}?<h3[^>]*>(.*?)</h3>");
+    private static final Pattern YAHOO=Pattern.compile("(?is)<a href=\"(https://[^\"]+)\" class=\"sw-Card__space\"[^>]*>(.{0,20000}?)</a>");
+    private static final Pattern HEADING=Pattern.compile("(?is)<h3\\b[^>]*>(.*?)</h3>");
     private static final Pattern BAIDU=Pattern.compile("(?is)\"mu\":\"(https://[^\"]+)\".{0,7000}?<h3[^>]*>(.*?)</h3>");
     private static final Pattern SNIPPET=Pattern.compile("(?is)<(?:td|a|p)\\b[^>]*class=['\"][^'\"]*(?:result-snippet|result__snippet|summary|b_lineclamp)[^'\"]*['\"][^>]*>(.*?)</(?:td|a|p)>");
     private static final Pattern ABSTRACT=Pattern.compile("(?is)<span class=\"[^\"]*summary-text_[^\"]*\">(.*?)</span>");
@@ -186,26 +187,34 @@ public final class WebResearch {
         return found>=Math.max(1,Math.min(3,(count+1)/2))?found:0;
     }
 
-    private static String results(String html,Pattern pattern,String query){
+    static String results(String html,Engine engine,String query){
         Map<String,String> links=new LinkedHashMap<>();
         Map<String,Integer> scores=new LinkedHashMap<>();
+        Pattern pattern=engine.results;
         Matcher m=pattern.matcher(html);
         while(links.size()<18&&m.find()){
             String url,title;
+            int start=m.end(),end=Math.min(html.length(),start+(pattern==BAIDU?5800:1300));
             if(pattern==DDG){
                 Matcher href=HREF.matcher(m.group());
                 if(!href.find())continue;
                 url=plain(href.group(1));title=plain(m.group(1));
                 int p=url.indexOf("uddg=");
                 if(p>=0)url=decode(url.substring(p+5).split("&",2)[0]);
+            }else if(pattern==YAHOO){
+                // A video tile without an h3 must not borrow the next link's title or summary.
+                Matcher heading=HEADING.matcher(html).region(m.start(2),m.end(2));
+                if(!heading.find())continue;
+                url=plain(m.group(1));title=plain(heading.group(1));
+                start=heading.end();end=m.end(2);
             }else{url=plain(m.group(1));title=plain(m.group(2));}
             if(!publicUrl(url)||title.isEmpty()||links.containsKey(url))continue;
             URI source=URI.create(url);
+            if(source.getHost().equalsIgnoreCase(engine.host))continue;
             Matcher site=SITE.matcher(query);
             if(site.find()&&!source.getHost().equalsIgnoreCase(site.group(1))
                     &&!source.getHost().toLowerCase(Locale.ROOT).endsWith("."+site.group(1).toLowerCase(Locale.ROOT)))continue;
-            Matcher snip=(pattern==BAIDU?ABSTRACT:SNIPPET).matcher(html)
-                    .region(m.end(),Math.min(html.length(),m.end()+(pattern==BAIDU?5800:1300)));
+            Matcher snip=(pattern==BAIDU?ABSTRACT:SNIPPET).matcher(html).region(start,end);
             String content=snip.find()?clip(plain(snip.group(1)),220):"";
             int score=relevance(query,title+" "+source.getHost()+source.getPath()+" "+content);
             if(score>0){
@@ -219,15 +228,15 @@ public final class WebResearch {
         for(String key:keys)if(picks.size()<7)picks.add(links.get(key));
         return clip(String.join("\n\n",picks),4800);
     }
-    private enum Engine {
+    enum Engine {
         CN("https://m.so.com/s?q=",SO),
         CN_ALT("https://www.baidu.com/s?wd=",BAIDU),
         EN("https://www.bing.com/search?setlang=en-us&cc=us&adlt=strict&q=",BING),
         JP("https://search.yahoo.co.jp/search?safe=on&p=",YAHOO),
         LITE("https://lite.duckduckgo.com/lite/?q=",DDG);
-        final String endpoint;
+        final String endpoint,host;
         final Pattern results;
-        Engine(String endpoint,Pattern results){this.endpoint=endpoint;this.results=results;}
+        Engine(String endpoint,Pattern results){this.endpoint=endpoint;this.host=URI.create(endpoint).getHost();this.results=results;}
     }
     public String search(String query){
         if(query==null||query.trim().isEmpty()||query.length()>240||sensitive(query)||query.contains("://"))
@@ -241,43 +250,71 @@ public final class WebResearch {
             if(stopped()||System.nanoTime()>=until)break;
             try{
                 Page page=fetch(engine.endpoint+URLEncoder.encode(query.trim(),"UTF-8"),until);
-                String hits=results(page.html,engine.results,query);
-                if(!stopped()&&!hits.isEmpty())return "搜索 "+query+" · "+URI.create(engine.endpoint).getHost()+"\n"+hits;
+                String hits=results(page.html,engine,query);
+                if(!stopped()&&!hits.isEmpty())return "搜索 "+query+" · "+engine.host+"\n"+hits;
             }catch(Exception ignored){}
         }
         return stopped()?"取消":"未获得可用搜索结果，可换原文关键词或直接读公开页面。";
     }
+    private static String bodyText(String html){
+        String content=OMIT.matcher(html).replaceAll(" ").replaceAll("[\\r\\n\\t ]+"," ");
+        Matcher blocks=BLOCK.matcher(content);
+        StringBuilder body=new StringBuilder(),row=new StringBuilder();
+        int pos=0;
+        boolean inCell=false,hasTh=false,hasTd=false;
+        String header="";
+        while(body.length()<1500000){
+            boolean found=blocks.find();
+            row.append(content,pos,found?blocks.start():content.length());
+            String tag=found?blocks.group(1).toLowerCase(Locale.ROOT):"";
+            if(found)pos=blocks.end();
+            if(tag.equals("td")||tag.equals("th")){
+                inCell=content.charAt(blocks.start()+1)!='/';
+                if(inCell){
+                    hasTh|=tag.equals("th");
+                    hasTd|=tag.equals("td");
+                }else row.append(" | ");
+                continue;
+            }
+            // Paragraphs and line breaks inside one cell belong to the same row.
+            if(found&&inCell&&!tag.equals("tr")&&!tag.equals("table")){
+                row.append(' ');
+                continue;
+            }
+            String line=plain(row.toString());
+            if(line.endsWith(" |"))line=line.substring(0,line.length()-2);
+            if(!line.isEmpty()&&!line.equals("|")){
+                // Keep column units at excerpt boundaries. A row header can precede data cells.
+                if(hasTh&&!hasTd)header=line.contains(" | ")?line:"";
+                else if(hasTd&&!header.isEmpty()&&line.contains(" | "))body.append('[').append(header).append("] ");
+                body.append(line).append('\n');
+            }
+            if(!found)break;
+            if(tag.equals("table"))header="";
+            row.setLength(0);
+            inCell=hasTh=hasTd=false;
+        }
+        return body.toString().trim();
+    }
     static String extract(String html,String find){
         Matcher title=TITLE.matcher(html);
         String label=title.find()?clip(plain(title.group(1)),200):"";
-        String content=OMIT.matcher(html).replaceAll(" ").replaceAll("[\\r\\n\\t ]+"," ");
-        // Preserve column headings at every excerpt boundary. A row's number alone
-        // cannot distinguish e.g. a cost from a percentage on a different page.
-        content=content.replaceAll("(?i)<table\\b[^>]*>","\n#table\n")
-                .replaceAll("(?i)</table\\s*>","\n#table\n")
-                .replaceAll("(?i)<th\\b[^>]*>"," #th ")
-                .replaceAll("(?i)</t[hd]\\s*>"," | ");
-        content=BLOCK.matcher(content).replaceAll("\n");
-        StringBuilder body=new StringBuilder();
-        String header="";
-        for(String block:content.split("\n")){
-            if(block.equals("#table")){header="";continue;}
-            String line=plain(block).replaceFirst(" \\|$","").trim();
-            if(line.isEmpty())continue;
-            if(line.contains("#th ")){
-                line=line.replace("#th ","").replaceAll("\\s+"," ");
-                if(line.contains(" | "))header=line;
-            }
-            if(!header.isEmpty()&&line.contains(" | ")&&!line.equals(header))body.append('[').append(header).append("] ");
-            body.append(line).append('\n');
-            if(body.length()>1500000)break;
-        }
-        String text=body.toString().trim();
+        String text=bodyText(html);
         if(text.isEmpty())return "未读到正文。";
         int cap=5000;
         String key=find==null?"":clip(find.trim(),160).toLowerCase(Locale.ROOT);
         String lower=text.toLowerCase(Locale.ROOT);
         int at=key.isEmpty()?0:lower.indexOf(key);
+        // Earlier pages may later be reduced to their head and tail. Put a
+        // distant exact hit beside its title, including the row's own units.
+        String match="";
+        if(at<0)match="未找到连续原文，以下是候选片段。\n";
+        else if(at>220){
+            int start=Math.max(at-120,text.lastIndexOf('\n',at)+1);
+            int end=text.indexOf('\n',at+key.length());
+            end=Math.min(end<0?text.length():end,at+key.length()+180);
+            match="命中行："+text.substring(start,end)+"\n";
+        }
         if(at<0){
             int best=-1;
             String[] terms=key.split("[\\s,，|/]+");
@@ -296,7 +333,7 @@ public final class WebResearch {
                 if(next>=0&&next<at)from=next+1;
             }else from=boundary;
         }
-        return label+"\n"+(from>0?"…\n":"")+clip(text.substring(from),cap);
+        return label+"\n"+match+(from>0?"…\n":"")+clip(text.substring(from),cap-match.length());
     }
 
     public String read(String url,String find){

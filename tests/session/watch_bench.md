@@ -13,6 +13,7 @@
 python tests/session/watch_bench.py --list
 python tests/session/watch_bench.py --offline --suite marathon --out build/watch/dry.jsonl
 python tests/session/watch_bench.py --offline --suite play --out build/watch/play.jsonl
+python tests/session/watch_bench.py --live --only game20,chat20,anime20,craft20 --out build/watch/long.jsonl
 python tests/session/watch_bench.py --live --only anime20 --out build/watch/a.jsonl
 python tests/session/watch_bench.py --live --only anime20 --out build/watch/b.jsonl
 python tests/session/watch_bench.py --compare build/watch/a.jsonl build/watch/b.jsonl --only anime20 --out build/watch/blind.jsonl
@@ -30,6 +31,8 @@ python tests/session/watch_bench.py --compare build/watch/a.jsonl build/watch/b.
 python tests/session/context_audit.py build/watch/a.jsonl --out build/watch/a-inputs.jsonl
 python tests/session/context_audit.py build/long-results.jsonl --guide-traces build/long-inputs --out build/guide-inputs.jsonl
 ```
+
+`missing_prior` 按 ID 列出本段已收到回答、在当前播放位置之前、但当轮首包缺少对应玩家原话的记录。查漏时可核对存储、隐私过滤、拖动播放位置和历史窗口。重述、摘要及同一问题多次出现会影响这个指标。来源细分到 `history`、`jingy`、`observations`、`readback`、此刻弹幕、近期观众和之前的画面等字段。只用在这里的合成样本上。
 
 每个实际发出的请求会列出问题是否存在、图片数和线索来源。攻略只核对工具返回与上轮网页。按首次齐备的时点区分 `initial` 和 `later`。若末包丢了线索会标 `dropped`。遇到 `no_exact_match` 时先检查同义说法和画面。分数低又命中文字时，对照原作者、时间和版本。核对完再判断是资料缺失、被别的线索带偏，还是评测误判。
 

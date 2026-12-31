@@ -314,12 +314,46 @@ public final class PocketAgent {
         if(next.length()>192)return "本子已满，已有笔记未改动。";
         return book.save(page,next)==WhaleBook.Saved.OK?"已记下。":"没有写入，笔记可能刚被修改。";
     }
-    private static JSONObject video(WatchMoment c)throws JSONException{
-        return new JSONObject().put("播放",c.stamp()).put("播放中",c.playing).put("投稿",c.card)
-            .put("之前的画面",c.notes).put("此刻弹幕",c.bullet).put("弹幕毫秒",c.bulletMs)
-            .put("同期弹幕",c.support).put("近45秒观众原文和来源（毫秒）",c.around).put("共鸣",c.chorus)
-            .put("评论",c.comment).put("评论毫秒",c.commentMs).put("无时间戳评论（仅供讨论）",c.forum)
-            .put("近期观众",c.reactions).put("热度",c.pulse);
+    private static JSONObject video(WatchMoment c,JSONArray history)throws JSONException{
+        JSONObject video=new JSONObject().put("播放",c.stamp()).put("播放中",c.playing).put("播放毫秒",c.position);
+        if(!c.card.isEmpty())video.put("投稿",c.card);
+        if(!c.notes.isEmpty())video.put("之前的画面",c.notes);
+        if(!c.reactions.isEmpty())video.put("近期观众",c.reactions);
+        if(!c.comment.isEmpty())video.put("评论",c.comment).put("评论毫秒",c.commentMs);
+        if(!c.forum.isEmpty())video.put("无时间戳评论（仅供讨论）",c.forum);
+        if(!c.support.isEmpty())video.put("同期弹幕",c.support).put("同期弹幕毫秒",c.supportMs);
+        if(!c.chorus.isEmpty())video.put("共鸣",c.chorus);
+        if(c.pulse>0)video.put("热度",c.pulse);
+        String quote=c.bullet;
+        long at=c.bulletMs;
+        if(!c.around.isEmpty()){
+            JSONArray rows=new JSONArray(c.around);
+            // A brief line may be below the automatic reaction threshold.
+            // Keep the last visible one addressable on the same 5.5 s clock,
+            // without changing the player's trigger score or choosing a reply.
+            for(int i=rows.length()-1;quote.isEmpty()&&i>=0;i--){
+                JSONArray row=rows.getJSONArray(i);
+                long time=row.getLong(0);
+                String text=row.getString(1);
+                if(time>=0&&time<=c.position&&c.position-time<=5500&&text.startsWith("弹幕：")){
+                    quote=text.substring(3);
+                    at=time;
+                    rows.remove(i);
+                }
+            }
+            if(rows.length()>0)video.put("近45秒观众原文和来源（毫秒）",rows);
+        }
+        if(!quote.isEmpty())video.put("此刻弹幕",quote).put("弹幕毫秒",at);
+        // A cut can happen between a question and its follow-up. Bind the
+        // most recent delivered exchange to the playhead where it happened.
+        if(history.length()>0){
+            JSONArray pair=history.getJSONArray(history.length()-1);
+            JSONObject exchange=new JSONObject().put("当时播放",pair.getString(3))
+                .put("小鲸说",pair.getString(2));
+            if(!pair.getString(1).isEmpty())exchange.put("朋友说",pair.getString(1));
+            video.put("上一轮对话",exchange);
+        }
+        return video;
     }
 
     private JSONObject complete(JSONObject packet,Provider provider,ReplyTransport net,BooleanSupplier valid,
@@ -399,6 +433,7 @@ public final class PocketAgent {
     }
     Turn reply(String title,String query,byte[] frame,byte[] previous,String review,String caption,
                boolean ambient,ReplyTransport net,BooleanSupplier allowed,WatchMoment clip)throws Exception{
+        if(clip!=null&&!ambient)net.sceneBound();
         final WebResearch web=new WebResearch();
         final String run;
         final long anchor;
@@ -451,7 +486,7 @@ public final class PocketAgent {
                 .put("画面",frame==null?"未提供":previous==null?"当前帧":"先上一帧，后当前帧").put("来源",net.origin);
             if(net.readPage!=null)data.put("来源","玩家点按朗读").put("画面",
                 net.readPage==ReplyTransport.ReadPage.PREVIOUS?"上一页截图":"本页截图");
-            if(clip!=null)data.put("一起看",video(clip));
+            if(clip!=null)data.put("一起看",video(clip,pairs));
             if(review!=null)data.put("前页",review);
             if(caption!=null)data.put("字幕",caption);
             if(!ambient)data.put("笔记",book.read(title));
@@ -462,6 +497,7 @@ public final class PocketAgent {
             String sceneText=data.toString();
             JSONObject context=new JSONObject().put("system",persona()).put("stage",Performance.PROMPT)
                 .put("watching",clip!=null)
+                .put("quote",clip!=null&&!ambient?WatchMemory.quotation(clip,pairs):null)
                 .put("scene",sceneText).put("model",provider.model).put("tools",true)
                 .put("images",frame==null?0:previous==null?1:2);
             java.util.Map<String,String> thinking=new java.util.HashMap<>();

@@ -133,6 +133,13 @@ final class AgentRoundTrip {
             assert msgs().contains(quote);
             for(Object msg:last().getJSONArray("messages"))
                 assert !"assistant".equals(((JSONObject)msg).getString("role")):"screen quote attributed to JIngy";
+            String label="药水铺",potion="力量定成 21。";
+            var wrapped=ask(a,label,"它加多少？",null,
+                "<FINISH>\n{\"line\":\""+potion+"\",\"mood\":\"讲解\",\"cue\":3,\"intensity\":2,\"beats\":[]}\n</FINISH>",net());
+            assert wrapped.spoken.equals("讲解|"+potion)&&wrapped.performance.cue==3:wrapped.spoken;
+            Backlog.barrier();
+            ask(a,label,"那在哪买？",null,"城门口。",net());
+            assert msgs().contains(potion)&&!msgs().contains("<FINISH>"):msgs();
             String game="风铃岛",q="他说「别说话」，你觉得呢？";
             var t=ask(a,game,q,null,"这回我想听你的。",net());
             assert t.spoken.endsWith("这回我想听你的。"):t.spoken;
@@ -161,6 +168,32 @@ final class AgentRoundTrip {
             assert "安静".equals(t.spoken):t.spoken;
             t=ask(a,game,"",null,"{\"mood\":\"吐槽\",\"line\":\"船还没开呢。\"}",new ReplyTransport(true,false));
             assert "吐槽|船还没开呢。".equals(t.spoken):t.spoken;
+            try(var feed=new BiliFeed((path,until)->"")){
+                String id="BV0000000001";
+                feed.playerWindow(id,1,7,22,20000,true,null,
+                    new long[]{4000,19950,20050},new String[]{"那条河涨水了","好险","次日天晴"});
+                var now=new WatchMoment(false,"河边","river",20000,true,1,feed.atPlayer(id,1,7,22,20000));
+                ask(a,now.title,"眼下呢？",now,"好险。",net());
+                String body=last().getJSONArray("messages").getJSONObject(1).getString("content");
+                assert body.contains("\"此刻弹幕\":\"好险\"")&&!body.contains("次日天晴"):body;
+                var after=new WatchMoment(false,"河边","river",26000,true,1,feed.atPlayer(id,1,7,22,26000));
+                var frames=new WatchFrames();
+                frames.noticed(now,1000);
+                ask(a,now.title,"那一句呢？",frames.recentAudience(after,1500),"我刚念过了。",net());
+                assert msgs().contains("上一轮对话")&&msgs().contains("00:20"):msgs();
+                var prior=after.withReactions("19950ms 弹幕 \"好险\"");
+                var said=new JSONArray().put(new JSONArray().put(0).put("眼下呢？").put("好险。").put(now.stamp()));
+                assert WatchMemory.quotation(prior,said).getString("小鲸复述").equals("好险");
+                said.getJSONArray(0).put(2,"“好险”——它差点掉下去。");
+                assert WatchMemory.quotation(prior,said).getString("小鲸复述").equals("好险");
+                said.getJSONArray(0).put(2,"刚才有人说：「好险」");
+                assert WatchMemory.quotation(prior,said).getString("小鲸复述").equals("好险");
+                assert WatchMemory.quotation(after.withReactions("20030ms 弹幕 \"好险\""),said)==null;
+                assert WatchMemory.quotation(new WatchMoment(false,"河边","other",26000,true,1,"","")
+                    .withReactions(prior.reactions),said)==null;
+                said.getJSONArray(0).put(2,"还好险些没掉下去。");
+                assert WatchMemory.quotation(prior,said)==null;
+            }
             var film=new WatchMoment(true,"树梢","part1",48000,true,1,"那是旧钥匙","信封开了");
             ProviderCheck.replies.add(call("remember","line","盒子里有块徽章"));
             ask(a,film.title,"这里呢？",film,"锁孔在后面。",net());
