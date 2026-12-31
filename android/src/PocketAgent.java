@@ -19,11 +19,15 @@ import java.util.function.BooleanSupplier;
 public final class PocketAgent {
     private static final String SILENT = "安静";
     static final class Turn {
-        final String spoken,seen,speaker;
+        final String spoken,transcript,seen,speaker;
         final Performance performance;
         Turn(String spoken,String seen){this(spoken,seen,"");}
         Turn(String spoken,String seen,String speaker){this(spoken,seen,speaker,Performance.AUTO);}
-        Turn(String spoken,String seen,String speaker,Performance performance){this.performance=performance;this.spoken=spoken;this.seen=seen;this.speaker=speaker;}
+        Turn(String spoken,String seen,String speaker,Performance performance){this(spoken,seen,speaker,performance,spoken);}
+        Turn(String spoken,String seen,String speaker,Performance performance,String transcript){
+            this.performance=performance;this.spoken=spoken;this.seen=seen;this.speaker=speaker;
+            this.transcript=transcript;
+        }
         String excerpt(){
             String text=seen.trim();
             if(text.isEmpty()||"无".equals(text)||SILENT.equals(text))return "";
@@ -277,7 +281,7 @@ public final class PocketAgent {
     }
     synchronized void remember(String title,String user,String spoken,String seen,Performance act){
         if(!game.equals(title)||spoken.indexOf('|')<0)return;
-        if(pendingPage!=null&&pendingPage.spoken.equals(spoken)&&pendingPage.seen.equals(seen)){
+        if(pendingPage!=null&&pendingPage.transcript.equals(spoken)&&pendingPage.seen.equals(seen)){
             seen=pendingPage.excerpt();
             pendingPage=null;
         }else archivePage();
@@ -444,6 +448,7 @@ public final class PocketAgent {
     Turn reply(String title,String query,byte[] frame,byte[] previous,String review,String caption,
                boolean ambient,ReplyTransport net,BooleanSupplier allowed,WatchMoment clip)throws Exception{
         if(clip!=null&&!ambient)net.sceneBound();
+        else if(!ambient&&frame==null&&previous==null)net.textOnly();
         final WebResearch web=new WebResearch(net.probe==null?null:net.probe::webAttempt);
         final String run;
         final long anchor;
@@ -513,8 +518,8 @@ public final class PocketAgent {
             java.util.Map<String,String> thinking=new java.util.HashMap<>();
             String escaped=clip==null?"":JSONObject.quote(clip.notes);
             String transientNotes=escaped.length()<=2?"":escaped.substring(1,escaped.length()-1);
-            // A background turn has a single stage slot. Hold intermediate speech
-            // until the playback clock and user preferences confirm delivery.
+            // Hold updates with their own turn until the stage confirms the answer.
+            // Background updates have no separate stage slot and play with the answer.
             java.util.ArrayList<String> remarks=new java.util.ArrayList<>();
             JSONObject result=session.run(scope,pairs,ambient?"新的上屏观察":query,ambient,context,live,step->{
                 net.check(live);
@@ -565,7 +570,10 @@ public final class PocketAgent {
                     case "quiet":net.event("quiet","","");return "暂停主动发言，等朋友开口。";
                     case "progress":
                         if(ambient){remarks.add(line);return "随本轮发言一起呈现。";}
-                        net.event("agentProgress",line,args.optString("mood","思考"));return "已交给屏幕。";
+                        if(net.events==null)return "没有接收进度的前台。";
+                        net.event("agentProgress",line,args.optString("mood","思考"));
+                        remarks.add(line);
+                        return "已交给屏幕。";
                     default:return "工具不可用。";
                 }
             });
@@ -575,13 +583,17 @@ public final class PocketAgent {
             boolean hasScreen=frame!=null||caption!=null&&!caption.trim().isEmpty()
                 ||review!=null&&!review.trim().isEmpty();
             String line=result.optString("line").trim(),seen=hasScreen?result.optString("seen").trim():"";
+            String transcript=line;
             if(!remarks.isEmpty()){
                 if(!line.isEmpty()&&!remarks.contains(line))remarks.add(line);
-                line=String.join(" ",remarks);
+                String combined=String.join(" ",remarks);
+                // Preserve a complete final answer if the journal cannot fit both.
+                if(ambient||combined.length()<=8192)transcript=combined;
+                if(ambient)line=combined;
             }
             String mood=Performance.voice(result);
             if(line.isEmpty())return new Turn(SILENT,seen);
-            return new Turn(mood+"|"+line,seen,result.optString("speaker"),Performance.parse(result,line,mood));
+            return new Turn(mood+"|"+line,seen,result.optString("speaker"),Performance.parse(result,line,mood),mood+"|"+transcript);
         }catch(Exception ex){
             if(!live.getAsBoolean())return SKIP;
             session.finish(null);

@@ -23,8 +23,8 @@ final class AgentRoundTrip {
         assert ProviderCheck.replies.isEmpty():"fixture reply not consumed";
         if(!t.spoken.equals("安静")){
             String user=q.isEmpty()?null:q;
-            if(clip==null)a.remember(title,user,t.spoken,t.seen,t.performance);
-            else a.heardWhileWatching(clip,user,t.spoken,t.performance,null);
+            if(clip==null)a.remember(title,user,t.transcript,t.seen,t.performance);
+            else a.heardWhileWatching(clip,user,t.transcript,t.performance,null);
         }
         return t;
     }
@@ -130,9 +130,13 @@ final class AgentRoundTrip {
             ProviderCheck.replies.add(call("progress","line","船厂开门了。"));
             ProviderCheck.replies.add(partial.toString());
             var interrupted=net();
+            interrupted.events=(kind,text,mood)->{};
             var lastSpoken=a.reply("船厂","现在呢？",null,null,null,null,false,interrupted,()->true);
             assert lastSpoken.spoken.endsWith("|船厂开门了。")&&!interrupted.tools().contains("remember");
+            assert lastSpoken.transcript.equals(lastSpoken.spoken):"duplicate promoted progress";
             a.cancel();
+            ask(a,"船厂","我回来啦",null,"嗨。",net());
+            assert !msgs().contains("船厂开门了。"):"progress survived a cancelled delivery";
             String book="屋檐下",request="念一下上一句",quote="我来守门。";
             var reading=net();
             reading.readPage=ReplyTransport.ReadPage.PREVIOUS;
@@ -171,8 +175,10 @@ final class AgentRoundTrip {
             assert t.performance.cue==7&&t.spoken.equals("惊讶|她还藏了一张。"):t.spoken;
             assert msgs().contains("这回我想听你的。")&&msgs().contains("t_progress")&&msgs().contains("已记下");
             assert events.contains("agentProgress/她把船票折起来了。"):events;
+            Backlog.barrier();
             t=ask(a,game,"咦？",null,"被逮到了。\n\n{\"line\":\"被逮到了。\",\"mood\":\"心虚躲闪\",\"cue\":14,\"seen\":[]}",net());
             assert t.spoken.equals("吐槽|被逮到了。")&&t.performance.cue==14&&t.seen.isEmpty():t.spoken;
+            assert msgs().contains("她把船票折起来了。 她还藏了一张。"):msgs();
             a.reset();
             ask(a,game,"叫什么？",null,"海盐号！",net());
             assert msgs().contains("我们管这班船叫海盐号")&&msgs().contains("她还藏了一张。");
@@ -222,10 +228,14 @@ final class AgentRoundTrip {
             }
             var film=new WatchMoment(true,"树梢","part1",48000,true,1,"那是旧钥匙","信封开了");
             ProviderCheck.replies.add(call("remember","line","盒子里有块徽章"));
-            ask(a,film.title,"这里呢？",film,"锁孔在后面。",net());
+            ProviderCheck.replies.add(call("progress","line","有一扇门。"));
+            var watching=net();
+            watching.events=(kind,text,mood)->events.add(kind+"/"+text);
+            var door=ask(a,film.title,"这里呢？",film,"锁孔在后面。",watching);
+            assert door.spoken.endsWith("|锁孔在后面。")&&!door.spoken.contains("一扇门");
             assert msgs().contains("那是旧钥匙")&&msgs().contains("信封开了")&&!msgs().contains("海盐号");
             ask(a,film.title,"还有什么？",film,"看见了。",net());
-            assert msgs().contains("锁孔在后面")&&msgs().contains("盒子里有块徽章");
+            assert msgs().contains("有一扇门。 锁孔在后面。")&&msgs().contains("盒子里有块徽章");
             String quiet="{\"line\":\"\",\"mood\":\"安静\"}";
             ProviderCheck.replies.add(call("remember","line","树枝上有只纸鹤"));
             ask(a,film.title,"",film,quiet,new ReplyTransport(true,false));
@@ -240,7 +250,7 @@ final class AgentRoundTrip {
             var earlier=new WatchMoment(true,"树梢","part1",22000,true,1,"木盒","");
             ProviderCheck.replies.add(call("recall","query","徽章"));
             ask(a,earlier.title,"这里呢？",earlier,"木盒。",net());
-            assert !msgs().contains("锁孔在后面")&&!msgs().contains("盒子里有块徽章");
+            assert !msgs().contains("锁孔在后面")&&!msgs().contains("盒子里有块徽章")&&!msgs().contains("有一扇门。");
             // Stale completion must neither be spoken nor enter later recall.
             ProviderCheck.revoke=true;
             ProviderCheck.replies.add(ProviderCheck.answer("这是过期回答"));

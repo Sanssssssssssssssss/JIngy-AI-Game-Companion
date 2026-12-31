@@ -39,6 +39,16 @@ public final class GameWikiCheck {
             .put("text",new JSONObject().put("*",html)));
         String item=GameWiki.render(data,"bg3.wiki",true,"WIKI","Amber");
         check(item.startsWith("https://bg3.wiki/wiki/Old_Ring\nOld Ring\n")&&item.contains("Carried by Amber at the river."),"late item evidence");
+        String ref="<a href=\"/wiki/Guide:Old_Ring\"><b>user guide</b></a>";
+        data.getJSONObject("parse").getJSONObject("text").put("*",
+            "<a href='/img/icon.png'><!-- hidden image --></a><p>Open the "+ref+" at the river.</p><p>"+ref+"</p>"
+            +"<nav><a href='/all'>user guide</a></nav><a href='//other.example/page'>offsite</a>"
+            +"<a href='#west'>fragment</a><a href='?sessionid=abc'>private</a><a href='bad url'>bad</a>");
+        String guide=GameWiki.render(data,"bg3.wiki",true,"WIKI","user guide at the river");
+        String route="https://bg3.wiki/wiki/Guide:Old_Ring";
+        check(guide.contains("Open the user guide at the river.")&&guide.endsWith(route)
+            &&guide.indexOf(route)==guide.lastIndexOf(route)&&!guide.contains("other.example")&&!guide.contains("sessionid")
+            &&!guide.contains("/all")&&!guide.contains("icon.png")&&!guide.contains("#west"),"preserve real article link once without following it");
         web.cancel();
         check(GameWiki.call(web,false,"WIKI","Guide","").equals("取消")&&receipts.get(1).equals("cancelled"),"cancel");
         if(args.length==0||!"--live".equals(args[0]))return;

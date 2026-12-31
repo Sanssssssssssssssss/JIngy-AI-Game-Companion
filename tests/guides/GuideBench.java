@@ -89,7 +89,7 @@ final class GuideBench extends SessionHost {
             if (type.equals("agentProgress") && !line.isBlank())
                 trace.progress.put(new JSONObject().put("ms", net.elapsed()).put("line", line));
         };
-        String status = "silent", answer = "";
+        String status = "silent", answer = "", transcript = null;
         int ms;
         try {
             var turn = agent.reply(CHAT, question, null, null, null, null, false, net, () -> true);
@@ -99,7 +99,8 @@ final class GuideBench extends SessionHost {
                 answer = turn.spoken.substring(split + 1);
                 status = "ok";
                 agent.observe(CHAT, turn);
-                agent.remember(CHAT, question, turn.spoken, turn.seen, turn.performance);
+                if (!turn.spoken.equals(turn.transcript)) transcript = turn.transcript.substring(split + 1);
+                agent.remember(CHAT, question, turn.transcript, turn.seen, turn.performance);
             } else agent.cancel();
         } catch (Exception failure) {
             ms = net.elapsed();
@@ -107,7 +108,7 @@ final class GuideBench extends SessionHost {
                     failure instanceof SocketTimeoutException ? "timeout" : failure.getClass().getSimpleName();
             agent.cancel();
         }
-        return new JSONObject().put("status", status).put("answer", answer).put("ms", ms)
+        return new JSONObject().put("status", status).put("answer", answer).put("transcript", transcript).put("ms", ms)
                 .put("tools", new JSONArray(net.tools())).put("urls", new JSONArray(trace.urls))
                 .put("progress", trace.progress).put("history_pairs", trace.history)
                 .put("model", ReplyTransport.MODEL).put("model_calls", net.modelCalls)

@@ -150,6 +150,7 @@ final class DesktopDialogue implements AutoCloseable {
                 var performance = turn.performance;
                 return new JSONObject().put("id", id).put("ticket", request.ticket)
                         .put("mood", turn.spoken.substring(0, split)).put("line", turn.spoken.substring(split + 1))
+                        .put("transcript", turn.transcript.equals(turn.spoken) ? null : turn.transcript.substring(split + 1))
                         .put("cue", performance.cue).put("intensity", performance.intensity)
                         .put("beats", performance.beats);
             }
@@ -182,7 +183,7 @@ final class DesktopDialogue implements AutoCloseable {
         active = null;
         var turn = request.answer;
         mind.observe(request.title, turn);
-        mind.remember(request.title, request.question, turn.spoken, turn.seen, turn.performance);
+        mind.remember(request.title, request.question, turn.transcript, turn.seen, turn.performance);
         if (!request.stopped && id > mutedThrough) voice.confirm(id, ticket, turn);
         return true;
     }

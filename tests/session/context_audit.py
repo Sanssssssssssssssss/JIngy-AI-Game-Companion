@@ -120,6 +120,10 @@ def inspect_turn(key, packets, question, required, forbidden=(), guide=False):
 
 def history_gaps(parts, prior, position):
     """Match repeated prompts to the actual preceding exchanges, newest first."""
+    def stored(text):
+        # The native journal collapses whitespace in multi-line replies.
+        return " ".join(text.split()) if text else ""
+
     history = Counter()
     pairs = Counter()
     for i, (kind, text) in enumerate(parts):
@@ -133,14 +137,14 @@ def history_gaps(parts, prior, position):
         except ValueError:
             pass
         prompt = re.sub(r"^\[\d{4}-\d\d-\d\d \d\d:\d\d\] ", "", text)
-        history[prompt.strip()] += 1
+        history[stored(prompt)] += 1
         if isinstance(answer, str):
-            pairs[prompt.strip(), answer] += 1
+            pairs[stored(prompt), stored(answer)] += 1
     missing, mismatched, unmatched = [], [], []
     for key, prompt, reply, time in reversed(prior):
         if position is not None and time is not None and time > position:
             continue
-        prompt = prompt.strip()
+        prompt, reply = stored(prompt), stored(reply)
         if pairs[prompt, reply]:
             pairs[prompt, reply] -= 1
             history[prompt] -= 1
@@ -249,7 +253,7 @@ def audit(rows, trace_dir=None):
             result["path"] = guide_path(row, packets, question, web)
             result["answer_match"] = bank_check.judge(item, turn, row)["hit"]
             scope = row.get("scene") or row["id"]
-            reply = row.get("answer")
+            reply = row.get("transcript") or row.get("answer")
             success = row["status"] == "ok" and reply
         else:
             oracle = row.get("oracle", {})
@@ -261,7 +265,8 @@ def audit(rows, trace_dir=None):
                 scope = (row["id"].rsplit("-", 1)[0], row["input"].get("key"))
                 position = row["input"].get("position")
             success = row.get("outcome") == "spoken"
-            reply = (row.get("delivered") or {}).get("spoken", "").split("|", 1)[-1]
+            delivered_turn = row.get("delivered") or {}
+            reply = (delivered_turn.get("transcript") or delivered_turn.get("spoken", "")).split("|", 1)[-1]
         if scope and packets:
             # Check the original user messages only. The same words in a
             # summary, screenshot or quoted response do not prove continuity.

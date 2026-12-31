@@ -48,6 +48,13 @@ class ContextTest(unittest.TestCase):
         self.assertEqual(path["timeline"][-1]["web_results"], 1)
         self.assertEqual(path["timeline"][-1]["web_with_url"], 0)
 
+    def test_multiline_transcript_retains_progress_after_journal_folding(self):
+        prior = [("a", "去哪里？", "先拿钥匙。\n\n然后从西边走。", 1)]
+        parts = [("history", "去哪里？"), ("jingy", '{"line":"先拿钥匙。 然后从西边走。"}')]
+        self.assertEqual(history_gaps(parts, prior, None)["missing_reply"], [])
+        parts[-1] = ("jingy", '{"line":"然后从西边走。"}')
+        self.assertEqual(history_gaps(parts, prior, None)["missing_reply"], ["a"])
+
     def test_repeated_question_needs_distinct_replies_in_the_right_roles(self):
         parts = [("history", "[2026-12-31 12:04] 还有呢？"), ("jingy", '{"line":"旧钥匙"}'),
                  ("history", "下一个？"), ("jingy", "红砖"), ("scene", "柜子")]

@@ -40,10 +40,11 @@ final class GameWiki {
     static String render(JSONObject data,String host,boolean read,String source,String find)throws JSONException,IOException{
         if(read){
             JSONObject page=data.getJSONObject("parse");
-            String text=WebResearch.extract(page.getJSONObject("text").getString("*"),find);
-            if(text.equals("未读到正文。"))return "";
             String title=page.getString("title");
-            return article(host,title)+"\n"+title+"\n"+text.trim();
+            String url=article(host,title);
+            String text=WebResearch.article(page.getJSONObject("text").getString("*"),find,url);
+            if(text.equals("未读到正文。"))return "";
+            return url+"\n"+title+"\n"+text.trim();
         }
         boolean chapters="CHAPTERS".equals(source);
         JSONArray rows=data.getJSONObject("query").getJSONArray(chapters?"allpages":"search");

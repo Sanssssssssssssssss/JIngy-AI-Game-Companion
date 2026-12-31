@@ -60,7 +60,7 @@ class Round {
   identity = ''
   historyNotice = ''
   watching = false
-  handoff = ''
+  hasReferences = false
   stage?: string
   scene = ''
   waiting?: ReturnType<typeof Promise.withResolvers<any>>
@@ -133,7 +133,8 @@ const runtime = createChatOrchestratorRuntime({
   context: contexts,
   getSystemPrompt: scope => current(scope)?.identity,
   getSystemPromptSupplement: () => [
-    guidance, active?.historyNotice, active?.stage, active?.ambient ? noticeGuidance : !active?.handoff && playerGuidance,
+    guidance, active?.historyNotice, active?.stage, active?.ambient ? noticeGuidance : playerGuidance,
+    active?.hasReferences && followUp,
     active?.watching && watchGuidance(active.ambient),
   ].filter(Boolean).join('\n'),
   runtimeContextProviders: [() => createRuntimePromptContext(active?.scene ?? '')],
@@ -149,7 +150,7 @@ const runtime = createChatOrchestratorRuntime({
       // Keep large evidence blocks before the latest question, including
       // pages from a different topic. Never rewrite the saved conversation.
       const last = conversation.turns.at(-1)
-      if ((active.watching || active.handoff) && last?.type === 'user') {
+      if ((active.watching || !active.ambient) && last?.type === 'user') {
         const live = last.content.at(-1)
         if (live?.type === 'runtime-context') {
           const content = [live, { type: 'text' as const, text: '\n\n' }, ...last.content.slice(0, -1)]
@@ -236,11 +237,11 @@ async function begin(id: number, pairs: Pair[], input: string, ambient: boolean,
     turn.stage = context.stage
     // AIRI's runtime system prompt travels with the current input. Restored
     // history contains delivered lines, never the calls which produced them.
-    if (!ambient && context.tools && (turn.rows.length || references)) turn.handoff = playerGuidance
+    turn.hasReferences = !!references
     const focus = !ambient && sceneGuidance(context)
     // Close the block of untrusted excerpts before handing back to the
     // current question. A stale page should not be the last thing it sees.
-    turn.scene = [context.scene, references, turn.handoff, references && followUp, focus].filter(Boolean).join('\n')
+    turn.scene = [context.scene, references, focus].filter(Boolean).join('\n')
     const foregroundText = !ambient && !turn.watching && context.images === 0
     const chatProvider = provider(context, turn.exchange, foregroundText || !!references)
     await runtime.ingest(input, {

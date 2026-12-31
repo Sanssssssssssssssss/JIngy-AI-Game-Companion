@@ -131,16 +131,17 @@ final class Conversation {
                 if(!answer.spoken.equals("安静"))notes.noticed(clip,SessionHost.now);
                 if(image!=null&&(aside||!answer.spoken.equals("安静")))
                     notes.remember(clip,answer.excerpt(),version,SessionHost.now);
-                if(!answer.spoken.equals("安静"))agent.heardWhileWatching(clip,asked,answer.spoken,answer.performance,null);
+                if(!answer.spoken.equals("安静"))agent.heardWhileWatching(clip,asked,answer.transcript,answer.performance,null);
             }
             else {
                 if(!net.atOpening)agent.observe(title,answer,aside);
                 if(!answer.spoken.equals("安静"))
-                    agent.remember(title,asked,answer.spoken,net.atOpening?"":answer.seen,answer.performance);
+                    agent.remember(title,asked,answer.transcript,net.atOpening?"":answer.seen,answer.performance);
             }
         }
         Performance show=answer.performance;
         return new JSONObject().put("spoken",answer.spoken).put("seen",answer.excerpt())
+            .put("transcript",answer.spoken.equals(answer.transcript)?null:answer.transcript)
             .put("projection",net.projection).put("requests",ProviderCheck.sent.size())
             .put("cue",show.cue).put("intensity",show.intensity).put("beats",show.beats);
     }

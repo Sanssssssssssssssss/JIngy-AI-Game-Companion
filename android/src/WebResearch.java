@@ -39,6 +39,7 @@ public final class WebResearch {
     private static final Pattern TITLE=Pattern.compile("(?is)<title\\b[^>]*>(.*?)</title>");
     private static final Pattern DDG=Pattern.compile("(?is)<a\\b[^>]*class=['\"](?:result-link|result__a)['\"][^>]*>(.*?)</a>");
     private static final Pattern HREF=Pattern.compile("(?i)\\bhref=['\"]([^'\"]+)");
+    private static final Pattern ANCHOR=Pattern.compile("(?is)<a\\s+([^<>]{1,2048})>(.{0,512}?)</a\\s*>");
     private static final Pattern SO=Pattern.compile("(?is)data-pcurl=['\"]([^'\"]+)['\"][^>]*>.{0,3000}?<h3\\b[^>]*>(.*?)</h3>");
     private static final Pattern BING=Pattern.compile("(?is)<a\\b[^>]*href=['\"](https://[^'\"]+)['\"][^>]*>\\s*<h2[^>]*>(.*?)</h2>");
     private static final Pattern YAHOO=Pattern.compile("(?is)<a href=\"(https://[^\"]+)\" class=\"sw-Card__space\"[^>]*>(.{0,20000}?)</a>");
@@ -580,12 +581,45 @@ public final class WebResearch {
         return label+"\n"+match+(from>0?"…\n":"")+clip(text.substring(from),cap-match.length());
     }
 
+    // Preserve destinations separately. Inserting URLs into the text breaks
+    // exact phrase search and table columns. These links have not been read.
+    static String article(String html,String find,String url){
+        String body=extract(html,find);
+        if(body.equals("未读到正文。"))return body;
+        URI base=URI.create(url);
+        Matcher anchors=ANCHOR.matcher(OMIT.matcher(html).replaceAll(""));
+        Map<String,String> links=new LinkedHashMap<>();
+        int room=1800;
+        while(room>48&&anchors.find()){
+            Matcher attr=HREF.matcher(anchors.group(1));
+            if(!attr.find())continue;
+            String label=plain(anchors.group(2)).trim();
+            if(label.isEmpty()||label.length()>96||!body.contains(label)||sensitive(label))continue;
+            String href=plain(attr.group(1)).trim();
+            if(href.isEmpty()||href.startsWith("#")||href.contains("?"))continue;
+            try{
+                URI target=base.resolve(href);
+                String link=target.toString();
+                int size=link.length()+label.length()+3;
+                if(size>room||!base.getHost().equalsIgnoreCase(target.getHost())||!publicUrl(link)
+                        ||target.getPath().equals(base.getPath())||links.containsKey(link))continue;
+                links.put(link,label);
+                room-=size;
+            }catch(IllegalArgumentException ignored){ /* malformed href */ }
+        }
+        if(links.isEmpty())return body;
+        StringBuilder out=new StringBuilder(body).append("\n原页内链（未读取）");
+        for(Map.Entry<String,String> ref:links.entrySet())
+            out.append('\n').append(ref.getValue()).append("  ").append(ref.getKey());
+        return out.toString();
+    }
+
     public String read(String url,String find){
         if(stopped())return "取消";
         Attempt a=new Attempt(null);
         try{
             Page page=fetch(url,System.nanoTime()+TimeUnit.SECONDS.toNanos(10),a);
-            String body=extract(page.html,find);
+            String body=article(page.html,find,page.url);
             if(body.equals("未读到正文。"))a.status="empty";
             else if(!stopped()){
                 a.count=1;

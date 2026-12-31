@@ -150,7 +150,7 @@
     saving=true;
     last=reply;
     const show=perform(reply,voice.enabled&&turn.canRead);
-    state.history.push({question,answer:reply.line});
+    state.history.push({question,answer:reply.transcript?plain(reply.transcript):reply.line});
     update();
     try{
       const receipt=await api.shown(id,reply.ticket);

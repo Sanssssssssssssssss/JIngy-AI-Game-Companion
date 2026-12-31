@@ -95,7 +95,7 @@ async function run() {
         await page.press("#words","Enter");
         const response = await reply;
         assert.equal(response.status(),200);
-        const {line} = await response.json();
+        const {line,transcript} = await response.json();
         const ms=Date.now()-t;
         assert.equal((await ack).status(),200);
         assert.ok(line.length);
@@ -110,14 +110,23 @@ async function run() {
             rate:pcm[0].rate,seconds:Math.round(seconds*100)/100}));
         }
         process.stdout.write(JSON.stringify({ms,line})+"\n");
-        return line;
+        return {line,answer:(transcript||line).replace(/\s+/g," ").trim()};
       };
       const one=await send("我给岛上的小螃蟹取名叫汤圆。");
-      if (fixture) assert.deepEqual(await page.evaluate(()=>interim), ["让我看看。"]);
+      if (fixture) {
+        assert.deepEqual(await page.evaluate(()=>interim), ["让我看看。"]);
+        assert.equal(one.line,"风停了，咱们回家吧。");
+        assert.equal(one.answer,"让我看看。 "+one.line);
+        assert.equal(await page.textContent("#caption"),one.line);
+      }
       const two=await send("我刚给谁取了什么名字来着？");
       if(out) await page.screenshot({path:out+"/text.png"});
       const state=await page.evaluate(()=>jingy.start());
-      assert.deepEqual(state.history.map(h=>h.answer),[one,two]);
+      if (fixture) assert.equal(two.answer,two.line);
+      assert.deepEqual(state.history.map(h=>h.answer),[one.answer,two.answer]);
+      await page.click("#historyOpen");
+      assert.deepEqual(await page.locator("#logDesk div p:last-child").allTextContents(),state.history.map(h=>h.answer));
+      await page.click("#historyDesk button[aria-label=关闭]");
       assert.deepEqual((await page.evaluate(()=>jingy.select("闲聊"))).history,[]);
       const active=await page.evaluate(()=>jingy.select("小岛"));
       assert.deepEqual(active.history,state.history);

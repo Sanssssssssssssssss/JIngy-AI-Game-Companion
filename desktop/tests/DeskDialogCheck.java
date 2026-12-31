@@ -195,7 +195,7 @@ public final class DeskDialogCheck {
         var receipt = messages.getJSONObject(messages.length() - 1);
         check(receipt.getString("role").equals("tool") && receipt.getString("tool_call_id").equals("note1")
                 && !receipt.getString("content").isBlank());
-        check(follow.packet.toString(UTF_8).contains(LINE) && follow.packet.toString(UTF_8).contains("汤圆"));
+        check(follow.packet.toString(UTF_8).contains("让我看看。 " + LINE) && follow.packet.toString(UTF_8).contains("汤圆"));
         check(frame.packet.toString(UTF_8).contains("image_url"));
     }
 

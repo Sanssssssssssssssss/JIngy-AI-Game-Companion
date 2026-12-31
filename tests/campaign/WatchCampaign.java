@@ -186,7 +186,7 @@ final class WatchCampaign {
             boolean silent=!skipped&&"安静".equals(answer.spoken);
             String spoken=skipped?"":answer.spoken;
             String line=spoken.contains("|")?spoken.substring(spoken.indexOf('|')+1):"";
-            if(!skipped&&!silent)agent.heardWhileWatching(moment,aside?null:query,spoken,answer.performance,null);
+            if(!skipped&&!silent)agent.heardWhileWatching(moment,aside?null:query,answer.transcript,answer.performance,null);
             else airi.finish(null);
             row.put("source",scripted?"scripted":"stdin").put("projection",net.projection)
                 .put("status",skipped?"rejected":silent?"silent":"spoken").put("spoken",spoken).put("line",line);

@@ -28,8 +28,10 @@ python -B tests/guides/bank_check.py --manifest build/questions.jsonl --results 
 独立两轮模式的 `--limit` 默认允许 1 组，超过上限会在请求前退出。一次回答可能调用模型多次。每次选用新的结果文件，逐轮写入。首问失败会跳过该组追问。评测关闭自动重试，遇到模型 HTTP 401、402、403 或 429 会立即停批并返回 2。可用原提问集对部分结果评分，未发送的轮次计入漏测。
 
 - `history_pairs` 是首个模型请求携带的历史对数。`tools` 按调用顺序记录，`urls` 只列出本轮成功读取的网页。网页与回答的关系需人工核对。
-- `progress` 记录中途说出的话和相对毫秒数，`answer` 只取最终台词。`ms` 计到完整答复或失败。
+- `progress` 记录发给前台的台词和相对毫秒数，`answer` 只取最终台词。存档包含中途台词时，`transcript` 给出合并后的全文。`ms` 计到完整答复或失败。
 - `model_calls` 记录模型调用次数，`requests` 记录完成上传的次数。`usage_by_call` 按已解析的响应列出服务端用量，`usage` 汇总已报告的字段。缺项表示用量未知。
+
+用 `--direct` 对照简短的通用助手提示，先用 `python -B tests/guides/benchmark.py --offline --direct` 验证。联网时沿用同一份 `--manifest`，为两组分别指定 `--results` 和 `--trace-dir`。通用组在测试桥里只换每次请求的首条系统消息，结果标注 `prompt_variant=direct`。两组共用 AIRI、工具、推理档位、时间与用量预算。后续搜索结果和对话历史会随模型选择而不同。研究单独的提示效果时，还需冻结相同的首答、追问和网页资料。
 
 保留 `--trace-dir build/guide-inputs` 后可以离线追查每轮在哪一步中断。盲评表的回答列按先后列出中途发言和最终台词，只有中途发言的轮次标注最终未交付。词面分数仍按最终台词计算。
 

@@ -222,7 +222,7 @@ test('AIRI follows native tool calls, shares verified progress, then speaks the 
   assert.equal(initial.op, 'model')
   assert.equal(initial.packet.reasoning_effort, 'low')
   assert.ok(initial.packet.messages[0].content.includes('我是小鲸'))
-  assert.match(initial.packet.messages.at(-1).content, /\[Context\]\n- system:airi-runtime-prompt: 上屏下起了雨。\n.*search.*\n\n\[[^\]]+\] 上次去的地方？$/)
+  assert.match(initial.packet.messages.at(-1).content, /\[Context\]\n- system:airi-runtime-prompt: 上屏下起了雨。\n\n\[[^\]]+\] 上次去的地方？$/)
   const find = call('s1', 'search', { query: '纸船镇 西门' })
   const search = await model(initial, { tool_calls: [find] })
   assert.equal(search.name, 'search')
@@ -623,7 +623,7 @@ test('stage history quotes only delivered speech and keeps tool results separate
   assert(await done)
 })
 
-test('watch evidence precedes the speaker on the wire and stays out of the next game', async t => {
+test('game and watch context precede the player even on the first turn', async t => {
   const config = { ...context, watching: true }
   const { start, model } = driver(t, config)
   for (const [id, ambient, scope] of [[1551, false, 'film'], [1552, true, 'film'], [1553, false, 'game']]) {
@@ -635,7 +635,7 @@ test('watch evidence precedes the speaker on the wire and stays out of the next 
     assert.equal(text.split('上屏下起了雨。').length, 2)
     assert.equal(text.split('上次去的地方？').length, 2)
     assert.equal(text.includes('Notice from'), ambient)
-    assert.equal(text.indexOf('上屏下起了雨。') < text.indexOf('上次去的地方？'), config.watching)
+    assert.ok(text.indexOf('上屏下起了雨。') < text.indexOf('上次去的地方？'))
     const final = await model(packet, { content: '{"line":"在码头。"}' })
     session.finish(final.id, final.line)
     assert(await done)
