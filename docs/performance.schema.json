@@ -33,7 +33,7 @@
         {"properties": {"mood": {"const": "讲解"}, "cue": {"enum": [0, 3, 8, 11]}}},
         {"properties": {"mood": {"const": "吐槽"}, "cue": {"enum": [0, 4, 9, 10, 12, 13, 14, 15, 16, 17]}}},
         {"properties": {"mood": {"const": "关心"}, "cue": {"enum": [0, 5, 8]}}},
-        {"properties": {"mood": {"const": "开心"}, "cue": {"enum": [0, 6, 10, 12, 17]}}},
+        {"properties": {"mood": {"const": "开心"}, "cue": {"enum": [0, 6, 9, 10, 12, 13, 17]}}},
         {"properties": {"mood": {"const": "惊讶"}, "cue": {"enum": [0, 7, 9, 11]}}}
       ]
     }
