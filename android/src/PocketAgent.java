@@ -306,6 +306,11 @@ public final class PocketAgent {
     private static boolean visible(Backlog.Entry e,WatchMemory here,boolean ambient){
         return (!ambient||WatchMemory.publicObservation(e,here))&&(here==null||here.atPlayhead(e.seen));
     }
+    private static JSONArray pair(Backlog.Entry e){
+        JSONArray row=new JSONArray().put(e.time).put(e.question).put(e.answer).put(e.seen).put(e.mood);
+        if(e.cue!=0||e.intensity!=2)row.put(e.cue).put(e.intensity);
+        return row;
+    }
     private String recall(String title,String run,WatchMoment clip,String query,boolean ambient,BooleanSupplier valid){
         return WatchMemory.search(journal(title,run,Backlog.CAPACITY,valid),clip,query,ambient);
     }
@@ -475,15 +480,22 @@ public final class PocketAgent {
             String scope=PlaySessions.key(title)+"/"+run+(clip==null?"":"/"+clip.key);
             WatchMemory here=clip==null?null:new WatchMemory(clip);
             JSONArray pairs=new JSONArray(),observations=new JSONArray();
-            List<Backlog.Entry> rows=journal(title,run,128,live);
+            final int recentRows=128,historyLimit=50;
+            List<Backlog.Entry> rows=journal(title,run,recentRows,live);
             for(Backlog.Entry e:rows){
                 if(!visible(e,here,ambient))continue;
-                if(!e.answer.isEmpty()){
-                    JSONArray pair=new JSONArray().put(e.time).put(e.question).put(e.answer).put(e.seen).put(e.mood);
-                    if(e.cue!=0||e.intensity!=2)pair.put(e.cue).put(e.intensity);
-                    pairs.put(pair);
-                }
+                if(!e.answer.isEmpty())pairs.put(pair(e));
                 if(!e.seen.isEmpty()&&(clip==null||e.answer.isEmpty()))observations.put(e.seen);
+            }
+            // Silent observations and other episodes can fill the entire recent
+            // window. Restore only older dialogue, never old scene observations.
+            if(!ambient&&pairs.length()<historyLimit&&rows.size()==recentRows){
+                JSONArray history=new JSONArray();
+                for(Backlog.Entry e:sessions.backlog.olderDialogue(title,run,rows.get(0).id,historyLimit-pairs.length(),
+                        e->visible(e,here,false),()->!live.getAsBoolean()))
+                    history.put(pair(e));
+                for(int i=0;i<pairs.length();i++)history.put(pairs.get(i));
+                pairs=history;
             }
             // The journal read can time out behind slow storage. The resume
             // snapshot contains whole, privacy-checked pairs from this run only.

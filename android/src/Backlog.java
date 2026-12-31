@@ -200,7 +200,7 @@ final class Backlog {
         return null;
     }
     private static List<Entry> read(File dir,long before,int count,BooleanSupplier stopped,
-                                    Predicate<Entry> include,ExecutorService ahead)throws IOException{
+                                    Predicate<Entry> include,ExecutorService ahead,long deadline)throws IOException{
         Tail writing=tail;
         long last=writing!=null&&writing.dir.equals(dir)?writing.last:newest(dir);
         Pages pages=cached;
@@ -217,6 +217,7 @@ final class Backlog {
         // Seek directly to the requested page. Only a large index scan can prefetch
         // one sealed block. Consume it in ID order and keep the writable tail local.
         for(long b=(top-1)/BLOCK;top>floor&&b*BLOCK+BLOCK>floor&&result.size()<count;b--){
+            if(deadline!=0&&System.nanoTime()-deadline>=0)break;
             Entry[] rows;
             if(next!=null){
                 rows=receive(next,stopped);next=null;
@@ -272,7 +273,16 @@ final class Backlog {
     List<Entry> fetch(String title,String id,long before,int limit,BooleanSupplier stopped,ExecutorService ahead){
         File dir=directory(title,id);
         if(dir==null||before<0||limit<=0||cancelled(stopped)||!drained(stopped))return Collections.emptyList();
-        try{return read(dir,before,Math.min(CAPACITY,limit),stopped,null,ahead);}
+        try{return read(dir,before,Math.min(CAPACITY,limit),stopped,null,ahead,0);}
+        catch(IOException unreadable){return Collections.emptyList();}
+    }
+    // Continue from an already read row. Later writes cannot add earlier IDs.
+    // Keep partial results if searching a sparse archive takes too long.
+    List<Entry> olderDialogue(String title,String id,long before,int limit,Predicate<Entry> visible,BooleanSupplier stopped){
+        File dir=directory(title,id);
+        if(dir==null||before<=1||limit<=0||cancelled(stopped))return Collections.emptyList();
+        long deadline=System.nanoTime()+TimeUnit.MILLISECONDS.toNanos(100);
+        try{return read(dir,before,limit,stopped,e->!e.answer.isEmpty()&&visible.test(e),null,deadline);}
         catch(IOException unreadable){return Collections.emptyList();}
     }
     static final String EMPTY_PAGE="{\"rows\":[],\"before\":0,\"more\":false}";
@@ -288,7 +298,7 @@ final class Backlog {
         if(!drained(stopped))return PAGE_ERROR;
         int n=Math.min(80,limit);
         try{
-            List<Entry> data=read(dir,before,n+1,stopped,include,null);
+            List<Entry> data=read(dir,before,n+1,stopped,include,null,0);
             if(data.isEmpty())return EMPTY_PAGE;
             boolean more=data.size()>n;
             if(more)data.remove(0);

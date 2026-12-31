@@ -60,6 +60,16 @@ public final class ArchiveCapacity {
         long small=(System.nanoTime()-t)/24;
         System.out.printf(Locale.ROOT,"archive rows=%d bytes=%d cold_ms=%.2f warm_ms=%.2f recent96_ms=%.2f%n",
                 n,Files.size(dir.resolve("0.jsonl"))*(n/BLOCK),cold/1e6,warm/1e6,small/1e6);
+        long before=log.recent(GAME,run,128).get(0).id;
+        t=System.nanoTime();
+        assert log.olderDialogue(GAME,run,before,50,e->true,()->false).isEmpty();
+        long sparseWarm=System.nanoTime()-t;
+        log.recent(GAME,"preupgrade",1); // Switching runs drops the decoded blocks.
+        before=log.recent(GAME,run,128).get(0).id;
+        t=System.nanoTime();
+        assert log.olderDialogue(GAME,run,before,50,e->true,()->false).isEmpty();
+        System.out.printf(Locale.ROOT,"silent archive backfill rows=%d cold_ms=%.2f warm_ms=%.2f%n",
+                n,(System.nanoTime()-t)/1e6,sparseWarm/1e6);
 
         // Pause a deep read, then confirm that append and short reads do not queue behind it.
         AtomicInteger checked=new AtomicInteger();

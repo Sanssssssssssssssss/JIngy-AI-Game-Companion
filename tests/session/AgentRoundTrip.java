@@ -36,6 +36,44 @@ final class AgentRoundTrip {
         assert tool.getString("tool_call_id").equals("t_recall");
         return tool.getString("content");
     }
+    private static void sparseDialogue(PocketAgent a,ProviderCheck host)throws Exception{
+        var saves=new PlaySessions(host);
+        String title="青瓦镇",run=saves.current(title);
+        for(int i=0;i<50;i++)saves.append(title,run,"约在桥头"+i,"倾听","第"+i+"座桥。","旧路牌");
+        for(int i=0;i<128;i++)saves.append(title,run,"","倾听","","路灯第"+i+"盏");
+        Backlog.barrier();
+        a.reset();
+        ask(a,title,"我们约在哪？",null,"桥头。",net());
+        var messages=last().getJSONArray("messages");
+        int pairs=0;
+        for(Object item:messages){
+            JSONObject m=(JSONObject)item;
+            if("assistant".equals(m.getString("role"))){
+                assert new JSONObject(m.getString("content")).getString("line").equals("第"+pairs+"座桥。");
+                pairs++;
+            }
+        }
+        assert pairs==50:"after 128 silent observations: "+pairs+" of 50 delivered replies";
+        assert msgs().contains("路灯第78盏")&&msgs().contains("路灯第127盏")&&!msgs().contains("路灯第77盏");
+        ask(a,title,"",null,"{\"line\":\"\",\"mood\":\"安静\"}",new ReplyTransport(true,false));
+        assert !msgs().contains("桥头"):"player speech in an automatic observation";
+
+        var now=new WatchMoment(false,"码头","ferry",15001,true,1,"","");
+        var later=new WatchMoment(false,"码头","ferry",15002,true,1,"","");
+        var other=new WatchMoment(false,"码头","pier",15001,true,1,"","");
+        run=saves.current(now.title);
+        saves.append(now.title,run,"谁在划船？","倾听","白鹭。",now.stamp());
+        saves.append(now.title,run,"后来呢？","倾听","靠岸啦。",later.stamp());
+        saves.append(now.title,run,"另一集呢？","倾听","在赶海。",other.stamp());
+        for(int i=0;i<128;i++)saves.append(now.title,run,"","倾听","",WatchMemory.note(other,true,"浪花"+i));
+        saves.append(now.title,run,"还有谁？","倾听","乌鸦。",now.stamp());
+        Backlog.barrier();
+        ask(a,now.title,"刚才呢？",now,"两只鸟。",net());
+        String packet=msgs();
+        assert packet.contains("白鹭")&&packet.indexOf("白鹭")<packet.indexOf("乌鸦"):"older visible episode turn lost";
+        assert !packet.contains("靠岸")&&!packet.contains("赶海")&&!packet.contains("浪花"):"wrong episode or time";
+        System.out.println("PASS after 128 silent observations: "+pairs+" of 50 delivered replies, ambient privacy, episode and millisecond isolation");
+    }
     private static void windows(PocketAgent a)throws Exception{
         String path=System.getProperty("session.trace");
         for(int i=0;i<3;i++){
@@ -260,6 +298,7 @@ final class AgentRoundTrip {
             ask(a,game,"新的",null,"我在。",net());
             assert !msgs().contains("过期回答");
             windows(a);
+            sparseDialogue(a,host);
             pause(a);
             System.out.println("PASS rate limit recovery, one short retry, local deadline, account changes and draft isolation");
             System.out.println("PASS AIRI native round trips, 8 tools advertised, progress, quiet/speak, recall, rewind, isolation, cancellation, 3 x 60 turns");
