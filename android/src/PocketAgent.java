@@ -356,14 +356,11 @@ public final class PocketAgent {
             if(rows.length()>0)video.put("近45秒观众原文和来源（毫秒）",rows);
         }
         if(!quote.isEmpty())video.put("此刻弹幕",quote).put("弹幕毫秒",at);
-        // A cut can happen between a question and its follow-up. Bind the
-        // most recent delivered exchange to the playhead where it happened.
+        // AIRI already carries the last exchange as ordered dialogue.
+        // Pin its playhead without repeating an old question beside the new one.
         if(history.length()>0){
             JSONArray pair=history.getJSONArray(history.length()-1);
-            JSONObject exchange=new JSONObject().put("当时播放",pair.getString(3))
-                .put("小鲸说",pair.getString(2));
-            if(!pair.getString(1).isEmpty())exchange.put("朋友说",pair.getString(1));
-            video.put("上一轮对话",exchange);
+            video.put("上一轮对话",new JSONObject().put("当时播放",pair.getString(3)));
         }
         return video;
     }
