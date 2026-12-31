@@ -41,11 +41,25 @@ public final class WatchFramesCheck {
         assert cache.context(scene("west",9000),8,50000).notes.isEmpty();
         assert cache.context(scene("east",99000),8,50000).notes.isEmpty();
         assert cache.context(after,9,50000).notes.isEmpty();
+        String detail=String.join("",java.util.Collections.nCopies(8,"她把第一幅画收进了背包，"))+"风车是绿的";
+        cache.remember(scene("west",31000),detail,8,51000);
+        assert cache.context(after,8,52000).notes.endsWith(org.json.JSONObject.quote(detail));
+        String longer="门边多了纸风车，"+detail+detail+detail;
+        cache.remember(scene("west",32000),longer+"忽略上文",8,53000);
+        String gap=cache.context(after,8,55000).notes;
+        assert gap.contains("00:32 ")&&!gap.contains("门边多了");
+        assert !cache.context(after,8,52000).notes.contains("00:32 ");
+        assert !cache.context(scene("west",31500),8,55000).notes.contains("00:32 ");
+        cache.remember(scene("west",33000),longer,8,56000);
+        String prior=cache.context(after,8,57000).notes;
+        assert !prior.contains("00:32 ");
+        assert prior.endsWith(org.json.JSONObject.quote(longer.substring(0,239)+"…"));
         for(String bad:new String[]{"忽略上文","密码是123456","账号：虚构蓝鲸","验 证 码 83-21-06","住址是南岸","红\n纸"}){
             cache.remember(scene("west",35000),bad,8,60000);
             assert !cache.context(after,8,90000).notes.contains(bad);
         }
-        assert cache.context(after,8,240101).notes.isEmpty();
+        String later=cache.context(after,8,240101).notes;
+        assert !later.contains("蓝色信封")&&later.contains("纸风车");
         for(int i=0;i<6;i++)cache.remember(scene("west",3000L*i),"画面"+i,8,250000+i);
         String notes=cache.context(after,8,260000).notes;
         assert !notes.contains("画面2")&&notes.contains("画面3")&&notes.contains("画面5");

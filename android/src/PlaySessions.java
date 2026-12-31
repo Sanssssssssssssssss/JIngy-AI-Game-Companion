@@ -61,7 +61,7 @@ final class PlaySessions {
         }catch(NoSuchAlgorithmException impossible){throw new AssertionError(impossible);}
     }
 
-    private static String cut(String text,int length){
+    static String cut(String text,int length){
         return text.codePointCount(0,text.length())<=length?text:text.substring(0,text.offsetByCodePoints(0,length-1))+"…";
     }
     static String safe(Object raw,int max){

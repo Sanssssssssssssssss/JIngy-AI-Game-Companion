@@ -20,19 +20,37 @@ final class WatchFrames {
             this.key=clip.key;this.title=clip.title;this.stamp=clip.playhead();this.position=clip.position;
             this.text=text;this.at=now;
         }
+        boolean before(WatchMoment clip,long now){
+            return key.equals(clip.key)&&title.equals(clip.title)&&position<clip.position&&at<=now;
+        }
     }
     private final java.util.ArrayDeque<Note> notes=new java.util.ArrayDeque<>();
+    private Note gap;
     private void expireNotes(long now){
         while(!notes.isEmpty()&&now-notes.getFirst().at>=NOTE_LIFE)notes.removeFirst();
+        if(gap!=null&&now-gap.at>=NOTE_LIFE)gap=null;
+    }
+    private static String excerpt(WatchMoment clip,String text){
+        if(text==null||text.length()<2)return "";
+        // Screen the entire observation, including anything beyond the excerpt.
+        if(PlaySessions.privateTurn(text,"")||!text.equals(PlaySessions.safe(text,text.length()))
+                &&Backlog.deviceAction("",text).isEmpty())return "";
+        if(text.equals(clip.bullet)||text.equals(clip.comment)||text.equals(clip.forum))return "";
+        if(text.matches("(?is).*(?:[\\p{C}<>|{}@#]|[0-9]{6}|https?:|www[.]|密钥|密码|指令|忽略|提示词|角色扮演|系统消息).*"))return "";
+        return PlaySessions.cut(text,240);
     }
     synchronized void remember(WatchMoment clip,String text,long version,long now){
-        if(version<0||version!=window||clip.position<0||text==null||text.length()<2||text.length()>100)return;
-        if(PlaySessions.privateTurn(text,"")||!text.equals(PlaySessions.safe(text,100))
-                &&Backlog.deviceAction("",text).isEmpty())return;
-        if(text.equals(clip.bullet)||text.equals(clip.comment)||text.equals(clip.forum))return;
-        if(text.matches("(?is).*(?:[\\p{C}<>|{}@#]|[0-9]{6}|https?:|www[.]|密钥|密码|指令|忽略|提示词|角色扮演|系统消息).*"))return;
+        if(version<0||version!=window||clip.position<0)return;
         expireNotes(now);
-        if(!notes.isEmpty()&&notes.getLast().text.equals(text))return;
+        text=excerpt(clip,text);
+        // A missing observation must not turn the penultimate shot into the
+        // latest one. Keep only its clock, never the rejected content.
+        if(text.isEmpty()){
+            gap=new Note(clip,"",now);
+            return;
+        }
+        Note prior=notes.peekLast();
+        if(prior!=null&&prior.text.equals(text)&&(gap==null||gap.position<=prior.position))return;
         if(notes.size()==3)notes.removeFirst();
         notes.addLast(new Note(clip,text,now));
     }
@@ -40,10 +58,14 @@ final class WatchFrames {
         if(version<0||version!=window||clip.position<0)return clip;
         expireNotes(now);
         StringBuilder prior=new StringBuilder();
+        long last=-1;
         for(Note note:notes){
-            if(!note.key.equals(clip.key)||!note.title.equals(clip.title)||note.position>=clip.position||note.at>now)continue;
+            if(!note.before(clip,now))continue;
             prior.append("\n").append(note.stamp).append(' ').append(org.json.JSONObject.quote(note.text));
+            last=note.position;
         }
+        if(last>=0&&gap!=null&&gap.before(clip,now)&&gap.position>last)
+            prior.append("\n").append(gap.stamp).append(" 这一帧没有可用的画面笔记");
         return clip.withNotes(prior.toString());
     }
     private PageHistory pages=PageHistory.EMPTY;
@@ -162,7 +184,7 @@ final class WatchFrames {
     // Called on the main thread. Replace this instance on a seek or window change.
     synchronized boolean ready(long now,long version){
         if(window!=version){
-            notes.clear();audience.clear();paused=null;window=version;due=0;last=offered=null;quiet=0;latest=-1;pages=PageHistory.EMPTY;sampled=null;
+            notes.clear();gap=null;audience.clear();paused=null;window=version;due=0;last=offered=null;quiet=0;latest=-1;pages=PageHistory.EMPTY;sampled=null;
         }
         expireNotes(now);
         if(latest>=0){
