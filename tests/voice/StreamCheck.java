@@ -28,6 +28,9 @@ public final class StreamCheck {
     public static void main(String[] args) throws Exception {
         int normal=Speech.reserveMs(58,820,27840,24000);
         int slow=Speech.reserveMs(58,1250,27840,24000);
+        int fast=Speech.reserveMs(58,470,27840,24000);
+        int middle=Speech.reserveMs(58,720,27840,24000);
+        assert fast==0 && fast<middle && middle<normal;
         assert normal==240 && margin(normal)<0;
         assert slow<=600 && margin(slow)>0;
         assert Speech.reserveMs(26,1250,23040,24000)==0;
@@ -66,6 +69,17 @@ public final class StreamCheck {
             blocks.clear();
             voice.aside("今天看起来晴天，又像是阴天。",()->true,blocks::add);
             assert blocks.get(0).length==48*480;
+            // A 48-token first block and its completed sentence should
+            // start on the same sample, even for a quiet first consonant.
+            int rate=HojoVoice.RATE, first=blocks.get(0).length;
+            float[] phrase=new float[rate*2];
+            phrase[rate/8]=-.004f;
+            int edge=VoiceCurve.start(phrase,first,rate,rate*4/5);
+            assert edge>0 && edge==VoiceCurve.start(phrase,phrase.length,rate);
+            assert rate/8-edge>=rate*65/1000;
+            assert VoiceCurve.start(phrase,rate/2,rate,rate*4/5)==0;
+            phrase[0]=.004f;
+            assert VoiceCurve.start(phrase,first,rate,rate*4/5)==0;
         }
         System.out.println("PASS reserve, block order, PCM, cancellation, render failure and short aside");
     }

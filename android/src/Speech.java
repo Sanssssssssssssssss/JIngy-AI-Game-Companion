@@ -110,9 +110,12 @@ final class Speech {
     // as a second block is available, even on a very slow first block.
     static int reserveMs(int chars,long firstMs,int frames,int rate){
         if(chars<27)return 0;
+        // Credit only time saved below 70% of real time. A fast first
+        // decode can cover the normal reserve without a second wait.
+        long credit=Math.min(240,Math.max(0,frames*700L/rate-firstMs));
         long slow=Math.max(0,firstMs-frames*900L/rate);
         int weight=Math.max(0,Math.min(20,chars-32));
-        return 240+(int)Math.min(360,slow*weight/10);
+        return (int)(240-credit+Math.min(360,slow*weight/10));
     }
 
     // One writer at a time. Audio becomes visible only after the block has been copied.
@@ -135,12 +138,14 @@ final class Speech {
             done=true;
         }
         int available(){return done?end:frames;}
+        int prebuffer(){return quickAside?rate*4/5:rate;}
+        int start(int ready){return VoiceCurve.start(pcm,ready,rate,prebuffer());}
         void append(float[] samples){
             if(timing!=null&&frames==0&&samples.length>0)timing.firstPcm();
             int prior=frames,ready=curve.append(samples,pcm,prior);
             if(prior==0&&ready>0){
                 firstFrames=ready;
-                trim=VoiceCurve.start(pcm,ready,rate);
+                trim=start(ready);
                 firstMs=SystemClock.elapsedRealtime()-synthesizing;
             }
             // Only trimmed, fully processed samples can cover the next decode.
@@ -199,7 +204,7 @@ final class Speech {
         Interruption.Reply duplex=null;
         try{
             // Wait for the first contiguous block.
-            int prebuffer=line.quickAside?rate*4/5:rate;
+            int prebuffer=line.prebuffer();
             while(owner.current(id)&&!line.done&&line.frames<prebuffer){
                 if(canStart!=null&&!canStart.getAsBoolean()){line.failed=true;return;}
                 if(SystemClock.elapsedRealtime()-line.requested>7000)throw new IllegalStateException();
@@ -217,7 +222,7 @@ final class Speech {
             if(line.failed||line.frames<320)throw new IllegalStateException();
             // The playback head starts at zero. Translate it back to the same
             // PCM indices used by the director, even after the last block lands.
-            int first=VoiceCurve.start(line.pcm,line.frames,rate);
+            int first=line.start(line.frames);
             // A mood adjustment can produce an odd rate. AudioTrack requires whole mono float frames.
             int minBytes=AudioTrack.getMinBufferSize(rate,AudioFormat.CHANNEL_OUT_MONO,AudioFormat.ENCODING_PCM_FLOAT);
             int buffer=Float.BYTES*Math.max((rate*3+1)/2,(minBytes+Float.BYTES-1)/Float.BYTES);

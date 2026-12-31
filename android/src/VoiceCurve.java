@@ -227,8 +227,13 @@ final class VoiceCurve {
     // Locate only the outside edges. Keep the first consonant, release and
     // every internal pause, including a long silence across a chunk boundary.
     static int start(float[] pcm,int frames,int rate){
-        if(frames<=rate)return 0;
+        return start(pcm,frames,rate,rate);
+    }
+    // A short streaming block may contain less than a second of audio.
+    // Use the same leading edge on that block and the complete utterance.
+    static int start(float[] pcm,int frames,int rate,int prebuffer){
         int margin=rate*65/1000,edge=0;
+        if(frames<=prebuffer||frames<margin+rate/10)return 0;
         while(edge<margin+rate/10&&Math.abs(pcm[edge])<.003f)edge++;
         return Math.max(0,edge-margin);
     }
