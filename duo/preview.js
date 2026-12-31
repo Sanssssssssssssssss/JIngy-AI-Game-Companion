@@ -25,7 +25,13 @@
     ["鹅队长", "谁说喂它一口就安静的？", "……它可能在喊同事来吃。", "吐槽", "", 14],
     ["两袋面包", "赌它只吃一口，赌注呢？", "行，我认栽。明早的面包我买。", "吐槽", "", 15],
     ["绕远路", "这门，是不是有点眼熟？", "绕回来了。鹅都换班了。", "吐槽", "", 16],
-    ["打卡", "我也弄了张通行证！", "好耶，明天你跟鹅一块儿上班！", "开心", "", 17]
+    ["打卡", "我也弄了张通行证！", "好耶，明天你跟鹅一块儿上班！", "开心", "", 17],
+    ["推门", "队长还在撞啊？", "我隔着屏幕都替他揉了半天肩膀了，门是往外拉的。", "关心", "", 5,
+      [{word:"门是",mood:"吐槽",cue:16}]],
+    ["双打", "它怎么又叼走一块奖牌？", "等会儿，水里还有一只！给搭档领的呀！", "思考", "", 2,
+      [{word:"水里",mood:"惊讶",cue:7},{word:"给搭档",mood:"开心",cue:6}]],
+    ["留个座", "先不往下走了，陪我坐会儿？", "嗯。你往那边挪一丁点儿，我尾巴还在外头呢。", "倾听", "", 0,
+      [{word:"我尾巴",mood:"开心"}],1]
   ];
   document.querySelector("footer").append(el("controls").content);
   const picker=el("examples"), toggle=el("play"), auto=el("auto");
@@ -56,9 +62,9 @@
   }
   function answer(){
     clearTimeout(timer);
-    const [, ,line,mood,,cue]=scenes[index];
+    const [, ,line,mood,,cue,beats,intensity]=scenes[index];
     const track=Array.from(line,c=>/[。？！…]/.test(c)?"000":/[，、]/.test(c)?"00":"11").join("");
-    const message={line,mood,cue,track,live:false};
+    const message={line,mood,cue,track,live:false,beats,intensity,agent:!!beats};
     message.score=stageAct.plan(message);
     direct("speak",message);
     reader.rewind();
@@ -133,8 +139,7 @@
       setAuto(false);
       clearTimeout(timer);
       direct("idle");
-    // Each selected rehearsal is a standalone scene.
-    stageAct.watch(false);
+      stageAct.watch(false);
       reader.layout(scenes[index][2]);
       label("rest","重播");
     }

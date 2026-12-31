@@ -14,7 +14,7 @@
   只剩一滴血的时候，她比你还慌。真打赢了，她说自己早就知道。
 </p>
 
-<p align="center"><strong><a href="https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/">▶ 试玩二十四幕</a></strong>&ensp;<a href="https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/?panel=looks">衣橱</a>&ensp;<a href="docs/art.md">画册</a>&ensp;<a href="docs/android.md">Android</a>&ensp;<a href="AGENTS.md">Agent</a></p>
+<p align="center"><strong><a href="https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/">▶ 试玩小剧场</a></strong>&ensp;<a href="https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/?panel=looks">衣橱</a>&ensp;<a href="docs/art.md">画册</a>&ensp;<a href="docs/android.md">Android</a>&ensp;<a href="AGENTS.md">Agent</a></p>
 
 <p align="center">
   在双屏 Android 掌机上，小鲸能看 PPSSPP 的游戏画面，记住你们刚才打的赌。<br>
@@ -32,7 +32,7 @@
 
 换成「我有点累了」，小鲸把手柄的事揽过去。话说完，才安静地抱住鲸鱼玩偶。
 
-点动图就能玩这一幕。网页用十八段预写对白演示表情、口型和动作，静音播放，无需账号。点左上角选幕，或用左右方向键。也可以下载后打开 [duo/index.html](duo/index.html)。
+点动图就能玩这一幕。网页用预写对白演示表情、口型和动作，静音播放，无需账号。点左上角选幕，或用左右方向键。下载后打开 [duo/index.html](duo/index.html)，试试「推门」里小鲸从替人心疼到忍不住扶额的那一秒。
 
 [把眨眼放慢四倍](https://sanssssssssssssssss.github.io/JIngy-AI-Game-Companion/blink.html?outfit=sakura&zoom=1&slow=1#4)，拖动进度条，看看小鲸吐槽时往哪儿瞟。也可以[逐帧对照](duo/portraits/eyes-sakura.webp)。
 
