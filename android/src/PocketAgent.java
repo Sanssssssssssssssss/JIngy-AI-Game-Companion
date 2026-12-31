@@ -550,7 +550,11 @@ public final class PocketAgent {
                 }
             });
             net.check(live);
-            String line=result.optString("line").trim(),seen=result.optString("seen").trim();
+            // A text answer (including a web excerpt) is already recorded as
+            // speech. Without a screen source it cannot be a new observation.
+            boolean hasScreen=frame!=null||caption!=null&&!caption.trim().isEmpty()
+                ||review!=null&&!review.trim().isEmpty();
+            String line=result.optString("line").trim(),seen=hasScreen?result.optString("seen").trim():"";
             if(!remarks.isEmpty()){
                 if(!line.isEmpty()&&!remarks.contains(line))remarks.add(line);
                 line=String.join(" ",remarks);

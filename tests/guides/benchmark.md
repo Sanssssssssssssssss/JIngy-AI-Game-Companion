@@ -31,6 +31,14 @@ python -B tests/guides/bank_check.py --manifest build/questions.jsonl --results 
 - `progress` 记录中途说出的话和相对毫秒数，`answer` 只取最终台词。`ms` 计到完整答复或失败。
 - `model_calls` 记录模型调用次数，`requests` 记录完成上传的次数。`usage_by_call` 按已解析的响应列出服务端用量，`usage` 汇总已报告的字段。缺项表示用量未知。
 
+保留 `--trace-dir build/guide-inputs` 后可以离线追查每轮在哪一步中断。盲评表的回答列按先后列出中途发言和最终台词，只有中途发言的轮次标注最终未交付。词面分数仍按最终台词计算。
+
+```sh
+python -B tests/session/context_audit.py build/results.jsonl --guide-traces build/guide-inputs --out build/audit.jsonl
+```
+
+先用 `missing_prior`、`missing_reply` 核对问答历史，再看 `path.timeline` 里的上轮摘录、网页结果数和带链接的结果数。结合 `calls[].hits` 核对字面证据在哪个请求出现、在哪个请求消失。`path.unanswered` 标出已上传但未收到完整响应的请求序号，旧日志没有计时则无法细分。网页带链接和文字命中都无法证明答案正确。复核时把中途台词和最终台词一起看，并检查追问是否沿用了首问的错误细节。
+
 ### 每款游戏连续 20 问
 
 `--marathon` 在每份题库中选题目最多的游戏，同数时取先出现的游戏。按难度、问法和题材分层抽 10 组，种子为 `20261229/题库名`，按题号顺序连续提问，换游戏才重置会话。当前是《缩小帽》《女神异闻录3 携带版》《黑暗之魂：重制版》《博德之门3》，共 40 组、80 轮。可以加 `--domain gba`、`psp`、`souls` 或 `bg3` 只测一款。

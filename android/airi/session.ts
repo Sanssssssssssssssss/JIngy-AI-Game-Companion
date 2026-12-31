@@ -87,7 +87,9 @@ class Round {
           && typeof value === 'string' && value.includes('https://')) {
           // Keep source labels and table headers with the body. Prefer the
           // most recent excerpts, dropping duplicate or older pages first.
-          const page = value.slice(0, 8192)
+          const kind = step.name === 'search' ? '搜索摘要（可能截断，细节可用 read 核实）' : '网页正文摘录'
+          const source = kind + '\n' + value
+          const page = source.length <= 8192 ? source : source.slice(0, 8180) + '\n…摘录未完…'
           let room = 8192 - page.length
           this.excerpts = [page, ...this.excerpts.filter(p => p !== page && (room -= p.length) >= 0)]
         }
@@ -230,7 +232,9 @@ async function begin(id: number, pairs: Pair[], input: string, ambient: boolean,
     // history contains delivered lines, never the calls which produced them.
     if (!ambient && context.tools && (turn.rows.length || references)) turn.handoff = playerGuidance
     const focus = !ambient && sceneGuidance(context)
-    turn.scene = [turn.handoff, context.scene, focus, references].filter(Boolean).join('\n')
+    // Close the block of untrusted excerpts before handing back to the
+    // current question. A stale page should not be the last thing it sees.
+    turn.scene = [context.scene, references, turn.handoff, focus].filter(Boolean).join('\n')
     const chatProvider = provider(context, turn.exchange)
     await runtime.ingest(input, {
       model: context.model, chatProvider, tools: chatProvider.tools,

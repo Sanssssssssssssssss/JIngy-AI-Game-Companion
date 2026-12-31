@@ -250,6 +250,13 @@ def summaries(details):
 
 
 def blind_csv(path, rows, results, details, seed):
+    def delivered(result):
+        answer = result.get("answer", "")
+        progress = [p["line"] for p in result.get("progress", []) if p.get("line")]
+        if not progress:
+            return answer
+        return "\n".join(["中途 · " + line for line in progress] + ["最终 · " + (answer or "未交付")])
+
     order = list(range(len(rows)))
     random.Random(seed).shuffle(order)
     with path.open("w", encoding="utf-8-sig", newline="") as stream:
@@ -258,7 +265,7 @@ def blind_csv(path, rows, results, details, seed):
         for number, index in enumerate(order, 1):
             row = rows[index]
             details[index]["blind"] = number
-            a, b = (results.get((row["id"], t), {}).get("answer", "") for t in (1, 2))
+            a, b = (delivered(results.get((row["id"], t), {})) for t in (1, 2))
             cells = [row["q"], a, row["follow"], b]
             safe = ["'" + s if s.lstrip().startswith(("=", "+", "-", "@")) else s for s in cells]
             writer.writerow([number, *safe, "", "", "", ""])

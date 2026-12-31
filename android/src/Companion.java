@@ -717,7 +717,7 @@ public final class Companion {
         if(needsFrame)event.mark("取画面");
         main.removeCallbacks(watchdog);
         // A slow observation can still belong in memory. Speech has a shorter window.
-        deadline=aside?OBSERVE_LIMIT:16000;
+        deadline=aside?OBSERVE_LIMIT:ReplyTransport.PLAYER_REPLY_MS;
         main.postDelayed(watchdog,deadline);
         // The WebView only backs up this watchdog if the bridge goes silent.
         if(!aside)send("waitLimit",Integer.toString(deadline));

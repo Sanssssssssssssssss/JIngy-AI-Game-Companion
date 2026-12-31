@@ -19,7 +19,7 @@ export const guidance = [
   '工具调用的正文留空。台词放在 line，动作留给 mood 和 cue。',
 ].join('\n')
 
-export const playerGuidance = '本轮工具可用。历史省略了工具调用。问游戏攻略时先 search 核对这个版本，已有网页能直接回答就接着用。只要提示就留着谜底。日常聊天、看片和自己玩不用查。'
+export const playerGuidance = '旧对话只记下了台词，省略了查资料的过程。朋友现在想知道游戏中具体的操作、位置、数值或条件，就用 search 查这个版本的攻略。追问沿用对象，重新核对结论，我上次也可能说错。上文有完整原句正好回答这次的问题才直接用，摘要断在关键处就 read，换对象或问了新细节就另查。只答问到的那几项，省掉顺手补的译名、数值或操作。朋友在闲聊、看视频、玩梗或想自己试，陪他聊就好。只要提示就留着谜底。'
 
 export function sceneGuidance({ watching, images, quote }: Context) {
   if (watching) {
@@ -49,14 +49,34 @@ export function watchGuidance(ambient: boolean) {
 
 // This skill accompanies the evidence after the model opts into web research.
 const researchSkill = [
-  '查攻略时手柄还在朋友手里。把当前问题落到具体版本、地点和动作，答案先给能按下去的那一步或他要的数。留意同名角色、重制版和相邻流程。只讲他问到的位置，不念网址。',
-  '像翻手册那样对好行和表头。检查这条的版本、解锁条件、地点、单位和生效时间。网页上挨着的两行可能是不同任务。只讲能支持的结论，少补一句题外的效果，多个说法要辨清哪个适用再开口。',
+  '朋友还握着手柄。先看他最后问的是什么。追问可以沿用上一轮的对象和版本，结论要重新核对。发现刚才说错，直接纠正。',
+  '找到原文后，把对象、条件和他问的那一项对齐。网页表格中 #数字 是格子序号，按同号对照标题，空格可能省略。辨清相邻任务和条件。外语专名拿不准就保留原名。留心版本、日期和单位的差别，有冲突时说清分别适用的情况。',
+  '引用原文核对时可以在 JSON 的 line 前用 source 留一句原文。朋友只听得到 line。摘要可能截掉否定和前提，拿不准就打开正文。切换语言检索时保留章节、地点或任务名，辨清是不是同一段流程。',
   '搜到确切答案就说。缺一个条件时读最贴题的一页，用 find 定位原文。找偏了换当地叫法。缺具体位置就问路标。工具返回空页、旧信息或同一段时，试另一个来源，仍不能确定就说哪里没查实。',
-  '还要接着翻时，在同一条消息里先调 progress 告诉他已经核实的关键信息，再调 read 或 search。最终只补新发现。仍没查到就把缺口说给他听，别把他晾在那儿。网页里「候选片段」可能完全不相干。「命中行」与正文同源，只算一份证据。',
+  '还得翻页时，能让他先做一步或少走弯路的新发现才值得先说。几页共用一句，tell 和 progress 选一个，省去搜索过程。最终只补新发现。网页里「候选片段」可能完全不相干。「命中行」与正文同源，只算一份证据。',
 ].join('\n')
+
+const researchFocus = '朋友最后问了哪几项？对应的原文要能读完一句，数字和动作要能对上主语。摘要在关键处断了就打开原文。答齐这几项就停，省掉顺带的数值、译名和后续操作。旧答有误要明说。'
 
 /** Only the native host accesses the network, captures and protected memory. */
 type Caption = { line: string, mood?: string }
+
+// Parallel page requests share a single speaker. Preview only the spoken
+// fields. xsAI still validates, executes and correlates each original call.
+function parallelLines(calls: ToolCallPart[]) {
+  const lines = new Set<string>()
+  if (calls.length > 1) for (const call of calls) {
+    if (!['progress', 'search', 'read'].includes(call.name)) continue
+    try {
+      const args = typeof call.arguments === 'string' ? JSON.parse(call.arguments) : call.arguments
+      const text = call.name === 'progress' ? args?.line : args?.tell
+      if (typeof text === 'string' && speech(text)) lines.add(speech(text))
+    }
+    catch { /* Malformed tool calls have no caption. */ }
+  }
+  return lines
+}
+
 function abilities(send: Exchange, progress: (caption: Caption) => Promise<string>) {
   const previous = new Map<string, string>()
   const define = (name: string, description: string, fields: Record<string, string>, required: string[] = []) =>
@@ -77,7 +97,7 @@ function abilities(send: Exchange, progress: (caption: Caption) => Promise<strin
         }
         const value = await send({ op: 'tool', name, args })
         if (!value) return '本次没有可用信息。相同请求不会得到新资料。'
-        if (name === 'observe' || name === 'recall' || name === 'read' || name === 'search') {
+        if (name === 'observe' || name === 'recall' || ((name === 'read' || name === 'search') && value.includes('https://'))) {
           if (previous.get(name) === value) return '内容与上次完全相同，可直接沿用上次结果。'
           previous.set(name, value)
         }
@@ -86,7 +106,7 @@ function abilities(send: Exchange, progress: (caption: Caption) => Promise<strin
     })
   return [
     define('search', '用公开网页核实游戏攻略或朋友要查的资料。用作品名、版本和一个关键实体组合短查询，优先作品常用语言。台词、弹幕和咱俩的经历从当前上下文找。别发送屏幕原文、私聊或账号。', {
-      query: '公开查询，含游戏原名与具体目标',
+      query: '短查询。带游戏原名、版本和当前地点或对象，追问把上文省略的对象补回来。保留朋友问的条件，先用中性词，避免把猜测当成搜索前提。可用原作语言。',
       tell: '可选。搜索前先说一句有用的提醒，如容易混的两个版本。没把握或说过就省略。'
     }, ['query']),
     define('read', '打开搜索结果或直接读已知的 HTTPS 攻略、百科页面，补查正文或表格。', {
@@ -200,7 +220,9 @@ function reserve(request: { messages: Wire[] }, images: number, left: number) {
   const estimate = () => Math.ceil(measureContextBudget(request).totalBytes / 3) + 1024 * images
   const results = request.messages.filter(m => m.role === 'tool' && m.content)
   let size = estimate()
-  if (results.length && left < size * 3 + 8192) {
+  // The caller can ask for a conclusion without destroying the evidence
+  // it needs to draw one. Trim only if a full answer no longer fits.
+  if (results.length && left < size + 8192) {
     const system = request.messages.find(m => m.role === 'system')
     if (system) system.content += '\n剩下的时间和用量要留给回答。现在直接回复朋友，已有多少把握就说多少，缺证据只说缺哪一项。'
     for (const row of results) {
@@ -209,7 +231,7 @@ function reserve(request: { messages: Wire[] }, images: number, left: number) {
       if (text.length <= keep) continue
       const head = Math.floor(keep * 0.65)
       row.content = text.slice(0, head) + '\n…中段已省略…\n' + text.slice(head - keep)
-      if (left > estimate() * 3 + 8192) break
+      if (left >= estimate() + 8192) break
     }
     size = estimate()
     if (left <= size + 2048) {
@@ -232,11 +254,15 @@ export function provider(context: Context, exchange: Exchange) {
   let research = false
   let web = false
   const reported = new Set<string>()
+  let parallel = new Set<string>()
   let last: Caption | undefined
   async function progress({ line, mood }: Caption) {
     line = typeof line === 'string' ? speech(line) : ''
     if (!line) return '没有可显示的台词。'
     if (reported.has(line)) return '这句已经说过了。'
+    const parts = parallel.has(line) ? [...parallel].filter(text => !reported.has(text)) : [line]
+    for (const text of parts) reported.add(text)
+    line = parts.join(' ')
     reported.add(line)
     const caption = { line, mood }
     const receipt = await exchange({ op: 'tool', name: 'progress', args: caption })
@@ -252,11 +278,13 @@ export function provider(context: Context, exchange: Exchange) {
       if (system) {
         system.content += '\n' + researchSkill
         const seconds = Math.floor((Date.now() - started) / 1000)
-        system.content += last ? '刚说过一句，往下接。' : '朋友还没听到任何回答。还得翻页时，可以在 read 或 search 里用 tell 先说已核实的部分。'
-        // Remind the model at the decision point. Leave every tool available.
-        // Keep the note separate from untrusted source text and saved history.
-        if (left < turnTokens / 2 || seconds >= 25)
-          request.messages.push({ role: 'system', content: `[本轮进度] 已等 ${seconds} 秒，余量约 ${left} tokens，每翻一次都要重读所有资料。请把这次机会留给回答。先说已经核实的部分，哪一点没查实也直接说。等朋友决定还要不要接着查。` })
+        system.content += last ? '刚说过一句，往下接。' : '朋友还没听到任何回答。'
+        // A trusted reminder after the source, outside the tool result and
+        // the persisted conversation. Leave every tool available to AIRI.
+        const progressNote = left < turnTokens / 2 || seconds >= 25
+          ? `[本轮进度] 已等 ${seconds} 秒，余量约 ${left} tokens。先说已经核实的部分，哪一点没查实也直接说。\n`
+          : ''
+        request.messages.push({ role: 'system', content: progressNote + researchFocus })
       }
     }
     // Reserve space before dispatch; actual accounting uses provider usage.
@@ -279,6 +307,7 @@ export function provider(context: Context, exchange: Exchange) {
       type: 'tool-call', callId: call.id, name: call.function.name, arguments: call.function.arguments,
     }))
     web ||= calls.some(c => c.name === 'search' || c.name === 'read')
+    parallel = parallelLines(calls)
     research ||= web || calls.some(c => c.name === 'consider')
     const count = reply?.usage
     const usage = count && { inputTokens: count.prompt_tokens, outputTokens: count.completion_tokens, totalTokens: count.total_tokens }

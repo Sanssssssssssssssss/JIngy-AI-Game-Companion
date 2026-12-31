@@ -83,8 +83,8 @@ final class ReplyTransport {
     private final boolean resubmitted;
     private boolean scene;
     private int size;
-    static final int VIDEO_REPLY_MS=12_000;
-    private int answerLimit(){return scene&&!aside?VIDEO_REPLY_MS:10_500;}
+    static final int PLAYER_REPLY_MS=16_000,VIDEO_REPLY_MS=12_000;
+    private int answerLimit(){return aside?10_500:scene?VIDEO_REPLY_MS:PLAYER_REPLY_MS;}
     void sceneBound(){scene=true;}
     boolean retrying(){return reconnected||retriedEmpty||retriedStatus!=0;}
     boolean canDefer(){return !aside&&!resubmitted&&!retrying();}

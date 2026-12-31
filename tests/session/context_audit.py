@@ -60,7 +60,9 @@ def sources(request, question):
                 # establish an answer, even if an option contains the fact.
                 payload = pages.partition("\n")[2].strip()
                 try:
-                    parsed = json.loads(payload)
+                    # The player's instructions may follow the single JSON
+                    # envelope. Never score those instructions as a source.
+                    parsed, _ = json.JSONDecoder().raw_decode(payload)
                     pages = "\n".join(parsed["excerpts"] if isinstance(parsed, dict) else parsed)
                 except (ValueError, KeyError, TypeError):
                     pages = ""
@@ -154,6 +156,40 @@ def history_gaps(parts, prior, position):
     return dict(missing_prior=missing[::-1], missing_reply=mismatched[::-1])
 
 
+def guide_path(row, packets, question):
+    """Record observable transitions only. A tool call does not prove a source was read."""
+    calls = {}
+    timeline = []
+    for number, packet in enumerate(packets, 1):
+        for message in packet["messages"]:
+            for tool in message.get("tool_calls", []):
+                calls[tool["id"]] = tool["function"]["name"]
+        tools = [m for m in packet["messages"] if m.get("role") == "tool"
+                 and calls.get(m.get("tool_call_id")) in ("search", "read")]
+        parts, images = sources(packet, question)
+        timeline.append(dict(
+            request=number,
+            reused=any(k == "pages" and v for k, v in parts),
+            web_results=len(tools),
+            web_with_url=sum("https://" in str(m.get("content", "")) for m in tools),
+            observations=any(k == "observations" and v != "[]" for k, v in parts),
+            images=images,
+        ))
+    used = any(t in ("search", "read") for t in row.get("tools", []))
+    timing = row.get("timing") or []
+    waiting = [i + 1 for i, t in enumerate(timing) if "answered_ms" not in t]
+    if row["status"] == "ok" and row.get("answer"):
+        stage = "delivered"
+    elif waiting:
+        stage = "first_response_missing" if waiting[0] == 1 else "later_response_missing"
+    elif not packets:
+        stage = "no_upload"
+    else:
+        stage = "no_delivery"
+    return dict(stage=stage, web_called=used, timeline=timeline, unanswered=waiting,
+                progress_ms=[p["ms"] for p in row.get("progress", [])])
+
+
 def audit(rows, trace_dir=None):
     bank = bank_check.read_bank(Path(bank_check.__file__).parent / "bank") if trace_dir else None
     delivered = {}
@@ -167,6 +203,7 @@ def audit(rows, trace_dir=None):
             packets = [json.loads(path.read_text("utf-8")) for path in paths]
             question = item["q" if turn == 1 else "follow"]
             result = inspect_turn(key, packets, question, item["must" if turn == 1 else "then"], guide=True)
+            result["path"] = guide_path(row, packets, question)
             result["answer_match"] = bank_check.judge(item, turn, row)["hit"]
             scope = row.get("scene") or row["id"]
             reply = row.get("answer")

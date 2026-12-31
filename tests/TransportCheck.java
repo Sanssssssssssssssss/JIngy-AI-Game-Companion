@@ -86,6 +86,15 @@ public class TransportCheck {
         int expires=channel.getReadTimeout()+video.elapsed();
         assert expires>11214 && expires<ReplyTransport.VIDEO_REPLY_MS:expires;
         video.close();
+        // Before the model calls its first tool it still has the normal
+        // foreground deadline. Don't kill a pending decision after 9.7 s.
+        var player=new ReplyTransport(false,false,true);
+        var beforeTool=new Channel("ok");
+        player.send(beforeTool::open,new byte[]{1},()->true,()->{});
+        int pending=beforeTool.getReadTimeout()+player.elapsed();
+        assert pending>14_000 && pending<ReplyTransport.PLAYER_REPLY_MS:pending;
+        assert !player.extended;
+        player.close();
         long now=1_700_000_000_000L;
         for(int i=0;i<8;i++){
             assert ReplyTransport.waitFor(false,now+i*1000,now,now-1,0)==0;

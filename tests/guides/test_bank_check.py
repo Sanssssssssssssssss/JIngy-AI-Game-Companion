@@ -1,5 +1,7 @@
 """Offline regressions for numeric matches and localized guide answers."""
+import csv
 from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 
 import bank_check as bank
@@ -13,6 +15,18 @@ class GuideScoring(unittest.TestCase):
     def hit(self, ident, turn, answer):
         row = dict(status="ok", ms=1, answer=answer, urls=[])
         return bank.judge(self.questions[ident], turn, row)["hit"]
+
+    def test_blind_review_exposes_contradicted_progress_and_missing_final(self):
+        row = dict(id="bridge", q="过哪座桥？", follow="要钥匙吗？")
+        results = {("bridge", 1): dict(answer="其实是南桥。", progress=[{"line": "去北桥。"}]),
+                   ("bridge", 2): dict(answer="", progress=[{"line": "还在看。"}])}
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "blind.csv"
+            bank.blind_csv(path, [row], results, [{}], 1)
+            with path.open(encoding="utf-8-sig", newline="") as f:
+                _, record = list(csv.reader(f))
+            self.assertEqual(record[2], "中途 · 去北桥。\n最终 · 其实是南桥。")
+            self.assertEqual(record[4], "中途 · 还在看。\n最终 · 未交付")
 
     def test_level_is_a_whole_number(self):
         for answer in ("总等级十级", "角色等级 １０ 级"):

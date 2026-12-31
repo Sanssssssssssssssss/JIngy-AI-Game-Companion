@@ -30,6 +30,8 @@ public final class WebResearch {
         +"|(?:sk-|rc-|user_)[a-z\\d_-]{15,}|[\\w.+-]+@[\\w.-]+\\.\\w+|[\\r\\n\\x00])");
     private static final Pattern SITE=Pattern.compile("(?i)(?:^|\\s)site:([a-z0-9.-]+)");
     private static final Pattern CHARSET=Pattern.compile("(?i)charset\\s*=\\s*['\"]?([\\w.-]+)");
+    private static final Pattern LANGUAGE=Pattern.compile("(?i)<html\\b[^<>]*?\\blang\\s*=\\s*['\"]?(ja|zh)(?:[-_]([\\w-]+))?\\b");
+    private static final Pattern TERM=Pattern.compile("[a-z0-9]{2,}|[\\u3040-\\u30ff\\u3400-\\u9fff]+");
     private static final Pattern ENTITY=Pattern.compile("&(#x[0-9a-fA-F]{1,6}|#\\d{1,7}|amp|lt|gt|quot|apos|nbsp|ndash|mdash|times|plusmn);");
     private static final Pattern OMIT=Pattern.compile("(?is)<!--.*?-->|<(script|style|svg|noscript|nav|footer|form|template)\\b[^>]*>.*?(?:</\\1\\s*>|\\z)");
     private static final Pattern TAG=Pattern.compile("(?is)<[^<>]{0,4096}>");
@@ -130,15 +132,30 @@ public final class WebResearch {
                         bytes.write(buf,0,count);
                     }
                     if(stopped()||bytes.size()==0)throw new IOException();
-                    byte[] data=bytes.toByteArray();
-                    Matcher encoding=CHARSET.matcher(type+" "+new String(data,0,Math.min(4096,data.length),StandardCharsets.ISO_8859_1));
-                    Charset charset=StandardCharsets.UTF_8;
-                    if(encoding.find())try{charset=Charset.forName(encoding.group(1));}catch(IllegalArgumentException ignored){}
-                    return new Page(url,new String(data,charset));
+                    return new Page(url,decodePage(type,bytes.toByteArray()));
                 }
             }finally{active.remove(conn);conn.disconnect();}
         }
         throw new IOException();
+    }
+
+    static String decodePage(String type,byte[] data){
+        String head=new String(data,0,Math.min(4096,data.length),StandardCharsets.ISO_8859_1);
+        Matcher encoding=CHARSET.matcher(type+" "+head);
+        if(encoding.find())try{return new String(data,Charset.forName(encoding.group(1)));}catch(IllegalArgumentException ignored){}
+        String text=new String(data,StandardCharsets.UTF_8);
+        // Some older guides carry only a language declaration. Don't reinterpret
+        // valid UTF-8 or a single broken character at a download boundary.
+        Matcher lang=LANGUAGE.matcher(head);
+        if(text.indexOf('\ufffd')!=text.lastIndexOf('\ufffd')&&lang.find()){
+            String name=lang.group(1).equalsIgnoreCase("ja")?"windows-31j"
+                :String.valueOf(lang.group(2)).matches("(?i)tw|hk|hant.*")?"Big5":"GB18030";
+            try{
+                String alt=new String(data,Charset.forName(name));
+                if(alt.indexOf('\ufffd')==alt.lastIndexOf('\ufffd'))return alt;
+            }catch(IllegalArgumentException ignored){}
+        }
+        return text;
     }
 
     private static String plain(String text){
@@ -169,14 +186,25 @@ public final class WebResearch {
     // Some providers return an unrelated default feed when nothing matches.
     // Require lexical overlap with the actual query rather than trusting rank.
     static int relevance(String query,String item){
-        String text=item.toLowerCase(Locale.ROOT);
-        Matcher words=Pattern.compile("[a-z0-9]{2,}|[\\u3040-\\u30ff\\u3400-\\u9fff]+")
-            .matcher(query.toLowerCase(Locale.ROOT).replaceAll("site:\\S+",""));
-        int count=0,found=0;
+        String text=Normalizer.normalize(item,Normalizer.Form.NFKC).toLowerCase(Locale.ROOT);
+        Matcher words=TERM.matcher(Normalizer.normalize(query,Normalizer.Form.NFKC)
+            .toLowerCase(Locale.ROOT).replaceAll("site:\\S+",""));
+        int count=0,found=0,bonus=0,latin=0,matchedLatin=0;
         while(words.find()){
             String term=words.group();
             if(term.matches("of|the|and|in|by|on|to|for|or|how|as|is|at|are"))continue;
-            if(term.charAt(0)<128||term.length()<3){
+            if(term.charAt(0)<128){
+                // Version identifiers are high-information tokens. Require a
+                // whole word so that a longer, different edition can't match.
+                boolean word=term.matches(".*[a-z].*");
+                if(word)latin++;
+                count++;
+                if(Pattern.compile("(?<![a-z0-9])"+term+"(?![a-z0-9])").matcher(text).find()){
+                    found++;
+                    if(word)matchedLatin++;
+                    if(word&&term.matches(".*[0-9].*"))bonus+=4;
+                }
+            }else if(term.length()<3){
                 count++;
                 if(text.contains(term))found++;
             }else for(int i=0;i+1<term.length();i++){
@@ -184,7 +212,10 @@ public final class WebResearch {
                 if(text.contains(term.substring(i,i+2)))found++;
             }
         }
-        return found>=Math.max(1,Math.min(3,(count+1)/2))?found:0;
+        // A page matching only the translated tail of a mixed query should
+        // not stop the search at an unrelated news feed.
+        if(latin>=2&&matchedLatin==0)return 0;
+        return found>=Math.max(1,Math.min(3,(count+1)/2))?found+bonus:0;
     }
 
     static String results(String html,Engine engine,String query){
@@ -208,6 +239,10 @@ public final class WebResearch {
                 url=plain(m.group(1));title=plain(heading.group(1));
                 start=heading.end();end=m.end(2);
             }else{url=plain(m.group(1));title=plain(m.group(2));}
+            if(pattern!=YAHOO){
+                Matcher next=pattern.matcher(html).region(start,end);
+                if(next.find())end=next.start();
+            }
             if(!publicUrl(url)||title.isEmpty()||links.containsKey(url))continue;
             URI source=URI.create(url);
             if(source.getHost().equalsIgnoreCase(engine.host))continue;
@@ -251,16 +286,58 @@ public final class WebResearch {
             try{
                 Page page=fetch(engine.endpoint+URLEncoder.encode(query.trim(),"UTF-8"),until);
                 String hits=results(page.html,engine,query);
-                if(!stopped()&&!hits.isEmpty())return "搜索 "+query+" · "+engine.host+"\n"+hits;
+                if(!stopped()&&!hits.isEmpty())return "搜索 "+query+" · "+engine.host+"（搜索摘要，省略处需核对正文）\n"+hits;
             }catch(Exception ignored){}
         }
         return stopped()?"取消":"未获得可用搜索结果，可换原文关键词或直接读公开页面。";
+    }
+    // HTML cells can occupy slots on later rows. Track their positions without
+    // copying text across rows or allocating storage based on page attributes.
+    private static final Pattern SPAN=Pattern.compile("(?i)\\s(row|col)span\\s*=\\s*['\"]?(\\d{1,5})\\b");
+    private static final class Columns{
+        final int[] until=new int[64],start=new int[64],end=new int[64];
+        int row,column;
+        void cell(int index,String tag){
+            if(index==0){row++;column=0;}
+            while(column<until.length&&until[column]>=row)column++;
+            if(index>=start.length||column>=until.length){column=65;return;}
+            int width=1,height=1;
+            Matcher span=SPAN.matcher(tag);
+            while(span.find()){
+                int n=Integer.parseInt(span.group(2));
+                if(span.group(1).equalsIgnoreCase("row"))height=n==0?Integer.MAX_VALUE:n;
+                else width=Math.max(1,n);
+            }
+            start[index]=column+1;
+            end[index]=column+width;
+            while(column<end[index]&&column<until.length){
+                until[column++]=height==Integer.MAX_VALUE?height:row+height-1;
+            }
+            column=end[index];
+        }
+    }
+    private static String numbered(String line,int cells,boolean heading,Columns grid){
+        if(grid.column<4||grid.column>64)return line;
+        String[] values=line.split("\\s*\\|\\s*",-1);
+        if(values.length!=cells)return line;
+        // Dense data must remain searchable as adjacent literal cells.
+        if(!heading&&grid.column==cells&&!java.util.Arrays.asList(values).contains(""))return line;
+        StringBuilder result=new StringBuilder();
+        for(int i=0;i<cells;i++)if(!values[i].isEmpty()){
+            if(result.length()>0)result.append(" | ");
+            result.append('#').append(grid.start[i]);
+            if(grid.end[i]!=grid.start[i])result.append('-').append(grid.end[i]);
+            result.append('=').append(values[i]);
+        }
+        return result.toString();
     }
     private static String bodyText(String html){
         String content=OMIT.matcher(html).replaceAll(" ").replaceAll("[\\r\\n\\t ]+"," ");
         Matcher blocks=BLOCK.matcher(content);
         StringBuilder body=new StringBuilder(),row=new StringBuilder();
-        int pos=0;
+        int pos=0,cells=0;
+        Columns grid=new Columns();
+        boolean firstRow=true;
         boolean inCell=false,hasTh=false,hasTd=false;
         String header="";
         while(body.length()<1500000){
@@ -271,6 +348,8 @@ public final class WebResearch {
             if(tag.equals("td")||tag.equals("th")){
                 inCell=content.charAt(blocks.start()+1)!='/';
                 if(inCell){
+                    grid.cell(cells,blocks.group());
+                    cells++;
                     hasTh|=tag.equals("th");
                     hasTd|=tag.equals("td");
                 }else row.append(" | ");
@@ -283,6 +362,10 @@ public final class WebResearch {
             }
             String line=plain(row.toString());
             if(line.endsWith(" |"))line=line.substring(0,line.length()-2);
+            if(cells>0){
+                line=numbered(line,cells,firstRow||hasTh&&!hasTd,grid);
+                firstRow=false;
+            }
             if(!line.isEmpty()&&!line.equals("|")){
                 // Keep column units at excerpt boundaries. A row header can precede data cells.
                 if(hasTh&&!hasTd)header=line.contains(" | ")?line:"";
@@ -290,11 +373,24 @@ public final class WebResearch {
                 body.append(line).append('\n');
             }
             if(!found)break;
-            if(tag.equals("table"))header="";
+            if(tag.equals("table")){header="";firstRow=true;}
+            if(tag.equals("table")||tag.equals("tbody")||tag.equals("thead"))grid=new Columns();
             row.setLength(0);
+            cells=0;
             inCell=hasTh=hasTd=false;
         }
         return body.toString().trim();
+    }
+    // Keep one UTF-16 unit per unit so search offsets still index the original
+    // page. Full case folding or NFKC may change the length of the text.
+    private static String folded(String value){
+        char[] chars=value.toCharArray();
+        for(int i=0;i<chars.length;i++){
+            char c=chars[i];
+            if(c>='\uff01'&&c<='\uff5e')c-=0xfee0;
+            chars[i]=Character.isSpaceChar(c)?' ':Character.toLowerCase(c);
+        }
+        return new String(chars);
     }
     static String extract(String html,String find){
         Matcher title=TITLE.matcher(html);
@@ -302,8 +398,8 @@ public final class WebResearch {
         String text=bodyText(html);
         if(text.isEmpty())return "未读到正文。";
         int cap=5000;
-        String key=find==null?"":clip(find.trim(),160).toLowerCase(Locale.ROOT);
-        String lower=text.toLowerCase(Locale.ROOT);
+        String key=find==null?"":folded(clip(find.trim(),160));
+        String lower=folded(text);
         int at=key.isEmpty()?0:lower.indexOf(key);
         // Earlier pages may later be reduced to their head and tail. Put a
         // distant exact hit beside its title, including the row's own units.
@@ -314,6 +410,14 @@ public final class WebResearch {
             int end=text.indexOf('\n',at+key.length());
             end=Math.min(end<0?text.length():end,at+key.length()+180);
             match="命中行："+text.substring(start,end)+"\n";
+            // A short heading may be followed by the dates and rewards on
+            // separate lines. Preserve their order when prior pages shrink.
+            if(end<text.length()&&end-start<=72&&!match.contains(" | ")){
+                int limit=Math.min(text.length(),end+180);
+                int next=limit==text.length()?limit:text.lastIndexOf('\n',limit);
+                if(next<=end)next=limit;
+                match+="紧随原文："+text.substring(end+1,next)+(next==limit&&limit<text.length()?"…":"")+"\n";
+            }
         }
         if(at<0){
             int best=-1;

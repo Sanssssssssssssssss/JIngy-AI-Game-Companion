@@ -63,7 +63,9 @@ final class SessionMemory {
                     JSONObject result=new JSONObject().put("line",auto?"":line[1].substring(line[1].indexOf('|')+1))
                         .put("mood",auto?"安静":line[1].substring(0,line[1].indexOf('|'))).put("seen",line[2]);
                     ProviderCheck.replies.add(ProviderCheck.answer(result.toString()));
-                    var answer=a.reply(g[0],line[0],null,null,null,null,auto,new ReplyTransport(auto,false),()->true);
+                    // Feed the scripted on-screen text through the caption input.
+                    // A model response alone cannot establish an observation.
+                    var answer=a.reply(g[0],line[0],null,null,null,auto?line[2]:null,auto,new ReplyTransport(auto,false),()->true);
                     assert ProviderCheck.replies.isEmpty();
                     var request=ProviderCheck.sent.get(ProviderCheck.sent.size()-1).packet();
                     String payload=request.toString();

@@ -2,6 +2,7 @@ package cn.xiaojing.duo;
 
 import java.net.InetAddress;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 
 /** No URLs are opened in the default suite. */
@@ -36,6 +37,16 @@ public final class WebResearchCheck {
         }
         check(web.search("Secret of Mana magic").equals("取消"),"cancel before search");
         check(web.read(base.toString(),"").equals("取消"),"cancel before read");
+        String old="<html lang=\"ja\"><title>旅人の手帳</title><p>王都の宿</p></html>";
+        check(old.equals(WebResearch.decodePage("text/html",old.getBytes("windows-31j"))),"unlabelled legacy guide");
+        check(old.equals(WebResearch.decodePage("text/html",old.getBytes(StandardCharsets.UTF_8))),"valid UTF-8 wins");
+        String manual="<html lang=\"ja\">説明書の目次</html>";
+        check(manual.equals(WebResearch.decodePage("text/html; charset=EUC-JP",manual.getBytes("EUC-JP"))),"declared encoding wins");
+        String appendix=String.join("",Collections.nCopies(550,"<p>unrelated section</p>"));
+        String chapter=appendix+"<h2>Stage ２０</h2><p>Time: 6am</p><p>Reward: raincoat</p>"+appendix;
+        String reward=WebResearch.extract(chapter,"stage 20");
+        check(reward.startsWith("\n命中行：Stage ２０")&&reward.indexOf("raincoat")<180&&reward.contains("raincoat"),
+            "heading and neighboring facts survive reduction without mutating the source");
         String source="<script>bad text</script><table><tr><th>skill</th><th>chance %</th></tr>"
                 +"<tr><td>blade</td><td>50</td></tr></table><table><tr><th>skill</th><th>cost</th></tr>"
                 +String.join("",Collections.nCopies(400,"<tr><td>other</td><td>120</td></tr>"))
@@ -51,6 +62,19 @@ public final class WebResearchCheck {
         String prices=WebResearch.extract(table,"green herb");
         check(prices.contains("[item | price coins] green herb | 15")
                 &&prices.contains("[item | price coins] blue herb | 30")&&prices.endsWith("tail"),"nested cell and row headers");
+        String sparse=WebResearch.extract("<table><tr><td>boat</td><td>east</td><td>west</td><td>south</td><td>north</td></tr>"
+                +"<tr><td>raft</td><td></td><td>&nbsp;</td><td>open</td><td></td></tr>"
+                +"<tr><td>ferry</td><td>a|b</td><td>c</td><td>d</td></tr>"
+                +"<tr><td>barge</td><td>day</td><td>night</td><td>off</td></tr></table>","raft");
+        check(sparse.contains("#4=south")&&sparse.contains("#1=raft | #4=open")
+                &&sparse.contains("ferry | a|b | c | d"),"keep sparse column indices without splitting literal pipes");
+        check(sparse.contains("barge | day | night | off"),"dense data remains searchable by adjacent fields");
+        String merged=WebResearch.extract("<table><thead><tr><th>route</th><th>mark</th><th colspan='2'>hours</th><th>fee</th></tr></thead>"
+                +"<tbody><tr><td>west</td><td rowspan=2></td><td>6</td><td>9</td><td>50</td></tr>"
+                +"<tr><td>east</td><td COLSPAN=\"2\">closed</td><td>20</td></tr>"
+                +"<tr><td>south</td><td>blue</td><td></td><td>9</td><td>30</td></tr></tbody></table>","east");
+        check(merged.contains("#3-4=hours | #5=fee")&&merged.contains("#1=east | #3-4=closed | #5=20")
+                &&merged.contains("#1=south | #2=blue | #4=9 | #5=30"),"preserve sparse indices across spans and release them at row end");
         String cards="<a href=\"https://search.yahoo.co.jp/video/search?p=harbor\" class=\"sw-Card__space\"><h3>Harbor</h3></a>"
                 +"<a href=\"https://media.example.org/tile\" class=\"sw-Card__space\"><h4>Harbor clip</h4></a>"
                 +"<a href=\"https://wiki.example.org/map\" class=\"sw-Card__space\"><h3>Harbor map</h3></a>"
@@ -64,6 +88,13 @@ public final class WebResearchCheck {
         check(WebResearch.relevance("case book game wiki","unrelated video feed")==0,"irrelevant feed");
         check(WebResearch.relevance("rings dark duration","dark unrelated feed")==0,"single common word");
         check(WebResearch.relevance("ゲーム 攻略","ゲーム 攻略")>0,"Japanese results");
+        check(WebResearch.relevance("River Story 动物园 门票","动物园门票 半价活动")==0,"unrelated mixed-language feed");
+        String news="<a class='result-link' href='https://story.example.org/1'>RX4S 空港商店 買い物 特産品</a>"
+                +"<a class='result-link' href='https://guide.example.org/2'>ＲＸ４ 空港商店</a>"
+                +"<td class='result-snippet'>売り場案内</td>";
+        String editions=WebResearch.results(news,WebResearch.Engine.LITE,"RX4 空港商店 買い物 特産品");
+        check(editions.startsWith("ＲＸ４")&&editions.contains("RX4S")&&editions.contains("売り場案内")
+                &&editions.indexOf("売り場案内")==editions.lastIndexOf("売り場案内"),"edition rank and card boundaries");
         System.out.println("WebResearch offline checks passed.");
         if(args.length>0&&"--live".equals(args[0])){
             WebResearch live=new WebResearch();

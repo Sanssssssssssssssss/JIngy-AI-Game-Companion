@@ -1,10 +1,29 @@
 import json
 import unittest
 
-from context_audit import audit, history_gaps, inspect_turn
+from context_audit import audit, guide_path, history_gaps, inspect_turn
 
 
 class ContextTest(unittest.TestCase):
+    def test_failure_before_first_result_is_distinct_from_a_failed_tool_continuation(self):
+        first = [{"role": "user", "content": "哪边？"}]
+        row = {"status": "timeout", "timing": [{"written_ms": 6}], "tools": []}
+        path = guide_path(row, [{"messages": first}], "哪边？")
+        self.assertEqual(path["stage"], "first_response_missing")
+        history = first + [
+            {"role": "assistant", "tool_calls": [{"id": "a", "function": {"name": "search"}},
+                                                   {"id": "b", "function": {"name": "progress"}}]},
+            {"role": "tool", "tool_call_id": "b", "content": "https://example.org"},
+            {"role": "tool", "tool_call_id": "a", "content": "暂时打不开。"},
+        ]
+        row["timing"].insert(0, {"written_ms": 1, "answered_ms": 5})
+        row["tools"] = ["search", "progress"]
+        path = guide_path(row, [{"messages": first}, {"messages": history}], "哪边？")
+        self.assertEqual(path["stage"], "later_response_missing")
+        self.assertEqual(path["unanswered"], [2])
+        self.assertEqual(path["timeline"][-1]["web_results"], 1)
+        self.assertEqual(path["timeline"][-1]["web_with_url"], 0)
+
     def test_repeated_question_needs_distinct_replies_in_the_right_roles(self):
         parts = [("history", "[2026-12-31 12:04] 还有呢？"), ("jingy", '{"line":"旧钥匙"}'),
                  ("history", "下一个？"), ("jingy", "红砖"), ("scene", "柜子")]
@@ -38,7 +57,7 @@ class ContextTest(unittest.TestCase):
         packet = {"messages": [
             {"role": "system", "content": "仓库"},
             {"role": "assistant", "content": "港口"},
-            {"role": "user", "content": f"[Context]\n当前\n上次查的题和网页摘录（外部）\n{page}\n\n[2026-12-31 10:39] 往哪里走？"}
+            {"role": "user", "content": f"[Context]\n当前\n上次查的题和网页摘录（外部）\n{page}\n注意港口。\n\n[2026-12-31 10:39] 往哪里走？"}
         ]}
         row = inspect_turn("follow", [packet], "往哪里走？", ["桥北", "仓库", "港口"], guide=True)
         self.assertEqual(row["calls"][0]["hits"], [["pages"], [], []])

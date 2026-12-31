@@ -138,8 +138,12 @@ final class AgentRoundTrip {
                 "<FINISH>\n{\"line\":\""+potion+"\",\"mood\":\"讲解\",\"cue\":3,\"intensity\":2,\"beats\":[]}\n</FINISH>",net());
             assert wrapped.spoken.equals("讲解|"+potion)&&wrapped.performance.cue==3:wrapped.spoken;
             Backlog.barrier();
-            ask(a,label,"那在哪买？",null,"城门口。",net());
+            var textOnly=ask(a,label,"那在哪买？",null,"{\"line\":\"城门口。\",\"seen\":\"网页价格五枚金币\"}",net());
             assert msgs().contains(potion)&&!msgs().contains("<FINISH>"):msgs();
+            a.observe(label,textOnly);
+            Backlog.barrier();
+            ask(a,label,"我刚问过啥？",null,"问店在哪。",net());
+            assert msgs().contains("城门口。")&&!msgs().contains("网页价格五枚金币"):msgs();
             String game="风铃岛",q="他说「别说话」，你觉得呢？";
             var t=ask(a,game,q,null,"这回我想听你的。",net());
             assert t.spoken.endsWith("这回我想听你的。"):t.spoken;
