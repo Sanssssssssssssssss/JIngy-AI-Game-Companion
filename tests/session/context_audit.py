@@ -92,7 +92,8 @@ def inspect_turn(key, packets, question, required, forbidden=(), guide=False):
                     if not bank_check.missed_groups(bank_check.normalized(body), [anchor]):
                         origins.append(k)
             else:
-                origins = [k for k, text in parts if anchor in text]
+                choices = [anchor] if isinstance(anchor, str) else anchor
+                origins = [k for k, text in parts if any(term in text for term in choices)]
             hits.append(sorted(set(origins)))
         for term in forbidden:
             if any(term in text for _, text in parts):
@@ -261,7 +262,7 @@ def audit(rows, trace_dir=None):
             question = row["input"]["question"]
             result = inspect_turn(row["id"], packets, question,
                                   oracle.get("has", []), oracle.get("lacks", []))
-            if row.get("group") in ("play", "marathon"):
+            if row.get("group"):
                 scope = (row["id"].rsplit("-", 1)[0], row["input"].get("key"))
                 position = row["input"].get("position")
             success = row.get("outcome") == "spoken"

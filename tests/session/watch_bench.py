@@ -18,6 +18,9 @@ from stories import compare, encode, has_image, here, turns
 
 MODEL = 'deepseek/deepseek-v4.1-flash'
 SMOKE = 'pf01,x19813,w18001,w18002,v25802'
+# Replay whole conversations. Only the first turn of each reaction pair
+# tests initiative. The follow-ups are scored as player questions.
+MIX = ['life1', 's2', 'n22801', 'w18002', 'we05', 'x19813', 'v25802']
 LONG_RUNS = {
     'marathon': ('watch_bench_marathon.json', ['anime20', 'craft20']),
     'play': ('play_bench_marathon.json', ['game20', 'chat20']),
@@ -49,7 +52,18 @@ def selection(only, suite):
                 catalog[key] = (group, story)
     if len(catalog) != sum(len(ids.split()) for _, _, ids in GROUPS):
         raise ValueError('Missing or duplicate benchmark story')
-    suites = {'full': list(catalog), 'smoke': SMOKE.split(',')}
+    suites = {'full': list(catalog), 'smoke': SMOKE.split(','), 'mix': MIX}
+    if only or suite == 'mix':
+        for story in json.loads((here / 'stories.json').read_text('utf8')):
+            if story['id'] == 's2':
+                catalog['s2'] = ('roleplay', story)
+        # side-by-side's previous rows are for isolated prompts. Use the
+        # companion's own replies here so each side lives with its choices.
+        dialogue = json.loads((here / 'side-by-side.json').read_text('utf8'))
+        for name in ('life0', 'life1', 'life2'):
+            chain = [row for row in dialogue if row.get('chain') == name]
+            catalog[name] = ('rapport', dict(id=name, game=chain[0]['game'], turns=[
+                dict(question=row['question'], expect=row['expect']) for row in chain]))
     for group, (path, names) in LONG_RUNS.items():
         if only is None and suite != group:
             continue
@@ -163,7 +177,7 @@ def replay(args, key, groups, stories, steps, output, meter, work):
             state = outcome(row['delivered'])
             row.update(group=groups[story], expect=goal, offline=not args.live, outcome=state,
                        ms=sum(r['ms'] for r in receipts))
-            if groups[story] in LONG_RUNS:
+            if oracle:
                 row['oracle'] = oracle
             output.write(encode(row) + '\n')
             output.flush()
@@ -182,7 +196,7 @@ def main():
     mode.add_argument('--offline', action='store_true')
     mode.add_argument('--live', action='store_true')
     mode.add_argument('--compare', nargs=2, type=Path, metavar=('A', 'B'))
-    parser.add_argument('--suite', choices=['smoke', 'full', *LONG_RUNS])
+    parser.add_argument('--suite', choices=['smoke', 'mix', 'full', *LONG_RUNS])
     parser.add_argument('--only', help='Comma-separated IDs in playback order, overrides --suite')
     parser.add_argument('--out', type=Path)
     parser.add_argument('--max-calls', type=int, help='Default is twice the selected turn count')

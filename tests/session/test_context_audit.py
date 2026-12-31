@@ -78,7 +78,7 @@ class ContextTest(unittest.TestCase):
             {"role": "user", "content": [{"type": "image_url"}, {"type": "text",
              "text": "[Context]\n- system:airi-runtime-prompt: " + json.dumps(scene) + "\n刚才说啥？"}]}
         ]}
-        row = inspect_turn("quote", [packet], "刚才说啥？", ["纸船", "新车"], ["散场"])
+        row = inspect_turn("quote", [packet], "刚才说啥？", [["折纸", "纸船"], "新车"], ["散场"])
         self.assertEqual(row["calls"][0]["hits"], [["jingy", "近期观众"], ["此刻弹幕"]])
         self.assertEqual(row["calls"][0]["images"], 1)
         self.assertEqual(row["state"], "initial")

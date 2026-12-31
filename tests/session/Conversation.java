@@ -25,7 +25,12 @@ final class Conversation {
 
     public static void main(String[] args)throws Exception {
         URL.setURLStreamHandlerFactory(protocol->new URLStreamHandler(){
-            protected URLConnection openConnection(URL url){throw new AssertionError("unexpected route");}
+            // Only the model transport is bridged. If the model elects to
+            // browse, let the real tool report the offline connection and
+            // keep its decision in the trace, including the next reply.
+            protected URLConnection openConnection(URL url)throws IOException{
+                throw new ConnectException("Web access disabled in the conversation fixture");
+            }
             protected URLConnection openConnection(URL url,Proxy proxy){
                 if(proxy!=Proxy.NO_PROXY)throw new AssertionError("unexpected proxy");
                 return new ProviderCheck.Fake(url){

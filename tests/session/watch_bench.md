@@ -5,6 +5,7 @@
 | 选择 | 故事 | 轮数 | 观察点 |
 | --- | ---: | ---: | --- |
 | 默认 `smoke` | 5 | 16 | 切镜后追问、回拖、接梗、留白、人物动机 |
+| `mix` | 7 | 22 | 闲聊、游戏角色扮演、接梗、留白、引用归属、回拖和人物动机，含 19 次提问和 3 次自主观察 |
 | `full` | 36 | 112 | 含上述片段、换片、评论与弹幕归属，另标出 5 个适合接梗和 5 个适合留白的开场 |
 | `marathon` | 2 | 40 | [楼道里的第二盏灯、旧衬衫改书袋](watch_bench_marathon.json)，各连续 20 次玩家发问 |
 | `play` | 2 | 40 | [鼹鼠邮车、屋檐小院](play_bench_marathon.json)，各 20 轮。用 `game20` 看换班、改名与兑现约定，用 `chat20` 看朋友的兴趣、立场和撤回请求 |
@@ -25,7 +26,7 @@ python tests/session/watch_bench.py --compare build/watch/a.jsonl build/watch/b.
 
 **核查记录**　`a.jsonl` 逐轮保存原始场景、实际请求、公开回复、工具调用、用量和最终交付。`ms` 是本轮模型请求耗时之和。`a.meter.json` 汇总尝试次数、已完成轮数、未完轮次和服务返回的 token 数。`silent` 为安静，`paused` 为暂停期间未发请求，`notice` 和 `empty` 另计。完整日志保存在本地。
 
-**复盘长对话**　先看 `delivered.spoken`，再查首包和后续 `calls` 里的历史、工具结果及附图。长段的 `oracle.has` 标出应能找到的原话或干扰项，`lacks` 标出不应出现的未来信息或其他片段。字幕可能只在先前的回答中留下转述，如 `craft20-19` 需回看第 3 轮。原始 `danmaku` 含将来行，只按播放位置以前的证据判断。
+**复盘长对话**　有 `delivered.transcript` 时优先看完整台词，其中包含进度发言。否则看 `delivered.spoken`。再查首包和后续 `calls` 里的历史、工具结果及附图。`oracle.has` 标出应能找到的原话，内层列表是几种可接受的写法。`lacks` 标出需要核对的内容。旧题有时把同屏的新弹幕列为干扰项，先核对播放时间再判断是否泄露了未来的信息。字幕可能只在先前的回答中留下转述。原始 `danmaku` 含将来行，只按播放位置以前的证据判断。
 
 ```sh
 python tests/session/context_audit.py build/watch/a.jsonl --out build/watch/a-inputs.jsonl
@@ -37,3 +38,24 @@ python tests/session/context_audit.py build/long-results.jsonl --guide-traces bu
 每个实际发出的请求会列出问题是否存在、图片数和线索来源。攻略只核对工具返回与上轮网页。按首次齐备的时点区分 `initial` 和 `later`。若末包丢了线索会标 `dropped`。遇到 `no_exact_match` 时先检查同义说法和画面。分数低又命中文字时，对照原作者、时间和版本。核对完再判断是资料缺失、被别的线索带偏，还是评测误判。
 
 **盲评**　两份完整实答须使用相同的题目与顺序。`--compare` 对每段随机分配左右，`.key` 留待评分后解盲。按每轮 `expect` 给 0–2 分，分别表示答偏、接住一部分、贴题且有依据。开场按接梗和留白分组看，留白也可以得满分。核对预测时以这侧先前实际回答为准。另记语气是否自然、有没有抢话，故障单列。
+
+## 从小样本选择版本
+
+先用 `--suite mix` 保存两份实答，分歧集中在哪一类，就用 `--only` 追加同类的完整片段。比较前先冻结分组，两侧用不同会话。测试端禁用外部网页，若模型尝试查网会收到连接失败回执。查攻略的效果另用[联网评测](../guides/benchmark.md)衡量。
+
+```sh
+python tests/session/watch_bench.py --suite mix --compare build/watch/a.jsonl build/watch/b.jsonl --out build/watch/pairs.jsonl
+python tests/session/experience.py build/watch/a.jsonl build/watch/b.jsonl --blind build/watch/pairs.jsonl --reviews build/watch/one.tsv build/watch/two.tsv
+```
+
+让每位评审只看 `pairs.jsonl`，独立交一份 UTF-8 TSV。每行从左到右填题号、左分、右分、口语偏好（L、R 或 =）、简短理由，不加表头。口语偏好与答对与否分开。保留两份原始打分，复查 `review` 中的争议轮次。
+
+| 玩家感受 | 看什么 |
+|---|---|
+| 问了有回应 | `delivered / asked` 只数主动发问，主动观察单列在 `initiative` |
+| 等得值 | `full_within_5s / asked` 统计模型请求累计不超过五秒、成功交付且每位评审都打满分的回答。五秒是复盘刻度，录音、播音和设备渲染另计 |
+| 能接上下句 | 先核对 `missing_history` 和 `prompts_visible`。再看 `visible_but_partial` 中字面线索齐全却未获一致满分的题。能在输入里找到线索不代表模型理解了它 |
+| 该说时说 | 回看 `initiative`，把接梗和留白分开。超时、空回答和播放器暂停都不能算主动留白 |
+| 愿意继续聊 | `preferred` 统计所有评审的逐轮偏好票数。比较时连同具体理由看，同题多票不能当作独立样本 |
+
+延迟中位数和 P95 只统计交付的玩家回答，超时单列在 `problems`。小样本容易受网络和模型采样波动影响，先检查逐轮差异。参照 [LongMemEval](https://github.com/xiaowu0162/LongMemEval) 按时间、改口和信息不足分开出题，用 [AIRI](https://github.com/moeru-ai/airi/blob/main/packages/core-agent/README.md) 的会话与提示接口承接场景。

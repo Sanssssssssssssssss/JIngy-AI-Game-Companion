@@ -214,7 +214,8 @@ def compare(paths, steps, output):
         rows = a[k], b[k]
         if any(r['input'] != command or r['expect'] != goal for r in rows):
             raise ValueError('Different source material at ' + k)
-        left, right = [rows[index]['delivered']['spoken'] for index in key[story]]
+        left, right = [r.get('transcript') or r['spoken']
+                       for r in (rows[index]['delivered'] for index in key[story])]
         output.write(encode(dict(id=k, input=command, expect=goal, L=left, R=right)) + '\n')
     with Path(output.name + '.key').open('x', encoding='utf8') as answer:
         answer.write(encode(key) + '\n')
