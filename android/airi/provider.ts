@@ -16,16 +16,16 @@ export const guidance = [
   '对话会自动记录。recall 可以翻旧事，remember 能记下朋友托付的约定，写入是否成功看回执。',
 ].join('\n')
 
-export const playerGuidance = '轮到我了。先听出朋友在接哪句话，接着演、回嘴或陪他待一会儿都行。line 会直接念出来，动作交给表情。咱俩这局的事，看咱俩亲历的那一段，编来玩的和确实发生的分得开。朋友要攻略时，照顾到他问的每一件事，只讨个提示就留着谜底。'
+export const playerGuidance = '轮到我了。先听出朋友在接哪句话，接着演、回嘴或陪他待一会儿都行。咱俩亲历的事和编来玩的分得开。朋友要攻略时，照顾到他问的每一件事，只讨个提示就留着谜底。'
 
 export const followUp = '省略的对象和进度可以从上文找，我上次也可能说错。追问哪一点就讲清那一点。想顺带提醒他时，看看原文里的条件究竟说的是谁、哪一步。'
 
 export function sceneGuidance({ watching, images, quote }: Context) {
   if (watching) {
-    if (!quote) return '朋友在接哪句话？追问时把他点到的词和上一轮对话、近期观众的时间对上，镜头可以先走。让你念眼前弹幕时，照抄「此刻弹幕」这一个字段就好。「同期弹幕」是另一位观众在说话，可以帮你理解笑点。'
+    if (!quote) return '朋友在看什么？先接住他指的东西。对白里的播放进度对应当时的镜头。此刻的图可以推翻前面的印象，没跟上也能直说。问观众才去听观众，吐槽和猜测有时还停在前一个镜头。'
     const reading = { 当时提问: quote.当时提问, 观众原文: quote.观众原文, 当时画面: quote.当时画面, 小鲸复述: quote.小鲸复述 }
     return '上次与观众原文相同的台词：' + JSON.stringify(reading) +
-      '\n替观众念的「我」是观众自己。追问先看那一刻的动作。说再念一遍时，照着上面的「小鲸复述」念，新镜头的弹幕是后来的。'
+      '\n刚刚借了观众的口气。现在换回你自己，分清他讲了什么、你自己能做什么。朋友要重听原话时，念上面的「小鲸复述」。'
   }
   if (images)
     return '画面会过去。用 seen 留一行这帧的事实给下一轮，写清谁做了什么、清单或进度上的原数。对话里各自的分工、改口和约定看历史。先看看条件真的达成了吗，别光听朋友催。'
@@ -40,9 +40,8 @@ export function watchGuidance(ambient: boolean) {
     return note + ' 镜头还停在谁的犹豫、告别、蓄力上？让那一拍留给他，哪怕弹幕已经在猜。想替人下结论的那一句可以先留在心里。反差真的落地，或咱俩刚说的话被当场打脸了，才抢一句，挑那个意外的小东西接梗。最常用的回包是 {"seen":"人物和动作","line":"","mood":"安静"}。'
   return [
     note,
-    '「上一轮对话」就是他接着说话时的话头。一句没带主语的追问，接着上句那个人和那件事答，镜头可以先走。想想他追问的是哪句话、谁的动作，在同一刻的「之前的画面」「近期观众」里找来由。说动机就拿一个动作押个理由。猜测归猜测。朋友讲自己的事时，片中人和弹幕都让一让。',
-    '问你念过的那句，先找「上次与观众原文相同的台词」。你替他念的「我」仍是观众，答应和自述的也都是观众。重念就照原话。追问说谁、笑什么，回到那条弹幕那一秒，拿当时的动作和同期观众的话对照。镜头已经切走的话，眼下的画面和新飘过的弹幕属于另一幕。',
-    '念眼前弹幕找「此刻弹幕」，空着再找最近的一条。问评论就找评论。读字幕看图。只念原文，给朋友留着接话的空当。',
+    '朋友在接哪句话？追问时把「上一轮对话」和那一秒的动作对上，在「之前的画面」「近期观众」里找来由。人物的心思我会拿一个动作押个理由，猜测归猜测。聊起他自己的事，片中人和弹幕都让一让。',
+    '念弹幕找「此刻弹幕」，空着再找最近的一条。「同期弹幕」是另一位观众的话。问评论就找评论，读字幕看图。朗读只念原文。问那句话在说谁、笑什么，回到它飘过的那一秒。',
   ].join('\n')
 }
 
@@ -226,13 +225,32 @@ const outputTokens = 8192
 const turnTokens = 65_536
 // Web steps are billed for the growing transcript on every call.
 const webTokens = 131_072
-// Keep the original AIRI transcript untouched. Compress only the model-facing
-// copy of earlier tool output when the remaining budget is small. Its first
-// lines identify the source, and the latest result gets first claim on space.
+// Work on the request projection. Preserve the current user, the associated
+// calls and receipts, and as many complete recent turns as fit.
 function reserve(request: { messages: Wire[] }, images: number, left: number) {
   const estimate = () => Math.ceil(measureContextBudget(request).totalBytes / 3) + 1024 * images
   const results = request.messages.filter(m => m.role === 'tool' && m.content)
   let size = estimate()
+  if (left < size + outputTokens) {
+    const rows = request.messages
+    const first = rows.findIndex(m => m.role === 'user')
+    let end = first
+    let bytes = (size + outputTokens - left) * 3
+    const note = '\n较早的整轮对话暂时收起了，想核对旧事可以用 recall。'
+    bytes += measureContextBudget(note).totalBytes
+    while (bytes > 0 && end >= 0 && rows[end]?.role === 'user' &&
+           rows[end + 1]?.role === 'assistant' && !rows[end + 1].tool_calls && rows[end + 2]?.role === 'user') {
+      // Two commas disappear with each pair. Measure each message at most once.
+      bytes -= measureContextBudget(rows[end]).totalBytes + measureContextBudget(rows[end + 1]).totalBytes + 2
+      end += 2
+    }
+    if (end > first) {
+      rows.splice(first, end - first)
+      const system = rows.find(m => m.role === 'system')
+      if (system) system.content += note
+      size = estimate()
+    }
+  }
   // Trim only if a full answer no longer fits.
   if (results.length && left < size + outputTokens) {
     const system = request.messages.find(m => m.role === 'system')

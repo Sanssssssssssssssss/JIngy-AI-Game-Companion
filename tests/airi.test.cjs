@@ -651,3 +651,55 @@ test('game and watch context precede the player even on the first turn', async t
     assert(await done)
   }
 })
+
+test('a watch question keeps its own media clock across a cut without adding a title to speech', async t => {
+  const config = { ...context, watching: true }
+  const { start, model } = driver(t, config)
+  const rows = [
+    [now, '是谁在唱歌？', '是船长。', 'AbcdefGHijkl·01:03.019 ·临时标题'],
+    [now, '这次呢？', '换人了。', 'AbcdefGHijkl·? ·临时标题'],
+  ]
+  for (const [id, scope] of [[1580, 'film'], [1581, 'game']]) {
+    config.watching = scope === 'film'
+    const { packet, done } = await start(id, false, rows, scope)
+    const text = packet.packet.messages.filter(m => m.role === 'user').map(m => m.content)
+    assert.ok(text[0].endsWith('是谁在唱歌？'))
+    assert.equal(text[0].includes('【播放进度 01:03.019】'), config.watching)
+    assert.doesNotMatch(text[1], /播放进度/)
+    assert.doesNotMatch(text.join(''), /临时标题|AbcdefGHijkl/)
+    const final = await model(packet, { content: '刚才是船长。' })
+    session.finish(final.id, final.line)
+    assert(await done)
+  }
+})
+
+test('long restored pairs leave room for a reply and a later tool receipt', { timeout: 3500 }, async t => {
+  const {start,model,resume}=driver(t,{...context,images:1})
+  const rows=Array.from({length:50},(_,i)=>[now,'第'+i+'问','答'+i+'。'+'鲸'.repeat(1400),''])
+  const {packet,done}=await start(1600,false,rows)
+  assert.equal(packet.op,'model')
+  assert.equal(packet.packet.max_tokens,8192)
+  const wire=packet.packet.messages
+  const count=packet.historyPairs
+  assert.ok(count>0&&count<rows.length)
+  assert.match(wire.at(-1).content,/上次去的地方？$/)
+  assert.match(wire.at(-1).content,/上屏下起了雨/)
+  assert.equal(wire[0].role,'system')
+  for(let i=0;i<count;i++){
+    const row=rows[rows.length-count+i]
+    assert.ok(wire[2*i+1].content.endsWith(row[1]))
+    assert.equal(wire[2*i+2].content,row[2])
+  }
+  const request=await model(packet,{tool_calls:[call('lookup','recall',{query:'渡口'})]},44000)
+  const second=await resume(request,'渡口的船叫白瓷号。')
+  assert.equal(second.op,'model')
+  assert.equal(second.packet.max_tokens,8192)
+  assert.ok(second.historyPairs>0&&second.historyPairs<count)
+  assert.match(second.packet.messages.at(-3).content,/上次去的地方？$/)
+  assert.equal(second.packet.messages.at(-2).tool_calls[0].id,'lookup')
+  assert.equal(second.packet.messages.at(-1).tool_call_id,'lookup')
+  assert.match(second.packet.messages.at(-1).content,/白瓷号/)
+  const final=await model(second,{content:'在渡口。'})
+  session.finish(final.id,final.line)
+  assert(await done)
+})

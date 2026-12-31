@@ -82,7 +82,10 @@ class Round {
       if (pending !== this || active !== this) throw new Error('Expired turn')
       const reply = this.waiting = Promise.withResolvers<any>()
       this.awaitingReceipt = step.op === 'final'
-      if (step.op === 'model') step.historyPairs = this.historyPairs
+      if (step.op === 'model') {
+        const sent = step.packet.messages.filter((m: { role: string, tool_calls?: unknown }) => m.role === 'assistant' && !m.tool_calls)
+        step.historyPairs = Math.min(this.historyPairs, sent.length)
+      }
       bridge.agentStep(this.id, ++this.request, JSON.stringify(step))
       return reply.promise.then(value => {
         if (!this.ambient && step.op === 'tool' && (step.name === 'read' || step.name === 'search')
@@ -215,8 +218,11 @@ async function begin(id: number, pairs: Pair[], input: string, ambient: boolean,
     for (const [time, player, answer, observation, mood, cue, intensity] of pairs) {
       if (!answer || (ambient && player)) continue
       const turnId = turn.next()
+      // AIRI adds a wall clock. A player question also belongs to a precise
+      // point in the video. Never copy a game observation or a whole title.
+      const clock = player && context.watching && observation?.match(/^[a-zA-Z]{12}·(\d{2,5}:[0-5]\d(?:\.\d{3})?) ·/)?.[1]
       turn.rows.push({
-        id: turnId, role: 'user', content: player || observation, createdAt: time,
+        id: turnId, role: 'user', content: clock ? `【播放进度 ${clock}】${player}` : player || observation, createdAt: time,
         ...(!player && { notice }),
       }, {
         // Reuse only the delivered caption and its recorded stage directions.
@@ -241,7 +247,10 @@ async function begin(id: number, pairs: Pair[], input: string, ambient: boolean,
     const focus = !ambient && sceneGuidance(context)
     // Close the block of untrusted excerpts before handing back to the
     // current question. A stale page should not be the last thing it sees.
-    turn.scene = [context.scene, references, focus].filter(Boolean).join('\n')
+    // Keep the player's last word close to the boundary between a private
+    // observation and the caption. A screen notice has no player request.
+    const aside = !ambient && context.images && '这会儿听朋友的。画面细节记在 seen 里。line 就是念给他听的整句，他只要几个字，连开场白都算在里面。他想自己猜，连眼前看得见的线索也留在心里。'
+    turn.scene = [context.scene, references, focus, aside].filter(Boolean).join('\n')
     const chatProvider = provider(context, turn.exchange, ambient)
     await runtime.ingest(input, {
       model: context.model, chatProvider, tools: chatProvider.tools,
