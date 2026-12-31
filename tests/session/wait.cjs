@@ -42,6 +42,7 @@ async function exercise(p){
   },text)
   const send=(type,x={})=>p.evaluate(([type,x])=>whaleReceive({rid,type,...x}),[type,x])
   const click=id=>p.evaluate(id=>document.getElementById(id).click(),id)
+  const speaker=()=>p.evaluate(()=>getComputedStyle(el('talk'),'::after').content)
   const tick=n=>p.clock.fastForward(n)
   const read=()=>p.evaluate(()=>({
     waiting,capturing,speaking,rid,question:pendingText,retry:failedQuestion,words:words.value,
@@ -83,6 +84,7 @@ async function exercise(p){
     let s=await read()
     assert.equal(s.ack.length,0)
     assert.equal(s.tickets.length,0)
+    assert(await p.isHidden('#notice'),'an ordinary wait should not cover the scene with instructions')
     await tick(ms-5400)
     s=await reply(id)
     assert.equal(s.spoken.length,1)
@@ -359,6 +361,70 @@ async function exercise(p){
     await tick(1800)
     assert.equal((await read()).beat,'guide')
     await send('reply',{line:'那次是从码头走的。',mood:'倾听',ticket:45})
+  })
+  await test('book-coalesces-sources-and-keeps-question',async()=>{
+    const question='门口那盏灯要怎么点？'
+    const id=await submit(question)
+    await send('agentResearch')
+    await tick(1500)
+    await tick(2250)
+    // The virtual clock drives timers. Finish CSS on its own timeline.
+    const leaf=await p.evaluateHandle(()=>document.querySelector('#thought .pages path:last-child').getAnimations()[0])
+    await leaf.evaluate(a=>a.finish())
+    await send('agentSource',{via:'a.example'})
+    assert.equal(await leaf.evaluate(a=>a.playState),'finished')
+    await tick(5100)
+    await send('agentSource',{via:'b.example'})
+    assert.equal(await leaf.evaluate(a=>a.playState),'running')
+    await leaf.evaluate(a=>a.finish())
+    await send('agentSource',{via:'c.example'})
+    assert.equal(await leaf.evaluate(a=>a.playState),'finished')
+    const s=await read()
+    assert.equal(s.caption,question)
+    assert.equal(await speaker(),'"你"')
+    assert.equal(s.ack.length+s.tickets.length,0)
+    await reply(id)
+    assert.equal(await p.textContent('#origin'),'c.example ↗')
+    await tick(6100)
+    await send('agentSource',{rid:id,via:'late.example'})
+    assert.equal(await p.textContent('#origin'),'c.example ↗')
+    assert.equal(await p.evaluate(()=>el('touch').dataset.focus),undefined)
+    await leaf.dispose()
+  })
+  await test('progress-finishes-speaking-before-book-resumes',async()=>{
+    const id=await submit('那盏灯后来呢？')
+    await send('agentResearch')
+    await tick(1800)
+    await send('agentProgress',{line:'找到了。',mood:'思考'})
+    await tick(2260)
+    await send('ackMouth',{text:'2'})
+    await tick(190)
+    const s=await read()
+    assert.equal(s.beat,'speak')
+    assert.equal(s.mouth,'2')
+    await send('ackMouth',{text:'0'})
+    await tick(510)
+    assert.equal((await read()).beat,'guide')
+    assert.equal(await p.evaluate(()=>el('touch').dataset.focus),'read')
+    assert.equal(await speaker(),'"小鲸"')
+    assert.equal(await p.evaluate(()=>el('lensProp').getAnimations().length),0)
+    await reply(id)
+  })
+  await test('progress-before-search-keeps-its-speaker',async()=>{
+    const id=await submit('上次提过的那个地方呢？')
+    await send('agentThinking')
+    await send('agentProgress',{line:'我记得那盏灯。'})
+    await tick(3500)
+    assert.equal((await read()).beat,'wait')
+    assert.equal(await speaker(),'"小鲸"')
+    await send('agentResearch')
+    await tick(1620)
+    const s=await read()
+    assert.equal(s.beat,'guide')
+    assert.equal(s.caption,'我记得那盏灯。')
+    assert.equal(await speaker(),'"小鲸"')
+    assert.equal(s.ack.length,1)
+    await reply(id)
   })
   for(const mode of ['answer','cancel','mic','expired','muted','next'])await test('agent-research-'+mode,async()=>{
     const question='查查灯塔钥匙怎么拿？',line='钥匙在岸边，等我对一下地图。'
@@ -776,10 +842,11 @@ async function exercise(p){
       await tick(12300) // first idle beat is scheduled between 8.6 and 12.2 seconds
       assert.equal(await p.getAttribute('#touch','data-dream'),playing?'peek':'nap')
     })
-    for(const kind of ['reduced','parked','resumed'])await test('react-video-'+kind+'-'+size.width,async()=>{
+    for(const kind of ['reduced','parked','resumed']){
       const reduced=kind==='reduced'
+      // Load with the requested preference. A late media change cancels active cues.
       if(reduced)await p.emulateMedia({reducedMotion:'reduce'})
-      try{
+      await test('react-video-'+kind+'-'+size.width,async()=>{
         await send('media',{state:film})
         await p.evaluate(()=>selectCompany('react'))
         const edit=text=>p.evaluate(value=>{
@@ -803,10 +870,9 @@ async function exercise(p){
         assert.equal(await p.evaluate(()=>el('nest').getAnimations().length>0),kind==='parked')
         await tick(3000)
         assert.equal((await read()).pose,'倾听')
-      }finally{
-        if(reduced)await p.emulateMedia({reducedMotion:'no-preference'})
-      }
-    })
+      })
+      if(reduced)await p.emulateMedia({reducedMotion:'no-preference'})
+    }
     for(const [cue,prop] of [['win','shower'],['lost','shade'],['surprise','startle']]){
       await test('react-'+cue+'-'+size.width,async()=>{
         await send('watch',{on:true})

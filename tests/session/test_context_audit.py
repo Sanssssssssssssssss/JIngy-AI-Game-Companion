@@ -5,6 +5,28 @@ from context_audit import audit, guide_path, history_gaps, inspect_turn
 
 
 class ContextTest(unittest.TestCase):
+    def test_native_return_upload_and_following_compression_are_separate(self):
+        row = {"status": "ok", "answer": "桥北", "tools": ["read", "search", "read"],
+               "timing": [{"written_ms": i, "answered_ms": i + 1} for i in range(3)]}
+        row["timing"][-1]["finish"] = "length"
+        user = {"role": "user", "content": "哪边？"}
+        def reply(tag, text):
+            return {"role": "tool", "tool_call_id": tag, "content": text}
+        packets = [{"messages": [user]}, {"messages": [user, reply("b", "空页"), reply("a", "桥北")]},
+                   {"messages": [user, reply("a", "桥…中段已省略…"), reply("b", "空页")]}]
+        web = [{"id": tag, "name": name, "result": value, "after_request": number,
+                "attempts": [{"status": status}]} for tag, name, value, number, status in [
+                    ("b", "search", "空页", 1, "no_cards"), ("a", "read", "桥北", 1, "ok"),
+                    ("c", "read", "另一页", 3, "ok")]]
+        path = guide_path(row, packets, "哪边？", web)
+        self.assertEqual(path["stage"], "incomplete_length")
+        failed, page, last = path["deliveries"]
+        self.assertEqual(failed["status"], "no_cards")
+        self.assertEqual([s["state"] for s in page["sent"]], ["exact", "shortened"])
+        self.assertFalse(last["next_request"])
+        self.assertEqual(last["sent"], [])
+        self.assertIsNone(guide_path(row, packets, "哪边？")["deliveries"])
+
     def test_failure_before_first_result_is_distinct_from_a_failed_tool_continuation(self):
         first = [{"role": "user", "content": "哪边？"}]
         row = {"status": "timeout", "timing": [{"written_ms": 6}], "tools": []}
@@ -21,6 +43,8 @@ class ContextTest(unittest.TestCase):
         path = guide_path(row, [{"messages": first}, {"messages": history}], "哪边？")
         self.assertEqual(path["stage"], "later_response_missing")
         self.assertEqual(path["unanswered"], [2])
+        denied = guide_path(dict(row, http=429), [{"messages": first}, {"messages": history}], "哪边？")
+        self.assertEqual(denied["stage"], "http_429")
         self.assertEqual(path["timeline"][-1]["web_results"], 1)
         self.assertEqual(path["timeline"][-1]["web_with_url"], 0)
 

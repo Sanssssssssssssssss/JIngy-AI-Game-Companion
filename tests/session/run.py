@@ -21,7 +21,7 @@ def agent(work, trace, watch_only=False, conversation=None, dialogue=False, comm
     cp = os.pathsep.join(map(str, (work, Path(os.environ['JSON_JAR']).resolve())))
     names = """AgentHost AgentStore SceneMemory TextPrivacy PlaySessions AiriSession Backlog Performance
                BiliFeed WatchPulse WatchMoment WatchMemory PocketAgent WhaleBook Provider ReplyTransport
-               ScreenSource WatchFrames PageHistory WebResearch""".split()
+               ScreenSource WatchFrames PageHistory WebResearch ExaSearch GameWiki""".split()
     fixtures = 'SessionHost SessionBridge ProviderCheck ArchiveCapacity Conversation WatchVision'.split()
     if trace:
         fixtures.append('WatchReplay')

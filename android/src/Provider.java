@@ -193,10 +193,11 @@ final class Provider implements ReplyTransport.Route {
             stop=raw.getString("stop_reason");
             if("end_turn".equals(stop))stop="stop";
             else if("tool_use".equals(stop))stop="tool_calls";
+            else if("max_tokens".equals(stop))stop="length";
             else throw new JSONException("incomplete");
             JSONArray parts=raw.getJSONArray("content");
             StringBuilder answer=new StringBuilder();
-            for(int i=0;i<parts.length();i++){
+            for(int i=0;!"length".equals(stop)&&i<parts.length();i++){
                 JSONObject part=parts.getJSONObject(i);
                 String kind=part.getString("type");
                 if("thinking".equals(kind)||"redacted_thinking".equals(kind))continue;
@@ -213,12 +214,12 @@ final class Provider implements ReplyTransport.Route {
             stop=choice.getString("finish_reason");
             if(choices.length()!=1||!message.isNull("refusal")||!message.isNull("function_call")
                     ||!"assistant".equals(message.optString("role","assistant")))throw new JSONException("incomplete");
-            if(!message.isNull("content")){
+            if(!"length".equals(stop)&&!message.isNull("content")){
                 if(!(message.opt("content") instanceof String))throw new JSONException("content");
                 text=message.getString("content");
             }
             JSONArray tools=message.optJSONArray("tool_calls");
-            if(tools!=null)for(int i=0;i<tools.length();i++){
+            if(tools!=null&&!"length".equals(stop))for(int i=0;i<tools.length();i++){
                 JSONObject call=tools.getJSONObject(i),f=call.getJSONObject("function");
                 if(!"function".equals(call.opt("type")))throw new JSONException("function");
                 calls.put(function(call.getString("id"),f.getString("name"),new JSONObject(f.getString("arguments"))));
@@ -233,8 +234,10 @@ final class Provider implements ReplyTransport.Route {
             }
         }
         boolean usingTools=calls.length()>0;
-        if(!(usingTools?"tool_calls":"stop").equals(stop)||!usingTools&&text.isEmpty())
-            throw new JSONException("incomplete");
+        // Keep metering on an incomplete generation. Never return fragments or
+        // attempt to parse a tool whose argument JSON may have been cut short.
+        if(!"length".equals(stop)&&!(usingTools?"tool_calls":"stop").equals(stop))throw new JSONException("incomplete");
+        if("stop".equals(stop)&&text.trim().isEmpty())stop="empty";
         if(sensitive(text))throw new JSONException("sensitive");
         JSONObject message=new JSONObject().put("role","assistant").put("content",text.isEmpty()?JSONObject.NULL:text);
         if(usingTools)message.put("tool_calls",calls);

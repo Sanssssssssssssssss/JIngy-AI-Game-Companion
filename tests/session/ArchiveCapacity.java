@@ -101,6 +101,15 @@ public final class ArchiveCapacity {
         Path root=Files.createTempDirectory("archive-capacity-");
         Backlog log=new Backlog(root.toFile());
         try{
+            String table="> Chapter 3\n| Region | Item |\n|---|---|\n"+"| West | Map |\n".repeat(12)+"8 > 3";
+            log.append(GAME,"tables","哪儿有图？","讲解",table,"");
+            log.append(GAME,"tables","别保存","讲解","api|key=example","");
+            log.append(GAME,"tables","别保存","讲解","联|系方式","");
+            log.append(GAME,"tables","别保存","讲解","123|456","");
+            log.append(GAME,"tables","别保存","讲解","<hidden>","");
+            log.append(GAME,"tables","别保存","讲解","123 > 456","");
+            List<Backlog.Entry> saved=log.recent(GAME,"tables",4);
+            assert saved.size()==1&&saved.get(0).answer.equals(table.replace('\n',' ').trim());
             migrated(root,log);
             large(root,log);
         }finally{

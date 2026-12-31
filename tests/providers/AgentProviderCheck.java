@@ -84,6 +84,19 @@ public final class AgentProviderCheck {
             chat(p,message("assistant","从北边来。").put("reasoning_content",MARK),"stop");
         String spoken=p.agentResponse(finalTurn).toString();
         assert spoken.contains("从北边来。")&&!spoken.contains(MARK);
+        // An interrupted search can contain sensitive or invalid partial JSON.
+        // It must reach the meter, never the tool executor.
+        JSONObject clipped=new JSONObject(raw.toString());
+        if(claude)clipped.put("stop_reason","max_tokens").getJSONArray("content")
+                .getJSONObject(0).put("input",MARK);
+        else clipped.getJSONArray("choices").getJSONObject(0).put("finish_reason","length")
+                .getJSONObject("message").getJSONArray("tool_calls").getJSONObject(0)
+                .getJSONObject("function").put("arguments","{"+MARK);
+        JSONObject stopped=p.agentResponse(clipped);
+        assert stopped.getJSONObject("usage").getInt("total_tokens")==19;
+        assert !stopped.toString().contains(MARK);
+        JSONObject end=stopped.getJSONArray("choices").getJSONObject(0);
+        assert end.getString("finish_reason").equals("length")&&!end.getJSONObject("message").has("tool_calls");
         if(claude)calls.getJSONObject(0).getJSONObject("input").put("query",MARK);
         else calls.getJSONObject(0).getJSONObject("function").put("arguments",new JSONObject().put("query",MARK).toString());
         try{p.agentResponse(raw);throw new AssertionError("credential echo in arguments");}

@@ -164,6 +164,7 @@
   }
   window.addEventListener("jingy-progress", ({detail:{id,line}})=>{
     if(active?.id!==id||active.reply||closed||document.hidden)return;
+    stage.removeAttribute("data-question");
     reader.layout(plain(line));reader.rewind();
   });
   async function ask(){

@@ -3,6 +3,7 @@ package cn.xiaojing.duo;
 import java.net.InetAddress;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Collections;
 
 /** No URLs are opened in the default suite. */
@@ -37,6 +38,21 @@ public final class WebResearchCheck {
         }
         check(web.search("Secret of Mana magic").equals("取消"),"cancel before search");
         check(web.read(base.toString(),"").equals("取消"),"cancel before read");
+        ArrayList<String> attempts=new ArrayList<>();
+        WebResearch audited=new WebResearch((op,engine,host,ms,count,status,http,stages)->{
+            attempts.add(String.join("/",op,engine,host,status,""+http,""+count));
+            throw new IllegalStateException("observer offline");
+        });
+        String blocked=audited.read("https://private.local/page?session=private","private");
+        check(attempts.equals(Collections.singletonList("read/PAGE//blocked/0/0"))
+                &&!blocked.contains("private")&&!blocked.contains("https://"),"blocked page reveals no address, observer failures isolated");
+        String noCards=WebResearch.failureNote("EN","example.org",12,"no_cards",200);
+        String filtered=WebResearch.failureNote("EN","example.org",12,"filtered",200);
+        check(!noCards.equals(filtered)&&filtered.contains("HTTP 200")&&filtered.contains("12 ms")
+                &&filtered.contains("example.org"),"empty markup and discarded results remain distinguishable");
+        check(!WebResearch.failureNote("PAGE","",110,"timeout",0).contains("HTTP")
+                &&WebResearch.failureNote("PAGE","example.org",53,"http",403).contains("HTTP 403"),
+                "a timeout before headers is distinct from an HTTP refusal");
         String old="<html lang=\"ja\"><title>旅人の手帳</title><p>王都の宿</p></html>";
         check(old.equals(WebResearch.decodePage("text/html",old.getBytes("windows-31j"))),"unlabelled legacy guide");
         check(old.equals(WebResearch.decodePage("text/html",old.getBytes(StandardCharsets.UTF_8))),"valid UTF-8 wins");
@@ -95,9 +111,27 @@ public final class WebResearchCheck {
         String editions=WebResearch.results(news,WebResearch.Engine.LITE,"RX4 空港商店 買い物 特産品");
         check(editions.startsWith("ＲＸ４")&&editions.contains("RX4S")&&editions.contains("売り場案内")
                 &&editions.indexOf("売り場案内")==editions.lastIndexOf("売り場案内"),"edition rank and card boundaries");
+        String cut=WebResearch.results(news.replace("売り場案内","売り場案内...水曜日"),WebResearch.Engine.LITE,"RX4 空港商店");
+        check(cut.contains("【有省略】売り場案内...水曜日"),"distinguish stitched search fragments");
+        String large=String.join("",Collections.nCopies(1720,"x"));
+        String links="";
+        for(int i=0;i<4;i++)links+="<a class='result-link' href='https://guide.example.org/"+large+i+"'>harbor</a>";
+        String grouped=WebResearch.results(links,WebResearch.Engine.LITE,"harbor");
+        check(grouped.length()<4801&&grouped.endsWith(large+"1\n"),"never emit a prefix of a URL under budget");
+        String mixed="<a class='result-link' href='http://local.invalid/'>harbor</a>"
+                +"<a class='result-link' href='https://elsewhere.example.com/'>harbor</a>"
+                +"<a class='result-link' href='https://guide.example.org/a'>unrelated</a>"+links;
+        WebResearch.Stages stages=new WebResearch.Stages();
+        String scoped="harbor site:example.org";
+        ArrayList<String> picks=WebResearch.cards(mixed,WebResearch.Engine.LITE,scoped,stages);
+        java.util.Map<String,Integer> totals=stages.counts();
+        check(totals.get("parsed")==7&&totals.get("public")==6&&totals.get("site")==5&&totals.get("relevant")==4
+                &&picks.size()==2&&String.join("\n\n",picks).equals(WebResearch.results(mixed,WebResearch.Engine.LITE,scoped)),
+                "count extraction, public links, site, relevance and output limits separately without changing results");
         System.out.println("WebResearch offline checks passed.");
         if(args.length>0&&"--live".equals(args[0])){
-            WebResearch live=new WebResearch();
+            WebResearch live=new WebResearch((op,engine,host,ms,count,status,http,counts)->
+                System.out.println(String.join("\t","attempt",op,engine,host,""+ms,""+count,status,""+http,""+counts)));
             for(String query:new String[]{"BG3 Wiki Bless","dark souls Lingering Dragoncrest Ring","FFT 侍 両手持ち JP","博德之门3 武僧 光耀 附伤 多少级"}){
                 long start=System.nanoTime();
                 String hits=live.search(query);

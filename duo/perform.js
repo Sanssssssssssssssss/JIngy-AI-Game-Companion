@@ -841,6 +841,16 @@ window.stageAct=(()=>{
     if(path&&!/没有.{0,2}(?:路|地图)|别走|别拐|别往/.test(text))
       return {id:"compass",word:path,direction:/往左|左[拐转]/.test(text)?-1:1};
   }
+  // Replay just the leaf of the open book. Adjacent sources share a turn.
+  let pageAt=-Infinity;
+  function turnPage(){
+    if(beatName!=="guide"||touch.dataset.focus!=="read"||reduced.matches||document.hidden||
+       performance.now()-pageAt<5000||document.querySelector("dialog[open]")||el("words")?.value)return;
+    const leaf=thought.querySelector(".pages path:last-child").getAnimations().find(a=>a.animationName==="leaf");
+    if(leaf?.playState!=="finished")return;
+    pageAt=performance.now();
+    leaf.play();
+  }
   function waitForReply(name,m){
     const guide=name==="guide";
     const read=/^(?:帮我|给我)?[念读](?:一下|一遍|读|念)?(?:上[一]?句|这句|这段|这行)(?:台词|对白)?[吧啊。？?！!]*$/.test(question);
@@ -883,7 +893,9 @@ window.stageAct=(()=>{
     }
     // One anchor for the whole wait. A short turn gets the nod immediately.
     // If a reply takes longer, express the thought without changing portraits.
-    if(guide||(correction&&!caring&&!happy)){
+    if(guide&&m.resume){
+      touch.dataset.focus="read";
+    }else if(guide||(correction&&!caring&&!happy)){
       touch.dataset.focus="search";
       pop(guide?(m.tool==="web_guide"?"lensProp":"memo"):"rubber",0,1120);
       later(1170,()=>{if(active())touch.dataset.focus=guide?"read":"recall"});
@@ -942,6 +954,7 @@ window.stageAct=(()=>{
       if(!active())return;
       blinkTogether();
       touch.dataset.slow="";
+      if(guide)pageAt=performance.now();
       // Give the cloud back to the little swimmer on a long, ordinary wait.
       // Recall, comfort, search and screen-reading keep their own drawing.
       if(touch.dataset.dream==="think"||(!touch.dataset.dream&&!touch.dataset.focus)){
@@ -968,7 +981,18 @@ window.stageAct=(()=>{
       if(watching&&!caring&&!happy&&!study)lookUp();
       else move(touch,{translate:["0","0 .89%","0"]},1560);
     });
-    later(12800,()=>{if(active())blinkTogether()});
+    // The ordinary idle blink is suspended while the thought cloud is up.
+    // Keep a single cancellable timer alive during a longer pause.
+    let lean=false;
+    later(12800,function breathe(){
+      if(!active())return;
+      if(!document.querySelector("dialog[open]")&&!el("words")?.value){
+        blinkTogether();
+        if(lean)move(touch,{transform:["none","translateY(.55%) rotate(-.78deg)","none"]},1680);
+        lean=!lean;
+      }
+      later(4900+Math.random()*2700,breathe);
+    });
   }
   function attend(name,m){
     const now=performance.now();
@@ -1405,12 +1429,13 @@ window.stageAct=(()=>{
     if(document.hidden){if(take)freeze();else cancel()}
     else if(take)resume();else if(available())standby();
   });
-  return {beat,play,plan,glance,leaveNotice,watch,mouth,align,markTurn,daydream,get speaking(){return !!take},timeFor:offset=>take?take.at(offset)/1000:null};
+  return {beat,play,plan,glance,leaveNotice,watch,mouth,align,markTurn,daydream,turnPage,get speaking(){return !!take},timeFor:offset=>take?take.at(offset)/1000:null};
 })();
 
 function direct(beat,m={}){
   if(beat==="react")beat="wait"; // Older preview pages send the question separately.
   el("stage").dataset.beat=beat;
+  el("stage").toggleAttribute("data-question",(beat==="wait"||beat==="guide")&&!m.resume);
   if(beat==="idle")window.reader?.cite();
   switch(beat){
     case "idle": stop(true); break;
@@ -1420,9 +1445,6 @@ function direct(beat,m={}){
     case "draft":
     case "swap":
     case "miss": endThought();acting.start("",beat==="miss"?"关心":"讲解");acting.finish();break;
-    case "guide":
-      if(el("here"))el("here").textContent=m.tool==="web_guide"?"对一下攻略…":"翻一下笔记…";
-      break;
     case "ready":
       endThought();acting.start(m.text,stageAct.plan(m).head);break;
     case "speak":

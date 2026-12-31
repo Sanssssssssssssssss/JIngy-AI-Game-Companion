@@ -99,6 +99,7 @@ def run(work, command, key, rows, results, trace_dir=None):
                     raise SystemExit("Guide worker stopped before returning a result")
                 item = json.loads(line)
                 packets = item.pop("packets", [])
+                web = item.pop("web_trace", [])
                 item.update(id=row["id"], turn=turn)
                 if scene:
                     item.update(scene=scene, game=row["game"], scene_turn=(index - 1) % 10 * 2 + turn)
@@ -106,6 +107,10 @@ def run(work, command, key, rows, results, trace_dir=None):
                 if trace_dir:
                     if len(packets) != item["requests"]:
                         raise ValueError("incomplete model request trace")
+                    raw = trace_dir / "web"
+                    raw.mkdir(exist_ok=True)
+                    (raw / f'{row["id"]}.{turn}.json').write_text(
+                        json.dumps(public_trace(web, key), ensure_ascii=False, indent=2), encoding="utf-8")
                     for call, body in enumerate(packets, 1):
                         path = trace_dir / f'{row["id"]}.{turn}.{call}.json'
                         path.write_text(json.dumps(public_trace(body, key), ensure_ascii=False, indent=2),
@@ -144,6 +149,11 @@ def smoke(work, command):
     assert json.loads(continuation)["messages"][-1]["role"] == "tool"
     assert "offline-fixture" not in continuation and "第几层" not in continuation
     assert "secret_marker" not in public_trace('{"token":"secret_marker"}', "offline-fixture")
+    assert first["timing"][1]["budget"]["consumed"] == 21
+    assert first["timing"][0]["budget"]["output_limit"] == 2048
+    assert first["timing"][0]["finish"] == "tool_calls"
+    assert "budget" not in json.loads(continuation)
+    assert json.loads((trace / "web/fixture-one.1.json").read_text("utf-8")) == []
     print("Offline fixture passed, including the simulated HTTP 429 stop.")
 
 

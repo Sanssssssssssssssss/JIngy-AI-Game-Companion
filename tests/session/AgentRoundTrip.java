@@ -119,6 +119,20 @@ final class AgentRoundTrip {
         try(var bridge=new SessionBridge(Path.of(args[0]),args[1])){
             ProviderCheck host=new ProviderCheck();
             PocketAgent a=new PocketAgent(host,bridge.airi);
+            var blank=net();
+            ProviderCheck.replies.add(ProviderCheck.answer(""));
+            ask(a,"船厂","在哪儿？",null,"船坞。",blank);
+            assert blank.retriedEmpty;
+            var partial=new JSONObject(call("remember","line","不该写入"));
+            partial.getJSONArray("choices").getJSONObject(0).put("finish_reason","length")
+                .getJSONObject("message").getJSONArray("tool_calls").getJSONObject(0)
+                .getJSONObject("function").put("arguments","{");
+            ProviderCheck.replies.add(call("progress","line","船厂开门了。"));
+            ProviderCheck.replies.add(partial.toString());
+            var interrupted=net();
+            var lastSpoken=a.reply("船厂","现在呢？",null,null,null,null,false,interrupted,()->true);
+            assert lastSpoken.spoken.endsWith("|船厂开门了。")&&!interrupted.tools().contains("remember");
+            a.cancel();
             String book="屋檐下",request="念一下上一句",quote="我来守门。";
             var reading=net();
             reading.readPage=ReplyTransport.ReadPage.PREVIOUS;

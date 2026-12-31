@@ -381,6 +381,7 @@ public final class PocketAgent {
         // Traces never include the provider's private reasoning.
         net.initialPacket(body,frame==null?0:previous==null?1:2,provider.model,notes);
         net.modelCalls++;
+        JSONObject priorUsage=null;
         for(;;){
             java.net.HttpURLConnection conn=net.send(provider,body,valid,()->net.check(valid));
             int status=net.status;
@@ -415,14 +416,23 @@ public final class PocketAgent {
             net.received=net.elapsed();
             net.close();
             if(!provider.accepts(raw.optString("model")))throw new IOException("model");
-            if(Provider.COMMAND.equals(provider.type)){
-                JSONObject message=raw.getJSONArray("choices").getJSONObject(0).getJSONObject("message");
-                JSONArray calls=message.optJSONArray("tool_calls");
-                if(calls!=null&&message.opt("reasoning_content") instanceof String)
-                    thinking.put(calls.getJSONObject(0).getString("id"),message.getString("reasoning_content"));
-            }
             JSONObject answer=provider.agentResponse(raw);
             if(net.probe!=null)net.probe.answered(answer.toString());
+            JSONObject choice=answer.getJSONArray("choices").getJSONObject(0);
+            if("empty".equals(choice.optString("finish_reason"))&&net.retryEmpty()){
+                priorUsage=answer.optJSONObject("usage");
+                continue;
+            }
+            if(priorUsage!=null&&answer.has("usage")){
+                JSONObject usage=answer.getJSONObject("usage");
+                for(String field:new String[]{"prompt_tokens","completion_tokens","total_tokens"})
+                    if(usage.has(field))usage.put(field,usage.getLong(field)+priorUsage.optLong(field));
+            }
+            if(Provider.COMMAND.equals(provider.type)&&"tool_calls".equals(choice.optString("finish_reason"))){
+                JSONObject message=raw.getJSONArray("choices").getJSONObject(0).getJSONObject("message");
+                if(message.opt("reasoning_content") instanceof String)
+                    thinking.put(message.getJSONArray("tool_calls").getJSONObject(0).getString("id"),message.getString("reasoning_content"));
+            }
             return answer;
         }
     }
@@ -434,7 +444,7 @@ public final class PocketAgent {
     Turn reply(String title,String query,byte[] frame,byte[] previous,String review,String caption,
                boolean ambient,ReplyTransport net,BooleanSupplier allowed,WatchMoment clip)throws Exception{
         if(clip!=null&&!ambient)net.sceneBound();
-        final WebResearch web=new WebResearch();
+        final WebResearch web=new WebResearch(net.probe==null?null:net.probe::webAttempt);
         final String run;
         final long anchor;
         synchronized(this){
@@ -513,6 +523,7 @@ public final class PocketAgent {
                     if(net.probe!=null&&net.modelCalls==0)
                         net.probe.memory(folds(),step.getInt("historyPairs"),clip==null?sceneText:clip.stamp());
                     if("high".equals(packet.optString("reasoning_effort")))net.extend(false);
+                    if(net.probe!=null)net.probe.budget(step.optString("budget","{}"),net.replyDeadline());
                     return complete(packet,provider,net,live,previous,frame,thinking,transientNotes);
                 }
                 String name=step.getString("name");
@@ -522,10 +533,19 @@ public final class PocketAgent {
                 net.extend("search".equals(name)||"read".equals(name));
                 switch(name){
                     case "consider":return "本轮已启用高推理预算。";
-                    case "search":return web.search(words);
+                    case "search":
                     case "read":{
-                        String page=web.read(args.optString("url"),args.optString("find"));
-                        if(page.startsWith("https://"))net.event("agentSource",page.split("\n",2)[0],"");
+                        boolean reading="read".equals(name);
+                        String source=args.optString("source",reading?"page":"EXA");
+                        String url=args.optString("url"),find=args.optString("find");
+                        String page;
+                        if("EXA".equalsIgnoreCase(source))
+                            page=ExaSearch.call(web,reading,reading?url:words,reading?find:args.optString("objective"));
+                        else if("WIKI".equals(source)||"CHAPTERS".equals(source))
+                            page=GameWiki.call(web,reading,source,reading?url:words,find);
+                        else page=reading?web.read(url,find):web.search(words,source);
+                        if(net.probe!=null)net.probe.webResult(step.optString("callId"),name,page);
+                        if(reading&&page.startsWith("https://"))net.event("agentSource",page.split("\n",2)[0],"");
                         return page;
                     }
                     case "observe":return sceneText;

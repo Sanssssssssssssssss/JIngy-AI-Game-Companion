@@ -70,7 +70,6 @@
 .audience{display:flex;gap:1cqw;align-items:center;min-height:40px}
 #sheet #viewing .audience input{flex:none;min-height:0;padding:0;width:21px;height:21px;accent-color:#38557c}
 #stage #watch[aria-pressed=true]{background:#ffe1a6;color:#352c47}
-#stage[data-beat=guide] #talk::after{content:"小鲸"}
 #ask button:disabled{opacity:.62}
 #mic{-webkit-user-select:none;touch-action:none}
 #mic[data-interruption],body:has(#mic[data-interruption]) :is(#fold,#close){position:relative}
@@ -608,7 +607,7 @@ function updateTitle(){
   el("game").setAttribute("aria-label","切换游戏和游玩记录，当前"+current);
   document.title="小鲸 · "+current;
 }
-let recordingAt=0,rid=Date.now()%1000000000,pendingText="",retryText="",beforeMic="",turnTimer,progressTimer;
+let recordingAt=0,rid=Date.now()%1000000000,pendingText="",retryText="",beforeMic="",turnTimer;
 let awaitingLimit=false,study=null;
 function fill(value){
   words.value=value;words.dispatchEvent(new Event("input"));
@@ -904,7 +903,6 @@ function completeMic(text,verified){
   }
   showDictation(chosen,other,!!keep||!verified);
 }
-const slowNotice="可以接着打字，或按话筒换一句。";
 const busyNotice="服务繁忙，原话已保留。";
 const sendButton=el("ask").querySelector("button[type=submit]");
 let failedQuestion="",retryAt=0,retryTimer,reviewFirst=false;
@@ -1007,8 +1005,7 @@ function clearWait(){
   study=null;
   awaitingLimit=false;
   retryTicket=null;
-  clearTimeout(turnTimer);clearTimeout(progressTimer);
-  if(el("notice").textContent===slowNotice)hint("");
+  clearTimeout(turnTimer);
 }
 function fail(text,save=true,collecting=false){
   if(capturing&&(preview||candidate)){bridge?.cancel(++rid);completeMic("",false);return}
@@ -1124,7 +1121,12 @@ function progressMouth(shape){
   if(captionsOnly(study?.line)||!/^[0-3]$/.test(shape))return;
   const covered=reduced.matches||document.hidden||sheet.open||closet.open;
   if(waiting&&study?.line){
-    if(shape!=="0")study.voicedAt??=performance.now();
+    if(shape!=="0"){
+      const now=performance.now();
+      study.voicedAt??=now;
+      // Don't turn back to the book halfway through a spoken update.
+      study.resumeAt=Math.max(study.resumeAt,now+450);
+    }
     portrait.dataset.mouth=covered?"0":shape;
   }else if(speaking&&continuingProgress){
     if(covered){closeMouth();return}
@@ -1150,10 +1152,6 @@ function startWait(text){
   waiting=true;
   pendingText=text;syncQuickReads();
   write(text||"……","取消");
-  progressTimer=setTimeout(()=>{
-    if(!waiting||composingWord())return;
-    hint(slowNotice);
-  },5400);
   awaitingLimit=!!text;
   guardReply(16700);
   direct("wait",{question:text});
@@ -1164,7 +1162,10 @@ function researchEvent(m){
   if(!waiting||!pendingText||m.rid!==rid||document.hidden)return;
   const turn=study ??= {};
   if(m.type==="agentSource"){
-    if(m.via)turn.citation=m.via+" ↗";
+    if(m.via){
+      turn.citation=m.via+" ↗";
+      stageAct.turnPage();
+    }
     return;
   }
   retryTicket=null;
@@ -1177,18 +1178,17 @@ function researchEvent(m){
     if(m.type==="agentThinking")return;
     if(turn.started)return;
     turn.started=true;
-    // A quick memory lookup can finish before the listening motion settles.
-    if(!turn.line)turn.settle=setTimeout(()=>{
-      if(study===turn&&waiting&&!turn.line)direct("guide",{tool:"web_guide"});
+    // Keep short lookups quiet. A spoken update owns the handoff until it settles.
+    if(stage.dataset.beat==="wait")turn.settle=setTimeout(()=>{
+      if(study===turn&&waiting)direct("guide",{tool:"web_guide",resume:!!turn.line});
     },1500);
     return;
   }
   if(!m.line||m.line===turn.line)return;
-  clearTimeout(progressTimer);
   clearTimeout(turn.settle);
-  if(el("notice").textContent===slowNotice)hint("");
   turn.line=m.line;
   turn.voicedAt=null;
+  turn.resumeAt=performance.now()+Math.max(2400,Array.from(m.line).length*220);
   const mood=emotions.includes(m.mood)?m.mood:"讲解";
   direct("speak",{line:m.line,mood,live:false,score:{head:mood}});
   reader.rewind();
@@ -1198,9 +1198,14 @@ function researchEvent(m){
   }else if(!pressed(mute)&&!sheet.open&&!closet.open&&Number(loudness.value)>0){
     try{bridge?.speakProgress?.(m.line,mood,rid)}catch{} // Progress remains readable without audio.
   }
-  turn.settle=setTimeout(()=>{
-    if(study===turn&&waiting)direct(turn.started?"guide":"wait",{tool:turn.started?"web_guide":"",question:pendingText});
-  },Math.max(2400,Array.from(m.line).length*220));
+  function resume(){
+    if(study!==turn||!waiting)return;
+    const remaining=turn.resumeAt-performance.now();
+    if(remaining>0)turn.settle=setTimeout(resume,Math.ceil(remaining));
+    else if(turn.started)direct("guide",{tool:"web_guide",resume:true});
+    else direct("wait",{question:pendingText,resume:true});
+  }
+  resume();
 }
 // Retry a short, explicitly declined turn once. A connection failure after sending
 // has an unknown outcome and must never start a second upload automatically.

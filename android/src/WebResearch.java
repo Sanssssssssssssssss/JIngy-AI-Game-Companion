@@ -49,6 +49,53 @@ public final class WebResearch {
     private final Set<HttpURLConnection> active=Collections.newSetFromMap(new ConcurrentHashMap<>());
     private volatile boolean cancelled;
 
+    /** One receipt per attempted engine or page. No queries, paths or exception messages. */
+    interface Trace {
+        void attempt(String op,String engine,String host,long ms,int count,String status,int http,Map<String,Integer> stages);
+    }
+    private final Trace trace;
+    public WebResearch(){this(null);}
+    WebResearch(Trace trace){this.trace=trace;}
+
+    // Only candidates actually inspected, before the output count and size caps.
+    static final class Stages {
+        int parsed,publicUrls,site,relevant;
+        Map<String,Integer> counts(){
+            Map<String,Integer> values=new LinkedHashMap<>();
+            values.put("parsed",parsed);
+            values.put("public",publicUrls);
+            values.put("site",site);
+            values.put("relevant",relevant);
+            return values;
+        }
+    }
+
+    private final class Attempt {
+        final long start=System.nanoTime();
+        final Engine engine;
+        String host="",status="io";
+        int http,count;
+        long ms;
+        Stages stages;
+        Attempt(Engine engine){this.engine=engine;}
+        void failure(Exception e){
+            if(e instanceof java.net.SocketTimeoutException)status="timeout";
+            else if(e instanceof java.net.UnknownHostException)status="dns";
+            else if(e instanceof javax.net.ssl.SSLException)status="tls";
+        }
+        void finish(){
+            ms=TimeUnit.NANOSECONDS.toMillis(System.nanoTime()-start);
+            if(trace==null)return;
+            try{
+                trace.attempt(engine==null?"read":"search",engine==null?"PAGE":engine.name(),host,
+                    ms,count,stopped()?"cancelled":status,http,stages==null?null:stages.counts());
+            }catch(RuntimeException ignored){} // A diagnostic sink must not break a turn.
+        }
+        String note(){
+            return failureNote(engine==null?"PAGE":engine.name(),host,ms,status,http);
+        }
+    }
+
     public void cancel(){
         cancelled=true;
         if(active.isEmpty())return;
@@ -57,12 +104,18 @@ public final class WebResearch {
         close.start();
     }
 
-    private boolean stopped(){return cancelled||Thread.currentThread().isInterrupted();}
+    boolean stopped(){return cancelled||Thread.currentThread().isInterrupted();}
+    void attach(HttpURLConnection connection){active.add(connection);}
+    void detach(HttpURLConnection connection){active.remove(connection);}
+    void remoteAttempt(String op,String source,String host,long ms,int count,String status,int http){
+        if(trace!=null)try{trace.attempt(op,source,host,ms,count,status,http,null);}
+        catch(RuntimeException ignored){}
+    }
     private static String clip(String s,int max){return s.length()<=max?s:s.substring(0,max)+"…";}
     private static String decode(String s){
         try{return URLDecoder.decode(s,"UTF-8");}catch(Exception bad){return "";}
     }
-    private static boolean sensitive(String value){
+    static boolean sensitive(String value){
         value=Normalizer.normalize(value,Normalizer.Form.NFKC);
         for(int pass=0;pass<=2;pass++){
             if(SECRET.matcher(value).find())return true;
@@ -98,13 +151,32 @@ public final class WebResearch {
         final String url,html;
         Page(String url,String html){this.url=url;this.html=html;}
     }
-    private Page fetch(String url,long until)throws Exception{
+    String publicJson(String url)throws IOException{
+        Attempt a=new Attempt(null);
+        try{
+            return fetch(url,System.nanoTime()+TimeUnit.SECONDS.toNanos(10),a,true).html;
+        }catch(java.net.SocketTimeoutException timeout){throw timeout;}
+        catch(Exception e){throw new IOException(a.http>0&&a.http!=200?Integer.toString(a.http):"");}
+    }
+    private Page fetch(String url,long until,Attempt a)throws Exception{
+        return fetch(url,until,a,false);
+    }
+    private Page fetch(String url,long until,Attempt a,boolean json)throws Exception{
         for(int redirects=0;redirects<=3&&!stopped();redirects++){
-            if(!publicUrl(url))throw new IOException();
+            if(!publicUrl(url)){
+                // For a disallowed redirect, retain the last public server's
+                // host and 3xx code without exposing its Location header.
+                a.status=redirects==0?"blocked":"blocked_redirect";
+                throw new IOException();
+            }
             URI u=new URI(url);
+            a.host=a.engine!=null&&redirects==0?a.engine.host:"";a.http=0;
+            a.status="address";
             for(InetAddress ip:InetAddress.getAllByName(u.getHost()))if(!publicAddress(ip))throw new IOException();
+            a.host=u.getHost();
             int ms=(int)TimeUnit.NANOSECONDS.toMillis(until-System.nanoTime());
-            if(ms<=0||stopped())throw new IOException();
+            if(ms<=0||stopped())throw new java.net.SocketTimeoutException();
+            a.status="io";
             HttpURLConnection conn=(HttpURLConnection)u.toURL().openConnection();
             active.add(conn);
             try{
@@ -113,16 +185,24 @@ public final class WebResearch {
                 conn.setConnectTimeout(Math.min(ms,3800));
                 conn.setReadTimeout(Math.min(ms,4500));
                 conn.setRequestProperty("User-Agent","Mozilla/5.0 (Linux; Android 11) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Mobile Safari/537.36 JIngy/1.0");
-                conn.setRequestProperty("Accept","text/html,application/xhtml+xml,text/plain");
+                conn.setRequestProperty("Accept",json?"application/json":"text/html,application/xhtml+xml,text/plain");
                 conn.setRequestProperty("Accept-Language","en-US,en;q=0.9,zh-CN;q=0.7");
                 if(stopped())throw new IOException();
                 int code=conn.getResponseCode();
+                a.http=Math.max(0,code);
                 if(code==301||code==302||code==303||code==307||code==308){
+                    a.status="redirect";
+                    if(json)throw new IOException();
                     url=u.resolve(conn.getHeaderField("Location")).toASCIIString();
                     continue;
                 }
                 String type=String.valueOf(conn.getContentType()).toLowerCase(Locale.ROOT);
-                if(code!=200||!(type.startsWith("text/html")||type.startsWith("application/xhtml+xml")||type.startsWith("text/plain")))throw new IOException();
+                if(code!=200){a.status="http";throw new IOException();}
+                if(json?!type.startsWith("application/json"):
+                        !(type.startsWith("text/html")||type.startsWith("application/xhtml+xml")||type.startsWith("text/plain"))){
+                    a.status=type.startsWith("application/pdf")?"pdf":"unsupported";
+                    throw new IOException();
+                }
                 try(InputStream in=conn.getInputStream()){
                     ByteArrayOutputStream bytes=new ByteArrayOutputStream();
                     byte[] buf=new byte[8192];
@@ -131,8 +211,12 @@ public final class WebResearch {
                         if(count<0)break;
                         bytes.write(buf,0,count);
                     }
-                    if(stopped()||bytes.size()==0)throw new IOException();
-                    return new Page(url,decodePage(type,bytes.toByteArray()));
+                    if(stopped()||bytes.size()==0){
+                        a.status=System.nanoTime()>=until?"timeout":"empty";
+                        throw new IOException();
+                    }
+                    a.status="parse";
+                    return new Page(url,json?bytes.toString("UTF-8"):decodePage(type,bytes.toByteArray()));
                 }
             }finally{active.remove(conn);conn.disconnect();}
         }
@@ -219,11 +303,15 @@ public final class WebResearch {
     }
 
     static String results(String html,Engine engine,String query){
+        return String.join("\n\n",cards(html,engine,query,null));
+    }
+    static ArrayList<String> cards(String html,Engine engine,String query,Stages stages){
         Map<String,String> links=new LinkedHashMap<>();
         Map<String,Integer> scores=new LinkedHashMap<>();
         Pattern pattern=engine.results;
         Matcher m=pattern.matcher(html);
         while(links.size()<18&&m.find()){
+            if(stages!=null)stages.parsed++;
             String url,title;
             int start=m.end(),end=Math.min(html.length(),start+(pattern==BAIDU?5800:1300));
             if(pattern==DDG){
@@ -246,22 +334,35 @@ public final class WebResearch {
             if(!publicUrl(url)||title.isEmpty()||links.containsKey(url))continue;
             URI source=URI.create(url);
             if(source.getHost().equalsIgnoreCase(engine.host))continue;
+            if(stages!=null)stages.publicUrls++;
             Matcher site=SITE.matcher(query);
             if(site.find()&&!source.getHost().equalsIgnoreCase(site.group(1))
                     &&!source.getHost().toLowerCase(Locale.ROOT).endsWith("."+site.group(1).toLowerCase(Locale.ROOT)))continue;
+            if(stages!=null)stages.site++;
             Matcher snip=(pattern==BAIDU?ABSTRACT:SNIPPET).matcher(html).region(start,end);
-            String content=snip.find()?clip(plain(snip.group(1)),220):"";
+            String content=snip.find()?clip(plain(snip.group(1)),440):"";
             int score=relevance(query,title+" "+source.getHost()+source.getPath()+" "+content);
             if(score>0){
+                // Engines splice distant phrases around ellipses. Keep this
+                // label out of the matching text and the source quotation.
+                if(content.contains("...")||content.contains("…"))content="【有省略】"+content;
                 scores.put(url,score);
                 links.put(url,clip(title,140)+"\n"+url+"\n"+content);
             }
         }
+        if(stages!=null)stages.relevant=links.size();
         ArrayList<String> keys=new ArrayList<>(links.keySet());
         keys.sort((a,b)->scores.get(b)-scores.get(a));
         ArrayList<String> picks=new ArrayList<>();
-        for(String key:keys)if(picks.size()<7)picks.add(links.get(key));
-        return clip(String.join("\n\n",picks),4800);
+        int left=4800;
+        for(String key:keys){
+            if(picks.size()>=7)break;
+            String card=links.get(key);
+            if(card.length()>left)continue; // Never cut a URL or splice its snippet.
+            picks.add(card);
+            left-=card.length()+2;
+        }
+        return picks;
     }
     enum Engine {
         CN("https://m.so.com/s?q=",SO),
@@ -273,23 +374,62 @@ public final class WebResearch {
         final Pattern results;
         Engine(String endpoint,Pattern results){this.endpoint=endpoint;this.host=URI.create(endpoint).getHost();this.results=results;}
     }
-    public String search(String query){
+    public String search(String query){return search(query,"auto");}
+    public String search(String query,String source){
         if(query==null||query.trim().isEmpty()||query.length()>240||sensitive(query)||query.contains("://"))
             return "请使用简短的公开关键词，去掉私人信息。";
         long until=System.nanoTime()+TimeUnit.SECONDS.toNanos(10);
-        boolean jp=query.matches(".*[\\u3040-\\u30ff].*");
-        boolean zh=!jp&&query.matches(".*[\\u3400-\\u9fff].*");
+        boolean zh=!query.matches(".*[\\u3040-\\u30ff].*")&&query.matches(".*[\\u3400-\\u9fff].*");
         Engine[] engines=zh?new Engine[]{Engine.CN,Engine.CN_ALT,Engine.JP}
-            :new Engine[]{jp?Engine.JP:Engine.EN,jp?Engine.EN:Engine.JP,Engine.LITE};
+            :new Engine[]{Engine.JP,Engine.EN,Engine.LITE};
+        if(source!=null)for(Engine e:Engine.values())
+            if(e.name().equalsIgnoreCase(source.trim())||e.host.equalsIgnoreCase(source.trim()))engines=new Engine[]{e};
+        ArrayList<String> failures=new ArrayList<>();
         for(Engine engine:engines){
             if(stopped()||System.nanoTime()>=until)break;
+            Attempt a=new Attempt(engine);
             try{
-                Page page=fetch(engine.endpoint+URLEncoder.encode(query.trim(),"UTF-8"),until);
-                String hits=results(page.html,engine,query);
-                if(!stopped()&&!hits.isEmpty())return "搜索 "+query+" · "+engine.host+"（搜索摘要，省略处需核对正文）\n"+hits;
-            }catch(Exception ignored){}
+                Page page=fetch(engine.endpoint+URLEncoder.encode(query.trim(),"UTF-8"),until,a);
+                if(trace!=null)a.stages=new Stages();
+                ArrayList<String> hits=cards(page.html,engine,query,a.stages);
+                a.count=hits.size();
+                a.status=!hits.isEmpty()?"ok":engine.results.matcher(page.html).find()?"filtered":"no_cards";
+                // The query stays in the tool call. Repeating a guess in the
+                // result would also present it as evidence in the next turn.
+                if(!stopped()&&!hits.isEmpty())return "搜索摘要 · "+a.host+"（"+engine.name()+"，省略处需核对正文）\n"+String.join("\n\n",hits);
+            }catch(Exception e){a.failure(e);}
+            finally{a.finish();}
+            failures.add(a.note());
         }
-        return stopped()?"取消":"未获得可用搜索结果，可换原文关键词或直接读公开页面。";
+        return stopped()?"取消":"未获得可用搜索结果\n"+String.join("\n",failures);
+    }
+    // Only observations go back to the caller. Do not echo the request,
+    // exception message, response body or a rejected redirect destination.
+    static String failureNote(String engine,String host,long ms,String status,int http){
+        return engine+(host.isEmpty()?"":" "+host)+(http>0?" · HTTP "+http:"")
+            +" · "+ms+" ms · "+reason(status,http);
+    }
+    private static String reason(String status,int http){
+        switch(status){
+            case "no_cards":return "未识别到结果条目";
+            case "filtered":return "识别到条目，筛选后无可用结果";
+            case "service":return "检索服务返回工具错误";
+            case "protocol":return "检索服务未返回完整的工具响应";
+            case "no_results":return "检索服务没有返回来源";
+            case "too_large":return "检索服务响应过大";
+            case "address":return "未解析到可用公网地址";
+            case "dns":return "域名解析失败";
+            case "tls":return "安全连接失败";
+            case "timeout":return "超时";
+            case "http":return http==202?"请求已接受，未取得内容":http==403?"拒绝访问":"未取得内容";
+            case "pdf":return "PDF 不能提取正文";
+            case "unsupported":return "格式不支持";
+            case "blocked":return "只接受公开 HTTPS 地址";
+            case "blocked_redirect":return "重定向目标不符合公开 HTTPS 要求";
+            case "redirect":return "重定向失败";
+            case "parse":case "empty":return "未读到正文";
+            default:return "连接失败";
+        }
     }
     // HTML cells can occupy slots on later rows. Track their positions without
     // copying text across rows or allocating storage based on page attributes.
@@ -442,11 +582,18 @@ public final class WebResearch {
 
     public String read(String url,String find){
         if(stopped())return "取消";
+        Attempt a=new Attempt(null);
         try{
-            Page page=fetch(url,System.nanoTime()+TimeUnit.SECONDS.toNanos(10));
+            Page page=fetch(url,System.nanoTime()+TimeUnit.SECONDS.toNanos(10),a);
             String body=extract(page.html,find);
-            if(!stopped())return page.url+"\n"+body;
-        }catch(Exception ignored){}
-        return stopped()?"取消":"未能读取该网页，请用公开 HTTPS 文章地址或换一个来源。";
+            if(body.equals("未读到正文。"))a.status="empty";
+            else if(!stopped()){
+                a.count=1;
+                a.status=body.contains("\n未找到连续原文，")?"candidate":"ok";
+                return page.url+"\n"+body;
+            }
+        }catch(Exception e){a.failure(e);}
+        finally{a.finish();}
+        return stopped()?"取消":"未能读取该网页\n"+a.note();
     }
 }

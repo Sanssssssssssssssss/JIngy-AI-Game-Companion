@@ -19,6 +19,10 @@ final class ReplyTransport {
         void written();
         // Test-only opt-in. Tool continuations can include private reasoning on the wire.
         default void uploaded(byte[] request) {}
+        default void budget(String json,int deadlineMs) {}
+        default void webAttempt(String op,String engine,String host,long ms,int count,String status,int http,
+                                java.util.Map<String,Integer> stages) {}
+        default void webResult(String id,String name,String value) {}
     }
     Probe probe;
     private boolean recorded;
@@ -85,6 +89,7 @@ final class ReplyTransport {
     private int size;
     static final int PLAYER_REPLY_MS=16_000,VIDEO_REPLY_MS=12_000;
     private int answerLimit(){return aside?10_500:scene?VIDEO_REPLY_MS:PLAYER_REPLY_MS;}
+    int replyDeadline(){return extended?TOOL_MS:answerLimit();}
     void sceneBound(){scene=true;}
     boolean retrying(){return reconnected||retriedEmpty||retriedStatus!=0;}
     boolean canDefer(){return !aside&&!resubmitted&&!retrying();}

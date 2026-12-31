@@ -220,7 +220,7 @@ test('AIRI follows native tool calls, shares verified progress, then speaks the 
   const { start, resume, model, sent } = driver(t)
   const { done, packet: initial } = await start(1000)
   assert.equal(initial.op, 'model')
-  assert.equal(initial.packet.reasoning_effort, 'off')
+  assert.equal(initial.packet.reasoning_effort, 'low')
   assert.ok(initial.packet.messages[0].content.includes('我是小鲸'))
   assert.match(initial.packet.messages.at(-1).content, /\[Context\]\n- system:airi-runtime-prompt: 上屏下起了雨。\n.*search.*\n\n\[[^\]]+\] 上次去的地方？$/)
   const find = call('s1', 'search', { query: '纸船镇 西门' })
@@ -299,12 +299,12 @@ test('only the next matching foreground question can inherit a delivered source'
   const { start, model, resume } = driver(t)
   const rows = [[now, '上次去的地方？', '桥边。', '']]
   let id = 1010
-  async function source(deliver = true) {
+  async function source(deliver = true, answer = '桥边。') {
     const { done, packet } = await start(++id)
     const url = 'https://example.org/bridge'
     const read = await model(packet, { tool_calls: [call('r', 'read', { url })] })
     const question = await resume(read, url + '\n地图\n码头在桥北。' + '岸'.repeat(9500) + '超出范围')
-    const reply = await model(question, { content: '桥边。' })
+    const reply = await model(question, { content: answer })
     session.finish(reply.id, deliver ? reply.line : null)
     assert.equal(await done, deliver)
   }
@@ -316,7 +316,7 @@ test('only the next matching foreground question can inherit a delivered source'
       assert.ok(content.lastIndexOf('码头在桥北') < content.lastIndexOf('上次去的地方？'))
       assert.match(content, /网页正文摘录.*码头在桥北.*摘录未完/s)
     }
-    assert.equal(packet.packet.reasoning_effort, 'off', 'a citation alone does not request extended thinking')
+    assert.equal(packet.packet.reasoning_effort, ambient ? 'off' : 'low')
     assert.doesNotMatch(content, /超出范围/)
     assert.doesNotMatch(packet.packet.messages[0].content, /码头在桥北/)
     const reply = await model(packet, { content: '好。' })
@@ -333,9 +333,34 @@ test('only the next matching foreground question can inherit a delivered source'
   await check(false, false, rows, 'game/b')
   await source()
   await check(false, false, [[now, '谁啊？', '桥边。', '']])
+  await source(true, '入口 | 位置\n东门 | 桥边')
+  await check(true, false, [[now, '上次去的地方？', '入口 | 位置 东门 | 桥边', '']])
+  await source(true, '入口 | 位置\n东门 | 桥边')
+  await check(false, false, [[now, '上次去的地方？', '入口 | 位置 西门 | 桥边', '']])
   await source()
   session.clear()
   await check(false)
+})
+
+test('a large skipped page does not consume room for an earlier short receipt', async t => {
+  const { start, model, resume } = driver(t)
+  const first = await start(1090)
+  let next = first.packet
+  for (const [name, size] of [['route', 1200], ['archive', 5000], ['destination', 4000]]) {
+    const url = 'https://example.org/' + name
+    const open = await model(next, { tool_calls: [call(name, 'read', { url })] })
+    next = await resume(open, url + '\n' + '图'.repeat(size))
+  }
+  const answer = await model(next, { content: '走水路。' })
+  session.finish(answer.id, answer.line)
+  assert.equal(await first.done, true)
+  const follow = await start(1091, false, [[now, '上次去的地方？', '走水路。', '']])
+  const text = follow.packet.packet.messages.at(-1).content
+  assert.match(text, /example.org\/destination.*example.org\/route/s)
+  assert.doesNotMatch(text, /example.org\/archive/)
+  const final = await model(follow.packet, { content: '到港口换船。' })
+  session.finish(final.id, final.line)
+  assert.equal(await follow.done, true)
 })
 
 test('the model can request more thought without a search, and a repeated observation stays bounded', async t => {
@@ -358,7 +383,7 @@ test('the model can request more thought without a search, and a repeated observ
 test('a closing research turn keeps a middle row when the complete answer fits', async t => {
   const { start, model, resume } = driver(t)
   const { done, packet } = await start(1198)
-  const read = await model(packet, { tool_calls: [call('a', 'read', { url: 'https://example.org/map' })] }, 49000)
+  const read = await model(packet, { tool_calls: [call('a', 'read', { url: 'https://example.org/map' })] }, 81768)
   const table = 'https://example.org/map\n' + '水'.repeat(2300) + '河东门 | 三枚' + '水'.repeat(2300)
   const next = await resume(read, table)
   assert.equal(next.packet.max_tokens, 8192)
@@ -387,7 +412,7 @@ test('a long research turn makes room for a final answer without losing tool pai
   const { done, packet } = await start(1200)
   const read = await model(packet, { tool_calls: [call('a', 'read', { url: 'https://example.org/a' })] })
   const first = await resume(read, 'https://example.org/a\n项目 | 价格\n' + '例'.repeat(4600) + '边注')
-  const latest = await model(first, { tool_calls: [call('b', 'read', { url: 'https://example.org/b' })] }, 57500)
+  const latest = await model(first, { tool_calls: [call('b', 'read', { url: 'https://example.org/b' })] }, 90268)
   const next = await resume(latest, 'https://example.org/b\n钥匙 | 5')
   const recent = next.packet.messages.filter(m => m.role === 'tool')
   assert.deepEqual(recent.map(m => m.tool_call_id), ['a', 'b'])
@@ -407,13 +432,20 @@ test('a search can speak before loading, without forwarding its caption to the s
   const { done, packet } = await start(1201)
   const query = '海上书局 地图'
   const tell = '咱们玩的是掌机版，得对一下楼层。'
-  const progress = await model(packet, { tool_calls: [call('a', 'search', { query, tell })] })
+  const check = '朋友刚才问这个店开不开。'
+  const progress = await model(packet, { tool_calls: [call('a', 'search', { query, tell, check, source: 'EN' })] })
   assert.equal(progress.name, 'progress')
   assert.equal(progress.args.line, tell)
   const search = await resume(progress, '已显示')
-  assert.deepEqual(search.args, { query })
+  assert.deepEqual(search.args, { query, source: 'EN' })
+  assert.equal(search.callId, 'a')
   const next = await resume(search, '入口在二层。')
   assert.equal(next.packet.messages.at(-2).tool_call_id, 'a')
+  assert.ok(next.packet.messages.some(m => m.tool_calls?.some(c => JSON.parse(c.function.arguments).check === check)))
+  assert.equal(next.budget.limit, 98304)
+  assert.ok(next.packet.messages.at(-1).content.includes(`${next.budget.consumed} / ${next.budget.limit}`))
+  assert.equal(next.budget.output_limit, next.packet.max_tokens)
+  assert.equal(next.packet.budget, undefined)
   const final = await model(next, { content: '上二楼。' })
   session.finish(final.id, final.line)
   assert.equal(await done, true)
@@ -578,7 +610,7 @@ test('stage history quotes only delivered speech and keeps tool results separate
   const [user, answer] = packet.packet.messages.filter(m => m.role !== 'system')
   assert.ok(user.content.endsWith('纸上写什么？'))
   assert.deepEqual(JSON.parse(answer.content), { line: prior, mood: '惊讶' })
-  assert.equal(packet.packet.reasoning_effort, 'off')
+  assert.equal(packet.packet.reasoning_effort, 'low')
   const search = await model(packet, { tool_calls: [call('pass', 'search', { query: '西门' })] })
   const next = await resume(search, '西门要钥匙。')
   assert.equal(next.packet.reasoning_effort, 'high')

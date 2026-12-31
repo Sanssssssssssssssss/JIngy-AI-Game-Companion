@@ -32,10 +32,20 @@ def run():
         if args.live:
             cmd.append("--live")
         output = subprocess.check_output(cmd).decode("utf8")
+        checks = ["bank_check", "WebResearchCheck"]
+        if os.environ.get("JSON_JAR"):
+            cp = os.pathsep.join([work, os.environ["JSON_JAR"]])
+            for adapter in ("ExaSearch", "GameWiki"):
+                test = adapter + "Check"
+                subprocess.run([jdk / "javac", *["-J"+f for f in flags], "--release", "8", "-Xlint:-options",
+                                "-encoding", "UTF-8", "-cp", cp, "-d", work, root / f"android/src/{adapter}.java",
+                                here.parent / f"webresearch/{test}.java"], check=True)
+                subprocess.run([jdk / "java", *flags, "-ea", "-cp", cp, "cn.xiaojing.duo."+test], check=True)
+                checks.append(test)
     print(output, end="")
     results = []
     for line in output.splitlines():
-        if "\t" not in line:
+        if "\t" not in line or line.startswith("attempt\t"):
             continue
         group, name, status, ms, url = line.split("\t")
         results.append(dict(group=group, name=name, passed=status=="ok", ms=int(ms), url=url))
@@ -44,7 +54,7 @@ def run():
     print(f'Bank: {overview["groups"]} pairs, {overview["turns"]} turns. Web: {passed}/{len(results)} live checks.'
           if args.live else f'Bank: {overview["groups"]} pairs, {overview["turns"]} turns. Offline only.')
     if args.output:
-        report = dict(live=args.live, coverage=overview, checks=["bank_check", "WebResearchCheck"],
+        report = dict(live=args.live, coverage=overview, checks=checks,
                       groups=groups, passed=passed, results=results)
         args.output.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf8")
     if args.live and (set(groups)!={"read","search"} or min(groups.values())<3 or passed!=len(results)):

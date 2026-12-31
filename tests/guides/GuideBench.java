@@ -29,14 +29,32 @@ final class GuideBench extends SessionHost {
         final Set<String> urls = new LinkedHashSet<>();
         final JSONObject usage = new JSONObject();
         final JSONArray packets;
+        final JSONArray web = new JSONArray();
+        JSONArray attempts = new JSONArray();
+        JSONObject budget;
         int requests, history = -1;
 
         Trace(boolean capture) { packets = capture ? new JSONArray() : null; }
         public void prepared(byte[] packet, int frames, String model, String notes) {}
         public void memory(int count, int pairs, String context) { history = pairs; }
+        public void budget(String json, int deadlineMs) {
+            budget = new JSONObject(json).put("deadline_ms", deadlineMs);
+        }
+        @Override public void webAttempt(String op, String engine, String host, long ms, int count, String status, int http,
+                                         java.util.Map<String,Integer> stages) {
+            if (packets != null) attempts.put(new JSONObject().put("engine", engine).put("host", host)
+                    .put("ms", ms).put("count", count).put("status", status).put("http", http)
+                    .put("stages", stages == null ? null : new JSONObject(stages)));
+        }
+        public void webResult(String id, String name, String value) {
+            if (packets == null) return;
+            web.put(new JSONObject().put("id", id).put("name", name).put("after_request", requests)
+                .put("end_ms", elapsedMs()).put("attempts", attempts).put("result", value));
+            attempts = new JSONArray();
+        }
         public void written() {
             requests++;
-            timing.put(new JSONObject().put("written_ms", elapsedMs()));
+            timing.put(new JSONObject().put("written_ms", elapsedMs()).put("budget", budget));
         }
         public void uploaded(byte[] request) {
             if (packets == null) return;
@@ -50,9 +68,11 @@ final class GuideBench extends SessionHost {
             packets.put(body);
         }
         public void answered(String response) {
-            timing.getJSONObject(requests - 1).put("answered_ms", elapsedMs());
+            JSONObject responseBody = new JSONObject(response);
+            String stop = responseBody.getJSONArray("choices").getJSONObject(0).optString("finish_reason");
+            timing.getJSONObject(requests - 1).put("answered_ms", elapsedMs()).put("finish", stop);
             // Retain only the provider's filtered metering from model responses.
-            JSONObject counts = new JSONObject(response).optJSONObject("usage");
+            JSONObject counts = responseBody.optJSONObject("usage");
             calls.put(counts == null ? JSONObject.NULL : counts);
             if (counts != null) for (String name : counts.keySet())
                 usage.put(name, usage.optLong(name, 0) + counts.getLong(name));
@@ -93,7 +113,8 @@ final class GuideBench extends SessionHost {
                 .put("model", ReplyTransport.MODEL).put("model_calls", net.modelCalls)
                 .put("requests", trace.requests).put("http", net.status).put("retry_seconds", net.retrySeconds)
                 .put("timing", trace.timing).put("usage", trace.usage)
-                .put("usage_by_call", trace.calls).put("packets", trace.packets);
+                .put("usage_by_call", trace.calls).put("packets", trace.packets)
+                .put("web_trace", capture ? trace.web : null);
     }
 
     public static void main(String[] args) throws Exception {

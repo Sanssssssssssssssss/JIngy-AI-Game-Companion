@@ -88,7 +88,7 @@ def inspect_turn(key, packets, question, required, forbidden=(), guide=False):
                 for k, text in parts:
                     if k not in ("tool", "pages"):
                         continue
-                    body = re.sub(r"(?m)^搜索 .*? · [^\n]+$|https?://\S+", "", text)
+                    body = re.sub(r"(?m)^搜索(?: .*?|摘要) · [^\n]+$|https?://\S+", "", text)
                     if not bank_check.missed_groups(bank_check.normalized(body), [anchor]):
                         origins.append(k)
             else:
@@ -156,11 +156,43 @@ def history_gaps(parts, prior, position):
     return dict(missing_prior=missing[::-1], missing_reply=mismatched[::-1])
 
 
-def guide_path(row, packets, question):
+def web_delivery(records, packets):
+    """Compare the redacted native receipt to each upload bearing the same xsAI call ID."""
+    deliveries = []
+    for receipt in records:
+        after = receipt["after_request"]
+        raw = receipt["result"]
+        sent = []
+        for number, packet in enumerate(packets[after:], after + 1):
+            for msg in packet["messages"]:
+                if msg["role"] != "tool" or msg.get("tool_call_id") != receipt["id"]:
+                    continue
+                text = msg.get("content") or ""
+                if text == raw:
+                    state = "exact"
+                elif "…中段已省略…" in text or "…旧摘录略…" in text:
+                    state = "shortened"
+                elif text == "内容与上次完全相同，可直接沿用上次结果。":
+                    state = "duplicate_notice"
+                else:
+                    state = "changed"
+                sent.append(dict(request=number, state=state, chars=len(text)))
+        attempts = receipt["attempts"]
+        deliveries.append(dict(id=receipt["id"], name=receipt["name"], after_request=after,
+                               attempts=attempts, result_chars=len(raw),
+                               status=attempts[-1]["status"] if attempts else "no_attempt",
+                               next_request=after < len(packets), sent=sent))
+    return deliveries
+
+
+def guide_path(row, packets, question, web=None):
     """Record observable transitions only. A tool call does not prove a source was read."""
     calls = {}
     timeline = []
+    timing = row.get("timing") or []
+    usage = row.get("usage_by_call") or []
     for number, packet in enumerate(packets, 1):
+        stamp = timing[number - 1] if number <= len(timing) else {}
         for message in packet["messages"]:
             for tool in message.get("tool_calls", []):
                 calls[tool["id"]] = tool["function"]["name"]
@@ -169,6 +201,10 @@ def guide_path(row, packets, question):
         parts, images = sources(packet, question)
         timeline.append(dict(
             request=number,
+            budget=stamp.get("budget"),
+            max_tokens=packet.get("max_tokens"),
+            finish=stamp.get("finish"),
+            usage=usage[number - 1] if number <= len(usage) else None,
             reused=any(k == "pages" and v for k, v in parts),
             web_results=len(tools),
             web_with_url=sum("https://" in str(m.get("content", "")) for m in tools),
@@ -176,10 +212,14 @@ def guide_path(row, packets, question):
             images=images,
         ))
     used = any(t in ("search", "read") for t in row.get("tools", []))
-    timing = row.get("timing") or []
     waiting = [i + 1 for i, t in enumerate(timing) if "answered_ms" not in t]
-    if row["status"] == "ok" and row.get("answer"):
+    finish = timing[-1].get("finish") if timing else None
+    if finish in {"length", "empty"}:
+        stage = "incomplete_" + finish
+    elif row["status"] == "ok" and row.get("answer"):
         stage = "delivered"
+    elif row.get("http", 0) >= 400:
+        stage = "http_" + str(row["http"])
     elif waiting:
         stage = "first_response_missing" if waiting[0] == 1 else "later_response_missing"
     elif not packets:
@@ -187,6 +227,7 @@ def guide_path(row, packets, question):
     else:
         stage = "no_delivery"
     return dict(stage=stage, web_called=used, timeline=timeline, unanswered=waiting,
+                deliveries=web_delivery(web, packets) if web is not None else None,
                 progress_ms=[p["ms"] for p in row.get("progress", [])])
 
 
@@ -203,7 +244,9 @@ def audit(rows, trace_dir=None):
             packets = [json.loads(path.read_text("utf-8")) for path in paths]
             question = item["q" if turn == 1 else "follow"]
             result = inspect_turn(key, packets, question, item["must" if turn == 1 else "then"], guide=True)
-            result["path"] = guide_path(row, packets, question)
+            receipt = trace_dir / "web" / f"{key}.json"
+            web = json.loads(receipt.read_text("utf-8")) if receipt.is_file() else None
+            result["path"] = guide_path(row, packets, question, web)
             result["answer_match"] = bank_check.judge(item, turn, row)["hit"]
             scope = row.get("scene") or row["id"]
             reply = row.get("answer")

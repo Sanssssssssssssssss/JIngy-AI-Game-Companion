@@ -86,8 +86,12 @@ final class Backlog {
         long time=System.currentTimeMillis();
         IO.execute(()->{
             String q=PlaySessions.safe(question,240),line=safeAnswer(title,q,answer);
+            // Screen Markdown tables, quotes and numeric comparisons a second
+            // time without their delimiters. Keep the original for recall.
+            String joined=line.replace("|","").replaceAll("(?<!\\S)>(?=\\s)|(?<=\\d)\\s*[<>]\\s*(?=\\d)","");
             if(line.isEmpty()&&!answer.isEmpty()||q.isEmpty()&&question!=null&&!question.isEmpty()
-                    ||PlaySessions.privateTurn(q,line))return;
+                    ||!joined.equals(line)&&TextPrivacy.sensitive(joined)
+                    ||PlaySessions.privateTurn(q,joined))return;
             String excerpt=PlaySessions.safe(seen,!q.isEmpty()&&line.isEmpty()?240:100);
             if(line.isEmpty()&&excerpt.isEmpty()&&q.isEmpty())return;
             JSONArray data=new JSONArray().put(time).put(q).put(mood).put(line).put(excerpt);
