@@ -21,6 +21,7 @@ SMOKE = 'pf01,x19813,w18001,w18002,v25802'
 # Replay whole conversations. Only the first turn of each reaction pair
 # tests initiative. The follow-ups are scored as player questions.
 MIX = ['life1', 's2', 'n22801', 'w18002', 'we05', 'x19813', 'v25802']
+BANTER = ['tow', 'bell', 'stamp', 'life2', 'w18006', 'n22802']
 LONG_RUNS = {
     'marathon': ('watch_bench_marathon.json', ['anime20', 'craft20']),
     'play': ('play_bench_marathon.json', ['game20', 'chat20']),
@@ -52,8 +53,10 @@ def selection(only, suite):
                 catalog[key] = (group, story)
     if len(catalog) != sum(len(ids.split()) for _, _, ids in GROUPS):
         raise ValueError('Missing or duplicate benchmark story')
-    suites = {'full': list(catalog), 'smoke': SMOKE.split(','), 'mix': MIX}
-    if only or suite == 'mix':
+    suites = {'full': list(catalog), 'smoke': SMOKE.split(','), 'mix': MIX, 'banter': BANTER}
+    if only or suite in ('mix', 'banter'):
+        for story in json.loads((here / 'banter.json').read_text('utf8')):
+            catalog[story['id']] = ('banter', story)
         for story in json.loads((here / 'stories.json').read_text('utf8')):
             if story['id'] == 's2':
                 catalog['s2'] = ('roleplay', story)
@@ -196,7 +199,7 @@ def main():
     mode.add_argument('--offline', action='store_true')
     mode.add_argument('--live', action='store_true')
     mode.add_argument('--compare', nargs=2, type=Path, metavar=('A', 'B'))
-    parser.add_argument('--suite', choices=['smoke', 'mix', 'full', *LONG_RUNS])
+    parser.add_argument('--suite', choices=['smoke', 'mix', 'banter', 'full', *LONG_RUNS])
     parser.add_argument('--only', help='Comma-separated IDs in playback order, overrides --suite')
     parser.add_argument('--out', type=Path)
     parser.add_argument('--max-calls', type=int, help='Default is twice the selected turn count')
