@@ -85,25 +85,51 @@ def selection(only, suite):
     return {key: catalog[key][0] for key in ids}, [catalog[key][1] for key in ids]
 
 
+class StorySession:
+    """Keep one connection for a story while the server allows it. Never replay a POST."""
+    def __init__(self, session_id=None):
+        self.id = session_id or str(uuid.uuid4())
+        self.conn = HTTPSConnection('api.commandcode.ai', timeout=40)
+        self.timing = {}
+
+
 def complete(request, key, session, meter):
-    conn = HTTPSConnection('api.commandcode.ai', timeout=40)
+    # Single-packet experiments pass a plain session ID and own no connection.
+    shared = isinstance(session, StorySession)
+    if not shared:
+        session = StorySession(session)
+    conn = session.conn
+    keep = False
+    # Cumulative elapsed times. Upload includes connecting and TLS on cold requests.
+    start = time.monotonic()
+    timing = session.timing = {'reused': conn.sock is not None}
     try:
         meter['attempts'] += 1
         conn.request('POST', '/provider/v1/chat/completions', encode(request).encode('utf8'), {
             'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json',
-            'CommandCode-Session-Id': session, 'x-cmd-zdr': '1',
+            'CommandCode-Session-Id': session.id, 'x-cmd-zdr': '1',
         })
-        result = conn.getresponse()
-        if result.status != 200:
-            meter['status'] = f'HTTP {result.status}'
-            meter['retry_after'] = result.getheader('Retry-After', '')[:80]
-            raise SystemExit('Stopped on ' + meter['status'] + ', no retries')
-        answer = json.load(result)
+        timing['upload_ms'] = round((time.monotonic() - start) * 1000)
+        with conn.getresponse() as result:
+            timing['headers_ms'] = round((time.monotonic() - start) * 1000)
+            if result.status != 200:
+                meter['status'] = f'HTTP {result.status}'
+                meter['retry_after'] = result.getheader('Retry-After', '')[:80]
+                raise SystemExit('Stopped on ' + meter['status'] + ', no retries')
+            answer = json.load(result)
+            timing['complete_ms'] = round((time.monotonic() - start) * 1000)
+            keep = shared and not result.will_close
     finally:
-        conn.close()
+        if not keep:
+            conn.close()
     usage = answer.get('usage') or {}
     counts = {k: usage[k] for k in ('prompt_tokens', 'completion_tokens', 'total_tokens')
               if isinstance(usage.get(k), int)}
+    for group, name in [('prompt_tokens_details', 'cached_tokens'),
+                        ('completion_tokens_details', 'reasoning_tokens')]:
+        details = usage.get(group)
+        if isinstance(details, dict) and type(details.get(name)) is int:
+            counts[name] = details[name]
     meter['usage'].update(counts)
     if 'total_tokens' not in counts:
         meter['unmetered'] += 1
@@ -130,6 +156,8 @@ def replay(args, key, groups, stories, steps, output, meter, work):
     suite.write_text(encode(stories), encoding='utf8')
     command = [sys.executable, '-B', str(here / 'stories.py'), '--stdio',
                '--stories', str(suite), '--out', str(trace)]
+    if args.live:
+        command.extend(['--pace', str(args.pace)])
     env = os.environ.copy()
     env.pop('JINGY_BENCH_STILLS', None)
     if args.stories:
@@ -138,9 +166,12 @@ def replay(args, key, groups, stories, steps, output, meter, work):
         errors = stack.enter_context((work / 'errors.log').open('w+', encoding='utf8', errors='replace'))
         child = stack.enter_context(subprocess.Popen(command, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                                      stderr=errors, text=True, encoding='utf8'))
+        connections = stack.enter_context(ExitStack())
         for story, n, scene, goal, oracle in steps:
-            if n == 1:
-                session = str(uuid.uuid4())
+            if n == 1 and args.live:
+                connections.close()
+                session = StorySession()
+                connections.callback(session.conn.close)
             turn_id = f'{story}-{n}'
             meter['pending'] = turn_id
             receipts = []
@@ -163,11 +194,16 @@ def replay(args, key, groups, stories, steps, output, meter, work):
                     if meter['attempts'] >= args.max_calls:
                         meter['status'] = 'call limit'
                         raise SystemExit('Call limit reached before ' + turn_id)
-                    if meter['attempts']:
+                    # stories.py handles pauses between turns before the JVM sees the next question.
+                    before = time.monotonic()
+                    if receipts and args.pace:
                         time.sleep(args.pace)
                     start = time.monotonic()
+                    session.timing = {}
                     step, usage = complete(request, key, session, meter)
-                    receipts.append(dict(ms=round((time.monotonic() - start) * 1000), usage=usage))
+                    session.timing['pace_ms'] = round((start - before) * 1000)
+                    receipts.append(dict(ms=round((time.monotonic() - start) * 1000), usage=usage,
+                                         timing=session.timing))
                 else:
                     stub = {'mood': '倾听', 'line': '我在听呢。'}
                     if 'frame' in scene and has_image(request):

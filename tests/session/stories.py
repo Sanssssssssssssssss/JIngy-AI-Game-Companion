@@ -5,6 +5,7 @@ from pathlib import Path
 import random
 import subprocess
 import sys
+import time
 
 here = Path(__file__).resolve().parent
 video = {'key', 'name', 'series'}
@@ -136,7 +137,7 @@ def packet_issues(oracle, command, calls, delivered, previous):
     return issues
 
 
-def play(steps, output, stdio):
+def play(steps, output, stdio, pace=0):
     # The JVM fixture already handles the clock, resets, repairs and commit after delivery.
     child = subprocess.Popen([sys.executable, '-B', str(here / 'run.py'), '--dialogue'],
                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding='utf8')
@@ -147,6 +148,7 @@ def play(steps, output, stdio):
         return json.loads(child.stdout.readline())
 
     failures = []
+    previous_calls = False
     try:
         for story, n, command, goal, oracle in steps:
             if n == 1:
@@ -154,6 +156,9 @@ def play(steps, output, stdio):
                 if ask({'reset': True}) != {'reset': True}:
                     raise RuntimeError('Could not isolate story ' + story)
             key = f'{story}-{n}'
+            # Start the app's turn deadline after the benchmark's rate limit pause.
+            if previous_calls and pace:
+                time.sleep(pace)
             row = ask(command)
             calls = []
             while 'request' in row:
@@ -171,6 +176,7 @@ def play(steps, output, stdio):
                 row = ask(step)
             if row['requests'] != len(calls):
                 raise RuntimeError('Request count mismatch at ' + key)
+            previous_calls = bool(calls)
             result = dict(id=key, input=command, expect=goal, calls=calls, delivered=row, offline=not stdio)
             if not stdio and oracle:
                 result['issues'] = packet_issues(oracle, command, calls, row, previous)
@@ -229,6 +235,7 @@ def main():
     mode.add_argument('--compare', type=Path, nargs=2, metavar=('A', 'B'))
     parser.add_argument('--stories', type=Path, default=here / 'stories.json')
     parser.add_argument('--only', help='Comma-separated story IDs')
+    parser.add_argument('--pace', type=float, default=0, help='Seconds to pause after a turn with requests')
     parser.add_argument('--out', type=Path, required=True)
     args = parser.parse_args()
     steps = list(turns(json.loads(args.stories.read_text('utf8')), args.only))
@@ -237,7 +244,7 @@ def main():
         if args.compare:
             compare(args.compare, steps, output)
         else:
-            play(steps, output, args.stdio)
+            play(steps, output, args.stdio, args.pace)
     checks = sum(bool(oracle) for *_, oracle in steps) if args.offline else 0
     print(f'{len(steps)} turns' + (f', {checks} offline packet checks' if checks else ''), file=sys.stderr)
 
