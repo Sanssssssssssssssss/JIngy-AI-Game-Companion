@@ -40,6 +40,13 @@ final class PageHistory {
         if(latest==null || !latest.valid(version,now)||now-latest.at>=span)return EMPTY;
         return older!=null && (!older.valid(version,now)||now-older.at>=span)?new PageHistory(latest,null):this;
     }
+    // A newer passive read may contradict the page while it awaits confirmation.
+    // Exclude it only for this opening. Keep both pages for later comparisons.
+    PageHistory forOpening(long now,long sampledAt,int[] sample){
+        if(latest==null||sampledAt>now)return this;
+        Page page=latest.at<=now?latest:older;
+        return page!=null&&page.at<sampledAt&&changed(sample,page.key)?EMPTY:this;
+    }
     // The decoder can report when a word began after a newer page has arrived.
     Page latestBefore(long version,long now,long maxAge){
         if(latest==null||latest.version!=version||maxAge<0)return null;

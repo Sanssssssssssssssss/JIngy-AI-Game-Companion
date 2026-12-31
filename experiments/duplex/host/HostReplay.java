@@ -58,7 +58,7 @@ public final class HostReplay implements AutoCloseable {
         check(reply.heard()==FIRST&&hw.opened==0,"microphone opened during silence");
         track.drain(119);tick();
         check(reply.heard()==FIRST+119&&reply.queued()>reply.heard(),"playhead offset");
-        play(reply::start);
+        play(()->reply.start(reply.heard()));
         if(hw.listener.unavailable){idle();return;}
         ready();events("on","listening");
         check(hw.started==1,"microphone did not start");
@@ -182,7 +182,7 @@ public final class HostReplay implements AutoCloseable {
             reply=await(player.submit(()->host.bind(owner.id,track,RATE,FIRST)));
             track.published=FIRST+1000;
             track.drain(RATE/20);tick();track.drain(100);tick();
-            play(reply::start);
+            play(()->reply.start(reply.heard()));
             host.choose(false);
         }finally{gate.countDown();}
         idle();events("on","off");
@@ -199,11 +199,15 @@ public final class HostReplay implements AutoCloseable {
     }
     private void shortAck()throws Exception{
         int before=submitted;
-        int at=onset(240);
+        start();
+        track.drain(400);tick();
+        int at=track.heard;
+        feed(240,true);
         feed(360,false);answer("嗯。");tick();
         check(!track.playing&&reply.waiting(),"speculative decoder resumed early");
         feed(440,false);resumed(at);
         drain();end();events("on","listening","held","resumed","done");
+        check(owner.heardMs==400000/RATE,"held position included queued samples or the silent route probe");
         check(submitted==before+1&&hw.voice.submissions.isEmpty()&&owner.drafts.isEmpty(),"ack became draft");
     }
     private void continuation()throws Exception{
@@ -221,7 +225,11 @@ public final class HostReplay implements AutoCloseable {
         if(expired){SystemClock.advance(700);resumed(at);}
         feed(240,true);
         complete(first,"停。");
-        feed(800,true);feed(840,false);
+        feed(800,true);
+        finishQuestion(expired);
+    }
+    private void finishQuestion(boolean expired)throws Exception{
+        feed(840,false);
         float[] second=pending();
         int voiced=0;
         for(float sample:second)if(sample!=0)voiced++;
@@ -232,6 +240,48 @@ public final class HostReplay implements AutoCloseable {
         check(owner.drafts.equals(Collections.singletonList(text)),"duplicate or missing question");
         if(expired)events("on","listening","held","resumed","held","cut","done");
         else events("on","listening","held","cut","done");
+    }
+    private void verdictDuringVad(String verdict,boolean speech,int delayMs)throws Exception{
+        int at=onset(1080);
+        feed(800,false);
+        float[] first=pending();
+        // 1,880 ms leaves 384 samples in the input buffer. The next read
+        // completes a 512-sample window while the first decode is in flight.
+        CountDownLatch entered=new CountDownLatch(1),release=new CountDownLatch(1);
+        hw.listener.vad.onDecision=()->{
+            entered.countDown();
+            try{check(release.await(3,TimeUnit.SECONDS),"blocked VAD");}
+            catch(InterruptedException e){throw new AssertionError(e);}
+        };
+        short[] frame=new short[320];
+        if(speech)Arrays.fill(frame,(short)12000);
+        samples+=frame.length;
+        SystemClock.advance(20);
+        hw.reads.add(frame);
+        try{
+            check(entered.await(2,TimeUnit.SECONDS),"missing VAD window");
+            complete(first,verdict);
+            tick();
+            check(cutting==null&&track.plays==1&&reply.waiting(),
+                "old verdict won during VAD: cut="+(cutting!=null)+" plays="+track.plays);
+            SystemClock.advance(delayMs);
+        }finally{
+            hw.listener.vad.onDecision=null;
+            release.countDown();
+        }
+        ready();
+        if(speech){
+            feed(1020,true);
+            finishQuestion(false);
+        }else if(delayMs==0&&verdict.equals("停。")){
+            tick();completeCut();
+            events("on","listening","held","cut","done");
+            check(owner.drafts.isEmpty(),"stop became a draft");
+        }else{
+            resumed(at);drain();end();
+            events("on","listening","held","resumed","done");
+            check(owner.drafts.isEmpty(),"silent window became a draft");
+        }
     }
     private void revokePendingEvents()throws Exception{
         onset(1280);feed(800,false);float[] old=pending();
@@ -364,6 +414,11 @@ public final class HostReplay implements AutoCloseable {
         tests.put("negated-stop",HostReplay::continuation);
         tests.put("resume-during-decode",h->h.pauseMidQuestion(false));
         tests.put("fresh-after-expiry",h->h.pauseMidQuestion(true));
+        tests.put("vad-during-stop",h->h.verdictDuringVad("停。",true,0));
+        tests.put("vad-during-ack",h->h.verdictDuringVad("嗯。",true,0));
+        tests.put("vad-quiet-ack",h->h.verdictDuringVad("嗯。",false,0));
+        tests.put("vad-quiet-stop",h->h.verdictDuringVad("停。",false,0));
+        tests.put("vad-expired-stop",h->h.verdictDuringVad("停。",false,650));
         tests.put("fast-off-on",HostReplay::revokePendingEvents);
         tests.put("explicit-stop",h->h.shortCut("小鲸，先停一下。",true));
         tests.put("short-question",h->h.shortCut("这是什么？",false));

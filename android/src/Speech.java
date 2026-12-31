@@ -283,7 +283,7 @@ final class Speech {
                     String cadence=line.done?VoiceCurve.cadence(line.pcm,pos,line.available(),rate):"";
                     pending=cadence.isEmpty();
                     owner.post(id,()->{owner.speechMetric("tts",line.requested);owner.started(cadence);});
-                    if(duplex!=null)duplex.start();
+                    if(duplex!=null)duplex.start(pos);
                 }
                 // Share one measured turn as soon as its block is ready. A
                 // long sentence can still be synthesizing when the face moves.

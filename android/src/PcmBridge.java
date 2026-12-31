@@ -84,12 +84,15 @@ final class PcmBridge implements AutoCloseable {
         boolean interference=epoch.interference(now,music);
         synchronized(access){
             checking=false;
-            Runnable result=waitingResult;
-            waitingResult=null;
-            if(!open||epoch!=paused)return;
+            if(!open||epoch!=paused){waitingResult=null;return;}
             if(interference)divert();
-            else if(result!=null)result.run();
+            else if(!ready)releaseResult();
         }
+    }
+    private void releaseResult(){
+        Runnable result=waitingResult;
+        waitingResult=null;
+        if(result!=null)result.run();
     }
     // Resume the interrupted reply, close capture and drop this turn. Do
     // not use close(): that is a revocation which must stop playback too.
@@ -163,15 +166,13 @@ final class PcmBridge implements AutoCloseable {
     // Android's Recorder can return a partial read. Keep the samples, not the caller's array.
     boolean samples(short[] pcm,int n){
         if(!accepting()||pcm==null||n<=0||n>pcm.length||n>FRAME)return false;
-        checkPlayback();
-        if(!accepting()||!access.callback(token,()->{
+        if(!access.callback(token,()->{
             for(int i=0;i<n;i++)history[count++%history.length]=pcm[i];
             prepareWindow();
         }))return false;
         return detect();
     }
     boolean packet(byte[] pcm16le){
-        if(accepting())checkPlayback();
         return accepting()&&access.pcm(token,pcm16le)&&detect();
     }
     private void prepareWindow(){
@@ -179,12 +180,20 @@ final class PcmBridge implements AutoCloseable {
         if(ready)for(int i=0;i<window.length;i++)window[i]=history[processed++%history.length]/32768f;
     }
     private boolean detect(){
-        // JNI must not hold the permission lock. A revocation wins over a late verdict.
-        if(!ready)return open;
+        // A complete window stays marked ready across the route query and VAD.
+        // Both run outside the lock so revocation can interrupt either one.
         boolean speech;
-        try{speech=detector.voice(window);}
-        finally{Arrays.fill(window,0f);}
-        return access.callback(token,()->decision(speech));
+        try{
+            checkPlayback();
+            if(!accepting())return false;
+            if(!ready)return open;
+            speech=detector.voice(window);
+        }finally{if(ready)Arrays.fill(window,0f);}
+        return access.callback(token,()->{
+            ready=false;
+            decision(speech);
+            releaseResult();
+        });
     }
     private void decision(boolean speech){
         // The decoder can commit CUT while the capture worker is outside the lock in JNI.
@@ -249,7 +258,8 @@ final class PcmBridge implements AutoCloseable {
     private void finish(Object ticket,String text,boolean longer,boolean review,boolean complete){
         serviceFinal(false);
         if(ticket!=pending||deferred!=null)return;
-        if(checking){
+        // A syllable already in the detector may cancel this provisional end.
+        if(checking||(ready&&heldEnd!=0)){
             waitingResult=()->finish(ticket,text,longer,review,complete);
             return;
         }

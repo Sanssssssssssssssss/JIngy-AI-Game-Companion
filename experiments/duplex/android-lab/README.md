@@ -93,6 +93,20 @@ python -B experiments/duplex/android-lab/timing.py timing-handoff.txt
 `host` 检查在问题说完前终止旧回复、继续收音、只识别一次并取走一份草稿。`whole_pcm` 逐采样校验送识别的片段，与合成原音比对，要求覆盖首尾幅度达到约 2% 的样本。`prefix` 和 `suffix` 去掉标点与空白后逐字检查题目首尾，前三句分别以“不要”“不是”“别”开头。这只能发现指定词丢失或误认，不能代表整句语义正确率。汇总中的 `cutToSubmitMs` 含剩余说话和停顿时间，`submitToDraftMs` 才是识别提交到拿到草稿的耗时。
 
 
+## 同一段合成语音的句首对照
+
+使用上面的无权限回放包，保持页面可见，等末行显示 `done=24`。
+
+~~~sh
+adb shell am start -W -S -n cn.xiaojing.skydive.replay/cn.xiaojing.duo.SilentReplay --es suite onset
+adb exec-out cat /sdcard/Android/data/cn.xiaojing.skydive.replay/files/timing-onset.txt > timing-onset.txt
+python -B experiments/duplex/android-lab/timing.py timing-onset.txt
+~~~
+
+前 6 组和 handoff 相同。第 1、6 组按从零开始的编号对照“不是”和“博士”。另有“不许”和“必须”、“别停”和“别听”及口语提问。每组只合成一次。Silero 与 PcmBridge 按 handoff 的 CONFIRM 策略切出首个片段，再由同一个 PocketVoice 分别识别原片段（raw）与开头连续近零样本最多保留 120 毫秒的片段（lead120）。每组交换识别顺序。连续近零指采样绝对值小于 0.00005。
+
+结果文件只写编号、处理方式、采样数、耗时和命中标志。汇总中的 incompletePCM 给出未完整覆盖原音的编号，changedPCM 计入实际裁剪的组数。去掉标点和空白后按题目指定的句首、句尾与整句分别判分。fixed 和 lost 列出修对和改错的编号。加速回放的 decodeMs 仅计本地识别与文字清理耗时。真实麦克风的底噪可能使前导处理完全不生效。
+
 ### 其他媒体也在播
 
 在无权限包运行下面的命令。18 组合成输入各跑两遍，交替先后，使用 EARLY_ACK。两边语音完全相同，实验侧额外注入模拟播放状态。看到 `done=18` 才算跑完。
@@ -103,3 +117,18 @@ adb exec-out cat /sdcard/Android/data/cn.xiaojing.skydive.replay/files/timing-me
 ```
 
 STOP 和 LONG 模拟持续的外部媒体，ASK 在暂停 360 毫秒后才出现其他播放。ACK 和 PAUSE 只有小鲸自己的播放尾巴。TURN 模拟玩家和媒体同时开口，退回手按属于漏接。看结果时分别数误停、误写草稿和漏接。该回放没有采集真实串音。
+
+## RP Duo 回放记录
+
+2027 年 1 月 1 日，Android 16。无权限 APK 在掌机上运行本地语音模型。输入是合成音频，播放状态与解码器拥塞由实验注入。每一行独立计数。
+
+| 场景 | 结果 |
+| --- | --- |
+| 39 组实时配对 | CONVERSE 和 EARLY_ACK 都通过 39 组。后者 36 次暂时停声的中位数 122 ms，P95 为 181 ms。21 次确认打断的中位数 2020 ms |
+| 短附和 | 6 组恢复说话的中位数从 1070 降至 960 ms，逐对节省中位数 109.5 ms。整套解码由 36 次增至 53 次 |
+| 解码器忙 | 14 组中 CONVERSE 通过 7 组，EARLY_ACK 通过 14 组 |
+| 长追问 | 6 组均保留到末尾并形成草稿，1 组首词不符 |
+| 缩短前导静音 | 24 组的首词从 23 到 24，整句从 21 到 22。未改默认听写 |
+| 其他媒体 | 18 组中误打断从 9 到 0，误填草稿从 6 到 0。同时说话的 3 组全部漏接。该策略用于实验 |
+
+暂停、确认打断、拿到转写和下一句出声是四个时刻。此处没有测真人声学回路或云端首音。

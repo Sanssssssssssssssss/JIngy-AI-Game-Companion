@@ -682,10 +682,23 @@ function mayFollow(turn){
     !changingRun&&follow.surface===followSurface()&&!retryBlocked()&&!pendingQuote&&!failedQuestion&&!retryAt&&
     !micOpening&&!pressedAt&&!pressed(mute);
 }
+// Reuse the lip and caption clock at the first pause. A decoder can take
+// several seconds to confirm a cut, by which time the stage has been reset.
+function interruptedAt(line){
+  const seconds=audio.currentTime;
+  let offset=0;
+  for(const point of line){
+    const end=stageAct.timeFor(offset+point.length);
+    if(end==null)return null;
+    if(end>seconds)break;
+    offset+=point.length;
+  }
+  return {offset,length:line.length};
+}
 function continueTurn(turn,text){
   if(!turn.started||turn.held==null||turn.base||!mayFollow(turn)||!clearUtterance(text,letters(text),turn.played))return false;
   // Use the same microphone ticket and approved frame as a spoken question.
-  micSource={id:rid,film:turn.film,later:"",played:turn.played};
+  micSource={id:rid,film:turn.film,later:"",played:turn.played,cut:turn.point};
   spokenDraft={id:rid,text};
   ask(text,false,false,false,null,turn.film,turn.follow);
   return true;
@@ -792,6 +805,8 @@ function handleInterruption(m){
   if(!speaking||turn.cut)return;
   if(event==="held"&&turn.held==null){
     turn.held=performance.now();turn.started=!audio.paused;
+    if(turn.started&&Number.isFinite(m.heardMs)&&m.heardMs>=0)voiceStart=turn.held-m.heardMs;
+    turn.point=turn.started&&last?.line&&!last.reading?interruptedAt(last.line):null;
     audio.paused=true;
     audio.dispatchEvent(new Event("pause"));
   }else if(event==="resumed")resumeInterruption();
@@ -1294,6 +1309,7 @@ function ask(text,retry=false,reading=false,quick=false,quote=null,scene=film,le
     (capturing&&!beforeMic&&(quick||text===preview.trim())||
      spokenDraft?.id===rid&&spokenDraft.text===text);
   const later=spoken&&micSource.later===letters(text);
+  const cut=spoken&&lease&&micSource.cut;
   if(spoken){
     // Validate the item and seek generation at mic-open even when no JPEG
     // survived. A draft can sit in the editor while playback advances.
@@ -1313,7 +1329,7 @@ function ask(text,retry=false,reading=false,quick=false,quote=null,scene=film,le
   }
   try{
     if(reading&&bridge?.readPage)bridge.readPage(current,text,reading==="previous");
-    else if(spoken)bridge.askSpoken(from,rid,current,text,scene?.item||"",scene?.generation??-1,later);
+    else if(spoken)bridge.askSpoken(from,rid,current,text,scene?.item||"",scene?.generation??-1,later,cut?.offset??-1,cut?.length??0);
     else if(scene&&bridge.askVideo)bridge.askVideo(current,text,retry,scene.item,scene.generation);
     else if(retry&&bridge.retry)bridge.retry(current,text);
     else bridge.ask(current,text);

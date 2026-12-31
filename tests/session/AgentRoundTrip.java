@@ -231,6 +231,13 @@ final class AgentRoundTrip {
             a.cancel();
             ask(a,"船厂","我回来啦",null,"嗨。",net());
             assert !msgs().contains("船厂开门了。"):"progress survived a cancelled delivery";
+            var over=net();
+            over.origin="玩家语音";
+            over.mic=new ReplyTransport.Mic(1,2,false,4,17);
+            ask(a,"船厂","刚才那个呢？",null,"旁边那艘。",over);
+            assert msgs().contains("插话时机")&&msgs().contains("4 / 17")&&msgs().contains("玩家语音");
+            ask(a,"船厂","哪边？",null,"左边。",net());
+            assert !msgs().contains("插话时机"):"interruption leaked into a later prompt";
             String book="屋檐下",request="念一下上一句",quote="我来守门。";
             var reading=net();
             reading.readPage=ReplyTransport.ReadPage.PREVIOUS;

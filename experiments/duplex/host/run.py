@@ -102,7 +102,11 @@ stubs = {
             speech=false;
             for(float x:samples)if(Math.abs(x)>.1f)speech=true;
         }
-        public boolean isSpeechDetected(){return speech;}
+        public volatile Runnable onDecision;
+        public boolean isSpeechDetected(){
+            if(onDecision!=null)onDecision.run();
+            return speech;
+        }
         public boolean empty(){return true;}
         public void pop(){throw new AssertionError();}
         public void release(){if(released)throw new AssertionError("double VAD release");released=true;}"""

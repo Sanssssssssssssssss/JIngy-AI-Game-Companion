@@ -2,6 +2,7 @@ package cn.xiaojing.duo;
 
 import static cn.xiaojing.duo.PageHistory.changed;
 import cn.xiaojing.duo.ReplyTransport.ReadPage;
+import cn.xiaojing.duo.ReplyTransport.Mic;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.os.Handler;
@@ -131,7 +132,7 @@ public final class Companion {
         long now=SystemClock.elapsedRealtime();
         String run=mind.currentRun(game);
         atMic=party.on()?SpeechScene.video(filmFrames,party.opening(now),filmVersion(),now,run)
-            :SpeechScene.game(pages,Recorder.revision(host),now,cadence,game,run);
+            :SpeechScene.game(cadence.opening(pages,now),Recorder.revision(host),now,cadence,game,run);
         if(atMic!=null)main.postDelayed(releaseMicScene,Math.max(0,atMic.expiresAt()-SystemClock.elapsedRealtime()));
     }
     private void clearFrames(){
@@ -486,10 +487,14 @@ public final class Companion {
         boolean sameClip=!party.on()||atMic!=null&&atMic.audience!=null&&party.matches(atMic.audience,false);
         send(whole&&sameClip&&!playbackEcho(words)?"interruptionTurn":"interruptionDraft",words);
     }
-    void interruption(String event){
+    void interruption(String event,int heardMs){
         // Reference the approved frame at the start of speech. A new question
         // can consume it via askSpoken after the player has already sent done.
-        if("held".equals(event))markMicScene();
+        if("held".equals(event)){
+            markMicScene();
+            host.js("window.whaleReceive?.({rid:"+client+",type:'interruption',text:'held',heardMs:"+heardMs+"})");
+            return;
+        }
         if("resumed".equals(event)||"stopped".equals(event))dropMicScene();
         if("cut".equals(event)||"stopped".equals(event)){
             if(row!=null)row.cut();
@@ -606,38 +611,39 @@ public final class Companion {
     }
     @JavascriptInterface public void ask(String title,String query){askTurn(title,query,false,null,-1);}
     @JavascriptInterface public void readPage(String title,String query,boolean previous){
-        askTurn(title,query,false,null,-1,-1,-1,false,previous?ReadPage.PREVIOUS:ReadPage.CURRENT);
+        askTurn(title,query,false,null,-1,null,previous?ReadPage.PREVIOUS:ReadPage.CURRENT);
     }
     @JavascriptInterface public void retry(String title,String query){askTurn(title,query,true,null,-1);}
     @JavascriptInterface public void askVideo(String title,String query,boolean retry,String item,int generation){
         askTurn(title,query,retry,item==null?"":item,generation);
     }
-    @JavascriptInterface public void askSpoken(int from,int request,String title,String query,String item,int generation,boolean later){
-        askTurn(title,query,false,item==null||item.isEmpty()?null:item,generation,from,request,later,null);
+    @JavascriptInterface public void askSpoken(int from,int request,String title,String query,String item,int generation,boolean later,int offset,int length){
+        if(from<0)return;
+        askTurn(title,query,false,item==null||item.isEmpty()?null:item,generation,new Mic(from,request,later,offset,length),null);
     }
     private void askTurn(String title,String query,boolean retry,String item,int generation){
-        askTurn(title,query,retry,item,generation,-1,-1,false,null);
+        askTurn(title,query,retry,item,generation,null,null);
     }
-    private void askTurn(String title,String query,boolean retry,String item,int generation,int from,int request,boolean later,ReadPage page){
+    private void askTurn(String title,String query,boolean retry,String item,int generation,Mic mic,ReadPage page){
         main.post(()->{
             if(!host.active()||query==null||title==null)return;
             if(page!=null&&(!watching||party.on()||(!game.isEmpty()&&!game.equals(title)))){
                 send("pageChanged","上屏变了，重新选一句吧。");return;
             }
             SpeechScene spoken=null;
-            if(from>=0){
-                if(from!=client||request!=from+1)return;
+            if(mic!=null){
+                if(mic.from!=client||mic.request!=client+1)return;
                 // Consume the old ticket before retiring the microphone. All
                 // callbacks from the decoder still belong to the old request.
                 spoken=atMic;
-                abort();client=request;
+                abort();client=mic.request;
             }
             if(opening!=null){send("error","先点一下上屏，展开播放控件。");return;}
             // A delayed game request cannot become a video request, or vice versa.
             if((item!=null||party.on())&&!party.acceptsQuestion(title,item,generation)){
                 send("pageChanged","播放内容变了，这句先留着。");return;
             }
-            if(from<0)abort();
+            if(mic==null)abort();
             guideSource=null;
             // Refresh before binding the player's question. A seek can arrive between polling ticks.
             if(party.on()){
@@ -658,11 +664,11 @@ public final class Companion {
                     send("pageChanged","刚才那一幕换了，这句先留着。");return;
                 }
                 // A separated second phrase can start well after the tap.
-                if(later||!spoken.relevant(query,SystemClock.elapsedRealtime()))spoken=null;
+                if(mic.later||!spoken.relevant(query,SystemClock.elapsedRealtime()))spoken=null;
             }
             if(game.isEmpty())game=title;
             else if(!game.equals(title)){if(watching)stop();game=title;mind.reset();}
-            row=log.begin(retry?"重试":"提问","本机",from);
+            row=log.begin(retry?"重试":"提问","本机",mic==null?-1:mic.from);
             waitingForPlayer=false;
             row.question(title,query);
             if(!retry){retryVersion=0;retryKey=null;retryWindow="";}
@@ -674,8 +680,8 @@ public final class Companion {
             }
             // The microphone ticket identifies the speaker even if there was
             // no approved frame, or its short attachment lifetime elapsed.
-            if(party.on()){videoTurn(query,"",retry,spoken,from>=0);return;}
-            run(query,null,false,retry,spoken,from>=0,page);
+            if(party.on()){videoTurn(query,"",retry,spoken,mic);return;}
+            run(query,null,false,retry,spoken,mic,page);
         });
     }
     @JavascriptInterface public int readerState(){return GameReader.state(host);}
@@ -719,7 +725,7 @@ public final class Companion {
     }
 
 
-    private void run(String query,GameProjection.Frame seen,boolean aside,boolean retry,SpeechScene voice,boolean fromMic,ReadPage page){
+    private void run(String query,GameProjection.Frame seen,boolean aside,boolean retry,SpeechScene voice,Mic mic,ReadPage page){
         if(late!=null)abort();
         int id=turn;
         String title=game;
@@ -732,7 +738,8 @@ public final class Companion {
         long originalAt=retryAt,originalWindow=retryVersion;
         String originalName=retryWindow;
         answering=true;manual=!aside;awaitingFrame=needsFrame&&seen==null;
-        ReplyTransport net=channel(id,aside,retry,aside?"上屏":fromMic?"玩家语音":"玩家输入");
+        ReplyTransport net=channel(id,aside,retry,aside?"上屏":mic!=null?"玩家语音":"玩家输入");
+        net.mic=mic;
         net.readPage=page;
         net.atOpening=anchored!=null;
         trace=net;
@@ -1243,7 +1250,7 @@ public final class Companion {
                 long now=SystemClock.elapsedRealtime();
                 if(!early)schedule(WatchClock.POLL);
                 else if(now>=scheduled)return;
-                videoTurn("",slot,false,null,false);
+                videoTurn("",slot,false,null,null);
                 if(early){
                     advancedTurn=turn;
                     metric("burst_advance_"+(now-requested),scheduled-now,false,false);
@@ -1289,7 +1296,7 @@ public final class Companion {
             });
         });
     }
-    private void videoTurn(String query,String slot,boolean retry,SpeechScene voice,boolean fromMic){
+    private void videoTurn(String query,String slot,boolean retry,SpeechScene voice,Mic mic){
         final boolean aside=!slot.isEmpty();
         // Consecutive automatic offers share the WebView request number.
         // Retire any previous native callbacks and undelivered subtitle.
@@ -1311,7 +1318,8 @@ public final class Companion {
             releaseRow("切到旁观");row=log.begin("旁观","视频");row.question(clip.title,"");
         }else party.clock.player(start);
         final TurnLog.Row event=row;
-        ReplyTransport net=channel(id,aside,retry,aside?"播放进度":fromMic?"玩家语音":"玩家输入");
+        ReplyTransport net=channel(id,aside,retry,aside?"播放进度":mic!=null?"玩家语音":"玩家输入");
+        net.mic=mic;
         trace=net;answering=true;manual=!aside;frameTurn=false;
         net.atOpening=anchored!=null;
         net.prime=slot.endsWith("~");
@@ -1350,7 +1358,7 @@ public final class Companion {
                     jpg==null?TurnLog.FrameChoice.UNUSABLE:TurnLog.FrameChoice.LIVE;
                 long sampledAt=anchored!=null?anchored.at:shared!=null?shared.at:shot==null?now:shot.captured;
                 event.selection(moment.position,"AIRI",
-                    aside?(net.prime?"opening":slot.endsWith("!")?"burst":"watch"):fromMic?"voice":"text",
+                    aside?(net.prime?"opening":slot.endsWith("!")?"burst":"watch"):mic!=null?"voice":"text",
                     crowd?moment.pulse:0,!evidence.reactions.isEmpty(),
                     moment.bulletMs,crowd?moment.bullet:"",moment.supportMs,crowd?moment.support:"",
                     moment.commentMs,crowd?moment.comment:"",crowd?moment.around:"",moment.playing,origin,now-sampledAt,boundaries);
@@ -1564,7 +1572,7 @@ public final class Companion {
                         if(!current(id)||answering||!watching||revision!=Recorder.revision(host)
                                 ||!autoAllowed||waitingForPlayer||at<next||(attempt!=0&&at-attempt<AUTO_GAP)||at-frame.captured>1800)return;
                         attempt=at;unstableSince=0;
-                        run("",frame,true,false,null,false,null);
+                        run("",frame,true,false,null,null,null);
                     });
                 });
             });

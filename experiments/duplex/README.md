@@ -1,5 +1,15 @@
 # 小鲸的离线双工实验
 
+## 小鲸说到一半，玩家插话
+
+RP Duo 在偏好设置里选「耳机插话」，小鲸说话时才打开收音。默认留稿。选「接着聊」会把本次明确的插话作为下一句语音提问。失焦或断开耳机会撤销自动发送。
+
+沿用 OpenSkydive 在[插话时关联上一轮](https://github.com/ThinkFlowLab/openSkydive/blob/e5a5ddf33499aec9885e6b051786c23e87346106/bridge/openskydive_bridge/live_voice.py#L1959-L1973)和[交接声音与画面](https://github.com/ThinkFlowLab/openSkydive/blob/e5a5ddf33499aec9885e6b051786c23e87346106/bridge/openskydive_bridge/live_voice.py#L2221-L2245)的思路。掌机使用本地 PCM、Silero 与离线听写，云端收到的是文字和获准的画面。
+
+[播放器](../../android/src/Interruption.java)在暂停时记下实际播放头，扣除静音探测和未播放的队列。[下屏](../../android/standalone.inc.html)按本句口型时间轴估算播到的字数。确认是追问后，[AIRI 的场景输入](../../android/src/PocketAgent.java)带上「插话时机」，供模型区分说出口的部分和可能提前看到的字幕。只传进度，字界为估计值。恢复播放、转为草稿、换视频和新问题都不会继承上一次暂停位置。
+
+长句、短附和与干扰的[掌机实测](android-lab/README.md)使用合成输入。[主机回放](host/README.md)控制检测器、声卡与识别器的先后次序。[下屏回放](../../tests/duo-replay/README.md)检查接话和动作有没有互相干扰。
+
 [插话时的画面](handoff/README.md)对照刚切镜、倒带、撤权和解码迟到，分别记录命中、错镜与缺图。
 
 实验回答两个问题。小鲸说话时，玩家能多快插进来？上屏视频或小鲸自己的声音会不会让她反复停顿？

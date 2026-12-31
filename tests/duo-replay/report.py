@@ -7,8 +7,14 @@ from pathlib import Path
 
 def inspect(row):
     errors = []
-    if not row["closed"] or not row["frames"] or row["empty"]:
-        errors.append("unfinished line or missing canvas")
+    if not row["closed"]:
+        errors.append("unfinished line")
+    if not row["frames"]:
+        errors.append("no animation frames")
+    if row["empty"]:
+        errors.append(f'frames without canvas: {row["empty"]}')
+    if row.get("pending"):
+        errors.append(f'frames awaiting a new drawing: {row["pending"]}')
     spans, start = [], None
     for ms, step in row["eyelids"]:
         if step > 0:
@@ -38,17 +44,46 @@ def score(cases, result):
     if result["status"] != "done" or not cases or result["expected"] != len(rows) or len(rows) != len(cases):
         raise ValueError("Missing or unfinished rows")
     hits, blinks, counts, failures, slack, poses = Counter(), Counter(), Counter(), [], [], Counter()
+    routines = {}
     for c, row in zip(cases, rows):
         if any(c[key] != row[key] for key in ("id", "group", "skin")):
             raise ValueError("Unexpected fixture order")
         spans, errors = inspect(row)
         key = row["group"]
+        if key == "cold":
+            start = result.get("startup", {})
+            if "activityMs" not in start or "askMs" not in start or row["auto"]:
+                errors.append("missing startup drawing or question")
         variants = {p for _, p in row["state"] if p.startswith("chat-")}
         if key == "aside" and c["intensity"] == 1 and variants:
             errors.append("overacted aside")
-        if row["actual"] < c["duration"] or not row["mouth"]:
+        if c["line"] and (row["actual"] < c.get("cut", c["duration"]) or not row["mouth"]):
             errors.append("missing playback")
-        poses.update(variants)
+        if "routine" in c:
+            steps = c["routine"]["steps"]
+            visible = [cue for _, cue in row["cues"]]
+            hands = [(t, pose) for t, pose in row["state"] if pose.startswith("comic-")]
+            routines[row["id"]] = dict(steps=visible, hands=hands, endMs=row["actual"],
+                                       rested=row["rested"], speechRequests=row["requests"])
+            if row["requests"] != int(bool(c["line"])) or row["resumed"] or not row["rested"]:
+                errors.append("unexpected speech or unfinished routine")
+            if key == "cut":
+                if not row["cancelled"] or hands or visible != steps[:1]:
+                    errors.append("manual interruption failed")
+            else:
+                if visible != steps:
+                    errors.append("missing or reordered motion")
+                if ([pose for _, pose in hands] != [f"comic-{s-12}" for s in steps if s >= 12]
+                        or [sheet for _, sheet in row["hands"]] != ["comic.webp"]):
+                    errors.append("missing or incorrect hand drawing")
+                if key == "silent":
+                    if row["mouth"] or not row["keptCaption"]:
+                        errors.append("silent reaction changed dialogue")
+                elif ([cue for t, cue in row["cues"] if t < row["actual"]] != steps[:2]
+                      or any(t < row["actual"] for t, _ in hands)):
+                    errors.append("incorrect handoff after speech")
+        if key == "aside":
+            poses.update(variants)
         if errors:
             failures.append(dict(id=row["id"], group=key, reasons=errors))
         counts[key] += 1
@@ -59,8 +94,18 @@ def score(cases, result):
         failures.append(dict(group="aside", reasons=["no visible variants"]))
     if counts["natural"] and not blinks["natural"]:
         failures.append(dict(group="natural", reasons=["no visible blinks"]))
-    return dict(viewport=[result["width"], result["height"]], cases=counts, withBlink=hits,
-                blinks=blinks, minSlackMs=min(slack, default=None), poses=poses,
+    probe = result.get("overlap", {})
+    if counts["cold"]:
+        expected = dict(sent=1, fromSameTurn=True, nextTurn=True, sameText=True, later=False,
+                        armed=True, resumed=True, noTail=True, heldMs=1600, length=17)
+        errors = [k for k, v in expected.items() if probe.get(k) != v]
+        if not 3 <= probe.get("offset", -1) <= 5:
+            errors.append("offset")
+        if errors:
+            failures.append(dict(group="overlap", reasons=errors))
+    return dict(viewport=[result["width"], result["height"]], startup=result.get("startup"),
+                cases=counts, withBlink=hits, overlap=probe,
+                blinks=blinks, minSlackMs=min(slack, default=None), poses=poses, routines=routines,
                 frames=sum(r["frames"] for r in rows), worstFrameMs=max(r["drop"] for r in rows),
                 worstMouthDelayMs=max(r["edgeLate"] for r in rows), failures=failures)
 

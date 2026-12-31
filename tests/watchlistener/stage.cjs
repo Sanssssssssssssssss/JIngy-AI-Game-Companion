@@ -236,7 +236,7 @@ async function reviewMic(browser){
     const result=await p.evaluate(kind=>{
      interrupt();fill(kind==='prefix'?'先别急':'');const calls=[]
      Object.assign(Pocket,{
-      cancel(){},askSpoken(from,to,title,text,item,gen,late){calls.push(['voice',from===id,to===rid,text,item,gen,late])},
+      cancel(){},askSpoken(from,to,title,text,item,gen,late,offset,total){calls.push(['voice',from===id,to===rid,text,item,gen,late,offset,total])},
       ask(title,text){calls.push(['ask',text])},askVideo(title,text){calls.push(['ask',text])}
      })
      if(film)film.generation=3
@@ -260,7 +260,7 @@ async function reviewMic(browser){
     },kind)
     const route=['direct','manual','swap','delayed','seek'].includes(kind)
     assert.deepEqual(result,route?
-     [['voice',true,true,kind==='swap'||kind==='delayed'?'看到了什么':'他看到了什么',video?'pond':'',video?3:-1,kind==='delayed']]:
+     [['voice',true,true,kind==='swap'||kind==='delayed'?'看到了什么':'他看到了什么',video?'pond':'',video?3:-1,kind==='delayed',-1,0]]:
      [['ask',kind==='prefix'?'先别急 他看到了什么':kind==='edited'?'换个问题':'他看到了什么']],kind)
    }
    assert.deepEqual(errors,[])
@@ -848,8 +848,11 @@ async function headset(browser,width){
   }
   assert.deepEqual(await p.evaluate(text=>{
     const calls=[]
-    Pocket.askSpoken=(id,next,title,q,item,generation,later)=>calls.push([id+1===next,next===rid,title,q,item,generation,later])
-    el('followMode').click();lineStart();signal('held');signal('cut');whole(text)
+    Pocket.askSpoken=(id,next,title,q,item,generation,later,offset,total)=>calls.push([id+1===next,next===rid,title,q,item,generation,later,offset,total])
+    el('followMode').click();lineStart();signal('held');signal('resumed')
+    const heardMs=stageAct.timeFor(4)*1000+1
+    voiceStart=performance.now()-heardMs-900 // delayed WebView callback
+    whaleReceive({type:'interruption',text:'held',rid,heardMs});signal('cut');whole(text)
     const title=current;interrupt()
     const media=gen=>whaleReceive({type:'media',state:{group:'一起看视频',item:'v1',generation:gen,playing:true,ms:5800,name:'海风'}})
     media(3)
@@ -858,13 +861,15 @@ async function headset(browser,width){
     const stayed=speaking&&!audio.paused&&calls.length===1
     lineStart();signal('held');signal('cut');media(4);whole(text);signal('done')
     const held=words.value
-    el('followMode').click();lineStart();signal('held');signal('cut');whole(text)
+    el('followMode').click();lineStart()
+    voiceStart=performance.now()-stageAct.timeFor(10)*1000-1
+    signal('held');signal('cut');whole(text)
     interrupt()
     lineStart();signal('held');signal('cut');whaleReceive({type:'mediaChange',seek:true});whole(text)
     return [reset,stayed,held,el('followMode').getAttribute('aria-pressed'),
       calls.map(x=>[...x.slice(0,2),x[2]===title?'game':x[2],...x.slice(3)]),sent]
   },question),['false',true,question,'false',[
-    [true,true,'game',question,'',-1,false],[true,true,'一起看视频',question,'v1',4,false]],[]])
+    [true,true,'game',question,'',-1,false,4,17],[true,true,'一起看视频',question,'v1',4,false,10,17]],[]])
   assert.deepEqual(errors,[])
   if(width===480)await followRetry(p,question)
   assert.deepEqual(errors,[])

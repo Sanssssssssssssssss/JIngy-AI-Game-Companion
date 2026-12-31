@@ -20,7 +20,7 @@ public final class SilentReplay extends Activity {
     private void log(String value){metrics.append(value).append('\n');}
     private static final int RATE=PcmBridge.RATE, FRAME=PcmBridge.FRAME;
     private volatile boolean stopped;
-    private boolean early,busyTest,handoff,media;
+    private boolean early,busyTest,handoff,media,onset;
     private TextView caption;
     private Thread job;
 
@@ -70,6 +70,30 @@ public final class SilentReplay extends Activity {
         {"等一下","我们第一次到这个车站的时候是不是见过那只","小猫"}
     };
 
+    // First six IDs match handoff. The rest pair similar openings with the
+    // same context, then cover conversational requests of different lengths.
+    private static final String[][] MORE_ONSETS={
+        {"博士","让你再说一遍，我想知道刚才拿走钥匙的人是","谁"},
+        {"博士","叫我回去拿药，我得先把这扇门推开才能","出去"},
+        {"不是","叫我回去拿药，我得先把这扇门推开才能","出去"},
+        {"不是","让我去找那个戴帽子的人，他现在还在山脚","下吗"},
+        {"博士","让我去找那个戴帽子的人，他现在还在山脚","下吗"},
+        {"不许","把这把钥匙交给他们，这是船长出发前亲口","说的"},
+        {"必须","把这把钥匙交给他们，这是船长出发前亲口","说的"},
+        {"必须","等他回来再出发，这是最后一个任务的要","求吗"},
+        {"不许","等他回来再出发，这是最后一个任务的要","求吗"},
+        {"别停","，我想先把刚才那个故事的结局看完再做","选择"},
+        {"别听","，我想先把刚才那个故事的结局看完再做","选择"},
+        {"别听","，前面那个人好像又在拿同一个理由骗","我们"},
+        {"别停","，前面那个人好像又在拿同一个理由骗","我们"},
+        {"刚刚","那两个人说的是同一个","地方吗"},
+        {"等等","，我还没看清门口写的","什么"},
+        {"不用","再往回走了，你接着","讲吧"},
+        {"一下子","说得太快了，我没","听清"},
+        {"怎么","又回到原来的","车站了"}
+    };
+    private static final int ONSETS=QUESTIONS.length+MORE_ONSETS.length;
+
     @Override public void onCreate(Bundle state){
         super.onCreate(state);
         caption=new TextView(this);
@@ -82,11 +106,12 @@ public final class SilentReplay extends Activity {
         String suite=getIntent().getStringExtra("suite");
         media="media".equals(suite);
         handoff="handoff".equals(suite);
+        onset="onset".equals(suite);
         busyTest="busy".equals(suite);
         early=busyTest||"early_ack".equals(suite);
         caption.setOnClickListener(v->startReplay());
         setContentView(caption);
-        if(media||early||handoff)caption.post(this::startReplay);
+        if(media||early||handoff||onset)caption.post(this::startReplay);
     }
     private void startReplay(){
         if(job!=null||stopped)return;
@@ -108,8 +133,8 @@ public final class SilentReplay extends Activity {
         Expected[] cases=media?new Expected[]{Expected.STOP,Expected.LONG,Expected.ASK,Expected.PAUSE,Expected.ACK,Expected.TURN}:busyTest?BUSY:early?Expected.values():ORIGINAL;
         int rounds=busyTest?2:3;
         int passed=0,baseline=0,n=0,total=rounds*cases.length;
-        if(early||handoff||media){
-            String suite=media?"media pairs="+total:handoff?"handoff cases="+QUESTIONS.length:(busyTest?"busy":"early_ack")+" pairs="+total;
+        if(early||handoff||media||onset){
+            String suite=onset?"onset pairs="+ONSETS:media?"media pairs="+total:handoff?"handoff cases="+QUESTIONS.length:(busyTest?"busy":"early_ack")+" pairs="+total;
             log("suite="+suite+" run_ms="+boot);
             save();
         }
@@ -118,6 +143,10 @@ public final class SilentReplay extends Activity {
             voice.prepare(102);
             Listen listener=new Listen(this);
             log("ready_ms="+(now()-boot));
+            if(onset){
+                runOnsets(boot,voice,listener);
+                return;
+            }
             if(handoff){
                 runHandoffs(boot,voice,decoder,listener);
                 return;
@@ -159,10 +188,76 @@ public final class SilentReplay extends Activity {
     private void save(){
         File root=getExternalFilesDir(null);
         if(root==null){show("无法保存本轮计时");return;}
-        String file=media?"timing-media.txt":handoff?"timing-handoff.txt":busyTest?"timing-busy.txt":early?"timing-early.txt":"timing.txt";
+        String file=onset?"timing-onset.txt":media?"timing-media.txt":handoff?"timing-handoff.txt":busyTest?"timing-busy.txt":early?"timing-early.txt":"timing.txt";
         try(FileOutputStream out=new FileOutputStream(new File(root,file))){
             out.write(metrics.toString().getBytes(StandardCharsets.US_ASCII));
         }catch(java.io.IOException ex){show("无法保存本轮计时");}
+    }
+    private static String letters(String s){return s.replaceAll("[\\p{P}\\s]","");}
+
+    // Stop at the bridge's first endpoint. Decode both copies outside the
+    // permission lock and outside the time limits of live playback.
+    private void runOnsets(long boot,PocketVoice voice,Listen listener)throws Exception{
+        int[] hits=new int[2];
+        for(int i=0;i<ONSETS&&!stopped;i++){
+            String[] parts=i<QUESTIONS.length?QUESTIONS[i]:MORE_ONSETS[i-QUESTIONS.length];
+            String line=String.join("",parts);
+            show("句首听写对照  ·  "+(i+1)+" / "+ONSETS);
+            short[] source=input(voice.synthesize(line,"倾听",102),voice.sampleRate());
+            short[] frame=new short[FRAME];
+            float[][] clip=new float[1][];
+            Vad vad=listener.detector();
+            if(vad==null)throw new IllegalStateException();
+            try(PcmBridge bridge=new PcmBridge(true,true,true,window->{
+                vad.acceptWaveform(window);
+                boolean active=vad.isSpeechDetected();
+                while(!vad.empty())vad.pop();
+                return active;
+            },(pcm,done)->{clip[0]=pcm;return true;},SilentReplay::now,new Head(),PcmBridge.Policy.CONFIRM)){
+                int at=0;
+                while(!stopped&&at<source.length&&clip[0]==null&&bridge.accepting()){
+                    int n=Math.min(FRAME,source.length-at);
+                    System.arraycopy(source,at,frame,0,n);
+                    at+=n;
+                    bridge.samples(frame,n);
+                    bridge.poll();
+                }
+                if(stopped)return;
+                float[] pcm=clip[0];
+                int end=at-at%512,start=pcm==null?end:end-pcm.length;
+                boolean whole=pcm!=null&&start>=0;
+                for(int j=0;whole&&j<source.length;j++)
+                    whole=j<start||j>=end?Math.abs((int)source[j])<656:pcm[j-start]==source[j]/32768f;
+                int lead=0;
+                while(pcm!=null&&lead<pcm.length&&Math.abs(pcm[lead])<.00005f)lead++;
+                for(int order=0;order<2;order++){
+                    if(stopped)return;
+                    int side=(i+order)%2;
+                    int skip=side==0?0:Math.max(0,lead-RATE*120/1000);
+                    float[] sample=skip==0?pcm:Arrays.copyOfRange(pcm,skip,pcm.length);
+                    long begin=now();
+                    String words="";
+                    try{if(sample!=null)words=letters(voice.recognize(sample));}
+                    catch(PocketVoice.AsrFailure unavailable){/* score both empty and rejected decodes as misses */}
+                    finally{if(skip>0)Arrays.fill(sample,0f);}
+                    boolean exact=words.equals(letters(line));
+                    if(exact)hits[side]++;
+                    log(String.format(Locale.ROOT,
+                        "case=%d mode=%s whole_pcm=%b lead=%d removed=%d decoded=%b prefix=%b suffix=%b exact=%b decode_ms=%d",
+                        i,side==0?"raw":"lead120",whole,lead,skip,!words.isEmpty(),
+                        words.startsWith(parts[0]),words.endsWith(parts[2]),exact,now()-begin));
+                }
+                save();
+            }finally{
+                vad.release();
+                Arrays.fill(source,(short)0);
+                Arrays.fill(frame,(short)0);
+                if(clip[0]!=null)Arrays.fill(clip[0],0f);
+            }
+        }
+        if(stopped)return;
+        log("done="+ONSETS+" baseline="+hits[0]+" passed="+hits[1]+" elapsed_ms="+(now()-boot));
+        show("整句命中  ·  "+hits[0]+" → "+hits[1]+" / "+ONSETS);
     }
     private void runHandoffs(long boot,PocketVoice voice,AndroidTrial.LocalAsr decoder,Listen listener)throws Exception{
         int passed=0;

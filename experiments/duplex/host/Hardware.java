@@ -92,7 +92,8 @@ final class Companion {
     boolean current(int turn){return turn==id;}
     int currentVolume(){return volume;}
     void post(int turn,Runnable task){main.post(()->{if(current(turn)&&foreground)task.run();});}
-    void interruption(String event){events.add(event);}
+    int heardMs=-1;
+    void interruption(String event,int elapsed){events.add(event);if(event.equals("held"))heardMs=elapsed;}
     boolean wholeTurn;
     void interruptionDraft(String words,boolean whole){wholeTurn=whole;drafts.add(words);}
     void send(String kind,String value){

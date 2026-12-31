@@ -524,6 +524,7 @@ public final class PocketAgent {
             while(observations.length()>50)observations.remove(0);
             JSONObject data=new JSONObject().put("当前",title).put("此前观察",observations)
                 .put("画面",frame==null?"未提供":previous==null?"当前帧":"先上一帧，后当前帧").put("来源",net.origin);
+            if(net.mic!=null&&net.mic.overlap!=null)data.put("插话时机",net.mic.overlap);
             if(net.readPage!=null)data.put("来源","玩家点按朗读").put("画面",
                 net.readPage==ReplyTransport.ReadPage.PREVIOUS?"上一页截图":"本页截图");
             if(clip!=null)data.put("一起看",video(clip,pairs));

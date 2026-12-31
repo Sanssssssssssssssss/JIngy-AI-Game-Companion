@@ -42,6 +42,18 @@ final class ReplyTransport {
     interface Events { void emit(String type,String text,String mood); }
     Events events;
     String origin="玩家输入";
+    // Per request, never recovered from retries or carried into a new scene.
+    static final class Mic {
+        final int from,request;
+        final boolean later;
+        final String overlap;
+        Mic(int from,int request,boolean later,int offset,int length){
+            this.from=from;this.request=request;this.later=later;
+            overlap=!later&&offset>=0&&offset<=length&&length>0&&length<=240?
+                "朋友插话时小鲸的语音大约播了 "+offset+" / "+length+" 字，字幕可能已显示全文。":null;
+        }
+    }
+    Mic mic;
     enum ReadPage { CURRENT, PREVIOUS }
     ReadPage readPage;
     void event(String type,String text,String mood){

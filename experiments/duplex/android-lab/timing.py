@@ -42,6 +42,51 @@ def handoff(lines):
             "maxSlipMs": max(int(r["slip_ms"]) for r in rows), "bootMs": int(lines[1]["ready_ms"]),
             "elapsedMs": int(lines[-1]["elapsed_ms"])}
 
+def onset(lines):
+    n = 24
+    if (len(lines) != 2*n+3 or lines[0].get("pairs") != str(n)
+            or lines[-1].get("done") != str(n)):
+        raise SystemExit("Incomplete onset run. Expect 24 pairs.")
+    modes = ("raw", "lead120")
+    sides = {m: [] for m in modes}
+    fields = ("prefix", "suffix", "exact")
+    for i, row in enumerate(lines[2:-1]):
+        case, order = divmod(i, 2)
+        mode = modes[(case+order) % 2]
+        if row.get("case") != str(case) or row.get("mode") != mode:
+            raise SystemExit(f"Mismatched onset pair at {case}")
+        for key in ("whole_pcm", "decoded", *fields):
+            if row.get(key) not in ("true", "false"):
+                raise SystemExit(f"Missing onset verdict at {case}")
+            row[key] = row[key] == "true"
+        for key in ("lead", "removed", "decode_ms"):
+            if not row.get(key, "").isascii() or not row[key].isdigit():
+                raise SystemExit(f"Invalid onset counter at {case}")
+            row[key] = int(row[key])
+        skip = 0 if mode == "raw" else max(0, row["lead"]-1920)
+        if (row["removed"] != skip or (not row["decoded"] and any(row[f] for f in fields))
+                or (row["exact"] and not (row["prefix"] and row["suffix"]))):
+            raise SystemExit(f"Inconsistent onset result at {case}")
+        sides[mode].append(row)
+    raw, trial = sides.values()
+    for i, (a, b) in enumerate(zip(raw, trial)):
+        if a["lead"] != b["lead"] or a["whole_pcm"] != b["whole_pcm"]:
+            raise SystemExit(f"Inconsistent input at {i}")
+    result = {"pairs": n, "bootMs": int(lines[1]["ready_ms"]), "elapsedMs": int(lines[-1]["elapsed_ms"]),
+              "incompletePCM": [i for i, r in enumerate(raw) if not r["whole_pcm"]],
+              "changedPCM": sum(bool(r["removed"]) for r in trial)}
+    for mode, rows in sides.items():
+        counts = {f: sum(r[f] for r in rows) for f in fields}
+        if str(counts["exact"]) != lines[-1].get("baseline" if mode == "raw" else "passed"):
+            raise SystemExit("Onset summary disagreement")
+        result[mode] = dict(**counts, decodeMs=timing(r["decode_ms"] for r in rows),
+                            missing=[i for i, r in enumerate(rows) if not r["decoded"]],
+                            failed={f: [i for i, r in enumerate(rows) if not r[f]] for f in fields})
+    for field in fields:
+        result[field] = {"fixed": [i for i in range(n) if not raw[i][field] and trial[i][field]],
+                         "lost": [i for i in range(n) if raw[i][field] and not trial[i][field]]}
+    return result
+
 def media(lines):
     noise = ("STOP", "LONG", "ASK")
     groups = (*noise, "PAUSE", "ACK", "TURN")
@@ -104,6 +149,8 @@ def summarize(path):
     text = raw.decode("utf-16" if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig")
     lines = [dict(t.split("=", 1) for t in line.split()) for line in text.splitlines() if line.strip()]
     suite = lines[0].get("suite") if lines else None
+    if suite == "onset":
+        return onset(lines)
     if suite == "handoff":
         return handoff(lines)
     if suite == "media":

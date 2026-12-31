@@ -1,18 +1,37 @@
-# 看屏频率怎样影响字幕召回
+# 游戏开口画面与字幕采样
 
-静止菜单可以降频。短字幕多的场景应保留原节奏。只有上游已经能低成本提供缩略图时，才值得试着多看几眼字幕区。
+**Duo 模拟翻页后开口，385 次中错用上一页从 218 次降到 82 次。** 另有 136 次放弃了开口图，玩家提问时可在转写后按原流程取当前画面。回放只评开口帧，后取的画面可能又变了。
+
+参考 [OpenSkydive 对照两份窗口画面的做法](https://github.com/ThinkFlowLab/openSkydive/blob/e5a5ddf33499aec9885e6b051786c23e87346106/bridge/openskydive_bridge/watch_click.py#L590-L603)。游戏页要连续两次采到才会入历史。若开口前已采到与缓存冲突的新页，[PageCadence](../../../android/src/PageCadence.java) 暂时排除旧图，保留它供上页对照。只多记一个时间戳，开口时复用已有的 80×48 签名，无需等待截图。
+
+[OpeningReplay](OpeningReplay.java) 用相同被动采样回放三种选择，每格为正确 / 错图 / 缺图。第三种仅供实验，冲突时借用最近 350 毫秒内尚未确认的一帧。
+
+| 合成场景 | 原先 | 当前 | 借用新帧 |
+| --- | ---: | ---: | ---: |
+| Duo 翻页后停留 3 秒 | 167 / 218 / 0 | 167 / 82 / 136 | 246 / 82 / 57 |
+| Duo 350 毫秒后翻回 | 285 / 77 / 23 | 245 / 56 / 84 | 266 / 76 / 43 |
+| Duo 静止页 | 385 / 0 / 0 | 385 / 0 / 0 | 385 / 0 / 0 |
+| 系统投屏翻页后停留 3 秒 | 141 / 470 / 334 | 141 / 470 / 334 | 306 / 470 / 169 |
+
+首次稳定后，每隔 10 毫秒移动一次翻页时间，覆盖一个采样周期。假定取图耗时 90 毫秒，Duo 快速采样有 77 个起点，投屏有 189 个。分别在翻页后 200、500、900、1200、1500 毫秒模拟开口。翻回后尚未再次取样时，当前方案也会漏掉正确画面。投屏间隔 1890 毫秒，上一帧在下次取样前就已超过 1800 毫秒的可用期。没有测设备调度、真人起声和网络。
 
 ## 离线复现
 
-在仓库根目录使用 JDK 17 或更新版，设置 `ANDROID_HOME`。编译时借用 Android 35 的类型声明，运行只用 JVM。以下为 PowerShell 命令。
+在仓库根目录使用 JDK 17 或更新版，设置 `ANDROID_HOME`。JVM 编译和运行时借用 Android 35 的类型声明。以下为 PowerShell 命令。
 
 ```powershell
 $out = Join-Path $env:TEMP "jingy-vision"
-$files = "WatchClock PageCadence PageHistory WatchFrames WatchMoment WatchMemory TextPrivacy AgentStore PlaySessions Backlog SceneMemory BiliFeed WatchPulse".Split(" ") | ForEach-Object { "android/src/$_.java" }
+$jar = "$env:ANDROID_HOME/platforms/android-35/android.jar"
+$files = "WatchClock PageCadence PageHistory WatchFrames WatchMoment WatchMemory TextPrivacy AgentStore PlaySessions Backlog SceneMemory BiliFeed WatchPulse Performance SpeechScene".Split(" ") | ForEach-Object { "android/src/$_.java" }
 $lab = (Get-ChildItem experiments/duplex/vision/*.java).FullName
-javac --release 17 -encoding UTF-8 -cp "$env:ANDROID_HOME/platforms/android-35/android.jar" -d $out $files $lab
-if ($LASTEXITCODE -eq 0) { java -cp $out cn.xiaojing.duo.VisionReplay }
+javac --release 17 -encoding UTF-8 -cp $jar -d $out $files $lab
+if ($LASTEXITCODE -eq 0) { java -ea -cp "$out;$jar" cn.xiaojing.duo.OpeningReplay }
+if ($LASTEXITCODE -eq 0) { java -cp "$out;$jar" cn.xiaojing.duo.VisionReplay }
 ```
+
+## 看屏频率怎样影响字幕召回
+
+静止菜单可以降频。短字幕多的场景应保留原节奏。只有上游已经能低成本提供缩略图时，才值得试着多看几眼字幕区。
 
 每类模拟三段 180 秒。台词与切镜头从第 25.130、26.101、27.072 秒起分别出现，周期也错开 137 毫秒，末尾放不完的事件不计。输入是程序生成的 80×48 亮度数组，范围 0 至 1020，与 `Companion.signature` 对齐。只有画面进入被动历史才算命中，游戏页还要通过稳定性确认。片段编号只用于计分，程序不读字幕轨。
 

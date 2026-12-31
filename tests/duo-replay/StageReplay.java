@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.graphics.Color;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.util.AtomicFile;
 import android.view.View;
 import android.view.WindowInsets;
@@ -31,8 +32,19 @@ public final class StageReplay extends Activity {
     private WebView stage;
     private volatile boolean active;
     private AtomicFile result;
+    private long created;
 
     private final class Report {
+        @JavascriptInterface public long uptime(){return SystemClock.elapsedRealtime()-created;}
+        // Mirror Companion.cancel and the native request checks in askTurn.
+        private int client=-1;
+        @JavascriptInterface public void cancel(int id){client=id;}
+        @JavascriptInterface public boolean handoff(int from,int next){
+            if(from<0||from!=client||next!=from+1)return false;
+            client=next;
+            return true;
+        }
+
         @JavascriptInterface public boolean save(String json){
             if(!active||json==null||json.isEmpty()||json.length()>2*1024*1024)return false;
             byte[] bytes=json.getBytes(StandardCharsets.UTF_8);
@@ -74,6 +86,7 @@ public final class StageReplay extends Activity {
     }
 
     @Override protected void onCreate(Bundle state){
+        created=SystemClock.elapsedRealtime();
         super.onCreate(state);
         result=new AtomicFile(new File(getFilesDir(),"result.json"));
         WebView.setWebContentsDebuggingEnabled(false);
@@ -108,6 +121,9 @@ public final class StageReplay extends Activity {
             }
         }else getWindow().getDecorView().setSystemUiVisibility(5894);
         active=true;
+        // An unattended run has no tap on the lower screen to focus WebView.
+        // The page still requires a real focused window before it can follow.
+        stage.requestFocus();
         stage.loadUrl(HOME);
     }
 

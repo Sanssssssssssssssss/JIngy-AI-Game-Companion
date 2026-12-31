@@ -54,6 +54,21 @@ def asides():
     return result
 
 
+def routines():
+    # The same ordinary wire messages as the first two scenes in ?acts=1.
+    shapes = "12121212121212121212121200"
+    line = dict(skin="base", line="……你刚才是不是故意的？", mood="吐槽",
+                routine=dict(name="被我逮到", steps=[9, 7, 12, 8]),
+                track=shapes.replace("2", "1"), duration=80*len(shapes),
+                edges=[[80*i, shape] for i, shape in enumerate(shapes)])
+    return [
+        dict(line, id="caught", group="routine", observe=2450),
+        dict(line, id="caught-cut", group="cut", cut=620, observe=2450),
+        dict(id="facepalm", group="silent", skin="base", auto=True, line="",
+             routine=dict(name="默默扶额", steps=[11, 16]), duration=0, observe=2550),
+    ]
+
+
 def measured(folders):
     rows = []
     for name, folder in zip(("lines", "turns"), folders):
@@ -85,7 +100,9 @@ if __name__ == "__main__":
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     cases = asides()
+    cases.insert(0, dict(cases[-2], id="first-question", group="cold", auto=False, delay=0))
     if args.voice:
         cases.extend(measured(args.voice))
+    cases.extend(routines())
     args.output.write_text(json.dumps(cases, ensure_ascii=False), "utf8")
     print(len(cases), "silent cases")

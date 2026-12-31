@@ -107,7 +107,8 @@ final class Interruption extends AudioDeviceCallback implements AutoCloseable {
     final class Reply implements TrialPermit.Output,AutoCloseable {
         private final AudioDeviceInfo selected;
         private final long lease=generation;
-        private final int id,block;
+        private final int id,block,rate;
+        private int origin;
         private final AudioTrack track;
         private final float[] silence;
         private final TrialPermit permit;
@@ -119,7 +120,7 @@ final class Interruption extends AudioDeviceCallback implements AutoCloseable {
         private long nextCheck;
 
         Reply(AudioDeviceInfo d,int id,AudioTrack track,int rate){
-            selected=d;this.id=id;this.track=track;
+            selected=d;this.id=id;this.track=track;this.rate=rate;
             block=Math.max(1,rate/32);
             silence=new float[Math.min(rate/20,track.getBufferSizeInFrames())];
             permit=new TrialPermit(d.getId(),true,()->lease==generation&&selected==sink&&owner.foreground()&&owner.current(id)&&permitted());
@@ -150,17 +151,19 @@ final class Interruption extends AudioDeviceCallback implements AutoCloseable {
             });
         }
         private void event(String name){
+            // Snapshot on the writer, before a queued resume or route change.
+            int elapsed="held".equals(name)?(int)(Math.max(0,heard()-origin)*1000L/rate):-1;
             owner.post(id,()->{
                 // A delayed UI callback can outlive off → on within the same reply.
                 // Retire interrupted playback even when the capture lease expired.
-                if(lease==generation&&sink==selected)owner.interruption(name);
-                else if("cut".equals(name)||"stopped".equals(name))owner.interruption("stopped");
+                if(lease==generation&&sink==selected)owner.interruption(name,elapsed);
+                else if("cut".equals(name)||"stopped".equals(name))owner.interruption("stopped",-1);
             });
         }
         // Load VAD during the silent route probe. Only the first audible
         // frame can open a recorder, on the same queue as manual dictation.
         private final CountDownLatch audible=new CountDownLatch(1);
-        void start(){audible.countDown();}
+        void start(int firstAudible){origin=firstAudible;audible.countDown();}
         private boolean ready(){
             try{
                 return audible.await(1200,TimeUnit.MILLISECONDS)&&permit.allowed()&&connected()&&routed()==permit.sink;
