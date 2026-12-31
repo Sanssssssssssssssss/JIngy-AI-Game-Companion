@@ -293,7 +293,36 @@ const scenes=[
 group('speechTurns',scenes)
 group('streamTurns',scenes.map(c=>({...c,stream:true})))
 group('quietTurns',scenes.map(c=>({...c,cue:0,intensity:1,action:0,want:''})))
-group('cutTurns',scenes.map((c,i)=>({...c,want:'',ms:[580,1810,4190][i],stream:true})))
+// The same two gestures have room on a slow take and collide on a fast
+// one. The face, lips and caption should land on the word in either case.
+const setup='我还在找最后一块拼图，'
+const pair={line:setup+'原来在猫爪子底下。',faces:['思考','讲解'],mood:'思考',cue:2,
+  beats:[{at:setup.length,mood:'讲解',cue:3}],quiet:320,intensity:2,
+  track:'1'.repeat(30)+'00000'+'1'.repeat(16)+'0000'}
+const triple={...scenes[2],cue:2,beats:scenes[2].beats.map((beat,i)=>({...beat,cue:[4,6][i]}))}
+const worry='我都替他捏了把汗，'
+const punch={...pair,line:worry+'原来门是往外推的。',mood:'关心',cue:5,
+  faces:['关心','吐槽'],beats:[{at:worry.length,mood:'吐槽',cue:16}]}
+group('cueTurns',[
+  {...pair,actions:[2,3],skin:'base'},
+  {...pair,actions:[2,3],skin:'sakura',stream:true},
+  {...pair,actions:[2,0],skin:'echo',track:'1111111111110000111111111111110000'},
+  {...pair,actions:[2,0],skin:'fox',beats:[{...pair.beats[0],cue:7}]},
+  {...pair,actions:[0,0],skin:'base',intensity:1},
+  {...pair,action:0,faces:null,skin:'sakura',reduce:true},
+  {...pair,action:0,faces:null,skin:'echo',reading:true,want:'讲解'},
+  {...punch,skin:'base',actions:[5,16],landing:'comic-4'},
+  {...punch,skin:'fox',stream:true,actions:[5,16],landing:'comic-4'},
+  {...punch,skin:'sakura',track:'1111111111110000111111111111110000',actions:[5,0],avoid:'comic-4'},
+  // Skipping a middle gesture must not restart the global cooldown.
+  {...triple,actions:[2,0,6],skin:'fox'},
+  {...triple,actions:[2,4,6],skin:'echo',track:('1'.repeat(30)+'00000').repeat(2)+'1'.repeat(16)+'0000'}
+].map(c=>({...c,ms:c.track.length*80})))
+group('cutTurns',[
+  ...scenes.map((c,i)=>({...c,want:'',ms:[580,1810,4190][i],stream:true})),
+  {...pair,skin:'fox',actions:[2,0],ms:1950,stream:true,avoid:'讲解'},
+  {...punch,skin:'echo',actions:[5,16],ms:3200,avoid:'comic-4'}
+])
 group('scrollTurns',[
   ['昨晚看见守卫把铜钥匙塞进了信箱，','可今天他一直挡在门口让我们往后退，','钥匙居然挂在门背后的钩子上！'],
   ['我跟着她念了一遍纸条上写的地址，','你刚才也陪着她在这条街上走了半天，','喝口水吧。'],
@@ -424,15 +453,28 @@ for(const c of fixtures.slice()){
   c.review=expected
 }
 const sessions=new Map()
+// A synthetic watch_bench trace also contains model requests, image data
+// and unreleased turns. Only replay the caption delivered to the player.
+function deliveredTurn(row){
+  if(!row.delivered)return row
+  if(row.outcome!=='spoken')return null
+  const {spoken,cue,intensity,beats}=row.delivered
+  const split=spoken.indexOf('|')
+  if(split<=0)throw Error('Missing spoken mood in watch_bench trace')
+  return {line:spoken.slice(split+1),mood:spoken.slice(0,split),cue,intensity,beats,
+    question:row.input.question,auto:!row.input.question,session:row.id.replace(/-\d+$/,'')}
+}
 const replays=args.turns?fs.readFileSync(args.turns,'utf8').trim().split(/\r?\n/).filter(Boolean).map((raw,i)=>{
-  const {line,question,mood,reading,via,track,auto,session,cue,beats,intensity}=JSON.parse(raw)
+  const turn=deliveredTurn(JSON.parse(raw))
+  if(!turn)return null
+  const {line,question,mood,reading,via,track,auto,session,cue,beats,intensity}=turn
   if(!line||typeof line!=='string'||line==='安静'||(track&&!/^[0-3]+$/.test(track)))
     throw Error('Expected a spoken turn with optional 80 ms track on line '+(i+1))
   // Keep one playthrough on one page. Never pass game names to the page or log.
   if(session!=null&&!sessions.has(session))sessions.set(session,sessions.size)
   return {id:'replay-'+(i+1),kind:'replay',question,line,mood,reading,via,track,auto,cue,beats,intensity,
     sequence:sessions.get(session)}
-}):[]
+}).filter(Boolean):[]
 if(args['replay-only']&&!replays.length)throw Error('Supply spoken turns for --replay-only')
 
 // This runs inside the real page. Send only inputs the host would send.
@@ -448,7 +490,7 @@ async function drive(c){
   const inventory=[...document.querySelectorAll('#touch .decal,#charm')]
   const bubbles=['pages','memory','swimmer','bearings','loot','dots','miniHug','miniJoy','miniPeek','miniAsk','miniNap','miniNote','miniWow']
     .map(id=>[({miniHug:'hug',miniJoy:'joy',miniPeek:'peek',miniAsk:'think',miniNap:'nap'})[id]||id,document.querySelector('#thought .'+id)])
-  const seen={},log=[],errors=[],curve=[],semantic=[]
+  const seen={},log=[],errors=[],curve=[],semantic=[],spokenFaces=[]
   const rubric=c.review?semantic:errors
   const measure=kind==='intensity'||kind==='variation'
   const bursts=c.faces?[...c.track.matchAll(/[123]+/g)].map(({index,0:s},i)=>({
@@ -517,6 +559,10 @@ async function drive(c){
     if(kind==='glance'&&el('caption').textContent!==caption)errors.push('changed caption')
     if(voice!=null&&(c.reading||c.reduce||kind==='reduce')&&(props.length||visible(el('gesture'))))errors.push('unwanted '+[...props,body])
     if(stage.dataset.beat==='speak'){
+      // The final face can settle after playback, or be visible before the
+      // first vowel. Only credit a visible pose while the line is voiced.
+      if(kind==='replay'&&voice!=null&&body&&body===portrait.dataset.pose&&/^[123]$/.test(mouth)&&
+          spokenFaces.at(-1)?.mood!==body)spokenFaces.push({ms,mood:body})
       if(c.intensity===1&&(props.length||visible(el('gesture'))||variant))errors.push('loud accent on quiet line')
       if(kind==='readTurns'&&body!=='讲解')errors.push('acted quoted line')
       if(c.faces&&voice==null&&(props.length||action||mouth!=='0'))errors.push('performed before voice')
@@ -637,7 +683,8 @@ async function drive(c){
         await observe(kind==='cutTurns'?track.length*80-duration+150:780)
         if(kind==='cutTurns'&&(stage.dataset.beat!=='idle'||portrait.dataset.pose!=='倾听'||speaking))errors.push('resumed after cut')
       }else{
-        packet('end');await observe(kind==='rest'||kind==='replay'?400:100)
+        packet('end');await observe(kind==='rest'||kind==='replay'||c.landing?400:100)
+        if(c.landing&&seen[c.landing]==null)errors.push('missing final drawing '+c.landing)
         if(stageAct.speaking||portrait.dataset.mouth!=='0')errors.push('failed to close')
         if(kind==='comic'){
           if(c.auto){
@@ -672,6 +719,13 @@ async function drive(c){
   if(c.reveal&&Math.abs(seen[c.want]-voice-c.reveal)>230)errors.push('off beat')
   const acted=Object.keys(seen).filter(key=>key.startsWith('cue-'))
   if(c.action!=null&&acted.join(' ')!==(c.action?'cue-'+c.action:''))rubric.push('wrong action '+acted)
+  if(c.actions){
+    const expected=c.actions.filter(Boolean).map(id=>'cue-'+id)
+    if(acted.join(' ')!==expected.join(' '))errors.push('expected '+expected+' got '+acted)
+    for(const [i,id] of c.actions.entries()){
+      if(id&&Math.abs(seen['cue-'+id]-voice-bursts[i].from)>230)errors.push('mistimed cue-'+id)
+    }
+  }
   if(c.review){
     if(seen[c.mood]==null)errors.push('overrode model face')
     if(acted.join(' ')!==(c.cue?'cue-'+c.cue:''))errors.push('overrode model motion')
@@ -696,6 +750,7 @@ async function drive(c){
   const movement=measure?{curve,peak:Math.max(0,...curve.map(([,x,y])=>Math.hypot(x,y))),
     mood:c.mood,intensity:c.intensity,cue:c.cue}:{}
   return {id:c.id,kind,sequence:c.sequence,charm,skin:portrait.dataset.skin,width:innerWidth,ms:now(),
+    spokenFaces:kind==='replay'?spokenFaces:undefined,
     voice,maxGap,seen,log,...movement,bursts:c.faces?bursts:undefined,errors:[...new Set(errors)],
     semanticReview:c.review?[...new Set(semantic)]:undefined}
 }
@@ -809,8 +864,22 @@ async function run(){
       previous.set(row.sequence,prop)
     }
     const semanticReview=suite.filter(r=>r.semanticReview).map(({id,semanticReview})=>({id,issues:semanticReview}))
+    const acting={directed:0,changedFace:0,multipleCues:0,supportingMotion:0}
+    for(const [i,r] of replayed.entries()){
+      const turn=replays[i]
+      if(turn.id!==r.id)throw Error('Replay out of sequence')
+      const poses=new Set([turn.mood,...(turn.beats||[]).map(b=>b.mood)])
+      if(poses.size>1){
+        acting.directed++
+        const spoken=new Set(r.spokenFaces.map(face=>face.mood))
+        if([...poses].filter(m=>spoken.has(m)).length>1)acting.changedFace++
+      }
+      const keys=Object.keys(r.seen)
+      if(keys.filter(k=>k.startsWith('cue-')).length>1)acting.multipleCues++
+      if(keys.some(k=>k.startsWith('phrase-')))acting.supportingMotion++
+    }
     const report={version:3,chromium:browser.version(),errors,inventory,breakdown,suite:count(suite),semanticReview,
-      replay:{...count(replayed),sessions:sessions.size,adjacent,repeats:adjacent?repeats:null},results}
+      replay:{...count(replayed),sessions:sessions.size,acting,adjacent,repeats:adjacent?repeats:null},results}
     if(args.output)fs.writeFileSync(args.output,JSON.stringify(report,null,2)+'\n')
     console.log(JSON.stringify(args.output?{...report,results:undefined}:report))
     if(errors.length||results.some(c=>c.errors.length)||Object.values(breakdown).some(g=>g.n<3))process.exitCode=1

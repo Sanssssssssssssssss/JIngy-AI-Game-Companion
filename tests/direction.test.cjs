@@ -76,7 +76,7 @@ for(const [source,rows] of Object.entries(cases)){
 
 test('模型的动作编号在三档强度下都符合公开协议',()=>{
   assert.deepEqual([...vm.runInContext('emotions',context)],labels)
-  for(const {properties:{mood,cue}} of schema.oneOf){
+  for(const {properties:{mood,cue}} of schema.$defs.pose.oneOf){
     for(const intensity of [1,2,3])for(let id=0;id<=schema.properties.cue.maximum;id++){
       const take=score.plan({line:'接到了。',mood:mood.const,cue:id,intensity},'')
       assert.equal(take.action,intensity>1&&cue.enum.includes(id)?id:0,mood.const+' '+id)
@@ -126,11 +126,33 @@ test('原文锚点要唯一，忽略引语内部，字数按码点，下标保�
   assert.equal(plans[0].mid.at,6)
 })
 
+function actingPackets(){
+  const line='🫧先等等，我看看，原来还活着！'
+  const first={word:'我看',mood:'思考',cue:2}
+  const last={word:'原来',mood:'开心',cue:17}
+  const turn={agent:true,line,mood:'倾听',intensity:2,cue:8}
+  return [
+    ...[17,8,'17',-1,3.1,null].map(cue=>({...turn,beats:[first,{...last,cue}]})),
+    {...turn,beats:[{...first,at:line.indexOf(first.word)}]},
+    {...turn,beats:[{...first,delay:40}]},
+    {...turn,line:'她说「别动，我看看」，先等等。',beats:[first]}
+  ]
+}
+
+test('每段只用本段的动作，合并过短的中段后仍落在最后一拍',()=>{
+  const [turn,mismatch]=actingPackets()
+  const poses=(m,short)=>Array.from(score.phrases(score.plan(m,''),at=>at===0?0:at===m.line.indexOf('我看')?(short?200:2700):5400),p=>[p.pose,p.cue])
+  assert.deepEqual(poses(turn,false),[['倾听',undefined],['思考',2],['开心',17]])
+  assert.deepEqual(poses(turn,true),[['倾听',undefined],['开心',17]])
+  assert.deepEqual(poses(mismatch,true),[['倾听',undefined],['开心',undefined]])
+  assert.equal(score.plan({...turn,intensity:1},'').cues,undefined)
+})
+
 test('同一批原始 JSON 经 Android 解析或直接在网页演出，决策一致',
   {skip:!process.env.JSON_JAR&&'Set JSON_JAR for the JVM comparison'},()=>{
   const {execFileSync}=require('node:child_process')
   const classes=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'jingy-parse-'))
-  const rows=contractPackets().concat(dashPackets.map(([row])=>row))
+  const rows=contractPackets().concat(dashPackets.map(([row])=>row),actingPackets())
   try{
     const jar=path.resolve(process.env.JSON_JAR)
     execFileSync('javac',['-encoding','UTF-8','-d',classes,'-cp',jar,

@@ -1232,7 +1232,7 @@ window.stageAct=(()=>{
   // become a celebration. Keep each cue's real cooldown, including shared
   // moves already used in another mood.
   const measured={思考:[2,9,11],讲解:[3,8,11],关心:[5,8]};
-  function inflect(events,pose,t,span,id,level){
+  function inflect(events,pose,t,span,id,level,closing){
     if(span<290)return;
     events.push([t,()=>{
       if(portrait.hasAttribute("data-gesture"))return;
@@ -1246,6 +1246,8 @@ window.stageAct=(()=>{
         a.id="cue-"+id;
         // Only a motion the player actually saw consumes its cooldown.
         lastAction[0]=lastAction[id]=now;
+        // A skipped or interrupted punchline never earns a closing drawing.
+        if(closing)take.still=closing;
       }
     }]);
   }
@@ -1335,7 +1337,9 @@ window.stageAct=(()=>{
         events.push([Math.max(0,t-faceLead),()=>acting.start(line,pose)]);
       if(reading||effect?.id==="whiteFlag"||cue&&!last)continue;
       const span=last?Math.max(340,at(line.length)-t):parts[i+1].t-t-110;
-      inflect(events,pose,t,span,(lead?i===0:last)?action:0,level);
+      const id=(lead?i===0:last)?action:parts[i].cue||0;
+      const closing=i&&last&&id>=12&&comicStill(line,{...score,voice:pose},id,false);
+      inflect(events,pose,t,span,id,level,closing);
     }
     if(canAct&&!cue&&!startled&&!reduced.matches)
       converse(events,turns,score,line,at,m.auto);
@@ -1372,7 +1376,7 @@ window.stageAct=(()=>{
     }
     events.sort((a,b)=>a[0]-b[0]);
     const still=canAct&&!startled&&(
-      !cue&&comicStill(line,score,action,specific?.id==="whiteFlag")||prepareStill(line,final)
+      !cue&&comicStill(line,score,score.hinted?0:action,specific?.id==="whiteFlag")||prepareStill(line,final)
     );
     const estimated=live&&m.estimated;
     const boundaries=estimated?clauseStarts(line).map(at):[];

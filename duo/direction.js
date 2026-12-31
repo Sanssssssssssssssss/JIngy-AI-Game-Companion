@@ -261,7 +261,7 @@ function suggestedTurns(text,head,beats,line=text){
   const pauses=beatPunctuation(text);
   let final=head,cut=0,mid;
   for(const beat of beats){
-    if(!beat||Object.keys(beat).length!==2)return;
+    if(!beat||Object.keys(beat).length!==(Object.hasOwn(beat,"cue")?3:2))return;
     const {word,mood}=beat;
     let at=beat.at;
     // Web previews can take the raw model output. Android sends validated offsets.

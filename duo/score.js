@@ -51,10 +51,14 @@ const performanceScore=(()=>{
     if(m.agent&&emotions.includes(m.mood)){
       const voice=m.mood;
       const level=still?1:requested;
-      const action=level>1&&Number.isInteger(id)&&moves[id]?.[1].includes(voice)?id:0;
+      const compatible=(id,mood)=>level>1&&Number.isInteger(id)&&moves[id]?.[1].includes(mood)?id:0;
+      const action=compatible(id,voice);
       const score={voice,level,action,lead:false,head:voice,final:voice,cut:0};
-      const beats=!still&&suggestedTurns(line,voice,m.beats);
-      if(beats)return {...score,...beats,lead:true};
+      const beats=!still&&suggestedTurns(unquoted(line),voice,m.beats,line);
+      if(beats){
+        const cues=m.beats.map(b=>compatible(b.cue,b.mood));
+        return {...score,...beats,lead:true,...(cues.some(Boolean)&&{cues})};
+      }
       // A single direction can still land on the second breath. Keep the
       // selected emotion, motion and voice together at the reveal.
       // Leave an unaccented aside to the ordinary speaking gesture.
@@ -104,17 +108,20 @@ const performanceScore=(()=>{
   }
   // A very short interjection shouldn't flash a third face for a few frames.
   // Each change rides a syllable. The final expression can settle after speech.
-  function phrases({head,final,mid,cut},at){
+  function phrases({head,final,mid,cut,cues},at){
     const start=at(0),parts=[{pose:head,t:start}];
     if(!cut)return parts;
     const turn=Math.max(at(cut),start+(head==="惊讶"?490:260));
     if(mid){
       const t=at(mid.at);
-      if(t-start>=480&&turn-t>=520)parts.push({pose:mid.pose,t});
+      if(t-start>=480&&turn-t>=520)parts.push({pose:mid.pose,t,...(cues?.[0]&&{cue:cues[0]})});
     }
     // A compressed A-B-A becomes one held look. Repeating A here would
     // start a second shoulder motion and invent a silent alignment point.
-    if(parts.at(-1).pose!==final)parts.push({pose:final,t:turn});
+    if(parts.at(-1).pose!==final){
+      const cue=cues?.at(-1);
+      parts.push({pose:final,t:turn,...(cue&&{cue})});
+    }
     return parts;
   }
   return {plan,phrases,voiceCut,motion,accent:pose=>base[pose][1],slots:moves.length};

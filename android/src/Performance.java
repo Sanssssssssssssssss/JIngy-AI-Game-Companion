@@ -20,11 +20,16 @@ final class Performance {
     };
     static final String PROMPT=prompt();
     private static String prompt(){
-        StringBuilder s=new StringBuilder("mood 选倾听、思考、讲解、吐槽、关心、开心、惊讶。intensity 选1轻声、2自然、3强烈。短句也能演。cue 选括号里包含该 mood 的动作编号，平常为0。");
-        for(int i=1;i<ACTIONS.length;i++)s.append(i).append(ACTIONS[i][0]).append('(').append(ACTIONS[i][1]).append(") ");
-        return s+"话锋转了可给 beats，如[{\"word\":\"结果\",\"mood\":\"惊讶\"}]，word 取标点后、引文外、只出现一次的开头1到12字。"
-            +"\n最终回复只给一个 JSON，台词只写在 line 里，日常一句短话，攻略和朗读按需展开。seen 可选填一条画面事实。格式示意"
-            +"{\"line\":\"一句口语\",\"mood\":\"倾听\",\"cue\":0,\"intensity\":2,\"beats\":[]}。";
+        StringBuilder s=new StringBuilder("开口时的表情 mood 和小动作 cue 同行选，动作也可留给舞台（0）。intensity 选1轻声、2自然、3强烈。");
+        for(int i=1;i<=7;i++){
+            String mood=ACTIONS[i][1];
+            s.append('\n').append(mood);
+            for(int j=1;j<ACTIONS.length;j++)
+                if(ACTIONS[j][1].contains(mood))s.append(' ').append(j).append(ACTIONS[j][0]);
+        }
+        return s+"\n话锋转了可给 beats 换个 mood，动作 cue 可选。word 取后半句紧跟标点、引文外、只出现一次的开头1到12字。"
+            +"\n最终回复只给一个 JSON。有画面先写 seen，给自己记下换镜头就看不到的细节。再写 line，只有它会念给朋友听。他想自己试时，线索全藏进 seen，嘴上应一声就好。日常一句短话，攻略和朗读按需展开。格式示意"
+            +"{\"line\":\"我都替他捏了把汗，原来门是往外推的。\",\"mood\":\"关心\",\"cue\":5,\"intensity\":2,\"beats\":[{\"word\":\"原来\",\"mood\":\"吐槽\",\"cue\":16}]}。";
     }
     final int cue,intensity;
     final JSONArray beats;
@@ -62,10 +67,13 @@ final class Performance {
             if(Character.isLetterOrDigit(text.codePointAt(i)))return true;
         return false;
     }
+    private static int action(JSONObject raw,String pose){
+        int id=number(raw,"cue",0);
+        return id>0&&id<ACTIONS.length&&ACTIONS[id][1].contains(pose)?id:0;
+    }
     static Performance parse(JSONObject raw,String line,String head) throws JSONException {
         if(!mood(head))return AUTO;
-        int cue=number(raw,"cue",0),level=number(raw,"intensity",2);
-        if(cue<1||cue>=ACTIONS.length||!ACTIONS[cue][1].contains(head))cue=0;
+        int cue=action(raw,head),level=number(raw,"intensity",2);
         if(level<1||level>3)level=2;
         JSONArray hints=raw.optJSONArray("beats"),steps=new JSONArray();
         // Count offsets in UTF-16 just like DOM ranges. No guesswork on repeated words.
@@ -77,7 +85,7 @@ final class Performance {
             String prior=head;
             for(int i=0;i<hints.length();i++){
                 JSONObject b=hints.optJSONObject(i);
-                if(b==null||b.length()!=2)break;
+                if(b==null||b.length()!=(b.has("cue")?3:2))break;
                 String next=b.optString("mood","");
                 Object word=b.opt("word");
                 int at=number(b,"at",-1);
@@ -90,7 +98,10 @@ final class Performance {
                 if(!mood(next)||next.equals(prior)||at<=last||at>=text.length()||
                    "，。！？…；,!?;".indexOf(pauses.charAt(at-1))<0||
                    !Character.isLetterOrDigit(text.codePointAt(at))||!spoken(text,last,at))break;
-                steps.put(new JSONObject().put("at",at).put("mood",next));
+                JSONObject step=new JSONObject().put("at",at).put("mood",next);
+                int motion=action(b,next);
+                if(motion!=0)step.put("cue",motion);
+                steps.put(step);
                 prior=next;last=at;
             }
             if(steps.length()!=hints.length())steps=new JSONArray();

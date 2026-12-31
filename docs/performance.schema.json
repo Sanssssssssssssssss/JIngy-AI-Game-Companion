@@ -3,9 +3,10 @@
   "title": "JIngy spoken turn",
   "description": "Apply to audible responses only. Seen text and other evidence can accompany these fields.",
   "type": "object",
-  "required": ["line", "mood", "cue", "intensity", "beats"],
+  "required": ["line", "mood", "cue", "intensity"],
+  "$ref": "#/$defs/pose",
   "properties": {
-    "line": {"type": "string", "minLength": 1, "maxLength": 90},
+    "line": {"type": "string", "minLength": 1},
     "mood": {"$ref": "#/$defs/mood"},
     "cue": {"type": "integer", "minimum": 0, "maximum": 17},
     "intensity": {"type": "integer", "minimum": 1, "maximum": 3},
@@ -13,24 +14,28 @@
       "type": "array", "maxItems": 2, "uniqueItems": true,
       "items": {
         "type": "object", "additionalProperties": false,
+        "$ref": "#/$defs/pose",
         "required": ["word", "mood"],
         "properties": {
           "word": {"type": "string", "minLength": 1, "maxLength": 12},
-          "mood": {"$ref": "#/$defs/mood"}
+          "mood": {"$ref": "#/$defs/mood"},
+          "cue": {"$ref": "#/properties/cue"}
         }
       }
     }
   },
   "$defs": {
-    "mood": {"enum": ["倾听", "思考", "讲解", "吐槽", "关心", "开心", "惊讶"]}
-  },
-  "oneOf": [
-    {"properties": {"mood": {"const": "倾听"}, "cue": {"enum": [0, 1, 8]}}},
-    {"properties": {"mood": {"const": "思考"}, "cue": {"enum": [0, 2, 9, 11]}}},
-    {"properties": {"mood": {"const": "讲解"}, "cue": {"enum": [0, 3, 8, 11]}}},
-    {"properties": {"mood": {"const": "吐槽"}, "cue": {"enum": [0, 4, 9, 10, 12, 13, 14, 15, 16, 17]}}},
-    {"properties": {"mood": {"const": "关心"}, "cue": {"enum": [0, 5, 8]}}},
-    {"properties": {"mood": {"const": "开心"}, "cue": {"enum": [0, 6, 10, 12, 17]}}},
-    {"properties": {"mood": {"const": "惊讶"}, "cue": {"enum": [0, 7, 9, 11]}}}
-  ]
+    "mood": {"enum": ["倾听", "思考", "讲解", "吐槽", "关心", "开心", "惊讶"]},
+    "pose": {
+      "oneOf": [
+        {"properties": {"mood": {"const": "倾听"}, "cue": {"enum": [0, 1, 8]}}},
+        {"properties": {"mood": {"const": "思考"}, "cue": {"enum": [0, 2, 9, 11]}}},
+        {"properties": {"mood": {"const": "讲解"}, "cue": {"enum": [0, 3, 8, 11]}}},
+        {"properties": {"mood": {"const": "吐槽"}, "cue": {"enum": [0, 4, 9, 10, 12, 13, 14, 15, 16, 17]}}},
+        {"properties": {"mood": {"const": "关心"}, "cue": {"enum": [0, 5, 8]}}},
+        {"properties": {"mood": {"const": "开心"}, "cue": {"enum": [0, 6, 10, 12, 17]}}},
+        {"properties": {"mood": {"const": "惊讶"}, "cue": {"enum": [0, 7, 9, 11]}}}
+      ]
+    }
+  }
 }
