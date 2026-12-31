@@ -1372,7 +1372,7 @@ window.whaleReceive=m=>{
     case "waitLimit":
       // Accept one native deadline per submitted question. Leave room for the
       // terminal event, including permission to finish an uploaded frame.
-      if(awaitingLimit&&waiting&&m.rid===rid&&(m.text==="16000"||m.text==="100000")){
+      if(awaitingLimit&&waiting&&m.rid===rid&&["16000","24000","100000"].includes(m.text)){
         awaitingLimit=false;
         guardReply(Number(m.text)+1500);
       }

@@ -67,3 +67,5 @@ python tests/session/experience.py build/watch/a.jsonl build/watch/b.jsonl --bli
 | 愿意继续聊 | `preferred` 统计所有评审的逐轮偏好票数。比较时连同具体理由看，同题多票不能当作独立样本 |
 
 延迟中位数和 P95 只统计交付的玩家回答，超时单列在 `problems`。小样本容易受网络和模型采样波动影响，先检查逐轮差异。参照 [LongMemEval](https://github.com/xiaowu0162/LongMemEval) 按时间、改口和信息不足分开出题，用 [AIRI](https://github.com/moeru-ai/airi/blob/main/packages/core-agent/README.md) 的会话与提示接口承接场景。
+
+手动问游戏截图时，第一份答复可使用该帧原有的 24 秒期限。视频仍为 16 秒。发现首轮超时时，先看是否收到了完整回复，再查下一轮实际发出的上下文。可保留超时前的输入、首轮原始回包和用时，离线验证能否送达，然后只重新请求受影响的追问。分别标明哪些轮次复用了旧回答，避免把回放计为新的模型成绩。

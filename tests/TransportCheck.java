@@ -86,6 +86,15 @@ public class TransportCheck {
         int expires=channel.getReadTimeout()+video.elapsed();
         assert expires>14698 && expires<ReplyTransport.PLAYER_REPLY_MS:expires;
         video.close();
+        // Paired captures do not have the single-frame observation fallback.
+        var pair=new ReplyTransport(false,false);
+        pair.gameFrame();
+        var capture=new Channel("ok");
+        pair.send(capture::open,new byte[]{1},()->true,()->{});
+        int until=capture.getReadTimeout()+pair.elapsed();
+        assert until>19_500&&until<=ReplyTransport.FRAME_LIMIT_MS:until;
+        assert pair.replyDeadline()==ReplyTransport.FRAME_LIMIT_MS;
+        pair.close();
         // A text question can still be waiting for its first tool call when
         // a screen-bound turn would already be stale.
         var player=new ReplyTransport(false,false,true);

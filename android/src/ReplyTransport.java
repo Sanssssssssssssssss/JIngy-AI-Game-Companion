@@ -88,12 +88,15 @@ final class ReplyTransport {
     private boolean scene;
     private int size;
     static final int PLAYER_REPLY_MS=16_000,TEXT_REPLY_MS=100_000;
-    private boolean textOnly;
+    private int playerLimit=PLAYER_REPLY_MS;
     // With no live frame the initial decision cannot go stale as the picture moves.
-    void textOnly(){textOnly=true;}
+    void textOnly(){playerLimit=TEXT_REPLY_MS;}
+    // The player asked about the captured game frame. Keep the upload's
+    // remaining lifetime for the answer, including on paired captures.
+    void gameFrame(){playerLimit=FRAME_LIMIT_MS;}
     private int answerLimit(){
         if(aside)return 10_500;
-        return textOnly&&!scene?TEXT_REPLY_MS:PLAYER_REPLY_MS;
+        return scene?PLAYER_REPLY_MS:playerLimit;
     }
     int replyDeadline(){return extended?TOOL_MS:answerLimit();}
     void sceneBound(){scene=true;}

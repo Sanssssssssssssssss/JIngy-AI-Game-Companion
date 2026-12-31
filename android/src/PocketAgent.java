@@ -455,8 +455,11 @@ public final class PocketAgent {
     }
     Turn reply(String title,String query,byte[] frame,byte[] previous,String review,String caption,
                boolean ambient,ReplyTransport net,BooleanSupplier allowed,WatchMoment clip)throws Exception{
-        if(clip!=null&&!ambient)net.sceneBound();
-        else if(!ambient&&frame==null&&previous==null)net.textOnly();
+        if(!ambient){
+            if(clip!=null)net.sceneBound();
+            else if(frame!=null||previous!=null)net.gameFrame();
+            else net.textOnly();
+        }
         final WebResearch web=new WebResearch(net.probe==null?null:net.probe::webAttempt);
         final String run;
         final long anchor,revision;

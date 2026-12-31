@@ -697,6 +697,28 @@ async function exercise(p){
     assert.equal(edited.words,original+'我在码头。')
     assert.deepEqual(questions(edited).map(c=>c.method),['ask'])
   })
+  await test('game-capture-keeps-the-original-request-while-a-reply-is-coming',async()=>{
+    await send('watch',{on:true})
+    const text='刚才那块招牌，你会写什么名字？'
+    const id=await submit(text)
+    await send('waitLimit',{text:'24000'})
+    await tick(19424)
+    assert.equal((await read()).waiting,true)
+    await reply(id)
+    assert.equal(questions(await read()).length,1)
+  })
+  await test('game-capture-yields-to-the-next-question-during-the-extra-seconds',async()=>{
+    await send('watch',{on:true})
+    const old=await submit('我刚点的那个叫什么？')
+    await send('waitLimit',{text:'24000'})
+    await tick(18300)
+    const fresh=await submit('换一个，你再看这张。')
+    await send('reply',{rid:old,ticket:12,line:'上一张。',mood:'讲解'})
+    const s=await read()
+    assert(s.waiting&&!s.speaking&&s.rid===fresh)
+    assert.equal(s.tickets.length,0)
+    await reply(fresh)
+  })
   await test('video-player-can-still-hear-an-answer-after-the-old-timeout',async()=>{
     await send('media',{state:film})
     const id=await submit('她刚才把什么贴上去了？')

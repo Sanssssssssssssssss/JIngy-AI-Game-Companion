@@ -716,8 +716,9 @@ public final class Companion {
         event.attach(net,page==ReadPage.PREVIOUS?"读上页":page==ReadPage.CURRENT?"读本页":needsFrame?"看屏":"对话");
         if(needsFrame)event.mark("取画面");
         main.removeCallbacks(watchdog);
-        // A slow observation can still belong in memory. Speech has a shorter window.
-        deadline=aside?OBSERVE_LIMIT:needsFrame?ReplyTransport.PLAYER_REPLY_MS:ReplyTransport.TEXT_REPLY_MS;
+        // Automatic comments expire early. A player can still be waiting
+        // for the answer about the frame they selected.
+        deadline=aside?OBSERVE_LIMIT:needsFrame?ReplyTransport.FRAME_LIMIT_MS:ReplyTransport.TEXT_REPLY_MS;
         main.postDelayed(watchdog,deadline);
         // The WebView only backs up this watchdog if the bridge goes silent.
         if(!aside)send("waitLimit",Integer.toString(deadline));
