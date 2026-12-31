@@ -1232,7 +1232,7 @@ window.stageAct=(()=>{
   // become a celebration. Keep each cue's real cooldown, including shared
   // moves already used in another mood.
   const measured={思考:[2,9,11],讲解:[3,8,11],关心:[5,8]};
-  function inflect(events,pose,t,span,id,level,closing){
+  function inflect(events,pose,t,span,id,level,closing,gestureOnly=false){
     if(span<290)return;
     events.push([t,()=>{
       if(portrait.hasAttribute("data-gesture"))return;
@@ -1240,6 +1240,7 @@ window.stageAct=(()=>{
       if((take.live&&!take.voiced)||portrait.dataset.pose!==pose||now-lastAction[0]<2400)id=0;
       else if(id&&now-lastAction[id]<18000)
         id=measured[pose]?.find(n=>now-lastAction[n]>=18000)||0;
+      if(gestureOnly&&!id)return;
       const {duration,transform}=performanceScore.motion(pose,id,level);
       const a=move(touch,{transform},Math.min(duration,span));
       if(id&&a){
@@ -1341,6 +1342,13 @@ window.stageAct=(()=>{
       const closing=i&&last&&id>=12&&comicStill(line,{...score,voice:pose},id,false);
       inflect(events,pose,t,span,id,level,closing);
     }
+    if(canAct&&score.gestures&&effect?.id!=="whiteFlag"){
+      for(const {at:offset,pose,cue:id} of score.gestures){
+        const t=at(offset),end=parts.find(p=>p.t>=t)?.t??at(line.length);
+        const closing=id>=12&&offset>cut&&comicStill(line,{...score,voice:pose},id,false);
+        inflect(events,pose,t,end-t-110,id,level,closing,true);
+      }
+    }
     if(canAct&&!cue&&!startled&&!reduced.matches)
       converse(events,turns,score,line,at,m.auto);
     if(cue){
@@ -1357,7 +1365,7 @@ window.stageAct=(()=>{
     // One visual accent per line. A cut-in gets the stage to itself, even
     // when a slow WebView catches up with multiple cues on the same tick.
     if(effect&&(!cue||at(effect.at)>cue.end+250))accentAt(effect);
-    if(canAct&&!cue&&(action||cut)&&!score.restrained&&effect?.id!=="whiteFlag")
+    if(canAct&&!cue&&!score.gestures&&(action||cut)&&!score.restrained&&effect?.id!=="whiteFlag")
       phraseMotion(events,parts,line,at,action,live&&m.estimated);
     const after=canAct&&!action&&!startled&&!cut&&!cue&&!effect&&/.{2}[，,。！？…!?；;]+.{2}/u.test(line)
       ?(final==="倾听"?460:880):0;

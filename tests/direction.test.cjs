@@ -133,11 +133,28 @@ function actingPackets(){
   const turn={agent:true,line,mood:'倾听',intensity:2,cue:8}
   return [
     ...[17,8,'17',-1,3.1,null].map(cue=>({...turn,beats:[first,{...last,cue}]})),
+    ...[9,2,17,0,'9'].map(cue=>({...turn,beats:[first,{...last,mood:'思考',cue}]})),
+    {...turn,beats:[{...first,mood:'倾听',cue:1},last]},
     {...turn,beats:[{...first,at:line.indexOf(first.word)}]},
     {...turn,beats:[{...first,delay:40}]},
     {...turn,line:'她说「别动，我看看」，先等等。',beats:[first]}
   ]
 }
+
+test('同一表情可以接动作，换声点只跟表情转折',()=>{
+  const [after,same,wrong,empty,string,before]=actingPackets().slice(6,12)
+  for(const row of [same,wrong,empty,string])assert.ok(!score.plan(row,'').hinted)
+  const follow=score.plan(after,''), lead=score.plan(before,'')
+  const first=after.line.indexOf('我看'),last=after.line.indexOf('原来')
+  assert.deepEqual([follow.cut,follow.gestures[0].at,follow.gestures[0].cue,follow.cues[0]],[first,last,9,2])
+  assert.deepEqual([lead.cut,lead.gestures[0].at,lead.gestures[0].cue,lead.cues[0]],[last,first,1,17])
+  const gesture={...before,beats:before.beats.slice(0,1)}
+  const plan=score.plan(gesture,'')
+  assert.equal(plan.cut,0)
+  assert.equal(score.phrases(plan,()=>0).length,1)
+  assert.equal(score.voiceCut(plan,gesture.line,109),0)
+  assert.equal(score.plan({...gesture,intensity:1},'').gestures,undefined)
+})
 
 test('每段只用本段的动作，合并过短的中段后仍落在最后一拍',()=>{
   const [turn,mismatch]=actingPackets()

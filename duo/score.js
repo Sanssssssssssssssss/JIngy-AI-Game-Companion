@@ -51,13 +51,14 @@ const performanceScore=(()=>{
     if(m.agent&&emotions.includes(m.mood)){
       const voice=m.mood;
       const level=still?1:requested;
-      const compatible=(id,mood)=>level>1&&Number.isInteger(id)&&moves[id]?.[1].includes(mood)?id:0;
-      const action=compatible(id,voice);
+      const compatible=(id,mood)=>Number.isInteger(id)&&moves[id]?.[1].includes(mood)?id:0;
+      const first=compatible(id,voice),action=level>1?first:0;
       const score={voice,level,action,lead:false,head:voice,final:voice,cut:0};
-      const beats=!still&&suggestedTurns(unquoted(line),voice,m.beats,line);
+      const beats=!still&&Array.isArray(m.beats)&&m.beats.length<=2&&suggestedTurns(unquoted(line),voice,m.beats,line,
+        [first,...m.beats.map(b=>compatible(b?.cue,b?.mood))]);
       if(beats){
-        const cues=m.beats.map(b=>compatible(b.cue,b.mood));
-        return {...score,...beats,lead:true,...(cues.some(Boolean)&&{cues})};
+        if(level===1){delete beats.cues;delete beats.gestures}
+        return {...score,...beats,lead:true};
       }
       // A single direction can still land on the second breath. Keep the
       // selected emotion, motion and voice together at the reveal.

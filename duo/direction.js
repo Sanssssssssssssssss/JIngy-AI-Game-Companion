@@ -256,11 +256,12 @@ function sceneChange(query,line){
 }
 // A suggestion names the first character of the next phrase. Validate the
 // entire sequence before using it, so one bad offset cannot shift a later cue.
-function suggestedTurns(text,head,beats,line=text){
+function suggestedTurns(text,head,beats,line=text,motions=[]){
   if(!emotions.includes(head)||!Array.isArray(beats)||!beats.length||beats.length>2)return;
   const pauses=beatPunctuation(text);
-  let final=head,cut=0,mid;
-  for(const beat of beats){
+  const gestures=[],cues=[];
+  let final=head,cut=0,last=0,mid;
+  for(const [i,beat] of beats.entries()){
     if(!beat||Object.keys(beat).length!==(Object.hasOwn(beat,"cue")?3:2))return;
     const {word,mood}=beat;
     let at=beat.at;
@@ -269,14 +270,24 @@ function suggestedTurns(text,head,beats,line=text){
       at=line.indexOf(word);
       if(!word.length||[...word].length>12||at!==line.lastIndexOf(word)||!text.startsWith(word,at))return;
     }
-    if(!emotions.includes(mood)||mood===final||!Number.isInteger(at)||at<=cut||at>=text.length||
+    if(!emotions.includes(mood)||!Number.isInteger(at)||at<=last||at>=text.length||
        !/[，。！？…；,!?;]/.test(pauses[at-1])||!/^[\p{L}\p{Nd}]/u.test(text.slice(at))||
-       !/[\p{L}\p{Nd}]/u.test(text.slice(cut,at)))return;
+       !/[\p{L}\p{Nd}]/u.test(text.slice(last,at)))return;
+    last=at;
+    const cue=motions[i+1];
+    // A change of gesture alone is not a new voice or face anchor.
+    if(mood===final){
+      if(!cue||cue===motions[i])return;
+      gestures.push({at,pose:mood,cue});
+      continue;
+    }
+    cues.push(cue);
     if(cut)mid={at:cut,pose:final};
     cut=at;
     final=mood;
   }
-  return {head,final,cut,...(mid&&{mid}),hinted:true};
+  return {head,final,cut,...(mid&&{mid}),hinted:true,
+    ...(cues.some(Boolean)&&{cues}),...(gestures.length&&{gestures})};
 }
 // Strong evidence from the utterance can correct a single noisy tag. A
 // rhetorical question is not a request to read out a fact. In ambiguous

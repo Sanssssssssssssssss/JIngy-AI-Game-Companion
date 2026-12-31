@@ -27,7 +27,7 @@ final class Performance {
             for(int j=1;j<ACTIONS.length;j++)
                 if(ACTIONS[j][1].contains(mood))s.append(' ').append(j).append(ACTIONS[j][0]);
         }
-        return s+"\n话锋转了可给 beats 换个 mood，动作 cue 可选。word 取后半句紧跟标点、引文外、只出现一次的开头1到12字。"
+        return s+"\n话锋转了可给 beats 换个 mood，动作 cue 可选。也可以保持 mood，只换一个动作。word 取后半句紧跟标点、引文外、只出现一次的开头1到12字。"
             +"\n最终回复只给一个 JSON。有画面先写 seen，给自己记下换镜头就看不到的细节。再写 line，只有它会念给朋友听。他想自己试时，线索全藏进 seen，嘴上应一声就好。日常一句短话，攻略和朗读按需展开。格式示意"
             +"{\"line\":\"我都替他捏了把汗，原来门是往外推的。\",\"mood\":\"关心\",\"cue\":5,\"intensity\":2,\"beats\":[{\"word\":\"原来\",\"mood\":\"吐槽\",\"cue\":16}]}。";
     }
@@ -81,7 +81,7 @@ final class Performance {
             String text=unquoted(line);
             // Treat exactly two em dashes as a pause without changing anchor offsets.
             String pauses=text.contains("——")?text.replaceAll("(?<!—)——(?!—)","……"):text;
-            int last=0;
+            int last=0,priorMotion=cue;
             String prior=head;
             for(int i=0;i<hints.length();i++){
                 JSONObject b=hints.optJSONObject(i);
@@ -95,14 +95,15 @@ final class Performance {
                     if(anchor.isEmpty()||anchor.codePointCount(0,anchor.length())>12||
                        at!=line.lastIndexOf(anchor)||!text.startsWith(anchor,at))break;
                 }
-                if(!mood(next)||next.equals(prior)||at<=last||at>=text.length()||
+                if(!mood(next)||at<=last||at>=text.length()||
                    "，。！？…；,!?;".indexOf(pauses.charAt(at-1))<0||
                    !Character.isLetterOrDigit(text.codePointAt(at))||!spoken(text,last,at))break;
                 JSONObject step=new JSONObject().put("at",at).put("mood",next);
                 int motion=action(b,next);
+                if(next.equals(prior)&&(motion==0||motion==priorMotion))break;
                 if(motion!=0)step.put("cue",motion);
                 steps.put(step);
-                prior=next;last=at;
+                prior=next;priorMotion=motion;last=at;
             }
             if(steps.length()!=hints.length())steps=new JSONArray();
         }

@@ -318,6 +318,15 @@ group('cueTurns',[
   {...triple,actions:[2,0,6],skin:'fox'},
   {...triple,actions:[2,4,6],skin:'echo',track:('1'.repeat(30)+'00000').repeat(2)+'1'.repeat(16)+'0000'}
 ].map(c=>({...c,ms:c.track.length*80})))
+const steady={...pair,mood:'吐槽',cue:12,line:'她连出场照都拍好了，轮子还在门口排队。',
+  faces:['吐槽','吐槽'],beats:[{at:10,mood:'吐槽',cue:10}]}
+group('gestureTurns',[
+  {...steady,actions:[12,10],skin:'base'},
+  {...steady,actions:[12,10],skin:'fox',stream:true},
+  {...steady,actions:[12,0],skin:'echo',track:'1111111111110000111111111111110000'},
+  {...steady,actions:[0,0],skin:'sakura',intensity:1},
+  {...steady,actions:[12,0],skin:'base',stream:true,ms:1600}
+].map(c=>({ms:c.track.length*80,...c})))
 group('cutTurns',[
   ...scenes.map((c,i)=>({...c,want:'',ms:[580,1810,4190][i],stream:true})),
   {...pair,skin:'fox',actions:[2,0],ms:1950,stream:true,avoid:'讲解'},
@@ -577,8 +586,8 @@ async function drive(c){
       if(voice!=null&&bursts.length){
         const t=ms-voice,open=visible(portrait.querySelector('.lip .vowel'))
         if(el('caption').scrollTop>0)scrolled=true
-        for(const b of bursts){
-          if(body===b.face)b.acted??=t
+        for(const [i,b] of bursts.entries()){
+          if(body===b.face&&(bursts[i-1]?.face!==b.face||t>=b.from))b.acted??=t
           if(t>=b.from&&t<b.to){
             if(open)b.lips??=t
             if(wordVisible(b.offset))b.caption??=t
