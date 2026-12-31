@@ -120,7 +120,9 @@ final class Conversation {
         net.atOpening=image!=null&&item.optBoolean("opening");
         PocketAgent.Turn answer;
         try {
-            byte[] earlier=image!=null&&item.optJSONArray("previous")!=null&&!net.atOpening&&!item.optBoolean("seek")
+            // In a video, "previous" models a valid sample from before mic-down.
+            // Only the game path pins a voice question to a single frame.
+            byte[] earlier=image!=null&&item.optJSONArray("previous")!=null&&(clip!=null||!net.atOpening)&&!item.optBoolean("seek")
                     ?WatchVision.card(item.getJSONArray("previous")):null;
             answer=agent.reply(title,question,image,earlier,null,null,aside,net,()->true,clip);
         }catch(PocketAgent.Notice | java.net.SocketTimeoutException failure){

@@ -53,7 +53,7 @@ def turns(stories, only):
             question = item.get('question')
             if (not isinstance(question, str) or (not question and 'key' not in scene)
                     or not goal or item.keys() - inputs - {'expect', 'oracle'}
-                    or oracle.keys() - {'local', 'image', 'previous', 'has', 'lacks', 'quoteAt'}):
+                    or oracle.keys() - {'local', 'image', 'imageCount', 'previous', 'has', 'lacks', 'quoteAt'}):
                 raise ValueError((name, n))
             if item.keys() & video:
                 if 'game' in scene:
@@ -65,9 +65,13 @@ def turns(stories, only):
             yield name, n, command, goal, oracle
 
 
-def has_image(request):
-    return any(part.get('type') == 'image_url' for m in request['messages']
+def image_count(request):
+    return sum(part.get('type') == 'image_url' for m in request['messages']
                if isinstance(m['content'], list) for part in m['content'])
+
+
+def has_image(request):
+    return image_count(request) > 0
 
 
 def message_text(content):
@@ -129,6 +133,8 @@ def packet_issues(oracle, command, calls, delivered, previous):
             issues.append('previous delivery missing')
     if 'image' in oracle and has_image(request) != oracle['image']:
         issues.append('wrong image selection')
+    if 'imageCount' in oracle and image_count(request) != oracle['imageCount']:
+        issues.append('wrong number of frames')
     for clue in oracle.get('has', []):
         choices = [clue] if isinstance(clue, str) else clue
         if not any(s in body for s in choices):

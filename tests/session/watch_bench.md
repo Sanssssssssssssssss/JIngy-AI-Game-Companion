@@ -1,5 +1,11 @@
 # 小鲸陪看、游戏与日常对话回放
 
+[耳机里的对白](earshot.json) 用七组三轮对话测输赢后的接梗、托付和改口、即兴扮演、按需解释、读数与切镜。先跑 `python tests/session/stories.py --offline --stories tests/session/earshot.json --out build/earshot.jsonl` 核对请求。用 `python tests/session/watch_bench.py --live --stories tests/session/earshot.json --out build/earshot-live.jsonl` 向模型提问。比较时按各自首答追问，分别记内容、说话分寸和时间。朋友要一句口令和想听完整理由时，评价长短的尺度也要跟着换。
+
+`opening` 表示开麦时的截图。给视频指定的 `previous` 是开口前同一播放窗口内的有效采样。游戏的开麦截图、拖动进度后的截图单独发送。用 `oracle.imageCount` 检查模型收到的图片数量。时间、采样有效性与窗口边界另由 JVM 验证。
+
+同一故事内允许复用连接。`calls[].timing` 里的 `upload_ms`、`headers_ms`、`complete_ms` 都从本次请求发起计时，冷连接的上传耗时包含建连。跨轮节流在应用收到下一句前进行，同轮工具调用间的停顿另记在 `pace_ms`。服务返回明细时，`usage` 才有缓存命中和推理 token 数。
+
 按[会话验证](README.md)准备 JDK、Node、Python 和 `JSON_JAR`。在仓库根目录运行，每次用新的输出文件名。内置场景用原创文字画面卡、弹幕与评论测阅读、记忆和对话。卡片上的字无法验证模型能否从画面认出实物。实机采集、音轨与配音另测。
 
 测视觉时，把自制的无字 RGB 截图和一份按 [handoff.json](handoff.json) 编写的故事放在同一文件夹。用 `"frame":["@jpeg","a1.jpg"]` 引用 1 MiB 以内的图片，`previous` 同理。先运行 `python tests/session/watch_bench.py --offline --stories build/stills/stories.json --out build/stills/dry.jsonl`。确认输入后可换 `--live` 和新输出文件名。线上请求会发送重编码后的图像，回放文件也包含图片，请只用可分享的素材。
