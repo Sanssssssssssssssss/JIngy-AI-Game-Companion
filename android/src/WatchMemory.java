@@ -101,12 +101,16 @@ final class WatchMemory {
     static org.json.JSONObject quotation(WatchMoment clip,org.json.JSONArray history)throws org.json.JSONException{
         if(clip.reactions.isEmpty()||history.length()==0)return null;
         String[] prior=clip.reactions.split("\n");
+        org.json.JSONObject nearest=null;
+        long sourceTime=-1,spokenAt=Long.MAX_VALUE;
         for(int i=history.length()-1;i>=0;i--){
             org.json.JSONArray pair=history.getJSONArray(i);
             String stamp=pair.getString(3);
             if(!stamp.startsWith(clip.key+"·")||pair.getString(1).isEmpty())continue;
             Matcher mark=STAMP.matcher(stamp);
-            if(!mark.matches()||mark.group(1)==null||millis(mark)>clip.position)continue;
+            if(!mark.matches()||mark.group(1)==null)continue;
+            long position=millis(mark);
+            if(position>clip.position||position<sourceTime||position>spokenAt)continue;
             String said=pair.getString(2);
             // A speaker can quote a line and add a comment. Match the whole
             // quoted clause; a shared word inside the comment isn't evidence.
@@ -123,17 +127,23 @@ final class WatchMemory {
                 if(at<=0||!(item.endsWith(literal)||item.endsWith(exact)))continue;
                 long time;
                 try{time=Long.parseLong(item.substring(0,at));}catch(NumberFormatException invalid){continue;}
-                if(time<0||time>millis(mark))continue;
+                if(time<0||time>position)continue;
+                // A later explanation can quote another comment from the
+                // same instant. Associate that instant with its first reading.
+                if(nearest!=null&&time!=sourceTime)continue;
+                sourceTime=time;
+                spokenAt=position;
                 org.json.JSONObject quote=new org.json.JSONObject().put("当时提问",pair.getString(1))
                     .put("台词",said).put("观众原文",item)
                     .put("小鲸复述",item.endsWith(exact)?said:first);
                 String clock=mark.group(1)+":"+mark.group(2)+" ";
                 for(String note:clip.notes.split("\n"))
                     if(note.startsWith(clock))quote.put("当时画面",note);
-                return quote;
+                nearest=quote;
+                break;
             }
         }
-        return null;
+        return nearest;
     }
     // A known playhead can never verify an unknown position or vice versa.
     private boolean visible(Matcher mark){

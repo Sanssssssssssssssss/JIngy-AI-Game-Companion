@@ -193,6 +193,14 @@ final class AgentRoundTrip {
                     .withReactions(prior.reactions),said)==null;
                 said.getJSONArray(0).put(2,"还好险些没掉下去。");
                 assert WatchMemory.quotation(prior,said)==null;
+                var lines=after.withReactions("19950ms 弹幕 \"好险\"\n19950ms 弹幕 \"起飞了\"");
+                said.getJSONArray(0).put(2,"「起飞了」——有人说得挺准。");
+                said.put(new JSONArray().put(1).put("在说什么？").put("好险——刚才差点掉了。").put(after.stamp()));
+                assert WatchMemory.quotation(lines,said).getString("小鲸复述").equals("起飞了");
+                said.getJSONArray(1).put(3,now.stamp()); // same paused frame
+                assert WatchMemory.quotation(lines,said).getString("小鲸复述").equals("起飞了");
+                assert WatchMemory.quotation(after.withReactions("19950ms 弹幕 \"起飞了\"\n20000ms 弹幕 \"好险\""),said)
+                    .getString("小鲸复述").equals("好险");
             }
             var film=new WatchMoment(true,"树梢","part1",48000,true,1,"那是旧钥匙","信封开了");
             ProviderCheck.replies.add(call("remember","line","盒子里有块徽章"));
