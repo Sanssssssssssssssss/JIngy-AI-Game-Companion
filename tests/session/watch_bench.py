@@ -22,6 +22,8 @@ SMOKE = 'pf01,x19813,w18001,w18002,v25802'
 # tests initiative. The follow-ups are scored as player questions.
 MIX = ['life1', 's2', 'n22801', 'w18002', 'we05', 'x19813', 'v25802']
 BANTER = ['tow', 'bell', 'stamp', 'life2', 'w18006', 'n22802']
+# First observations only. The expected reaction stays in the private rubric.
+MOMENTS = 'w18001 n22802 n22803 n22804 n22807 w18005 w18006 w18007 hb03 w18010'.split()
 LONG_RUNS = {
     'marathon': ('watch_bench_marathon.json', ['anime20', 'craft20']),
     'play': ('play_bench_marathon.json', ['game20', 'chat20']),
@@ -44,6 +46,15 @@ GROUPS = [
 
 
 def selection(only, suite):
+    if not only and suite == 'moments':
+        pool = {}
+        for source in ('firstwatch', 'watch-shifts', 'earshot'):
+            for story in json.loads((here / (source + '.json')).read_text('utf8')):
+                if story['id'] in MOMENTS:
+                    if story['turns'][0]['question'] or story['id'] in pool:
+                        raise ValueError('Expected a unique opening observation in ' + story['id'])
+                    pool[story['id']] = dict(story, turns=story['turns'][:1])
+        return dict.fromkeys(MOMENTS, suite), [pool[k] for k in MOMENTS]
     catalog = {}
     for source, group, ids in GROUPS:
         data = json.loads((here / (source + '.json')).read_text('utf8'))
@@ -54,7 +65,7 @@ def selection(only, suite):
     if len(catalog) != sum(len(ids.split()) for _, _, ids in GROUPS):
         raise ValueError('Missing or duplicate benchmark story')
     suites = {'full': list(catalog), 'smoke': SMOKE.split(','), 'mix': MIX, 'banter': BANTER}
-    for name in ('banter', 'handoff'):
+    for name in ('banter', 'handoff', 'earshot'):
         if only or suite == name:
             entries = json.loads((here / (name + '.json')).read_text('utf8'))
             suites.setdefault(name, [story['id'] for story in entries])
@@ -146,6 +157,22 @@ def outcome(delivery):
     return 'silent' if delivery['spoken'] == '安静' else 'spoken'
 
 
+def packet_issue(request, scene, step):
+    # Only a category may outlive a rejected packet, never the matching text.
+    if request.get('model') != MODEL:
+        return 'model mismatch'
+    if step > 8:
+        return 'step limit'
+    body = encode(request)
+    if re.search('BENCH_RUBRIC_WITHHELD', body, re.I):
+        return 'rubric in request'
+    if re.search(r'(?i)https?://|[ce]:[/\\]|(?:sk-|rc-|user_)\w{16,}', body):
+        return 'private or external reference'
+    if any(line and ms > scene['position'] and line in body for ms, line in scene.get('danmaku', [])):
+        return 'future reaction'
+    return None
+
+
 def replay(args, key, groups, stories, steps, output, meter, work):
     # Keep the rubric in the parent. The child never needs old packet or routing assertions.
     for story in stories:
@@ -184,12 +211,10 @@ def replay(args, key, groups, stories, steps, output, meter, work):
                 if 'request' not in packet:
                     break
                 request = packet['request']
-                body = encode(request)
-                if (request.get('model') != MODEL or len(receipts) >= 8
-                        or re.search(r'(?i)BENCH_RUBRIC_WITHHELD|https?://|[ce]:[/\\]|(?:sk-|rc-|user_)\w{16,}', body)
-                        or any(line and ms > scene['position'] and line in body
-                               for ms, line in scene.get('danmaku', []))):
-                    raise SystemExit('Unexpected packet at ' + turn_id)
+                issue = packet_issue(request, scene, len(receipts) + 1)
+                if issue:
+                    meter.update(status='blocked', issue=issue, step=len(receipts) + 1)
+                    raise SystemExit(f'Blocked request at {turn_id}: {issue}')
                 if args.live:
                     if meter['attempts'] >= args.max_calls:
                         meter['status'] = 'call limit'
@@ -243,7 +268,7 @@ def main():
     mode.add_argument('--offline', action='store_true')
     mode.add_argument('--live', action='store_true')
     mode.add_argument('--compare', nargs=2, type=Path, metavar=('A', 'B'))
-    parser.add_argument('--suite', choices=['smoke', 'mix', 'banter', 'handoff', 'full', *LONG_RUNS])
+    parser.add_argument('--suite', choices=['smoke', 'mix', 'banter', 'handoff', 'earshot', 'moments', 'full', *LONG_RUNS])
     parser.add_argument('--stories', type=Path, help='Local synthetic stories and adjacent JPEG stills')
     parser.add_argument('--only', help='Comma-separated IDs in playback order, overrides --suite')
     parser.add_argument('--out', type=Path)
