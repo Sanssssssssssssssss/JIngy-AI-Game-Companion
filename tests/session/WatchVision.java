@@ -11,6 +11,18 @@ import org.json.*;
 /** Original test cards for the actual image path. No player screenshots, account or network. */
 final class WatchVision {
     static byte[] card(JSONArray frame)throws Exception{
+        if("@jpeg".equals(frame.optString(0))){
+            String folder=System.getenv("JINGY_BENCH_STILLS"),file=frame.getString(1);
+            if(folder==null||frame.length()!=2||!file.matches("[a-zA-Z0-9_-]+[.]jpe?g"))
+                throw new IllegalArgumentException("Use --stories and a local JPEG name");
+            Path root=Path.of(folder).toRealPath(),path=root.resolve(file).toRealPath();
+            if(!root.equals(path.getParent())||!Files.isRegularFile(path)||Files.size(path)>1024*1024)
+                throw new IllegalArgumentException("Expected a small still beside the story");
+            // Send the pixels through the same encoder, without EXIF or the file name.
+            BufferedImage still=ImageIO.read(path.toFile());
+            if(still==null)throw new IllegalArgumentException("Cannot decode still");
+            return jpeg(still);
+        }
         if(frame.length()<2)throw new IllegalArgumentException("A test card needs a title and caption");
         String[] lines=new String[frame.length()-1];
         for(int i=0;i<lines.length;i++)lines[i]=frame.getString(i+1);
@@ -46,8 +58,11 @@ final class WatchVision {
             g.setColor(Color.WHITE);
             for(int i=0;i<rows.size();i++)rows.get(i).draw(g,44,372-shift+52*i);
         }finally{g.dispose();}
+        return jpeg(picture);
+    }
+    private static byte[] jpeg(BufferedImage picture)throws Exception{
         ByteArrayOutputStream out=new ByteArrayOutputStream();
-        ImageIO.write(picture,"jpeg",out);
+        if(!ImageIO.write(picture,"jpeg",out))throw new IllegalArgumentException("Expected RGB still");
         return out.toByteArray();
     }
     static int[] sample(byte[] jpeg)throws Exception{

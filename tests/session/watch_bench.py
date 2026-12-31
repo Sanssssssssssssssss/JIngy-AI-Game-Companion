@@ -54,9 +54,13 @@ def selection(only, suite):
     if len(catalog) != sum(len(ids.split()) for _, _, ids in GROUPS):
         raise ValueError('Missing or duplicate benchmark story')
     suites = {'full': list(catalog), 'smoke': SMOKE.split(','), 'mix': MIX, 'banter': BANTER}
+    for name in ('banter', 'handoff'):
+        if only or suite == name:
+            entries = json.loads((here / (name + '.json')).read_text('utf8'))
+            suites.setdefault(name, [story['id'] for story in entries])
+            for story in entries:
+                catalog[story['id']] = (name, story)
     if only or suite in ('mix', 'banter'):
-        for story in json.loads((here / 'banter.json').read_text('utf8')):
-            catalog[story['id']] = ('banter', story)
         for story in json.loads((here / 'stories.json').read_text('utf8')):
             if story['id'] == 's2':
                 catalog['s2'] = ('roleplay', story)
@@ -126,9 +130,13 @@ def replay(args, key, groups, stories, steps, output, meter, work):
     suite.write_text(encode(stories), encoding='utf8')
     command = [sys.executable, '-B', str(here / 'stories.py'), '--stdio',
                '--stories', str(suite), '--out', str(trace)]
+    env = os.environ.copy()
+    env.pop('JINGY_BENCH_STILLS', None)
+    if args.stories:
+        env['JINGY_BENCH_STILLS'] = str(args.stories.resolve().parent)
     with ExitStack() as stack:
         errors = stack.enter_context((work / 'errors.log').open('w+', encoding='utf8', errors='replace'))
-        child = stack.enter_context(subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        child = stack.enter_context(subprocess.Popen(command, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                                      stderr=errors, text=True, encoding='utf8'))
         for story, n, scene, goal, oracle in steps:
             if n == 1:
@@ -199,7 +207,8 @@ def main():
     mode.add_argument('--offline', action='store_true')
     mode.add_argument('--live', action='store_true')
     mode.add_argument('--compare', nargs=2, type=Path, metavar=('A', 'B'))
-    parser.add_argument('--suite', choices=['smoke', 'mix', 'banter', 'full', *LONG_RUNS])
+    parser.add_argument('--suite', choices=['smoke', 'mix', 'banter', 'handoff', 'full', *LONG_RUNS])
+    parser.add_argument('--stories', type=Path, help='Local synthetic stories and adjacent JPEG stills')
     parser.add_argument('--only', help='Comma-separated IDs in playback order, overrides --suite')
     parser.add_argument('--out', type=Path)
     parser.add_argument('--max-calls', type=int, help='Default is twice the selected turn count')
@@ -208,7 +217,13 @@ def main():
     key = os.environ.pop('COMMAND_CODE_API_KEY', '').strip()
     if args.live and not key:
         parser.error('--live requires COMMAND_CODE_API_KEY')
-    groups, stories = selection(args.only, args.suite or ('full' if args.list else 'smoke'))
+    if args.stories:
+        if args.suite or args.only:
+            parser.error('Use --stories on its own for a local selection')
+        stories = json.loads(args.stories.read_text(encoding='utf-8-sig'))
+        groups = {story['id']: 'custom' for story in stories}
+    else:
+        groups, stories = selection(args.only, args.suite or ('full' if args.list else 'smoke'))
     steps = list(turns(stories, None))
     if args.list:
         for story in stories:

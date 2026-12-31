@@ -1,12 +1,15 @@
 # 小鲸陪看、游戏与日常对话回放
 
-按[会话验证](README.md)准备 JDK、Node、Python 和 `JSON_JAR`。在仓库根目录运行，每次用新的输出文件名。场景由原创文字画面卡、字幕、弹幕与评论组成，覆盖 JVM、AIRI 和模型对话。实机采集、音轨与配音另测。
+按[会话验证](README.md)准备 JDK、Node、Python 和 `JSON_JAR`。在仓库根目录运行，每次用新的输出文件名。内置场景用原创文字画面卡、弹幕与评论测阅读、记忆和对话。卡片上的字无法验证模型能否从画面认出实物。实机采集、音轨与配音另测。
+
+测视觉时，把自制的无字 RGB 截图和一份按 [handoff.json](handoff.json) 编写的故事放在同一文件夹。用 `"frame":["@jpeg","a1.jpg"]` 引用 1 MiB 以内的图片，`previous` 同理。先运行 `python tests/session/watch_bench.py --offline --stories build/stills/stories.json --out build/stills/dry.jsonl`。确认输入后可换 `--live` 和新输出文件名。线上请求会发送重编码后的图像，回放文件也包含图片，请只用可分享的素材。
 
 | 选择 | 故事 | 轮数 | 观察点 |
 | --- | ---: | ---: | --- |
 | 默认 `smoke` | 5 | 16 | 切镜后追问、回拖、接梗、留白、人物动机 |
 | `mix` | 7 | 22 | 闲聊、游戏角色扮演、接梗、留白、引用归属、回拖和人物动机，含 19 次提问和 3 次自主观察 |
 | `banter` | 6 | 18 | [合伙、压线与调包](banter.json)、游戏偏好、视频反转、离别留白。核对每一侧自己的选择、兑现、改口和情绪，含 16 次提问和 2 次自主观察 |
+| `handoff` | 3 | 9 | [话轮交接](handoff.json)。玩家想自己猜时能否留白，换镜头后是否记得当时没说出口的细节，也看代读归属和四字笑话 |
 | `full` | 36 | 112 | 含上述片段、换片、评论与弹幕归属，另标出 5 个适合接梗和 5 个适合留白的开场 |
 | `marathon` | 2 | 40 | [楼道里的第二盏灯、旧衬衫改书袋](watch_bench_marathon.json)，各连续 20 次玩家发问 |
 | `play` | 2 | 40 | [鼹鼠邮车、屋檐小院](play_bench_marathon.json)，各 20 轮。用 `game20` 看换班、改名与兑现约定，用 `chat20` 看朋友的兴趣、立场和撤回请求 |
@@ -26,6 +29,10 @@ python tests/session/watch_bench.py --compare build/watch/a.jsonl build/watch/b.
 **费用与中止**　`--offline` 用固定回复验证传递，无法参加盲评。`--live` 会产生用量，从当前进程环境读取 `COMMAND_CODE_API_KEY`，仅请求 Command Code 的 `deepseek/deepseek-v4.1-flash`。`--max-calls` 默认是所选轮数的两倍，每轮最多 8 次，工具续问也计数。`--pace` 默认间隔 0.5 秒。遇到 HTTP 错误即停，429 的等待提示记录在 `retry_after`。
 
 **核查记录**　`a.jsonl` 逐轮保存原始场景、实际请求、公开回复、工具调用、用量和最终交付。`ms` 是本轮模型请求耗时之和。`a.meter.json` 汇总尝试次数、已完成轮数、未完轮次和服务返回的 token 数。`silent` 为安静，`paused` 为暂停期间未发请求，`notice` 和 `empty` 另计。完整日志保存在本地。
+
+**看实际演出**　用 `node tests/performance.cjs --replay-only --turns build/watch/a.jsonl --output build/watch/stage.json` 直接播放合成测试中已送达的最后一句。相同故事沿用同一页，保留动作冷却。`replay-N` 对应第 N 行，跳过未发声的行。浏览器使用模拟音轨，按台词连续播放，不含模型等待和进度播报。
+
+`replay.acting` 按台词计数。`directed` 是含表情转折的台词数，`changedFace` 是其中发声时实际看见至少两种指定表情的条数。`multipleCues` 记录看见两个以上不同编号动作的台词，`supportingMotion` 记录句中轻动作。`results[].spokenFaces` 只记录发声时的可见表情。`results[].seen` 还含等候和收尾，可用来核对动作顺序和冷却。
 
 **复盘长对话**　有 `delivered.transcript` 时优先看完整台词，其中包含进度发言。否则看 `delivered.spoken`。再查首包和后续 `calls` 里的历史、工具结果及附图。`oracle.has` 标出应能找到的原话，内层列表是几种可接受的写法。`lacks` 标出需要核对的内容。旧题有时把同屏的新弹幕列为干扰项，先核对播放时间再判断是否泄露了未来的信息。字幕可能只在先前的回答中留下转述。原始 `danmaku` 含将来行，只按播放位置以前的证据判断。
 
