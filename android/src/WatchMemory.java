@@ -99,8 +99,8 @@ final class WatchMemory {
     // Match a delivered line to public text on the same playback clock.
     // Only a literal match is reported. It says nothing about intent.
     static org.json.JSONObject quotation(WatchMoment clip,org.json.JSONArray history)throws org.json.JSONException{
-        if(clip.reactions.isEmpty()||history.length()==0)return null;
-        String[] prior=clip.reactions.split("\n");
+        if(clip.priorQuotes.isEmpty()||history.length()==0)return null;
+        String[] prior=clip.priorQuotes.split("\n");
         org.json.JSONObject nearest=null;
         long sourceTime=-1,spokenAt=Long.MAX_VALUE;
         for(int i=history.length()-1;i>=0;i--){

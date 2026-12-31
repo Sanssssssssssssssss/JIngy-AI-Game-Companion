@@ -155,6 +155,39 @@ public final class WatchLinkCheck {
             assert !new JSONObject(p.status()).getBoolean("pulse")&&feed.at(BV,2,10999).bullet.isEmpty();
         }
     }
+    private static void followUps()throws Exception{
+        try(WatchParty p=new WatchParty(new MainActivity(),new BiliFeed((path,until)->""))){
+            WatchFrames cache=new WatchFrames();
+            String line="看他把车票折成船了";
+            long[] times={29950};
+            String[] lines={line};
+            p.link(player(77,1,30000,true,1),237,41,true,true,false,null,times,lines);
+            p.sample();
+            WatchMoment original=p.current;
+            assert original.bullet.equals(line);
+            JSONArray history=new JSONArray().put(new JSONArray().put(1).put("念一下").put("「"+line+"」").put(original.stamp()));
+            cache.delivered(original,"念一下",SystemClock.now);
+            int matches=0;
+            for(boolean playing:new boolean[]{true,false,true}){
+                SystemClock.now+=400;
+                long at=p.current.position+(p.current.playing?400:0);
+                p.link(player(77,1,at,playing,1),237,41,true,true,false,null,times,lines);
+                assert !p.sample()&&p.matches(original,false);
+                WatchMoment scene=cache.recentAudience(p.frameClock(p.current).apply(at),SystemClock.now)
+                    .inViewing(cache.openedAt);
+                assert scene.bullet.equals(line)&&scene.reactions.isEmpty():"live quote duplicated in history";
+                JSONObject quote=WatchMemory.quotation(scene,history);
+                if(quote!=null&&quote.getString("观众原文").equals("29950ms 弹幕 "+JSONObject.quote(line)))matches++;
+                assert WatchMemory.quotation(scene.withoutContext(),history)==null;
+            }
+            assert matches==3:"attribution across play, pause and resume: "+matches+"/3";
+            // Rewinding to the original second may produce identical live text.
+            // Neither that text nor a later tick may re-authorize an old source.
+            p.link(player(77,1,30000,true,1),237,41,true,true,false,null,times,lines);
+            assert p.sample()&&!p.matches(original,false);
+            assert WatchMemory.quotation(cache.recentAudience(p.current,SystemClock.now),history)==null;
+        }
+    }
     private static void late()throws Exception{
         CountDownLatch entered=new CountDownLatch(1),finished=new CountDownLatch(1);
         AtomicInteger calls=new AtomicInteger();
@@ -178,7 +211,7 @@ public final class WatchLinkCheck {
         }
     }
     public static void main(String[] args)throws Exception{
-        snapshot();clockAndHistory();discussion();late();
+        snapshot();clockAndHistory();discussion();followUps();late();
         System.out.println("PASS linked playback IDs, clock, cues, CID history, timed discussion and consent withdrawal");
     }
 }

@@ -104,13 +104,20 @@ final class WatchFrames {
         for(Reaction reaction:audience){
             WatchMoment old=reaction.clip;
             if(now<reaction.at||now-reaction.at>90000||!old.key.equals(live.key)||!old.title.equals(live.title)
-                    ||old.generation!=live.generation||old.position>live.position||live.position-old.position>75000)continue;
+                    ||old.segment!=live.segment||old.generation>live.generation
+                    ||old.position>live.position||live.position-old.position>75000)continue;
             collect(prior,old);
         }
         if(prior.isEmpty())return live.withReactions("");
         Map<String,Long> current=new LinkedHashMap<>();
         collect(current,live);
-        prior.keySet().removeAll(current.keySet());
+        // Share each line once in the scene, but keep the original playhead
+        // for matching past speech. A current line alone is not proof that
+        // this viewer heard it before a seek or permission change.
+        String sources=timeline(prior);
+        return live.withReactions(prior.keySet().removeAll(current.keySet())?timeline(prior):sources,sources);
+    }
+    private static String timeline(Map<String,Long> prior){
         ArrayList<Map.Entry<String,Long>> rows=new ArrayList<>(prior.entrySet());
         rows.sort(Map.Entry.comparingByValue());
         StringBuilder quotes=new StringBuilder();
@@ -118,13 +125,16 @@ final class WatchFrames {
             if(quotes.length()>0)quotes.append('\n');
             quotes.append(row.getValue()).append("ms ").append(row.getKey());
         }
-        return live.withReactions(quotes.toString());
+        return quotes.toString();
     }
     private static void collect(Map<String,Long> rows,WatchMoment m){
         add(rows,m.bulletMs,"弹幕",m.bullet);
         add(rows,m.supportMs,"弹幕",m.support);
         add(rows,m.commentMs,"评论",m.comment);
-        add(rows,m.position,"看到的无时间戳评论",m.forum);
+        // The feed joins up to three distinct untimed comments for display.
+        // Each may have been read aloud separately.
+        if(!m.forum.isEmpty())for(String post:m.forum.split("\n"))
+            add(rows,m.position,"看到的无时间戳评论",post);
         if(m.around.isEmpty())return;
         // Expire an observed window together. Dropping its earlier rows first
         // can leave the punchline without the setup in the very next turn.

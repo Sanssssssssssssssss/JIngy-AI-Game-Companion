@@ -19,6 +19,7 @@ final class WatchClock {
     // An explicit question survives pausing and resuming the same scene.
     // A spontaneous remark needs uninterrupted playback.
     private volatile int segment;
+    int segment(){return segment;}
     synchronized void disconnect(){segment=++generation;activeUntil=0;lastActivity=-1;}
     boolean sameScene(int version){return version>=segment;}
 

@@ -177,7 +177,7 @@ final class WatchParty implements AutoCloseable {
         boolean jumped=clock.update(PlaySessions.watchKey(item),now,ms,playing,manual?percent/100f:media.speed);
         if(changedSource&&!jumped)clock.disconnect();
         mediaId=id;mediaPage=page;mediaItem=item;
-        current=new WatchMoment(series,name,item,ms,playing,clock.generation,data);
+        current=new WatchMoment(series,name,item,ms,playing,clock.generation,clock.segment(),data);
         bullet=data.bulletMs;comment=data.commentMs;cueQuality=data.timelyCue(ms);
         return jumped||changedSource;
     }
@@ -194,7 +194,7 @@ final class WatchParty implements AutoCloseable {
             if(ms<0||duration>0&&ms>duration||!clock.sameScene(sample.generation))return null;
             BiliFeed.Snapshot at=part>0&&video>0?feed.atPlayer(id,page,video,part,ms):feed.atSource(id,page,ms);
             return new WatchMoment(WatchMoment.SERIES.equals(sample.title),sample.name,item,ms,
-                    sample.playing,sample.generation,at);
+                    sample.playing,sample.generation,sample.segment,at);
         };
     }
     // A new frame can predate the next player tick. Read the same

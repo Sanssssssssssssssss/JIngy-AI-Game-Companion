@@ -121,6 +121,21 @@ public final class WatchFramesCheck {
     private static WatchMoment post(String id,long position,boolean playing,String text){
         return new WatchMoment(false,"月台",id,position,playing,2,"","",-1,-1,0,"",-1,"",text,"");
     }
+    private static void commentAttribution()throws Exception{
+        WatchFrames frames=new WatchFrames();
+        WatchMoment read=post("platform",32000,false,"站台上那把伞\n藏在信纸里\n先到的人吃掉了");
+        frames.delivered(read,"念一下第二条",1234);
+        org.json.JSONArray history=new org.json.JSONArray().put(new org.json.JSONArray()
+            .put(1).put("念一下第二条").put("「藏在信纸里」").put(read.stamp()));
+        WatchMoment next=post("platform",33000,true,"藏在信纸里\n有人下车了");
+        WatchMoment clip=frames.recentAudience(next,2345);
+        assert !clip.reactions.contains("藏在信纸里")&&clip.reactions.contains("站台上那把伞");
+        assert WatchMemory.quotation(clip,history).getString("观众原文")
+            .equals("32000ms 看到的无时间戳评论 \"藏在信纸里\"");
+        // Re-observing the same text after revocation is not evidence of an earlier reading.
+        frames.delivered(read,null,2456,false);
+        assert WatchMemory.quotation(frames.recentAudience(next,2500),history)==null;
+    }
     private static void pausedPost(){
         WatchFrames cache=new WatchFrames();
         WatchMoment a=post("west",1234,false,"这是谁的座位");
@@ -270,7 +285,8 @@ public final class WatchFramesCheck {
         assert !g.relevant("选哪个",1199);
         System.out.println("PASS spoken reference across cuts, scope, expiry and comparison");
     }
-    public static void main(String[] args) {
+    public static void main(String[] args)throws Exception {
+        commentAttribution();
         delayedCapture();
         spoken();
         opening();
