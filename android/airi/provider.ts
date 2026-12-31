@@ -18,7 +18,7 @@ export const guidance = [
 
 export const playerGuidance = '跟朋友说话，接得上比说得多有意思。他问的事讲清楚就好，问了几件就都照顾到。只想要提示时，给他留着谜底。需要时可以用 search 联网、read 读原文。工具附带的台词他也听得到。'
 
-export const followUp = '上次的网页只供接话。省略的对象和进度可以从上文找，我上次也可能说错。'
+export const followUp = '省略的对象和进度可以从上文找，我上次也可能说错。追问哪一点就讲清那一点。想顺带提醒他时，看看原文里的条件究竟说的是谁、哪一步。'
 
 export function sceneGuidance({ watching, images, quote }: Context) {
   if (watching) {
@@ -52,7 +52,7 @@ const researchSkill = [
   '有把握的发现可以用 tell 或 progress 先跟他说。没把握的顺带细节可以省下，影响他决定的疑点就直说。',
 ].join('\n')
 
-const researchFocus = '朋友还在玩。想想原文里的条件和他眼下的处境对得上吗？'
+const researchFocus = '朋友还在玩。把他问的事和会改变做法的条件讲清就好。想多说一句，先看看原文说的是谁、哪一步，跟刚才那句对得上吗？'
 
 /** Only the native host accesses the network, captures and protected memory. */
 type Caption = { line: string, mood?: string }
