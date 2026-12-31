@@ -13,6 +13,7 @@ import java.io.*;
 import java.nio.*;
 import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
+import java.text.BreakIterator;
 import java.util.*;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -217,17 +218,50 @@ public final class HojoVoice implements AutoCloseable {
     // in order, with no callback outstanding when stream returns or throws.
     void stream(String text,int tone,BooleanSupplier active,Consumer<float[]> sink,boolean pipeline)
             throws IOException, OrtException {
-        if (tone != 105) {
-            generate(text,active,sink,true,FIRST,pipeline);
-            return;
-        }
-        if (alternate == null) alternate = files.map(SECOND).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer();
         try {
-            select(alternate);
-            generate(text,active,sink,true,FIRST,pipeline);
+            if (tone == 105) {
+                if (alternate == null) alternate = files.map(SECOND).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer();
+                select(alternate);
+            }
+            for (String part : phrases(text)) {
+                if (!active.getAsBoolean()) return;
+                generate(part,active,sink,true,FIRST,pipeline);
+            }
         } finally {
-            select(table);
+            if (tone == 105) select(table);
         }
+    }
+
+    // Long answers share a player and a PCM clock. Restart only the small
+    // language model, with enough room for pauses before its 1024-token cap.
+    static List<String> phrases(String text) {
+        if (text.length()<=90) return Collections.singletonList(text);
+        ArrayList<String> parts=new ArrayList<>();
+        BreakIterator breaks=BreakIterator.getLineInstance(Locale.CHINA);
+        breaks.setText(text);
+        int from=0;
+        while (text.length()-from>56) {
+            int remaining=text.length()-from;
+            int target=from+remaining/((remaining+45)/46);
+            int split=breaks.preceding(target+1);
+            if (split<=from+12) split=target;
+            if (Character.isLowSurrogate(text.charAt(split))) split--;
+            int best=0;
+            for (int i=breaks.following(target-12);i!=BreakIterator.DONE&&i<=target+10;i=breaks.next()) {
+                int j=i;
+                while (j>from&&" 」』）】".indexOf(text.charAt(j-1))>=0) j--;
+                if (j==from) continue;
+                char last=text.charAt(j-1);
+                int score=("。！？!?；;".indexOf(last)>=0?24:"，,、：".indexOf(last)>=0?12:0)-Math.abs(i-target);
+                if (score>best) {best=score;split=i;}
+            }
+            String part=text.substring(from,split).trim();
+            if (!part.isEmpty()) parts.add(part);
+            from=split;
+        }
+        String tail=text.substring(from).trim();
+        if (!tail.isEmpty()) parts.add(tail);
+        return parts;
     }
 
     private void select(FloatBuffer preset) {

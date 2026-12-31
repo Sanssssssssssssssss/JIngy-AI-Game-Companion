@@ -36,9 +36,21 @@ public final class StreamCheck {
         assert Speech.reserveMs(26,1250,23040,24000)==0;
         assert Speech.reserveMs(30,1250,27840,24000)==normal;
         Path models=Paths.get(args[0]).toRealPath();
+        for(String line:new String[]{"鲸".repeat(90),"鲸".repeat(91),"🐳".repeat(120),
+                "她说「前方是码头，不是港口。」".repeat(12),"HP".repeat(110)}){
+            List<String> phrases=HojoVoice.phrases(line);
+            assert String.join("",phrases).equals(line);
+            assert (phrases.size()==1)==(line.length()<=90);
+            for(String s:phrases){
+                assert !s.isEmpty()&&s.length()<=90;
+                assert !Character.isLowSurrogate(s.charAt(0))&&!Character.isHighSurrogate(s.charAt(s.length()-1));
+            }
+        }
         String text="桌上放着的三种纸看上去差不多，只有中间那张浸过油，光能透过去，所以摆在窗边就能看到里面的花纹。";
         try(HojoVoice voice=new HojoVoice(name->{
-            try(FileChannel input=FileChannel.open(models.resolve(name))) {
+            Path file=models.resolve(name);
+            if(name.equals("hojo_zh_f_01.bin")&&args.length>1)file=Paths.get(args[1]);
+            try(FileChannel input=FileChannel.open(file)) {
                 return input.map(FileChannel.MapMode.READ_ONLY,0,input.size());
             }
         },3)) {
@@ -62,6 +74,19 @@ public final class StreamCheck {
 
             // Reuse the same speaker immediately. A late callback from either
             // interrupted sentence would change the count or corrupt the PCM.
+            if(args.length>1){
+                String longLine=text.repeat(3);
+                List<float[]> phrase=new ArrayList<>();
+                voice.stream(HojoVoice.phrases(longLine).get(0),105,()->true,phrase::add,true);
+                active.set(true);
+                AtomicInteger delivered=new AtomicInteger();
+                voice.stream(longLine,105,active::get,pcm->{
+                    int index=delivered.getAndIncrement();
+                    if(index<phrase.size())assert Arrays.equals(pcm,phrase.get(index));
+                    else active.set(false);
+                },true);
+                assert delivered.get()==phrase.size()+1;
+            }
             voice.stream(text,104,()->true,blocks::add,true);
             assert calls.get()==4 && blocks.size()==reference.size();
             for(int i=0;i<blocks.size();i++)

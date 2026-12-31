@@ -1087,6 +1087,7 @@ function play(m,watchTicket=0,progress=""){
   direct("speak",{...m,live:!subtitles});reader.rewind();reader.cite({via:m.citation});
 
   speaking=true;syncQuickReads();
+  const voiceTimeout=m.line.length<=90?35000:Math.min(90000,m.line.length*300+16000);
   // The native player already owns this exact utterance. Preserve the
   // playhead and let the final ticket confirm it once, even if audio ended.
   if(progress==="done"||progress==="playing"&&!subtitles){
@@ -1094,7 +1095,7 @@ function play(m,watchTicket=0,progress=""){
     if(progress==="done"){finish(true);return}
     progressMouth(mouth);
     el("choice").textContent="先别说";
-    deadline=setTimeout(()=>{bridge?.cancel(++rid);finish()},35000);
+    deadline=setTimeout(()=>{bridge?.cancel(++rid);finish()},voiceTimeout);
     return;
   }
   if(subtitles){
@@ -1104,7 +1105,7 @@ function play(m,watchTicket=0,progress=""){
     deadline=setTimeout(()=>finish(true),audio.duration*1000+350);
   }else{
     el("choice").textContent="先别说";
-    deadline=setTimeout(()=>{bridge?.cancel(++rid);finish()},35000);
+    deadline=setTimeout(()=>{bridge?.cancel(++rid);finish()},voiceTimeout);
     const score=m.score;
     const cut=!reduced.matches&&score.cut?performanceScore.voiceCut(score,m.line,bridge?.currentVoice?.()):0;
     if(watchTicket){
@@ -1198,7 +1199,7 @@ function researchEvent(m){
   el("choice").textContent="取消";
   if(!pressed(mute)&&captionsOnly(m.line)){
     bridge?.stopAck?.(rid);portrait.dataset.mouth="0";hint(longReplyNotice);
-  }else if(!pressed(mute)&&!sheet.open&&!closet.open&&Number(loudness.value)>0){
+  }else if(!captionsOnly(m.line)&&!sheet.open&&!closet.open&&Number(loudness.value)>0){
     try{bridge?.speakProgress?.(m.line,mood,rid)}catch{} // Progress remains readable without audio.
   }
   function resume(){
@@ -1426,7 +1427,7 @@ window.whaleReceive=m=>{
     }
     case "cadence":{
       if(!speaking||pressed(mute)||audio.paused)break;
-      const match=/^(\d{1,5})\|([01]{1,500})$/.exec(m.text);
+      const match=/^(\d{1,5})\|([01]{1,1000})$/.exec(m.text);
       if(match&&stageAct.align(last.line,match[2],+match[1])){
         voiceClock(match[2],+match[1]);
         audio.dispatchEvent(new Event("timeupdate"));

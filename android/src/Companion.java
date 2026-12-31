@@ -278,7 +278,7 @@ public final class Companion {
     boolean current(int id){return id==turn||id<0&&id==acknowledgement&&progressTurn==turn;}
     @JavascriptInterface public void speakProgress(String line,String mood,int request){
         main.post(()->{
-            if(!host.active()||request!=client||!answering||!manual||currentVolume()==0||line==null||line.isEmpty())return;
+            if(!host.active()||request!=client||!answering||!manual||currentVolume()==0||line==null||line.isEmpty()||line.length()>240)return;
             endAck();
             progressLine=line;
             progressTurn=turn;

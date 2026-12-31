@@ -23,6 +23,20 @@ java -cp $cp cn.xiaojing.duo.VoicePairs "$env:SPEECH/hojo" tests/voice/turns.tsv
 python -B tests/voice/score.py $turns "$env:SPEECH/sense" --turns
 ```
 
+## 长句和打断
+
+在前面的 PowerShell 会话中运行。语音包的 `sherpa-onnx.aar` 和 `kotlin-stdlib.jar` 与 `speech` 目录同级。第二个音色文件用于在清音长句的第二段打断，紧接着比对灵动的每块音频是否与原先一致。测试在内存中进行。
+
+```powershell
+$pack = Split-Path $env:SPEECH -Parent
+python -B -c "import zipfile,sys; zipfile.ZipFile(sys.argv[1]).extract('classes.jar',sys.argv[2])" "$pack/sherpa-onnx.aar" $classes
+$deps = "$cp;$classes/classes.jar;$pack/kotlin-stdlib.jar"
+$sources = (Get-ChildItem android/src/*.java).FullName
+javac --release 8 -encoding UTF-8 -cp $deps -d $classes $sources
+javac --release 17 -encoding UTF-8 -cp $deps -d $classes tests/voice/StreamCheck.java
+java -ea -cp $deps cn.xiaojing.duo.StreamCheck "$env:SPEECH/hojo" "$env:SPEECH/suxin/hojo_zh_f_01.bin"
+```
+
 ## 读结果
 
 `audio/` 中每个编号有两条 WAV。`bench.tsv` 依次记录编号、情绪、原文、首个解码块的毫秒数，以及两种曲线各自消耗的微秒数。`results.json` 包含逐句听写、字符编辑距离、响度、活动区间和总时长。首块时间从开始合成计到收到首块 PCM，排除模型加载、对话推理和实际扬声器启动。

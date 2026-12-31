@@ -161,13 +161,14 @@ final class Speech {
     }
     void say(int id,String text,String mood,int level,int cut,String tail,BooleanSupplier canStart){
         final int tone=owner.currentVoice();
-        final int preset=tone==NEAR?104:tone;
-        final boolean hojoVoice=preset==104||preset==105;
-        final boolean expressive=hojoVoice && text.length()<=90;
-        final int speaker=hojoVoice&&!expressive?102:preset;
+        final int speaker=tone==NEAR?104:tone;
+        final boolean expressive=speaker==104||speaker==105;
         final int rate=VoiceCurve.playbackRate(expressive?HojoVoice.RATE:voice.sampleRate(speaker),expressive,mood);
         VoiceCurve curve=new VoiceCurve(rate,gain(speaker),mood,text,tone==NEAR&&expressive,level,cut,tail);
-        Utterance line=new Utterance(curve,24000*22);
+        // Allow up to 300 ms per UTF-16 unit on long replies. The bridge
+        // limits voiced text to 240 units, so one buffer stays below 7 MiB.
+        int seconds=text.length()<=90?22:3+(Math.min(240,text.length())*3+9)/10;
+        Utterance line=new Utterance(curve,24000*seconds);
         // Pair the smaller first block with a shorter player prebuffer. At
         // 48 tokens the first block alone is slightly under a second.
         line.quickAside=canStart!=null&&speaker==104&&expressive&&text.length()<27;
@@ -241,8 +242,10 @@ final class Speech {
             setVolume(owner.currentVolume());
             int written=first,last=-1,dropouts=0,origin=-1;
             boolean playing=false,pending=false;
+            // Keep the original 10.5 seconds for synthesis and startup.
+            long timeout=10500L+line.pcm.length/24;
             while(owner.current(id)){
-                if(line.failed||SystemClock.elapsedRealtime()-line.requested>32500)throw new IllegalStateException();
+                if(line.failed||SystemClock.elapsedRealtime()-line.requested>timeout)throw new IllegalStateException();
                 // Read the native cumulative count before refilling, including
                 // the last block. Ignore the normal drain after the final write.
                 if(playing&&(!line.done||written<line.available()))dropouts=track.getUnderrunCount();
