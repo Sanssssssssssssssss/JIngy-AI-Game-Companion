@@ -12,6 +12,31 @@ const schema=require('../docs/performance.schema.json')
 const labels=schema.$defs.mood.enum
 const cases=require('./direction/scenes.json')
 
+test('a routine hands off to full poses only after the last voiced frame',()=>{
+  const repertory=require('../duo/routines.js')
+  const isolated=vm.createContext({})
+  for(const file of ['direction','score'])
+    vm.runInContext(fs.readFileSync(path.join(__dirname,'../duo/'+file+'.js'),'utf8'),isolated)
+  const timeline=fs.readFileSync(path.join(__dirname,'../duo/perform.js'),'utf8').split('window.stageAct=')[0]
+  vm.runInContext(timeline,isolated)
+  const director=vm.runInContext('performanceScore',isolated)
+  for(const [name,steps] of Object.entries(repertory)){
+    const line='等等，刚才卡了一下……手滑了吗？'
+    const request={agent:true,mood:'关心',line,routine:{name,steps},cue:5}
+    const plan=director.plan(request)
+    assert.equal(plan.voice,request.mood)
+    assert(!director.plan(request,'',false,true).sequence)
+    for(const track of ['0030','112201220011111100020','1'.repeat(104)]){
+      const at=isolated.speechTimes({line,track})
+      const {parts,tail}=director.choreograph(plan.sequence,line,at)
+      assert.deepEqual([...parts,...tail].map(p=>p.cue),steps,name)
+      assert.equal(parts[0].t,at(0))
+      assert(parts.every((p,i)=>p.t<at(line.length)&&(!i||p.t-parts[i-1].t>=480)),name)
+      if(steps.at(-1)>=12)assert.equal(tail.at(-1).cue,steps.at(-1))
+    }
+  }
+})
+
 test('报喜时连声喊能接上，转述、否定和经过的时间不能当通关',()=>{
   for(const line of ['过了过了！','我过了 过了！','过了，过了！'])assert.equal(listeningFace(line),'开心',line)
   for(const line of ['过了过了？','没过了这道门','过了过了，但又翻车了','过了两分钟','字幕写着「过了过了」'])

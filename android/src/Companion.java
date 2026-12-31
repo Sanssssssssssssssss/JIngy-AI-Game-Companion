@@ -249,11 +249,14 @@ public final class Companion {
         speech=new Speech(this,activity);
         main.postDelayed(watchTick,900);
     }
+    private boolean playbackEcho(String text){
+        return atMic!=null&&party.on()&&party.community()&&atMic.audience!=null
+            &&party.matches(atMic.audience,false)&&filmVersion()>=0
+            &&atMic.resemblesPlayback(text,SystemClock.elapsedRealtime());
+    }
     void send(String type,String text){
         if(("draft".equals(type)||"candidate".equals(type)||"preview".equals(type))
-                &&atMic!=null&&party.on()&&party.community()&&atMic.audience!=null
-                &&party.matches(atMic.audience,false)&&filmVersion()>=0
-                &&atMic.resemblesPlayback(text,SystemClock.elapsedRealtime()))send("reviewMic","");
+                &&playbackEcho(text))send("reviewMic","");
         if("error".equals(type)||"pageChanged".equals(type))endAck();
         if(row!=null)switch(type){
             case "error":finish(row.shown>=0?"声音中断":"出错");break;
@@ -311,6 +314,21 @@ public final class Companion {
         host.js("window.whaleReceive?.({rid:"+client+",type:'pcm',track:'"+track+"'})");}
     void mouth(String shape){host.js("window.whaleReceive?.({rid:"+client+",type:'mouth',shape:'"+shape+"'})");}
     // Only delivered subtitles count as something the companion actually said.
+    // Silent direction never opens a voice ticket or commits a spoken turn.
+    private void react(PocketAgent.Turn turn,boolean auto,WatchMoment scene){
+        Performance act=turn.performance;
+        if(act.routine==null){
+            int split=turn.spoken.indexOf('|');
+            if(auto&&split>0)send("glance",turn.spoken.substring(0,split));
+            else if(!auto)send("quietMode","");
+        }else{
+            if(row!=null)row.reply("","安静",act);
+            host.js("window.whaleReceive?.({rid:"+client+",type:'routine',auto:"+auto+
+                    ",routine:"+act.routine+",intensity:"+act.intensity+
+                    (scene==null?"":",watchGeneration:"+scene.generation)+"})");
+        }
+        finish(auto||act.routine!=null?"只做表情":"主动安静");
+    }
     private void result(String value){result(value,null);}
     private void result(String value,Runnable shown){result(value,shown,false);}
     private void result(String value,Runnable shown,boolean reading){result(value,shown,reading,Performance.AUTO);}
@@ -343,7 +361,7 @@ public final class Companion {
                     !aside.comment.isEmpty()?aside.commentMs:-1,aside.position)
             &&(!linked||link.fresh())&&(version<0||filmVersion()==version);
         String video=aside==null?"":",watchGeneration:"+aside.generation;
-        host.js("window.whaleReceive?.({rid:"+client+",ticket:"+(++receipt)+video+continuation+",type:'reply',cue:"+act.cue+",intensity:"+act.intensity+",beats:"+act.beats+",reading:"+reading+",mood:"+JSONObject.quote(value.substring(0,split))
+        host.js("window.whaleReceive?.({rid:"+client+",ticket:"+(++receipt)+video+continuation+",type:'reply',routine:"+act.routine+",cue:"+act.cue+",intensity:"+act.intensity+",beats:"+act.beats+",reading:"+reading+",mood:"+JSONObject.quote(value.substring(0,split))
             +",line:"+JSONObject.quote(value.substring(split+1))+"})");
     }
     // A visible subtitle, or completed audio behind a dialog, confirms a line.
@@ -464,7 +482,15 @@ public final class Companion {
     }
     boolean foreground(){return host.foreground();}
     void resetInterruption(){speech.setInterruption(false);}
+    void interruptionDraft(String words,boolean whole){
+        boolean sameClip=!party.on()||atMic!=null&&atMic.audience!=null&&party.matches(atMic.audience,false);
+        send(whole&&sameClip&&!playbackEcho(words)?"interruptionTurn":"interruptionDraft",words);
+    }
     void interruption(String event){
+        // Reference the approved frame at the start of speech. A new question
+        // can consume it via askSpoken after the player has already sent done.
+        if("held".equals(event))markMicScene();
+        if("resumed".equals(event)||"stopped".equals(event))dropMicScene();
         if("cut".equals(event)||"stopped".equals(event)){
             if(row!=null)row.cut();
             if(onDisplay!=null){onDisplay=null;watchVoice=null;session.finish(null);}
@@ -646,8 +672,10 @@ public final class Companion {
                 send("error",ReplyTransport.busyMessage(delay));
                 return;
             }
-            if(party.on()){videoTurn(query,"",retry,spoken);return;}
-            run(query,null,false,retry,spoken,page);
+            // The microphone ticket identifies the speaker even if there was
+            // no approved frame, or its short attachment lifetime elapsed.
+            if(party.on()){videoTurn(query,"",retry,spoken,from>=0);return;}
+            run(query,null,false,retry,spoken,from>=0,page);
         });
     }
     @JavascriptInterface public int readerState(){return GameReader.state(host);}
@@ -691,7 +719,7 @@ public final class Companion {
     }
 
 
-    private void run(String query,GameProjection.Frame seen,boolean aside,boolean retry,SpeechScene voice,ReadPage page){
+    private void run(String query,GameProjection.Frame seen,boolean aside,boolean retry,SpeechScene voice,boolean fromMic,ReadPage page){
         if(late!=null)abort();
         int id=turn;
         String title=game;
@@ -704,7 +732,7 @@ public final class Companion {
         long originalAt=retryAt,originalWindow=retryVersion;
         String originalName=retryWindow;
         answering=true;manual=!aside;awaitingFrame=needsFrame&&seen==null;
-        ReplyTransport net=channel(id,aside,retry,aside?"上屏":voice==null?"玩家输入":"玩家语音");
+        ReplyTransport net=channel(id,aside,retry,aside?"上屏":fromMic?"玩家语音":"玩家输入");
         net.readPage=page;
         net.atOpening=anchored!=null;
         trace=net;
@@ -816,7 +844,7 @@ public final class Companion {
                 // A line can be obsolete even though its screenshot belongs to this session.
 
                 boolean fresh=true;
-                if(aside && elapsed<=COMMENT_WINDOW && !value.spoken.equals("安静")){
+                if(aside && elapsed<=COMMENT_WINDOW && (!value.spoken.equals("安静")||value.performance.routine!=null)){
                     GameProjection.Frame check=current(id)?(GameReader.active()?GameReader.sample(version):Recorder.capture(host)):null;
                     fresh=check!=null && check.version==version && !changed(sample,signature(check.jpeg));
                 }
@@ -851,7 +879,7 @@ public final class Companion {
                     event.seen(turnResult.seen);
                     event.screenMemory(anchored!=null?"opening":paired?"comparison":turnResult.seen.isEmpty()?"empty":"observed");
                     if(!aside&&line.equals("安静")){
-                        session.finish(null);finish("主动安静");send("quietMode","");return;
+                        react(turnResult,false,null);return;
                     }
                     if(!aside){
                         if(needsFrame&&anchored==null&&!rewind)spoken=sample;
@@ -867,7 +895,7 @@ public final class Companion {
                     else {
                         metric("seen_"+turnResult.seen.length(),elapsed,true,false);
                         if(!sameScene||SystemClock.elapsedRealtime()-start>COMMENT_WINDOW){mind.missedRemark(title,turnResult);finish(sameScene?"错过时机":"画面已变");return;}
-                        if(line.equals("安静")){spoken=sample;finish("主动安静");return;}
+                        if(line.equals("安静")&&turnResult.performance.routine==null){spoken=sample;finish("主动安静");return;}
                         event.mark("等空闲");
                         host.ambientDelivery(modeNow->{
                             if(!current(id)||row!=event){event.finish("已打断");return;}
@@ -877,10 +905,9 @@ public final class Companion {
                             if(!autoAllowed||waitingForPlayer||modeNow==MainActivity.Delivery.BUSY){
                                 mind.missedRemark(title,turnResult);finish("避免打扰");return;
                             }
-                            if(modeNow==MainActivity.Delivery.REACT){
+                            if(modeNow==MainActivity.Delivery.REACT||line.equals("安静")){
                                 mind.missedRemark(title,turnResult);spoken=sample;
-                                send("glance",line.substring(0,line.indexOf('|')));
-                                finish("只做表情");return;
+                                react(turnResult,true,null);return;
                             }
                             if(modeNow==MainActivity.Delivery.TALK){
                                 result(line,()->{
@@ -1216,7 +1243,7 @@ public final class Companion {
                 long now=SystemClock.elapsedRealtime();
                 if(!early)schedule(WatchClock.POLL);
                 else if(now>=scheduled)return;
-                videoTurn("",slot,false,null);
+                videoTurn("",slot,false,null,false);
                 if(early){
                     advancedTurn=turn;
                     metric("burst_advance_"+(now-requested),scheduled-now,false,false);
@@ -1262,7 +1289,7 @@ public final class Companion {
             });
         });
     }
-    private void videoTurn(String query,String slot,boolean retry,SpeechScene voice){
+    private void videoTurn(String query,String slot,boolean retry,SpeechScene voice,boolean fromMic){
         final boolean aside=!slot.isEmpty();
         // Consecutive automatic offers share the WebView request number.
         // Retire any previous native callbacks and undelivered subtitle.
@@ -1284,7 +1311,7 @@ public final class Companion {
             releaseRow("切到旁观");row=log.begin("旁观","视频");row.question(clip.title,"");
         }else party.clock.player(start);
         final TurnLog.Row event=row;
-        ReplyTransport net=channel(id,aside,retry,aside?"播放进度":voice==null?"玩家输入":"玩家语音");
+        ReplyTransport net=channel(id,aside,retry,aside?"播放进度":fromMic?"玩家语音":"玩家输入");
         trace=net;answering=true;manual=!aside;frameTurn=false;
         net.atOpening=anchored!=null;
         net.prime=slot.endsWith("~");
@@ -1323,7 +1350,7 @@ public final class Companion {
                     jpg==null?TurnLog.FrameChoice.UNUSABLE:TurnLog.FrameChoice.LIVE;
                 long sampledAt=anchored!=null?anchored.at:shared!=null?shared.at:shot==null?now:shot.captured;
                 event.selection(moment.position,"AIRI",
-                    aside?(net.prime?"opening":slot.endsWith("!")?"burst":"watch"):voice==null?"text":"voice",
+                    aside?(net.prime?"opening":slot.endsWith("!")?"burst":"watch"):fromMic?"voice":"text",
                     crowd?moment.pulse:0,!evidence.reactions.isEmpty(),
                     moment.bulletMs,crowd?moment.bullet:"",moment.supportMs,crowd?moment.support:"",
                     moment.commentMs,crowd?moment.comment:"",crowd?moment.around:"",moment.playing,origin,now-sampledAt,boundaries);
@@ -1356,7 +1383,10 @@ public final class Companion {
                     }
                     event.seen(moment.stamp());timing(net,"视频");
                     String line=value.spoken;
-                    if("安静".equals(line)){finish("主动安静");if(!aside)send("quietMode","");return;}
+                    if("安静".equals(line)){
+                        if(!aside){react(value,false,null);return;}
+                        if(value.performance.routine==null){finish("主动安静");return;}
+                    }
                     Runnable show=()->result(line,()->{
                         if(cache==filmFrames)cache.delivered(moment,aside?null:query,start,party.community());
                         // A manually inspected detail is useful on the next cut too.
@@ -1373,9 +1403,9 @@ public final class Companion {
                                 ||(jpg!=null||!evidence.notes.isEmpty())&&version!=filmVersion()){
                             finish("避免打扰");return;
                         }
-                        if(mode==MainActivity.Delivery.REACT){
+                        if(mode==MainActivity.Delivery.REACT||"安静".equals(line)){
                             party.clock.take(SystemClock.elapsedRealtime(),slot);
-                            send("glance",line.substring(0,line.indexOf('|')));finish("只做表情");return;
+                            react(value,true,moment);return;
                         }
                         show.run();
                     });
@@ -1534,7 +1564,7 @@ public final class Companion {
                         if(!current(id)||answering||!watching||revision!=Recorder.revision(host)
                                 ||!autoAllowed||waitingForPlayer||at<next||(attempt!=0&&at-attempt<AUTO_GAP)||at-frame.captured>1800)return;
                         attempt=at;unstableSince=0;
-                        run("",frame,true,false,null,null);
+                        run("",frame,true,false,null,false,null);
                     });
                 });
             });

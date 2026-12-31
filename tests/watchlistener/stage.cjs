@@ -574,10 +574,63 @@ async function betweenFilms(browser,width){
   console.log('PASS between films',width,'expiry, reconnect, stale reply, draft isolation, chat, mic, explicit exit')
  }finally{await p.close()}
 }
-// Use only the synthetic bridge. The headset listener never owns the regular
-// mic, the player's editor or the normal quick-send pathway.
+async function followRetry(p,question){
+  await p.clock.pauseAt(new Date(await p.evaluate(()=>Date.now()+2000)))
+  await p.evaluate(()=>{
+    window.followCalls=[]
+    Pocket.askSpoken=(id,to,title,q,item,gen)=>followCalls.push(['voice',q,id+1===to,item,gen])
+    Pocket.askVideo=(_game,q,retry)=>followCalls.push(['video',q,retry])
+    Pocket.retry=(_game,q)=>followCalls.push(['retry',q])
+    Pocket.cancel=()=>followCalls.push(['cancel'])
+  })
+  for(const kind of ['unplug','off','blur','rearm','seek','generation','native','retrying','regular','private']){
+    const id=await p.evaluate(({kind,question})=>{
+      interrupt();saveRetry();fill('');sent.length=0
+      whaleReceive({type:'media',state:{group:'一起看视频',item:'sea',generation:11,playing:true,ms:8500,name:'纸船'}})
+      if(!interruptGranted){el('headsetMode').click();signal('on')}
+      el('followMode').click()
+      lineStart();signal('held');signal('cut');followCalls.length=0
+      whole(kind==='private'?'号码是一三八、零零一三、八〇〇〇':question)
+      if(waiting&&kind!=='native')whaleReceive({rid,type:'error',text:'CMD_429:1'})
+      return rid
+    },{kind,question})
+    if(kind==='private'){
+      assert.deepEqual(await p.evaluate(()=>[followCalls,words.value]),[[],'号码是一三八、零零一三、八〇〇〇'])
+      continue
+    }
+    await p.clock.fastForward(kind==='retrying'?1081:1079)
+    await p.evaluate(kind=>{
+      if(kind==='unplug'||kind==='native')signal('wired')
+      if(kind==='off'||kind==='rearm'||kind==='retrying')el('headsetMode').click()
+      if(kind==='rearm')el('followMode').click()
+      if(kind==='blur')window.dispatchEvent(new Event('blur'))
+      if(kind==='seek')whaleReceive({type:'mediaChange',seek:true})
+      if(kind==='generation')whaleReceive({type:'media',state:{...film,generation:12}})
+    },kind)
+    await p.clock.fastForward(1200)
+    const [calls,draft,pending,newId]=await p.evaluate(()=>[followCalls,words.value,waiting,rid])
+    const retried=kind==='regular'||kind==='retrying'
+    assert.deepEqual(calls.filter(([kind])=>kind!=='cancel'),
+      [['voice',question,true,'sea',11],...(retried?[['video',question,true]]:[])],kind)
+    assert.equal(pending,kind==='regular',kind)
+    assert.equal(draft,kind==='regular'?'':question,kind)
+    assert(newId>id&&calls.some(([kind])=>kind==='cancel'),kind)
+  }
+  const ticket=await p.evaluate(text=>{
+    interrupt();saveRetry();fill('')
+    returnFromVideo(true);whaleReceive({type:'watch',on:false})
+    el('followMode').click()
+    lineStart();signal('held');signal('cut');followCalls.length=0
+    whole(text)
+    return followCalls
+  },question)
+  assert.deepEqual(ticket,[['voice',question,true,'',-1]])
+}
+
+// Synthetic headset listener. Its send permission is separate from the editor
+// and from the regular mic's quick-send preference.
 async function headset(browser,width){
- const errors=[],p=await pageFor(browser,'base',width,errors)
+ const errors=[],p=await pageFor(browser,'base',width,errors,{initialize:page=>page.clock.install()})
  const shot=async key=>{await p.waitForTimeout(220);await p.screenshot({path:path.join(out,'headset-'+key+width+'.png')})}
  try{
   await p.click('#extra');await p.click('#options')
@@ -587,6 +640,7 @@ async function headset(browser,width){
    Object.assign(Pocket,{setInterruption(on){toggles.push(on)},ask(g,text){sent.push(text)},quickMic(){}})
    window.signal=(text,id=rid)=>whaleReceive({rid:id,type:'interruption',text})
    window.heard=(text,id=rid)=>whaleReceive({rid:id,type:'interruptionDraft',text})
+   window.whole=(text,id=rid)=>whaleReceive({rid:id,type:'interruptionTurn',text})
    window.lineStart=(base='')=>{
     interrupt();fill(base);play({line:'海风真凉快，我们在岸边歇一会儿吧。',mood:'关心'})
     whaleReceive({type:'pcm',rid,track:'11223300'.repeat(9)})
@@ -596,6 +650,7 @@ async function headset(browser,width){
    openSheet('prefs','偏好设置')
   })
   assert.equal(await p.getAttribute('#dailyMode','aria-pressed'),'true')
+  assert.equal(await p.isVisible('#followMode'),false)
   assert.deepEqual(await p.evaluate(()=>toggles),[])
   assert.equal(await p.evaluate(()=>sheet.scrollHeight<=sheet.clientHeight+1),true)
   await shot('daily')
@@ -609,6 +664,8 @@ async function headset(browser,width){
   // A page-wide mode acknowledgement can race a new request.
   await p.evaluate(()=>signal('on',rid-1))
   assert.equal(await p.getAttribute('#headsetMode','aria-pressed'),'true')
+  assert.equal(await p.getAttribute('#followMode','aria-pressed'),'false')
+  assert.equal(await p.isVisible('#followMode'),true)
   await shot('on')
   await p.click('#fold')
   const original=await p.evaluate(()=>lineStart('等一下'))
@@ -629,7 +686,7 @@ async function headset(browser,width){
    return [rid,speaking,audio.paused,stageAct.speaking,words.value,whaleBusy()]
   }),[original,false,true,false,'等一下',true])
   assert.deepEqual(await p.evaluate(()=>{
-   heard('走这边');heard('重复回调');signal('done');heard('迟到的字')
+   whole('走这边');heard('重复回调');signal('done');heard('迟到的字')
    return [words.value,words.readOnly,mic.disabled,sendButton.disabled,sent]
   }),['等一下 走这边',false,false,false,[]])
   await shot('draft')
@@ -731,8 +788,87 @@ async function headset(browser,width){
    const before=speaking;signal('done');whaleReceive({type:'end',rid})
    return [toggles.at(-1),before,speaking,words.value]
   }),[false,true,false,''])
+  await p.evaluate(()=>{
+    el('headsetMode').click();signal('on')
+    interrupt();fill('');openSheet('prefs','偏好设置')
+  })
+  await p.click('#followMode')
+  await shot('follow')
+  assert.match(await p.textContent('#interruptNote'),/自动发到云端/)
+  await p.click('#fold')
+  const question='那只船要开去哪儿呀'
+  // A send consumes the original ticket exactly once. A second late callback
+  // and the player's delayed "done" must not finish the new question.
+  assert.deepEqual(await p.evaluate(text=>{
+    const id=lineStart()
+    signal('held');signal('cut');whole(text);whole(text,id);signal('done',id)
+    const ret=[sent.splice(0),words.value,waiting,rid===id+1]
+    interrupt();return ret
+  },question),[[question],'',true,true])
+  // The lower touch surface is independent of the game's key focus.
+  for(const state of ['panel','detached','no-panel']){
+    const sent=await p.evaluate(({text,state})=>{
+      el('headsetMode').click()
+      document.hasFocus=()=>false
+      let visible=state!=='no-panel'
+      window.LowerTouch={panelVisible:()=>visible}
+      el('followMode').click()
+      lineStart();signal('held');signal('cut')
+      if(state==='detached')visible=false
+      whole(text)
+      const result=window.sent.splice(0)
+      signal('done');interrupt();fill('')
+      delete window.LowerTouch;delete document.hasFocus
+      el('headsetMode').click()
+      return result
+    },{text:question,state})
+    assert.deepEqual(sent,state==='panel'?[question]:[],state)
+  }
+  for(const [kind,text] of [['partial',question],['echo','海风真凉快'],['sensitive','验证码是三二一'],
+      ['cancel','别发这句话'],['draft',question],['unheld',question],['blur',question],
+      ['touch',question],['unplug',question],['off',question],['lateConsent',question]]){
+    const value=await p.evaluate(({kind,text})=>{
+      el('followMode').click()
+      if(kind==='lateConsent')el('headsetMode').click()
+      lineStart(kind==='draft'?'待修改':'')
+      if(kind!=='unheld')signal('held')
+      signal('cut')
+      if(kind==='blur')window.dispatchEvent(new Event('blur'))
+      if(kind==='touch')for(const e of ['pointerdown','pointerup'])document.dispatchEvent(new PointerEvent(e))
+      if(kind==='unplug')signal('wired')
+      if(kind==='off')el('dailyMode').click()
+      if(kind==='lateConsent')el('followMode').click()
+      if(kind==='partial')heard(text);else whole(text)
+      signal('done')
+      if(kind==='off'||kind==='unplug'){el('headsetMode').click();signal('on')}
+      return [sent.splice(0),words.value,el('followMode').getAttribute('aria-pressed')]
+    },{kind,text})
+    const revoke=kind==='off'||kind==='unplug'
+    assert.deepEqual(value,[[],revoke?'':(kind==='draft'?'待修改 ':'')+text,revoke||kind==='blur'?'false':'true'],kind)
+  }
+  assert.deepEqual(await p.evaluate(text=>{
+    const calls=[]
+    Pocket.askSpoken=(id,next,title,q,item,generation,later)=>calls.push([id+1===next,next===rid,title,q,item,generation,later])
+    el('followMode').click();lineStart();signal('held');signal('cut');whole(text)
+    const title=current;interrupt()
+    const media=gen=>whaleReceive({type:'media',state:{group:'一起看视频',item:'v1',generation:gen,playing:true,ms:5800,name:'海风'}})
+    media(3)
+    const reset=el('followMode').getAttribute('aria-pressed')
+    el('followMode').click();lineStart();signal('held');signal('resumed');signal('done')
+    const stayed=speaking&&!audio.paused&&calls.length===1
+    lineStart();signal('held');signal('cut');media(4);whole(text);signal('done')
+    const held=words.value
+    el('followMode').click();lineStart();signal('held');signal('cut');whole(text)
+    interrupt()
+    lineStart();signal('held');signal('cut');whaleReceive({type:'mediaChange',seek:true});whole(text)
+    return [reset,stayed,held,el('followMode').getAttribute('aria-pressed'),
+      calls.map(x=>[...x.slice(0,2),x[2]===title?'game':x[2],...x.slice(3)]),sent]
+  },question),['false',true,question,'false',[
+    [true,true,'game',question,'',-1,false],[true,true,'一起看视频',question,'v1',4,false]],[]])
   assert.deepEqual(errors,[])
-  console.log('PASS headset',width,'consent, hold, resume, cut, review, manual mic, editing and stale callbacks')
+  if(width===480)await followRetry(p,question)
+  assert.deepEqual(errors,[])
+  console.log('PASS headset',width,'consent, hold, resume, cut, review, follow-up, retries, media change, manual mic, editing and stale callbacks')
  }finally{await p.close()}
 }
 ;(async()=>{

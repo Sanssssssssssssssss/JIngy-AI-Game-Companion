@@ -392,7 +392,7 @@ final class TurnLog {
                     JSONObject rawTurn=((String)text).trim().startsWith("{")?new JSONObject((String)text):
                         new JSONObject().put("line",text);
                     JSONObject spoken=new JSONObject();
-                    for(String key:new String[]{"mood","line","cue","intensity","beats"})
+                    for(String key:new String[]{"mood","line","cue","intensity","beats","routine"})
                         if(rawTurn.has(key))spoken.put(key,rawTurn.get(key));
                     text=spoken.toString();
                 }
@@ -460,7 +460,7 @@ final class TurnLog {
                 "connected",t==null?-1:t.connected,"sent",t==null?-1:t.sent,"headers",t==null?-1:t.headers,
                 "received",t==null?-1:t.received,"retrySeconds",t==null?0:t.retrySeconds,"reconnected",t!=null&&t.reconnected,
                 "retriedEmpty",t!=null&&t.retriedEmpty,"retriedStatus",t==null?0:t.retriedStatus,"projection",t==null?"":t.projection,
-                "requestedCue",performance.cue,"intensity",performance.intensity,"beats",performance.beats);
+                "requestedCue",performance.cue,"intensity",performance.intensity,"beats",performance.beats,"routine",performance.routine);
         }
     }
 

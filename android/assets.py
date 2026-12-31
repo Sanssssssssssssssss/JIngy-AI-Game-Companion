@@ -33,7 +33,7 @@ def prepare_assets(dest, voice=False):
     (dest / "index.html").write_text(index, "utf-8")
     (dest / "pocket.html").write_text(pocket(index, voice), "utf-8")
     names = ("stage.css", "perform.css", "preview.css", "direction.js", "actor.js", "stage.js", "score.js",
-             "reader.js", "perform.js", "preview.js")
+             "reader.js", "perform.js", "routines.js", "preview.js")
     public = [UI / name for name in names]
     for folder in ("portraits", "collection"):
         # Keep the registered eye frames and skip the superseded sheets.

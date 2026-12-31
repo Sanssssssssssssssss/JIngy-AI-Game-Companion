@@ -33,6 +33,51 @@
     ["留个座", "先不往下走了，陪我坐会儿？", "嗯。你往那边挪一丁点儿，我尾巴还在外头呢。", "倾听", "", 0,
       [{word:"我尾巴",mood:"开心"}],1]
   ];
+  // Rehearsal lines exist only in the web gallery. Both the app and the
+  // gallery resolve the name against the same motion catalogue.
+  const repertoire=previewOptions.has("acts");
+  if(repertoire){
+    scenes.length=0;
+    scenes.push(
+      ["被我逮到","我怎么又踩到你尾巴了？","……你刚才是不是故意的？","吐槽"],
+      ["默默扶额","绕了半小时，原来门是拉的。"],
+      ["我猜反了","你押的凶手，刚才去报了警。","啊。那我小声一点撤案。","吐槽"],
+      ["欲言又止","嘘，他要开口了。"],
+      ["努力憋笑","别笑，我还在领奖呢。","嗯。我受过训练。","吐槽"],
+      ["会心一笑","还是老地方。"],
+      ["终于赢了","所有人都回来了！","等一下，我再数一遍……齐了！","开心"],
+      ["陪你缓缓","有点累了，陪我坐一会儿。"],
+      ["接住老梗","这只鸟怎么往反方向跑啊？","去接风呗。还穿了双新鞋。","开心"],
+      ["虚惊一场","她接住了！","你看，我手还攥着呢。","关心"],
+      ["原来如此","把地图翻过来呢？","噢……刚才那条河，是条缝。","讲解"],
+      ["等你揭晓","给你看个好东西，先闭眼。"],
+      ["凑近确认","看清没，最左边那颗星？"],
+      ["再看一眼","树后面那条尾巴，好像动了。"],
+      ["假装正经","谁把冰箱里的布丁吃了？","你问的是哪一层？","吐槽"],
+      ["笑着摇头","这回我保证就玩五分钟。"],
+      ["心虚偷瞄","我的存档名怎么叫大笨蛋？"],
+      ["一本正经地损","我这停车技术怎么样？","挺好，两边的树都照顾到了。","吐槽"],
+      ["嘴硬一秒","不是说你认路吗？","我认啊。它不认识我了。","吐槽"],
+      ["认错探头","再给你一次机会。","这次我跟着你走。行吗？","关心"],
+      ["悄悄串供","一会儿她问起来，咱俩就说……","猫干的。嗯，同一只。","吐槽"],
+      ["屏住呼吸","最后一跳，先别出声。"],
+      ["被吓一跳","背后！","唔啊！你比它还吓人！","惊讶"],
+      ["愣住回头","你再看眼刚才那张合影。"],
+      ["反应慢半拍","刚刚门口那只是你吧？","嗯……啊？我上电视了？","惊讶"],
+      ["差点就成了","好像就差零点一秒。"],
+      ["替你得意","他们说这关得组队。","哦，我们两个算组队吗？","开心"],
+      ["小声庆祝","室友睡了，小点声。","耶。小写的。","开心"],
+      ["越想越开心","通关奖励，分你一半。"],
+      ["认真鼓掌","我终于把整首弹完了。"],
+      ["有点担心","他从刚才起就没动了。"],
+      ["安静点头","别跳过片尾，好不好？"],
+      ["靠过来听","有句话我只跟你说。"],
+      ["给你打气","再试一次？","嗯。存档点我给你记着。","关心"],
+      ["一起琢磨","这棋局我还想自己看看。"],
+      ["我想到了","小船怎么过这道闸？","等潮水退了，咱们扛过去！","开心"]
+    );
+    document.title="小鲸的"+scenes.length+"段小戏";
+  }
   document.querySelector("footer").append(el("controls").content);
   const picker=el("examples"), toggle=el("play"), auto=el("auto");
   const startIndex=Number(location.hash.slice(1))-1;
@@ -52,19 +97,29 @@
     if(!value&&phase==="rest")clearTimeout(timer);
     if(value&&phase==="rest")show(index+1);
   }
-  function finish(){
+  function finish(interrupted=false){
     clearTimeout(timer);
     audio.pause();
     const [, ,line,mood]=scenes[index];
-    direct("rest",{line,mood});
+    direct("rest",{line,mood,interrupted});
     label("rest","重播");
-    if(pressed(auto))timer=setTimeout(()=>show(index+1),1400);
+    if(pressed(auto))timer=setTimeout(()=>show(index+1),repertoire?3300:1400);
   }
   function answer(){
     clearTimeout(timer);
-    const [, ,line,mood,,cue,beats,intensity]=scenes[index];
+    const [name,question,line,mood,,cue,beats,intensity]=scenes[index];
+    const routine=repertoire?{name,steps:routines[name]}:null;
+    if(routine&&!line){
+      direct("idle");
+      el("stage").toggleAttribute("data-question",true);
+      reader.layout(question);
+      stageAct.react(routine);
+      label("rest","再看一次");
+      if(pressed(auto))timer=setTimeout(()=>show(index+1),4800);
+      return;
+    }
     const track=Array.from(line,c=>/[。？！…]/.test(c)?"000":/[，、]/.test(c)?"00":"11").join("");
-    const message={line,mood,cue,track,live:false,beats,intensity,agent:!!beats};
+    const message={line,mood,cue,track,live:false,beats,intensity,routine,agent:!!beats||!!routine};
     message.score=stageAct.plan(message);
     direct("speak",message);
     reader.rewind();
@@ -93,7 +148,7 @@
       direct("wait",{question});
       reader.layout(question);
     }
-    label("question","看回答");
+    label("question",repertoire?"看反应":"看回答");
     timer=setTimeout(answer,mode==="watch"?3000:mode==="nap"?2150:1880);
   }
   function select(n){
@@ -110,7 +165,7 @@
   toggle.onclick=el("talk").onclick=()=>{
     setAuto(false);
     if(phase==="question")answer();
-    else if(phase==="speak")finish();
+    else if(phase==="speak")finish(true);
     else show(index);
   };
   auto.onclick=()=>setAuto(!pressed(auto));
@@ -140,7 +195,7 @@
       clearTimeout(timer);
       direct("idle");
       stageAct.watch(false);
-      reader.layout(scenes[index][2]);
+      reader.layout(scenes[index][2]||scenes[index][1]);
       label("rest","重播");
     }
   });

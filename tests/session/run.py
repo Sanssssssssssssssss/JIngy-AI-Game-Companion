@@ -51,11 +51,11 @@ def agent(work, trace, watch_only=False, conversation=None, dialogue=False, comm
                         os.environ.get('NODE','node')], check=True, cwd=work, timeout=90)
 
 
-def stage(work, waits_only):
+def stage(work, scripts):
     import runpy
     assets = work/'assets'
     runpy.run_path(str(root/'android/assets.py'))['prepare_assets'](assets, True)
-    for name in (['wait.cjs'] if waits_only else ['segments.cjs','wait.cjs']):
+    for name in scripts:
         subprocess.run([os.environ.get('NODE','node'), here/name, assets], check=True, cwd=root)
 
 
@@ -65,6 +65,7 @@ if __name__ == '__main__':
     mode.add_argument('--web',action='store_true')
     mode.add_argument('--jvm',action='store_true')
     mode.add_argument('--wait',action='store_true',help='Only the WebView wait, interruption and stale reply checks')
+    mode.add_argument('--endurance',action='store_true',help='Run 3 virtual hours per viewport without reloading')
     mode.add_argument('--dialogue',action='store_true',help='Offline JSONL conversation with replies supplied on stdin')
     mode.add_argument('--watch-only',action='store_true',help='Only build and replay viewing requests')
     parser.add_argument('--trace-dir',type=Path,help='Output folder for synthetic requests through AIRI')
@@ -74,7 +75,8 @@ if __name__ == '__main__':
     if args.conversation and not args.watch_only:
         parser.error('--conversation requires --watch-only')
     with TemporaryDirectory(dir=out) as temp:
-        if not args.web and not args.wait:
+        if not args.web and not args.wait and not args.endurance:
             agent(Path(temp),args.trace_dir or (Path(temp) if args.watch_only else None),args.watch_only,args.conversation,args.dialogue,args.command_model)
         if not args.jvm and not args.watch_only and not args.dialogue:
-            stage(Path(temp),args.wait)
+            scripts=['wait.cjs'] if args.wait else ['segments.cjs','wait.cjs']
+            stage(Path(temp),['endurance.cjs'] if args.endurance else scripts)

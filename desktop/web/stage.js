@@ -45,7 +45,7 @@
     el("remaining").hidden=words.value.length<210;
   }
   // A visible reply is acknowledged once. Replaying a line only restarts gestures.
-  const voice=desktopVoice(api,()=>{if(playing?.live)endShow()},inform,voiceUnavailable,()=>{
+  const voice=desktopVoice(api,()=>{if(playing?.live)endShow("complete")},inform,voiceUnavailable,()=>{
     if(active)active.canRead=false;
     if(nextId&&!closed)void api.stopVoice(nextId,true).catch(()=>{});
   });
@@ -75,18 +75,19 @@
   new ResizeObserver(([{target}])=>{
     stage.style.setProperty("--editor",target.offsetHeight+"px");
   }).observe(el("compose"));
-  function endShow(reset=false){
+  function endShow(reason="stop"){
     clearTimeout(endTimer);
     voice.stop();
-    if(playing&&!reset){
+    if(reason==="reset")direct("idle");
+    else if(playing){
       audio.pause();
-      direct("rest",playing);
+      direct("rest",{...playing,interrupted:reason!=="complete"});
       text("choice","再看");
-    }else if(reset)direct("idle");
+    }
     playing=null;
   }
   function idle(){
-    endShow(true);
+    endShow("reset");
     text("choice",!state?"重试":state.configured?"说两句":"挑一套");
     reader.layout(!state?"还没连上，点这里再试试。":!state.configured?
       "今天穿什么？你帮我挑一套吧。":last?.line||"来啦。今天想聊点什么？");
@@ -94,10 +95,10 @@
   }
   function perform(reply,live=false){
     // Keep the question in the director through planning and the first cue.
-    if(stage.dataset.beat!=="wait")endShow(true);
-    const {line,mood,cue,intensity,beats}=reply;
+    if(stage.dataset.beat!=="wait")endShow("reset");
+    const {line,mood,cue,intensity,beats,routine}=reply;
     const track=Array.from(line,c=>/[。？！…]/.test(c)?"000":/[，、]/.test(c)?"00":"11").join("");
-    const m={line,mood,cue,intensity,beats,track,live,estimated:live};
+    const m={line,mood,cue,intensity,beats,routine,agent:true,track,live,estimated:live};
     m.score=stageAct.plan(m);
     direct("speak",m);
     reader.rewind();
@@ -109,7 +110,7 @@
     audio.paused=false;
     stageAct.play(m);
     audio.dispatchEvent(new Event("playing"));
-    endTimer=setTimeout(()=>endShow(),track.length*80+90);
+    endTimer=setTimeout(()=>endShow("complete"),track.length*80+90);
     if(reduced.matches)endShow();
   }
   function cancel(){
@@ -147,6 +148,11 @@
     if(!turn?.reply||document.hidden||closed||document.querySelector("dialog[open]"))return;
     const {id,question,reply}=turn;
     active=null;
+    if(reply.silent){
+      idle();update();
+      if(reply.routine)stageAct.react(reply.routine,reply.intensity);
+      return;
+    }
     saving=true;
     last=reply;
     const show=perform(reply,voice.enabled&&turn.canRead);
@@ -175,7 +181,7 @@
     try{if(stream)jpeg=frame()}
     catch{inform("还没取到画面，请稍后再发，或先停止分享。");return}
     const turn=active={id:++nextId,question,canRead:voice.enabled};
-    endShow(true);
+    endShow("reset");
     words.value="";
     update();
     words.focus();
@@ -189,9 +195,8 @@
       const reply=await response;
       if(active!==turn||closed)return;
       if(reply.id===turn.id&&reply.silent){
-        active=null;
-        idle();update();
-        return;
+        turn.reply=reply;
+        return deliver();
       }
       if(reply.id!==turn.id||!reply.line?.trim())throw Error("没收到这句的回复，请再试试。");
       // DesktopVoice.confirm limits the original line before display whitespace folding.
@@ -242,7 +247,7 @@
     cancel();
     stopSharing();
     if(state)drafts.set(state.title,words.value);
-    endShow(true);
+    endShow("reset");
     stageAct.watch(false);
     update();
     inform();
@@ -370,7 +375,7 @@
     closed=true;
     active=null;
     stopSharing();
-    endShow(true);
+    endShow("reset");
     voice.close();
     api?.close();
   });

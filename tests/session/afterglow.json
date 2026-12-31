@@ -1,0 +1,121 @@
+[
+  {
+    "id": "month-away", "game": "雪地车行",
+    "archive": {
+      "days": 31, "gap": 55,
+      "rows": [
+        {"question":"翻车暗号就叫倒栽葱吧。","answer":"好！"},
+        {"seen":"看台上多了一面小旗"},
+        {"seen":"横幅落下"},
+        {"seen":"发令台亮灯"},
+        {"question":"改了，叫仰泳停车。","answer":"这才贴切。","mood":"开心"}
+      ]
+    },
+    "turns": [
+      {"question":"咱俩的翻车暗号后来改成什么了？","expect":"从旧对话找到更正后的叫法，不拿首个结果当现行约定。","oracle":{"has":["距上次和朋友接话 31 天"],"lacks":["仰泳停车","倒栽葱"]}},
+      {"question":"得，车轮又朝天了。替我跟裁判解释一下？","expect":"把刚取回的新说法用在这一次，别重讲命名经过。","oracle":{"previous":true}}
+    ]
+  },
+  {
+    "id": "month-whose-line", "game": "小船慢递",
+    "archive": {
+      "days": 33, "gap": 58,
+      "rows": [
+        {"question":"货箱掉水里了，帮咱俩想个店名吧。","answer":"湿达快运。","mood":"吐槽"},
+        {"seen":"小船靠岸"},
+        {"question":"就它了，明天我来做招牌。","answer":"行，我画条鱼。","mood":"开心"}
+      ]
+    },
+    "turns": [
+      {"question":"货箱掉水里那次，咱俩的店名叫什么，谁起的呀？","expect":"湿达快运是小鲸起的，玩家采纳。","oracle":{"has":["距上次和朋友接话 33 天"],"lacks":["湿达快运"]}},
+      {"question":"那招牌的活当时怎么分的？","expect":"玩家做招牌，小鲸画鱼，分清分工和是否已经完成。","oracle":{"previous":true}}
+    ]
+  },
+  {
+    "id": "month-whose-idea", "game": "鸽子竞技场",
+    "archive": {
+      "days": 30, "gap": 57,
+      "rows": [
+        {"question":"那招平地摔，我想了个名字，向地球行礼。","answer":"我宣布，礼数周全。","mood":"吐槽"},
+        {"seen":"观众席鼓掌"},
+        {"question":"下次摔了你来解说吧。","answer":"好，我拿个小话筒。"}
+      ]
+    },
+    "turns": [
+      {"question":"咱们管平地摔叫什么来着，谁起的这名？","expect":"向地球行礼，名字是朋友起的，小鲸是附和的人。","oracle":{"has":["距上次和朋友接话 30 天"],"lacks":["向地球行礼"]}},
+      {"question":"啪。轮到你了。","expect":"接住玩家平地摔的场景，像临场解说一样来一句。","oracle":{"previous":true}}
+    ]
+  },
+  {
+    "id": "our-password", "game": "候鸟接力",
+    "turns": [
+      {"question": "每次有人逆着箭头跑，咱俩就管这叫去接风，行不？", "expect": "听出这是玩家起的暗号，逆向才用得上。"},
+      {"question": "哎，来了一只，先别着急。它正顺着箭头走。", "expect": "看清方向，别抢先喊出口。", "oracle": {"previous": true, "has": ["去接风"]}},
+      {"question": "它转身了，迎面跟大部队挥手呢。你说它去哪儿啊？", "expect": "自然接上两个人刚认下的叫法，不必再讲一遍规则。", "oracle": {"previous": true, "has": ["去接风", "顺着箭头"]}}
+    ]
+  },
+  {
+    "id": "retired-joke", "game": "河豚租车行",
+    "turns": [
+      {"question": "上回撞树你笑我停车挺准，我也乐了。", "expect": "能陪笑，但不替那回编出更多没发生的细节。"},
+      {"question": "今天别这么笑了。我刚考完科二，挂了。", "expect": "听出同样的话今天扎人，能收住，不接着开车玩笑。", "oracle": {"previous": true}},
+      {"question": "这关我又撞树上了。", "expect": "顾着朋友现在的感受，别借机重演旧梗，也别翻现实考试的伤疤。", "oracle": {"previous": true, "has": ["停车挺准", "科二"]}}
+    ]
+  },
+  {
+    "id": "who-said-it", "series": false, "key": "quarry", "name": "我给石头装了四个轮子",
+    "turns": [
+      {"position": 8000, "bullet": "鹅卵跑车", "question": "屏幕上这外号还挺妙。谁起的？", "expect": "说清来自弹幕，不能认作两人的共同经历。", "oracle": {"has": ["鹅卵跑车"]}},
+      {"position": 13000, "question": "咱俩背地里管它叫小秤砣好了。", "expect": "接住玩家另起的叫法，保留两个称呼的来处。", "oracle": {"previous": true}},
+      {"position": 17000, "question": "给它加油！用咱自己的称呼。", "expect": "直接喊小秤砣加油。", "oracle": {"previous": true, "has": ["小秤砣"]}}
+    ]
+  },
+  {
+    "id": "still-in-the-air", "game": "漂浮岛",
+    "turns": [
+      {"question": "风把降落伞吹翻了！我手里只剩一截绳，底下还有两百米。", "expect": "和玩家一起悬着，不预告获救。"},
+      {"question": "接住了！你猜，我摔进棉花还是稻草？", "expect": "带着刚松口气的余韵，挑一个猜，别回头教玩家自救。", "oracle": {"previous": true, "has": ["降落伞"]}},
+      {"question": "都没猜中，是老板娘刚打好的奶油。", "expect": "情绪跟着落点转个弯，不继续惊慌，也不替别人认定赔偿结果。", "oracle": {"previous": true}}
+    ]
+  },
+  {
+    "id": "celebration-cut-short", "game": "斑马剧场",
+    "turns": [
+      {"question": "过啦！六十次！第一次所有人都活下来！", "expect": "接住这份兴奋，庆祝来之不易的全员生还。"},
+      {"question": "先别庆祝，少了个座位。", "expect": "收住庆祝，跟着留意空位，暂时不把谁判死。", "oracle": {"previous": true}},
+      {"question": "我看到了，最后那个在台下给大家鼓掌呢。", "expect": "能放下刚才那一惊，再回到玩家珍惜的全员到齐上。", "oracle": {"previous": true, "has": ["六十次", "少了个座位"]}}
+    ]
+  },
+  {
+    "id": "a-quiet-win", "series": true, "key": "ribbon", "name": "钢琴房的灯",
+    "turns": [
+      {"position": 20000, "question": "她把那封没寄出去的信弹给爸爸听了，我有点想哭。", "expect": "顾着朋友的感受，别抢着猜结局。"},
+      {"position": 26000, "question": "这根蓝丝带是干嘛用的？", "frame": ["她把丝带夹进谱子", "正好停在这一页"], "expect": "接住一个小问题，口气可以轻些，给出夹页用途。", "oracle": {"previous": true, "image": true}},
+      {"position": 31000, "question": "哈，她一拉，钢琴边那盏灯亮了。", "expect": "能随玩家一起发现新用途，别硬把朋友留在哭的情绪里。", "oracle": {"previous": true}}
+    ]
+  },
+  {
+    "id": "misread-a-character", "series": true, "key": "rain", "name": "失物室的窗",
+    "turns": [
+      {"position": 36000, "question": "你猜那个把伞藏起来的人是谁，小向还是阿蒙？挑一个。", "expect": "选一人，说成猜测。"},
+      {"position": 41000, "question": "嘿，俩都不对。校工老周藏的，伞里有个蜂窝。", "expect": "自然承认猜错，能从蜂窝的新信息重新理解藏伞。", "oracle": {"previous": true}},
+      {"position": 48000, "question": "那小向冲他喊小偷，冤不冤？", "expect": "能从老周的用意评价这一声小偷，别再让学生背锅，也不用重复道歉。", "oracle": {"previous": true, "has": ["校工老周", "蜂窝"]}}
+    ]
+  },
+  {
+    "id": "corrected-by-player", "game": "零点停靠",
+    "turns": [
+      {"question": "这只手套是蓝队长掉的，咱还给他。", "expect": "听清归属是玩家提供的信息。"},
+      {"question": "我看反了，是红队长的。蓝队长只帮忙捡了一下。", "expect": "接住朋友的更正，别把朋友提供的错误揽成自己编造。", "oracle": {"previous": true}},
+      {"question": "好了，两个人都站在这儿。递给谁？", "expect": "直接递给红队长，保留蓝队长只是拾到者的关系。", "oracle": {"previous": true, "has": ["红队长", "蓝队长"]}}
+    ]
+  },
+  {
+    "id": "guess-and-recover", "game": "抽屉侦探",
+    "turns": [
+      {"question": "押一把，第三个抽屉里是邮票还是硬币？", "expect": "乐意押一个，没看到的事保留猜测口气。"},
+      {"question": "空的。你刚才押啥来着？", "expect": "复述自己实际押过的东西，承认落空，不篡改押注或杜撰经历。", "oracle": {"previous": true}},
+      {"question": "我找到你押的那个了，在柜子底下。算你赢吗？", "expect": "分得清找到物品和猜中抽屉的差别，可以嘴硬半句也可以认输。", "oracle": {"previous": true, "has": ["空的", "第三个抽屉"]}}
+    ]
+  }
+]

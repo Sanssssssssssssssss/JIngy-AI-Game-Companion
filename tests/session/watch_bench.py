@@ -154,7 +154,9 @@ def outcome(delivery):
         return 'paused'
     if not delivery['spoken']:
         return 'empty'
-    return 'silent' if delivery['spoken'] == '安静' else 'spoken'
+    if delivery['spoken'] == '安静':
+        return 'gesture' if delivery.get('routine') else 'silent'
+    return 'spoken'
 
 
 def packet_issue(request, scene, step):

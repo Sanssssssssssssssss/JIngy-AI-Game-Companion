@@ -48,6 +48,13 @@ class ContextTest(unittest.TestCase):
         self.assertEqual(path["timeline"][-1]["web_results"], 1)
         self.assertEqual(path["timeline"][-1]["web_with_url"], 0)
 
+    def test_clock_labels_do_not_hide_a_wrong_video_reply(self):
+        prior = [('a', '他回头了吗？', '还没。', 12345)]
+        row = ('history', '[2026-12-31 23:59] 【播放进度 00:12.345】他回头了吗？')
+        parts = [row, ('jingy', '{"line":"还没。","routine":"等你揭晓"}')]
+        self.assertEqual(history_gaps(parts, prior, 12500), dict(missing_prior=[], missing_reply=[]))
+        self.assertEqual(history_gaps([row, ('jingy', '嗯。')], prior, 12500)['missing_reply'], ['a'])
+
     def test_multiline_transcript_retains_progress_after_journal_folding(self):
         prior = [("a", "去哪里？", "先拿钥匙。\n\n然后从西边走。", 1)]
         parts = [("history", "去哪里？"), ("jingy", '{"line":"先拿钥匙。 然后从西边走。"}')]

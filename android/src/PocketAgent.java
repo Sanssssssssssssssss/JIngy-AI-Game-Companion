@@ -311,7 +311,8 @@ public final class PocketAgent {
     }
     private static JSONArray pair(Backlog.Entry e){
         JSONArray row=new JSONArray().put(e.time).put(e.question).put(e.answer).put(e.seen).put(e.mood);
-        if(e.cue!=0||e.intensity!=2)row.put(e.cue).put(e.intensity);
+        if(e.cue!=0||e.intensity!=2||!e.routine.isEmpty())row.put(e.cue).put(e.intensity);
+        if(!e.routine.isEmpty())row.put(e.routine);
         return row;
     }
     private String recall(String title,String run,WatchMoment clip,String query,boolean ambient,BooleanSupplier valid){
@@ -534,7 +535,7 @@ public final class PocketAgent {
                     if(e.id==anchor&&visible(e,here,false))data.put("朋友引用",e.view(true));
             }
             String sceneText=data.toString();
-            JSONObject context=new JSONObject().put("system",persona()).put("stage",Performance.PROMPT)
+            JSONObject context=new JSONObject().put("system",persona()).put("stage",ambient?Performance.OBSERVE:Performance.PROMPT)
                 .put("watching",clip!=null)
                 .put("quote",clip!=null&&!ambient?WatchMemory.quotation(clip,pairs):null)
                 .put("scene",sceneText).put("model",provider.model).put("tools",true)
@@ -616,8 +617,9 @@ public final class PocketAgent {
                 if(ambient)line=combined;
             }
             String mood=Performance.voice(result);
-            if(line.isEmpty())return new Turn(SILENT,seen);
-            return new Turn(mood+"|"+line,seen,result.optString("speaker"),Performance.parse(result,line,mood),mood+"|"+transcript);
+            Performance act=Performance.parse(result,line,mood);
+            if(line.isEmpty())return new Turn(SILENT,seen,"",act);
+            return new Turn(mood+"|"+line,seen,result.optString("speaker"),act,mood+"|"+transcript);
         }catch(Exception ex){
             if(!live.getAsBoolean())return SKIP;
             session.finish(null);

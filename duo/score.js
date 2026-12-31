@@ -41,6 +41,28 @@ const performanceScore=(()=>{
       `translate(${x*gain}%,${y*gain}%) rotate(${r*gain}deg) scale(${1+z*gain/100})`);
     return {duration,transform:["none",...transform,"none"]};
   }
+  function routine(value){
+    const ids=value?.steps;
+    if(!Array.isArray(ids)||ids.length<1||ids.length>4||
+       !ids.every(id=>Number.isInteger(id)&&moves[id]))return;
+    return ids.map(cue=>({cue,pose:moves[cue][1].slice(0,2),duration:moves[cue][0]}));
+  }
+  // Hold full hand cels until the mouth is free. Keep a short line readable
+  // by letting the last one or two gestures land after the voice.
+  function choreograph(sequence,line,at){
+    const start=at(0),length=at(line.length)-start;
+    const hand=sequence.findIndex(({cue},i)=>i>=sequence.length-2&&i>0&&cue>=12);
+    const count=Math.max(1,Math.min(hand<0?sequence.length:hand,Math.floor(length/570)));
+    const parts=[{...sequence[0],t:start}];
+    const pauses=clauseStarts(line).map(at);
+    for(let i=1;i<count;i++){
+      const target=start+Math.round(length*i/count);
+      const near=pauses.filter(t=>t>=parts.at(-1).t+480&&t<=start+length-(count-i)*480);
+      const t=near.reduce((best,t)=>Math.abs(t-target)<Math.min(360,Math.abs(best-target))?t:best,Infinity);
+      parts.push({...sequence[i],t:Number.isFinite(t)?t:Math.max(target,parts.at(-1).t+480)});
+    }
+    return {parts,tail:sequence.slice(parts.length)};
+  }
   function plan(m,question,lingering,still){
     if(m.reading||m.used||m.via)return {head:"讲解",final:"讲解",voice:"讲解",cut:0,level:1,action:0};
     const line=m.text??m.line;
@@ -54,6 +76,8 @@ const performanceScore=(()=>{
       const compatible=(id,mood)=>Number.isInteger(id)&&moves[id]?.[1].includes(mood)?id:0;
       const first=compatible(id,voice),action=level>1?first:0;
       const score={voice,level,action,lead:false,head:voice,final:voice,cut:0};
+      const sequence=!still&&routine(m.routine);
+      if(sequence)return {...score,action:0,head:sequence[0].pose,final:sequence.at(-1).pose,sequence};
       const beats=!still&&Array.isArray(m.beats)&&m.beats.length<=2&&suggestedTurns(unquoted(line),voice,m.beats,line,
         [first,...m.beats.map(b=>compatible(b?.cue,b?.mood))]);
       if(beats){
@@ -125,5 +149,5 @@ const performanceScore=(()=>{
     }
     return parts;
   }
-  return {plan,phrases,voiceCut,motion,accent:pose=>base[pose][1],slots:moves.length};
+  return {plan,phrases,voiceCut,motion,routine,choreograph,accent:pose=>base[pose][1],slots:moves.length};
 })();

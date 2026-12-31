@@ -673,6 +673,32 @@ test('a watch question keeps its own media clock across a cut without adding a t
   }
 })
 
+test('the gap since a delivered exchange survives a cut, but stays private', async t => {
+  const { start, model } = driver(t, { ...context, stage: '话和表情' })
+  const rows = [
+    [now - 3200, '你还攥着我的手呢。', '还没落地啊！', '', '惊讶', 7, 3],
+    [now - 1500, '', '呼……', '成功落地'],
+    [now - 900, '你还好吧？', '', ''],
+  ]
+  const first = await start(1591, false, rows)
+  const history = first.packet.packet.messages
+  assert.match(history.at(-1).content, /距上次和朋友接话 3 秒/)
+  assert.equal(JSON.parse(history[2].content).mood, '惊讶')
+  const cut = await model(first.packet, { content: '{"line":"没说完的话"}' })
+  session.finish(cut.id)
+  assert.equal(await first.done, false)
+  const later = [[now - 31 * 86400000, ...rows[0].slice(1)]]
+  for (const [id, ambient, pairs, scope] of [[1592, false, later, 'game'], [1593, true, rows, 'game'], [1594, false, [], 'film']]) {
+    const { packet, done } = await start(id, ambient, pairs, scope)
+    const wire = JSON.stringify(packet.packet.messages)
+    assert.doesNotMatch(wire, /没说完的话|你还好吧/)
+    if (id === 1592) assert.match(wire, /距上次和朋友接话 31 天/)
+    else assert.doesNotMatch(wire, /距上次和朋友接话|攥着/)
+    session.finish(packet.id)
+    assert.equal(await done, false)
+  }
+})
+
 test('long restored pairs leave room for a reply and a later tool receipt', { timeout: 3500 }, async t => {
   const {start,model,resume}=driver(t,{...context,images:1})
   const rows=Array.from({length:50},(_,i)=>[now,'第'+i+'问','答'+i+'。'+'鲸'.repeat(1400),''])
@@ -702,4 +728,25 @@ test('long restored pairs leave room for a reply and a later tool receipt', { ti
   const final=await model(second,{content:'在渡口。'})
   session.finish(final.id,final.line)
   assert(await done)
+})
+
+test('a routine can stand alone, without accepting model-supplied animation steps', async t => {
+  const {start,model}=driver(t,{...context,stage:'演出'})
+  let id=1620
+  for(const [choice,line,expected] of [
+    ['默默扶额','',[11,16]],
+    ['被我逮到','我看见了。',[9,7,12,8]],
+    ['闲庭信步','照常念完。'],
+    ['__proto__',''],
+    [{name:'被我逮到',steps:[2,40]},'别念指令。'],
+  ]){
+    const {packet,done}=await start(++id,!line,[])
+    const system=packet.packet.messages[0].content
+    assert.match(system,/被我逮到/)
+    const result=await model(packet,{content:JSON.stringify({line,routine:choice})})
+    assert.equal(result.line,line)
+    assert.deepEqual(result.routine,expected?{name:choice,steps:expected}:undefined)
+    session.finish(id,line||undefined)
+    await done
+  }
 })

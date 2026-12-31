@@ -55,6 +55,10 @@ def measure(rows, marks):
         missing_history={t['id']: t['missing_prior']+t['missing_reply'] for t in traces
                          if t.get('missing_prior') or t.get('missing_reply')},
         initiative={r['id']: [r['outcome'], marks[r['id']]] for r in decision},
+        routines=Counter(d['name'] for r in rows if (d:=r['delivered'].get('routine')) and len(d['steps'])>1),
+        single_gestures=Counter(d['name'] for r in rows if (d:=r['delivered'].get('routine')) and len(d['steps'])==1),
+        gesture_only=sum(r['delivered'].get('spoken') == '安静' and bool(r['delivered'].get('routine'))
+                         for r in rows),
         totals=[sum(col) for col in zip(*marks.values())], maximum=2 * len(rows))
 
 
@@ -76,7 +80,8 @@ def compare(paths, blind, judges):
             row = runs[index][uid]
             heard = row['delivered'].get('transcript') or row['delivered']['spoken']
             if (row.get('offline') or row['input'] != pair['input'] or row['expect'] != pair['expect']
-                    or heard != pair['LR'[side]]):
+                    or heard != pair['LR'[side]]
+                    or pair.get('LR'[side] + '_routine') != (row['delivered'].get('routine') or {}).get('name')):
                 raise ValueError('Mismatched blind record for '+uid)
             scores[index][uid] = [j[uid][side] for j in votes]
         for j in votes:

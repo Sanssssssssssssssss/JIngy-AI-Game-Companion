@@ -12,13 +12,14 @@ import static cn.xiaojing.duo.Hardware.*;
 public final class HostReplay implements AutoCloseable {
     private final Hardware hw=new Hardware();
     private final Companion owner=hw.owner;
-    private final Track track=hw.track;
+    private Track track=new Track();
     private final ExecutorService capture=Executors.newSingleThreadExecutor(r->new Thread(r,"capture"));
     private final ExecutorService player=Executors.newSingleThreadExecutor(r->new Thread(r,"player"));
     private final Interruption host=new Interruption(hw,owner,hw.listener,hw.voice,capture);
     private Interruption.Reply reply;
     private Future<?> cutting;
     private int submitted;
+    private long samples;
 
     private static <T> T await(Future<T> f)throws Exception{return f.get(3,TimeUnit.SECONDS);}
     private void play(Runnable r)throws Exception{await(player.submit(r));}
@@ -71,6 +72,7 @@ public final class HostReplay implements AutoCloseable {
         check(track.heard==track.published&&reply.queued()==track.published,"lost tail");
     }
     private void input(int count,boolean voiced)throws Exception{
+        samples+=count;
         short[] pcm=new short[count];
         if(voiced)Arrays.fill(pcm,(short)12000);
         SystemClock.advance(count/16);
@@ -196,12 +198,13 @@ public final class HostReplay implements AutoCloseable {
             "voice escaped a failed restart probe");
     }
     private void shortAck()throws Exception{
+        int before=submitted;
         int at=onset(240);
         feed(360,false);answer("嗯。");tick();
         check(!track.playing&&reply.waiting(),"speculative decoder resumed early");
         feed(440,false);resumed(at);
         drain();end();events("on","listening","held","resumed","done");
-        check(submitted==1&&hw.voice.submissions.isEmpty()&&owner.drafts.isEmpty(),"ack became draft");
+        check(submitted==before+1&&hw.voice.submissions.isEmpty()&&owner.drafts.isEmpty(),"ack became draft");
     }
     private void continuation()throws Exception{
         int at=onset(240);
@@ -209,6 +212,35 @@ public final class HostReplay implements AutoCloseable {
         feed(480,false);answer("不要停。");resumed(at);drain();end();
         events("on","listening","held","resumed","done");
         check(owner.drafts.isEmpty(),"negated command stopped playback");
+    }
+    private void pauseMidQuestion(boolean expired)throws Exception{
+        int at=onset(1080);
+        feed(800,false);
+        float[] first=pending();
+        // A pause crossed the endpoint. Did the player actually resume?
+        if(expired){SystemClock.advance(700);resumed(at);}
+        feed(240,true);
+        complete(first,"停。");
+        feed(800,true);feed(840,false);
+        float[] second=pending();
+        int voiced=0;
+        for(float sample:second)if(sample!=0)voiced++;
+        String text=expired?"怎么回事？":"刚刚那个人……怎么回事？";
+        complete(second,text);tick();completeCut();Handler.drain();
+        check(voiced==(expired?1040:2120)*16,"second decode received "+voiced/16+" ms of speech");
+        check(owner.wholeTurn,"complete question marked as fragment");
+        check(owner.drafts.equals(Collections.singletonList(text)),"duplicate or missing question");
+        if(expired)events("on","listening","held","resumed","held","cut","done");
+        else events("on","listening","held","cut","done");
+    }
+    private void revokePendingEvents()throws Exception{
+        onset(1280);feed(800,false);float[] old=pending();
+        // The player queued 'held'. Revoke and opt in again before the UI drains.
+        host.choose(false);host.choose(true);
+        complete(old,"停。");tick();completeCut();Handler.drain();
+        check(!owner.events.contains("held")&&!owner.events.contains("done")&&!owner.events.contains("missed"),
+            "stale recording state after re-enable "+owner.events);
+        check(owner.events.contains("stopped")&&owner.drafts.isEmpty(),"missing interrupted playback receipt");
     }
     private void shortCut(String text,boolean command)throws Exception{
         onset(280);feed(360,false);answer(text);tick();
@@ -223,6 +255,14 @@ public final class HostReplay implements AutoCloseable {
         feed(840,false);answer(text);completeCut();
         events("on","listening","held","cut","done");
         check(command?owner.drafts.isEmpty():owner.drafts.equals(Collections.singletonList(text)),"long turn verdict");
+    }
+    private void reviewOnly(boolean clipped)throws Exception{
+        onset(clipped?12300:3400);feed(800,false);
+        String text=clipped?"我刚才是想问那个人":"嗯嗯";
+        answer(text);completeCut();
+        events("on","listening","held","cut","done");
+        check(!owner.wholeTurn&&owner.drafts.equals(Collections.singletonList(text)),
+            "fragment or backchannel eligible for automatic sending");
     }
     private void failure()throws Exception{
         int at=onset(180);
@@ -285,6 +325,33 @@ public final class HostReplay implements AutoCloseable {
     }
 
     private interface Case {void run(HostReplay h)throws Exception;}
+    private void soak(int hours)throws Exception{
+        Case[] cycle={HostReplay::shortAck,h->h.pauseMidQuestion(false),HostReplay::continuation,
+            h->h.shortCut("先停一下。",true),h->h.slow(false),HostReplay::revokePendingEvents,
+            h->h.longTurn("我有个问题，刚刚那句什么意思？",false),h->h.pauseMidQuestion(true)};
+        int turns=0;
+        for(int hour=1;hour<=hours;hour++){
+            while(samples<3600L*RATE*hour){
+                if(turns>0){
+                    owner.id++;owner.events.clear();owner.drafts.clear();
+                    hw.opened=hw.started=hw.closed=0;hw.ready.drainPermits();
+                    hw.listener.nextReply();track=new Track();cutting=null;
+                }
+                cycle[turns%cycle.length].run(this);
+                turns++;
+                Handler.drain();
+                check(hw.closed==1&&hw.listener.vad.released,"capture leaked across replies");
+                check(hw.ready.availablePermits()<=1&&hw.reads.isEmpty(),"unconsumed input");
+                check(!track.playing&&track.fifo.isEmpty(),"stale playback");
+                check(hw.voice.submissions.isEmpty()&&hw.voice.answers.isEmpty(),"ASR backlog");
+                check(Handler.pending()==1,"expected only the route monitor");
+            }
+            System.gc();
+            Runtime jvm=Runtime.getRuntime();
+            System.out.printf("PCM seconds=%d replies=%d decodes=%d heapKiB=%d%n",
+                samples/RATE,turns,submitted,(jvm.totalMemory()-jvm.freeMemory())/1024);
+        }
+    }
     public static void main(String[] args)throws Exception{
         Map<String,Case> tests=new LinkedHashMap<>();
         tests.put("permission-and-route",HostReplay::permissions);
@@ -295,10 +362,15 @@ public final class HostReplay implements AutoCloseable {
         tests.put("resume-route-change",HostReplay::changeOnResume);
         tests.put("short-ack",HostReplay::shortAck);
         tests.put("negated-stop",HostReplay::continuation);
+        tests.put("resume-during-decode",h->h.pauseMidQuestion(false));
+        tests.put("fresh-after-expiry",h->h.pauseMidQuestion(true));
+        tests.put("fast-off-on",HostReplay::revokePendingEvents);
         tests.put("explicit-stop",h->h.shortCut("小鲸，先停一下。",true));
         tests.put("short-question",h->h.shortCut("这是什么？",false));
         tests.put("long-turn",h->h.longTurn("我想换个话题，刚才那句再解释一下。",false));
         tests.put("long-stop",h->h.longTurn("请先停一下。",true));
+        tests.put("long-ack-draft",h->h.reviewOnly(false));
+        tests.put("cutoff-draft",h->h.reviewOnly(true));
         tests.put("quoted-stop",h->h.longTurn("刚才为什么说停一下？",false));
         tests.put("input-failure",HostReplay::failure);
         tests.put("no-detector",h->{h.hw.listener.unavailable=true;h.start();h.drain();h.end();h.events("on");});
@@ -323,5 +395,7 @@ public final class HostReplay implements AutoCloseable {
         if(!errors.isEmpty())throw new AssertionError("worker failure",errors.peek());
         if(failed>0)throw new AssertionError(failed+" host replays failed");
         System.out.println("PASS "+tests.size()+" cases x "+repeat);
+        if(args.length>1)try(HostReplay h=new HostReplay()){h.soak(Integer.parseInt(args[1]));}
+        check(Handler.pending()==0&&errors.isEmpty(),"stale callback or worker failure at exit");
     }
 }

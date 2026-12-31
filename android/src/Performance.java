@@ -18,23 +18,30 @@ final class Performance {
         {"捂嘴偷乐","吐槽/开心"},{"装正经","吐槽/开心"},{"心虚躲闪","吐槽"},
         {"自己认栽","吐槽"},{"无语扶额","吐槽"},{"笑着鼓掌","开心/吐槽"}
     };
-    static final String PROMPT=prompt();
-    private static String prompt(){
-        StringBuilder s=new StringBuilder("开口时的表情 mood 和小动作 cue 同行选，动作也可留给舞台（0）。intensity 选1轻声、2自然、3强烈。");
+    private static final String ACTION_GUIDE=actions();
+    private static String actions(){
+        StringBuilder s=new StringBuilder("开口的 mood 用下面每行开头的两个字，单个小动作 cue 可从同行选，0 留给舞台。intensity 选1轻声、2自然、3强烈。");
         for(int i=1;i<=7;i++){
             String mood=ACTIONS[i][1];
             s.append('\n').append(mood);
             for(int j=1;j<ACTIONS.length;j++)
                 if(ACTIONS[j][1].contains(mood))s.append(' ').append(j).append(ACTIONS[j][0]);
         }
-        return s+"\n话锋转了可给 beats 换个 mood，动作 cue 可选。也可以保持 mood，只换一个动作。word 取后半句紧跟标点、引文外、只出现一次的开头1到12字。"
-            +"\n最终回复只给一个 JSON。有画面先写 seen，给自己记下换镜头就看不到的细节。再写 line，只有它会念给朋友听。他想自己试时，线索全藏进 seen，嘴上应一声就好。日常一句短话，攻略和朗读按需展开。格式示意"
-            +"{\"line\":\"我都替他捏了把汗，原来门是往外推的。\",\"mood\":\"关心\",\"cue\":5,\"intensity\":2,\"beats\":[{\"word\":\"原来\",\"mood\":\"吐槽\",\"cue\":16}]}。";
+        return s.toString();
     }
+    static final String OBSERVE=ACTION_GUIDE+
+        "\n这次只收到上屏观察。回一个 JSON，先写 seen，给下一镜的自己留住眼前事实。line 是真要说出口的那半句，留空就能陪着看。";
+    static final String PROMPT=ACTION_GUIDE+"\n话锋转了可给 beats 换个 mood，动作 cue 可选。也可以保持 mood，只换一个动作。word 取后半句紧跟标点、引文外、只出现一次的开头1到12字。"
+            +"\n最终回复只给一个 JSON。有画面先写 seen，给自己记下换镜头就看不到的细节。再写 line，只有它会念给朋友听。他想自己试时，线索全藏进 seen，嘴上应一声就好。日常一句短话，攻略和朗读按需展开。"
+            +"比如 {\"line\":\"等会儿……你刚才是不是故意的？\",\"mood\":\"吐槽\",\"routine\":\"被我逮到\",\"intensity\":2}。也可自己分拍，如 \"beats\":[{\"word\":\"你刚才\",\"mood\":\"惊讶\",\"cue\":7}]。";
     final int cue,intensity;
     final JSONArray beats;
+    final JSONObject routine;
     private Performance(int cue,int intensity,JSONArray beats){
-        this.cue=cue;this.intensity=intensity;this.beats=beats;
+        this(cue,intensity,beats,null);
+    }
+    private Performance(int cue,int intensity,JSONArray beats,JSONObject routine){
+        this.cue=cue;this.intensity=intensity;this.beats=beats;this.routine=routine;
     }
     private static int number(JSONObject o,String key,int fallback){
         Object value=o.opt(key);
@@ -46,7 +53,7 @@ final class Performance {
         String name=raw.optString("mood","");
         if(mood(name))return name;
         int cue=number(raw,"cue",0);
-        if(cue>0&&cue<ACTIONS.length&&(name.isEmpty()||ACTIONS[cue][0].equals(name)))
+        if(cue>0&&cue<ACTIONS.length)
             return ACTIONS[cue][1].split("/",2)[0];
         return "倾听";
     }
@@ -71,10 +78,29 @@ final class Performance {
         int id=number(raw,"cue",0);
         return id>0&&id<ACTIONS.length&&ACTIONS[id][1].contains(pose)?id:0;
     }
+    // AIRI expands the chosen name from the local catalogue. Pass only known
+    // motion slots over the WebView bridge, never the provider's raw object.
+    private static JSONObject routine(JSONObject data) throws JSONException {
+        if(data==null)return null;
+        String name=data.optString("name","");
+        JSONArray ids=data.optJSONArray("steps");
+        if(!name.matches("[一-龥]{1,12}")||ids==null||ids.length()<2||ids.length()>4)return null;
+        for(int i=0;i<ids.length();i++){
+            Object slot=ids.opt(i);
+            if(!(slot instanceof Integer)||(int)slot<1||(int)slot>=ACTIONS.length)return null;
+        }
+        return new JSONObject().put("name",name).put("steps",ids);
+    }
     static Performance parse(JSONObject raw,String line,String head) throws JSONException {
         if(!mood(head))return AUTO;
         int cue=action(raw,head),level=number(raw,"intensity",2);
         if(level<1||level>3)level=2;
+        JSONObject sequence=routine(raw.optJSONObject("routine"));
+        if(sequence!=null)return new Performance(0,level,new JSONArray(),sequence);
+        if(line.isEmpty()&&cue>0){
+            JSONObject single=new JSONObject().put("name",ACTIONS[cue][0]).put("steps",new JSONArray().put(cue));
+            return new Performance(cue,level,new JSONArray(),single);
+        }
         JSONArray hints=raw.optJSONArray("beats"),steps=new JSONArray();
         // Count offsets in UTF-16 just like DOM ranges. No guesswork on repeated words.
         if(hints!=null&&hints.length()>0&&hints.length()<=2){

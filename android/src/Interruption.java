@@ -149,7 +149,14 @@ final class Interruption extends AudioDeviceCallback implements AutoCloseable {
                 if(lease==generation&&sink==selected)revoke(permitted()?"wired":"denied");
             });
         }
-        private void event(String name){owner.post(id,()->owner.interruption(name));}
+        private void event(String name){
+            owner.post(id,()->{
+                // A delayed UI callback can outlive off → on within the same reply.
+                // Retire interrupted playback even when the capture lease expired.
+                if(lease==generation&&sink==selected)owner.interruption(name);
+                else if("cut".equals(name)||"stopped".equals(name))owner.interruption("stopped");
+            });
+        }
         // Load VAD during the silent route probe. Only the first audible
         // frame can open a recorder, on the same queue as manual dictation.
         private final CountDownLatch audible=new CountDownLatch(1);
@@ -217,7 +224,7 @@ final class Interruption extends AudioDeviceCallback implements AutoCloseable {
                         if(lease!=generation||sink!=selected||!owner.foreground()||owner.currentVolume()==0)return;
                         if(!permitted())revoke("denied");
                         else if(!connected())revoke("wired");
-                        else owner.send("interruptionDraft",words);
+                        else owner.interruptionDraft(words,input.wholeTurn());
                     });
                 }
             }else event("stopped");

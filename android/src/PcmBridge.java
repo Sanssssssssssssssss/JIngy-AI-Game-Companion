@@ -131,7 +131,7 @@ final class PcmBridge implements AutoCloseable {
     private Action applied=Action.PLAY;
     private volatile boolean open,ended;
     private boolean ready;
-    private int count,processed,onset=-1,last,consumed;
+    private int count,processed,onset=-1,last,consumed,heldEnd;
     private long deadline;
     private Object pending;
     private float[] deferred;
@@ -140,8 +140,9 @@ final class PcmBridge implements AutoCloseable {
     private String draft;
     private Object probe;
     private boolean acknowledged,probed;
-    private volatile boolean stopCommand;
+    private volatile boolean stopCommand,wholeTurn;
     boolean stopCommand(){return stopCommand;}
+    boolean wholeTurn(){return wholeTurn;}
 
     PcmBridge(boolean permission,boolean consent,boolean isolated,Detector vad,Decoder decoder,LongSupplier millis,Player track){
         this(permission,consent,isolated,vad,decoder,millis,track,Policy.ORIGINAL);
@@ -189,6 +190,13 @@ final class PcmBridge implements AutoCloseable {
         // The decoder can commit CUT while the capture worker is outside the lock in JNI.
         if(ended)return;
         serviceFinal(!speech);
+        if(heldEnd!=0){
+            if(!speech)return;
+            // The speaker continued before the local verdict. Cancel only the
+            // provisional endpoint. Keep the original onset and its 12 s limit.
+            heldEnd=0;
+            discardFinal();
+        }
         if(speech){
             if(onset<0){
                 discardFinal();probed=false;
@@ -208,25 +216,21 @@ final class PcmBridge implements AutoCloseable {
             return;
         }
         boolean longer=action==Action.CUT;
+        boolean complete=processed-last>=END; // The 12 s safety cutoff can leave a fragment.
         boolean review=policy.review&&last-onset>=RATE;
         int start=Math.max(consumed,onset-ROLL);
-        onset=-1;
         if(longer)ended=true;
         if(acknowledged){
             // Only overlap the ASR latency. A shorter gap can split “好……我想问”.
-            for(int i=start;i<processed;i++)history[i%history.length]=0;
-            consumed=processed;
+            consume(processed);
             action=Action.PLAY;
             return;
         }
         // Only the complete endpoint may authorize CUT or a draft.
         float[] audio=new float[processed-start];
-        for(int i=0;i<audio.length;i++){
-            int at=(start+i)%history.length;
-            audio[i]=history[at]/32768f;
-            history[at]=0;
-        }
-        consumed=processed;
+        for(int i=start;i<processed;i++)audio[i-start]=history[i%history.length]/32768f;
+        if(policy==Policy.EARLY_ACK&&!longer)heldEnd=processed;
+        else consume(processed);
         if(longer)Arrays.fill(history,(short)0);
         Object ticket=pending=new Object();
         int waitMs=policy.conversational()?650:400;
@@ -234,18 +238,26 @@ final class PcmBridge implements AutoCloseable {
         // a long local decode the short interruption verdict deadline.
         if(longer&&(policy==Policy.CONFIRM||policy==Policy.EARLY_ACK))waitMs=CUT_DECODE_MS;
         deadline=millis.getAsLong()+waitMs;
-        submitFinal(audio,text->access.callback(token,()->finish(ticket,text,longer,review)));
+        submitFinal(audio,text->access.callback(token,()->finish(ticket,text,longer,review,complete)));
     }
-    private void finish(Object ticket,String text,boolean longer,boolean review){
+    private void consume(int through){
+        for(int i=Math.max(consumed,onset-ROLL);i<through;i++)history[i%history.length]=0;
+        consumed=through;
+        onset=-1;
+        heldEnd=0;
+    }
+    private void finish(Object ticket,String text,boolean longer,boolean review,boolean complete){
         serviceFinal(false);
         if(ticket!=pending||deferred!=null)return;
         if(checking){
-            waitingResult=()->finish(ticket,text,longer,review);
+            waitingResult=()->finish(ticket,text,longer,review,complete);
             return;
         }
+        if(heldEnd!=0)consume(heldEnd);
         pending=null;
         String words=text==null?"":text.replaceAll("[\\p{P}\\s]","");
         Intent intent=classify(words,review);
+        wholeTurn=complete&&intent==Intent.TURN;
         if(longer){
             if(intent==Intent.STOP)stopCommand=true;
             else draft=text;
@@ -284,7 +296,7 @@ final class PcmBridge implements AutoCloseable {
                 if(ticket!=probe)return;
                 probe=null;
                 serviceFinal(false);
-                if(onset<0||last!=voiceEnd)return;
+                if(onset<0||heldEnd!=0||last!=voiceEnd)return;
                 acknowledged=text!=null&&ack(text.replaceAll("[\\p{P}\\s]",""));
             }))){
                 probe=null;Arrays.fill(audio,0f);
@@ -346,6 +358,7 @@ final class PcmBridge implements AutoCloseable {
         if(pending==null)return;
         long now=millis.getAsLong();
         if(now>=deadline&&(action==Action.HOLD||policy==Policy.EARLY_ACK||policy==Policy.CONFIRM)){
+            if(heldEnd!=0)consume(heldEnd);
             discardFinal();
             if(action==Action.HOLD)action=Action.PLAY;
             return;

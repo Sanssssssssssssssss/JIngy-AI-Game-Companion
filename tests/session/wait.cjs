@@ -4,10 +4,10 @@ const { chromium }=require(process.env.PW||'playwright')
 const assert=require('node:assert/strict')
 const path=require('node:path'),fs=require('node:fs')
 const base='https://appassets.androidplatform.net/assets/'
-const folder=path.resolve(process.argv[2]||'build/session/assets')
 const viewport={width:480,height:360}
+const routine={name:'被我逮到',steps:[9,7,12,8]}
 
-async function exercise(p){
+async function stageHarness(p,folder){
   const errors=[]
   p.on('pageerror',e=>errors.push(e.message))
   await p.route('**/*',r=>{
@@ -27,7 +27,7 @@ async function exercise(p){
       currentVoice:()=>104,currentVolume:()=>55,readerState:()=>3,
       sessions:()=>'[]',games:()=>'["秋之回忆","海风钓场","彩虹赛道","钟楼"]',
       ...Object.fromEntries(['delivered','speakProgress','stopAck','ask','retry','askVideo','cancel','openGuide','speak','mic',
-        'changeGame','editor','projected','sessionReady','ambient','cut','readGame'].map(k=>[k,call(k)]))
+        'speakWatch','changeGame','editor','projected','sessionReady','ambient','cut','readGame'].map(k=>[k,call(k)]))
     }
     window.setTestHidden=hidden=>{
       Object.defineProperty(document,'hidden',{configurable:true,value:hidden})
@@ -51,6 +51,16 @@ async function exercise(p){
     ack:calls.filter(c=>c.method==='speakProgress'),spoken:calls.filter(c=>c.method==='speak'),
     tickets:calls.filter(c=>c.method==='delivered'),calls
   }))
+  const open=async lower=>{
+    await p.goto(base+'pocket.html'+(lower?'?lower':''))
+    await tick(64)
+  }
+  return {open,errors,submit,send,click,speaker,tick,read}
+}
+
+async function exercise(p){
+  const {open,errors,submit,send,click,speaker,tick,read}=await stageHarness(p,
+    path.resolve(process.argv[2]||'build/session/assets'))
   const reply=async id=>{
     await send('reply',{rid:id,ticket:88,line:'左脚又钓上来一只。',mood:'吐槽'})
     await tick(32)
@@ -65,8 +75,7 @@ async function exercise(p){
   async function test(name,script,lower=false){
     errors.length=0
     try{
-      await p.goto(base+'pocket.html'+(lower?'?lower':''))
-      await tick(64)
+      await open(lower)
       await script()
       assert.deepEqual(errors,[])
       console.log('PASS',name)
@@ -678,6 +687,117 @@ async function exercise(p){
     assert.equal((await read()).calls.filter(c=>c.method==='retry').length,1)
   })
   const film={group:'一起追番',name:'纸伞巷',item:'rain',generation:7,playing:true,ms:15000}
+  const gesture=()=>p.getAttribute('#portrait','data-gesture')
+  const run=ms=>p.clock.runFor(ms)
+  const silent=(auto,x={})=>send('routine',{auto,routine,intensity:2,...x})
+  // Chromium decodes bitmaps on real time while the actor runs on virtual time.
+  // Observe the stage's own load and wait for it before advancing to a hand cel.
+  const observeComic=()=>p.evaluate(()=>{
+    const load=loadCelSheet
+    window.loadCelSheet=(src,...args)=>{
+      const sheet=load(src,...args)
+      if(src==='collection/comic.webp')window.comicReady=sheet.ready.then(Boolean)
+      return sheet
+    }
+  })
+  const decoded=async()=>assert.equal(await p.evaluate(()=>window.comicReady),true,'missing hand cels')
+  await test('silent-routine-owns-the-stage-only-for-its-turn',async()=>{
+    await send('media',{state:film})
+    await observeComic()
+    await p.evaluate(()=>selectCompany('react'))
+    const before=await read()
+    await silent(true,{watchGeneration:film.generation-1})
+    await run(200)
+    assert.equal((await read()).pose,before.pose)
+    await silent(true,{watchGeneration:film.generation})
+    await decoded()
+    await run(300)
+    assert.equal((await read()).pose,'思考')
+    await run(900)
+    assert.equal((await read()).pose,'惊讶')
+    await run(850)
+    assert.equal(await gesture(),'comic-0')
+    await run(950)
+    assert.equal(await gesture(),null,'hand still covered the following face')
+    await run(1100)
+    const s=await read()
+    assert.equal(s.pose,'倾听')
+    assert.equal(s.caption,before.caption)
+    assert.equal(s.tickets.length+s.spoken.length,0)
+  })
+  await test('silent-answer-ends-wait-without-voice',async()=>{
+    await submit('先别说话，有看出来吗？')
+    await silent(true)
+    await run(200)
+    assert((await read()).waiting)
+    await silent(false)
+    await run(1200)
+    const s=await read()
+    assert.equal(s.pose,'惊讶')
+    assert(!s.waiting&&!s.speaking&&!s.question)
+    await run(3500)
+    await tick(105000)
+    const settled=await read()
+    assert.equal(settled.ack.length+settled.tickets.length+settled.spoken.length,0)
+    assert(!settled.retry&&!settled.words&&!settled.waiting)
+  })
+  for(const leave of [false,true])await test('covered-reaction-'+(leave?'cancel':'resume'),async()=>{
+    await observeComic()
+    await submit('嘘，只做个动作。')
+    await p.evaluate(()=>sheet.showModal())
+    await silent(false)
+    await run(800)
+    assert.equal(await gesture(),null)
+    if(leave)await p.evaluate(()=>interrupt())
+    await p.evaluate(()=>sheet.close())
+    await run(100)
+    if(!leave)await decoded()
+    await run(1960)
+    assert.equal(await gesture(),leave?null:'comic-0')
+    const s=await read()
+    assert.equal(s.tickets.length+s.spoken.length,0)
+  })
+  for(const end of ['complete','interrupt'])await test('spoken-routine-'+end,async()=>{
+    await observeComic()
+    await submit('你发现什么了？')
+    await send('reply',{line:'等等，刚才那个动作，是你故意的吧？',mood:'惊讶',ticket:82,routine})
+    await run(65)
+    await send('pcm',{track:'0133222100'.repeat(4)})
+    await decoded()
+    await send('mouth',{shape:'2'})
+    await run(300)
+    assert.equal((await read()).pose,'思考')
+    await run(1570)
+    assert.equal((await read()).pose,'惊讶')
+    assert.equal(await gesture(),null,'hands must wait for voice')
+    if(end==='complete')await send('end')
+    else await click('talk')
+    await run(400)
+    assert.equal(await gesture(),end==='complete'?'comic-0':null)
+    assert.equal((await read()).mouth,'0')
+    await run(900)
+    assert.equal(await gesture(),null)
+    const s=await read()
+    assert(!s.speaking&&s.paused)
+    assert.equal(s.tickets.length,1)
+    assert.equal(s.spoken.length,1)
+  })
+  for(const interrupt of ['hide','seek','ask'])await test('routine-retire-'+interrupt,async()=>{
+    await send('media',{state:film})
+    await observeComic()
+    assert(await p.evaluate(x=>stageAct.react(x,2),routine))
+    await decoded()
+    await run(2050)
+    assert.equal(await gesture(),'comic-0')
+    if(interrupt==='hide')await p.evaluate(()=>setTestHidden(true))
+    if(interrupt==='seek')await send('mediaChange',{seek:true})
+    if(interrupt==='ask')await submit('我有个问题')
+    await run(200)
+    assert.notEqual(await gesture(),'comic-0')
+    await run(950)
+    assert(!await p.evaluate(()=>el('touch').getAnimations().some(a=>a.id==='cue-8')),'cancelled gesture resumed')
+    assert.equal((await read()).waiting,interrupt==='ask')
+  })
   const questions=state=>state.calls.filter(c=>['ask','retry','askVideo'].includes(c.method))
   await test('service-429-shows-recovery-time-and-keeps-draft',async()=>{
     const original='船什么时候到？',notice='这句先留着，预计 07:00 能接着聊。'
@@ -1012,7 +1132,8 @@ async function exercise(p){
   if(failed)process.exitCode=1
 }
 
-;(async()=>{
+module.exports={stageHarness,routine}
+if(require.main===module)(async()=>{
  const b=await chromium.launch()
  try{await exercise(await b.newPage({viewport}))}
  finally{await b.close()}

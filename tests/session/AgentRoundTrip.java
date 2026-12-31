@@ -76,7 +76,59 @@ final class AgentRoundTrip {
         String packet=msgs();
         assert packet.contains("白鹭")&&packet.indexOf("白鹭")<packet.indexOf("乌鸦"):"older visible episode turn lost";
         assert !packet.contains("靠岸")&&!packet.contains("赶海")&&!packet.contains("浪花"):"wrong episode or time";
+        // Explicit recall can find a different item in this viewing journal.
+        // Looking up the current item must not expand into that item or our future.
+        ProviderCheck.replies.add(call("recall","query","划船"));
+        ask(a,now.title,"第一幕呢？",now,"嗯。",net());
+        assert recalled().contains("白鹭")&&!recalled().contains("靠岸")&&!recalled().contains("赶海");
+        ProviderCheck.replies.add(call("recall","query","另一集"));
+        ask(a,now.title,"之前看过的呢？",now,"嗯。",net());
+        assert recalled().contains("赶海")&&!recalled().contains("靠岸")&&!recalled().contains("乌鸦");
         System.out.println("PASS after 128 silent observations: "+pairs+" of 50 delivered replies, ambient privacy, episode and millisecond isolation");
+    }
+    private static void monthAway(PocketAgent a,ProviderCheck host,String[] args)throws Exception{
+        String game="雪地车行",other="海边车行",topic="翻车暗号",name="倒栽葱";
+        var saves=new PlaySessions(host);
+        String run=saves.current(game);
+        ask(a,game,topic+"就叫"+name+"吧。",null,"好！",net());
+        for(int i=0;i<6;i++)saves.append(game,run,"","倾听","","看台"+i);
+        ask(a,game,"改了，叫仰泳停车。",null,"{\"line\":\"这才贴切。\",\"mood\":\"开心\"}",net());
+        for(int i=0;i<55;i++)saves.append(game,run,"下一圈"+i,"倾听","跑完"+i,"");
+        Backlog.barrier();
+
+        // Keep the production rows, age just the fixture journal. Advancing
+        // elapsedRealtime alone doesn't change either AIRI or the journal clock.
+        host.ageJournal(game,run,63,31);
+        saves.save(game,run,"{\"turns\":[]}");
+        assert saves.action(game,"new","");
+        saves.append(game,saves.current(game),topic,"倾听","隔壁存档","");
+        saves.append(other,saves.current(other),topic,"倾听","海边存档","");
+        assert saves.action(game,"resume",run);
+        Backlog.barrier();
+        try(var restarted=new SessionBridge(Path.of(args[0]),args[1])){
+            var reopened=new PocketAgent(host,restarted.airi);
+            int start=ProviderCheck.sent.size();
+            // The scripted query uses only the player's words, never the answer.
+            ProviderCheck.replies.add(call("recall","query",topic));
+            ask(reopened,game,"咱俩的翻车暗号后来改成什么了？",null,"嗯。",net());
+            assert ProviderCheck.sent.size()==start+2;
+            JSONObject prompt=ProviderCheck.sent.get(start).packet();
+            String before=prompt.getJSONArray("messages").toString();
+            assert before.contains("跑完54")&&before.contains("距上次和朋友接话 31 天");
+            assert !before.contains(name)&&!before.contains("仰泳停车"):"answer already in the current window";
+            String tool=recalled();
+            if(System.getProperty("session.trace")!=null){
+                Path dir=Files.createDirectories(Path.of(System.getProperty("session.trace"),"windows"));
+                Files.writeString(dir.resolve("month-before.packet.json"),prompt.toString());
+                Files.writeString(dir.resolve("month-recalled.packet.json"),last().toString());
+            }
+            assert tool.contains(name)&&tool.indexOf("仰泳停车")>tool.indexOf(name)&&tool.contains("开心"):tool;
+            assert !msgs().contains("隔壁存档")&&!msgs().contains("海边存档");
+            ProviderCheck.replies.add(call("recall","query",topic));
+            ask(reopened,other,"这里的翻车暗号呢？",null,"嗯。",net());
+            assert recalled().contains("海边存档")&&!msgs().contains("仰泳停车");
+        }
+        System.out.println("PASS 31 days, 55 intervening exchanges, AIRI restart, corrected joke in tool receipt only, game and save isolation");
     }
     private static void windows(PocketAgent a)throws Exception{
         String path=System.getProperty("session.trace");
@@ -233,6 +285,15 @@ final class AgentRoundTrip {
             var caption=new JSONObject(restored.getJSONObject(restored.length()-2).getString("content"));
             assert caption.getString("line").equals("被逮到了。")&&caption.getString("mood").equals("吐槽");
             assert caption.getInt("cue")==14&&caption.getInt("intensity")==2:caption;
+            t=ask(a,game,"你确定吗？",null,"{\"line\":\"刚才我看岔了。\",\"mood\":\"吐槽\",\"routine\":\"我猜反了\"}",net());
+            assert t.performance.routine.getJSONArray("steps").length()==3;
+            Backlog.barrier();
+            a.reset();
+            t=ask(a,game,"先别出声。",null,"{\"line\":\"\",\"routine\":\"默默扶额\"}",net());
+            assert t.spoken.equals("安静")&&t.performance.routine.getString("name").equals("默默扶额");
+            var active=last().getJSONArray("messages");
+            var directed=new JSONObject(active.getJSONObject(active.length()-2).getString("content"));
+            assert directed.getString("routine").equals("我猜反了")&&!directed.has("cue")&&!directed.has("steps"):directed;
             ask(a,"野鹤","叫什么？",null,"哪一个？",net());
             assert !msgs().contains("海盐号");
             t=ask(a,game,"",null,"{\"line\":\"\",\"mood\":\"安静\"}",new ReplyTransport(true,false));
@@ -308,6 +369,7 @@ final class AgentRoundTrip {
             assert !msgs().contains("过期回答");
             windows(a);
             sparseDialogue(a,host);
+            monthAway(a,host,args);
             pause(a);
             System.out.println("PASS rate limit recovery, one short retry, local deadline, account changes and draft isolation");
             System.out.println("PASS AIRI native round trips, 8 tools advertised, progress, quiet/speak, recall, rewind, isolation, cancellation, 3 x 60 turns");

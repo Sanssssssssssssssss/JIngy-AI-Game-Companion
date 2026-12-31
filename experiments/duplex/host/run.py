@@ -34,6 +34,7 @@ stubs = {
             return true;
         }
         public void removeCallbacks(Runnable task){synchronized(queue){queue.remove(task);}}
+        public static int pending(){synchronized(queue){return queue.size();}}
         public static void drain(){
             for(;;){
                 Runnable next=null;
@@ -111,10 +112,13 @@ stubs = {
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repeat", type=int, default=1)
+    parser.add_argument("--hours", type=int, default=0, help="extra hours of synthetic PCM on one host")
     parser.add_argument("--work", type=Path, default=Path(os.getenv("TMPDIR") or here.parents[2]/"build"))
     options = parser.parse_args()
     if options.repeat < 1:
         parser.error("repeat must be positive")
+    if options.hours < 0:
+        parser.error("hours cannot be negative")
     options.work.mkdir(parents=True, exist_ok=True)
     jdk = Path(os.environ["JAVA_HOME"])/"bin" if os.getenv("JAVA_HOME") else Path()
     with TemporaryDirectory(dir=options.work, prefix="duplex-host-") as tmp:
@@ -127,8 +131,9 @@ def main():
         files = [src/(name+".java") for name in production] + list(here.glob("*.java")) + list(out.glob("*.java"))
         subprocess.run([jdk/"javac", *["-J"+f for f in flags], "--release", "8", "-Xlint:-options",
                         "-encoding", "UTF-8", "-d", out, *files], cwd=out, check=True, timeout=45)
-        subprocess.run([jdk/"java", *flags, "-ea", "-cp", out, "cn.xiaojing.duo.HostReplay", str(options.repeat)],
-                       cwd=out, check=True, timeout=20+15*options.repeat)
+        subprocess.run([jdk/"java", *flags, "-ea", "-Xmx32m", "-cp", out, "cn.xiaojing.duo.HostReplay",
+                        str(options.repeat), str(options.hours)],
+                       cwd=out, check=True, timeout=20+15*options.repeat+180*options.hours)
 
 
 if __name__ == "__main__":

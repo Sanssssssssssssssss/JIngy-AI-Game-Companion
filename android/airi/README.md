@@ -26,6 +26,16 @@ Android 的 WebView 直接运行 [AIRI 会话调度器](https://github.com/moeru
 
 手动提问时，连续看屏产生的观察记录可能挤掉最近的对白。客户端会在同一范围内向前补取，详见[记忆窗口](../../docs/benchmark.md)。发出请求前，沿用 AIRI 的字节估算，若历史过长，则在这次请求中从最早的完整对话开始收起，为当前提问和工具回执留出空间。原记录仍可由 `recall` 查到。
 
+### 朋友后来改口了
+
+[AIRI](https://github.com/moeru-ai/airi/blob/556cb608d3dd60d256e61c63288700164a2a031e/packages/core-agent/src/runtime/chat-orchestrator-runtime.ts#L700-L783) 给玩家每句话标出当地时间，按完整轮次收起历史。小鲸的历史台词带当时的表情。本轮场景另附距最近一次已送达问答的时间，方便她自己拿捏上一句的余韵。主动观察收不到朋友的私聊和这段间隔。
+
+查旧梗时，[WatchMemory](../src/WatchMemory.java) 参考了 [LlamaIndex 的前后文检索](https://github.com/run-llama/llama_index/blob/84453fa82764fb8053e4ab9e32d68be486f1230d/llama-index-core/llama_index/core/postprocessor/node.py#L102-L228)。关键词命中玩家对白后，除了紧邻的记录，还会隔着读屏记录找前后各一次玩家发言，去重后按当时的顺序交给模型。遇到记录断档、切片或越过播放进度就停。相隔多轮的更正仍可能需要再次检索。
+
+回忆里的每条记录都把上屏观察和对白分开。对白沿用 AIRI 的 `user` 和 `assistant` 身份，连同时间和情绪作为工具结果返回。旧话不会变成新的请求。
+
+[十二段对话](../../tests/session/afterglow.json)共 33 轮，覆盖两个人的暗号、情绪转折和猜错以后的反应。`stories.py --offline` 只检查送入模型的内容。评台词时用 `--stdio` 接入模型，按每轮的 `expect` 回看，并留意她有没有给自己编一段没发生过的往事。
+
 ### 画面往前走，话题留在上一幕
 
 陪看时，传给模型的最后一条消息先放图和 AIRI 的 `runtime-context`，再放带时间的玩家原话或上屏通知。这个顺序只在发请求时调整。人物对话历史仍按实际送达顺序保存。

@@ -4,9 +4,9 @@ import { createChatOrchestratorRuntime } from 'airi/runtime/chat-orchestrator-ru
 import { createContextRegistry } from 'airi/runtime/context-registry'
 import { streamFrom } from 'airi/runtime/llm-service'
 import { createRuntimePromptContext } from 'airi-stage/stores/chat/context-providers/runtime-prompt'
-import { followUp, guidance, noticeGuidance, playerGuidance, provider, sceneGuidance, watchGuidance, type Context } from './provider'
+import { followUp, guidance, noticeGuidance, playerGuidance, provider, routineGuide, sceneGuidance, watchGuidance, type Context } from './provider'
 
-type Pair = [time: number, player: string, answer: string, observation: string, mood?: string, cue?: number, intensity?: number]
+type Pair = [time: number, player: string, answer: string, observation: string, mood?: string, cue?: number, intensity?: number, routine?: string]
 const notice = { source: '掌机上屏' }
 const bridge = window.Pocket
 
@@ -136,7 +136,8 @@ const runtime = createChatOrchestratorRuntime({
   context: contexts,
   getSystemPrompt: scope => current(scope)?.identity,
   getSystemPromptSupplement: () => [
-    guidance, active?.historyNotice, active?.stage, active?.ambient ? noticeGuidance : playerGuidance,
+    guidance, active?.historyNotice, active?.stage, active?.stage && routineGuide,
+    active?.ambient ? noticeGuidance : playerGuidance,
     active?.hasReferences && followUp,
     active?.watching && watchGuidance(active.ambient),
   ].filter(Boolean).join('\n'),
@@ -194,6 +195,18 @@ function finish(id: number, line?: string) {
   turn.waiting = undefined
 }
 
+// AIRI stamps each user turn to the minute. Give the current turn a finer
+// clock, leaving the emotion and whether to carry it forward to the agent.
+function timeSince(then: number, now: number) {
+  if (!(then > 0 && now >= then)) return ''
+  const seconds = Math.floor((now - then) / 1000)
+  const gap = seconds < 60 ? seconds + ' 秒'
+    : seconds < 3600 ? Math.floor(seconds / 60) + ' 分钟'
+      : seconds < 86400 ? Math.floor(seconds / 3600) + ' 小时'
+        : Math.floor(seconds / 86400) + ' 天'
+  return '距上次和朋友接话 ' + gap
+}
+
 async function begin(id: number, pairs: Pair[], input: string, ambient: boolean, limit: number, scope = 'local',
                      closedThrough = 0, timestamp = Date.now(), context: Context) {
   if (id <= newest) return false
@@ -215,8 +228,10 @@ async function begin(id: number, pairs: Pair[], input: string, ambient: boolean,
     // Only public observations may accompany a notice. Let AIRI apply the
     // same history window and runtime context providers to both kinds of input.
     const quote = !ambient && context.watching && context.quote
-    for (const [time, player, answer, observation, mood, cue, intensity] of pairs) {
+    let lastExchange = 0
+    for (const [time, player, answer, observation, mood, cue, intensity, routine] of pairs) {
       if (!answer || (ambient && player)) continue
+      if (player) lastExchange = time
       const turnId = turn.next()
       // AIRI adds a wall clock. A player question also belongs to a precise
       // point in the video. Never copy a game observation or a whole title.
@@ -230,7 +245,7 @@ async function begin(id: number, pairs: Pair[], input: string, ambient: boolean,
         id: turn.next(), role: 'assistant', createdAt: time,
         content: context.stage ? JSON.stringify({
           ...(quote && player === quote.当时提问 && answer === quote.台词 && { 引用来源: quote.观众原文 }),
-          line: answer, mood, cue, intensity,
+          line: answer, mood, ...(routine ? { routine } : { cue }), intensity,
         }) : answer,
         ...(!player && { proactive: { turnId, source: notice.source } }),
       })
@@ -250,7 +265,8 @@ async function begin(id: number, pairs: Pair[], input: string, ambient: boolean,
     // Keep the player's last word close to the boundary between a private
     // observation and the caption. A screen notice has no player request.
     const aside = !ambient && context.images && '这会儿听朋友的。画面细节记在 seen 里。line 就是念给他听的整句，他只要几个字，连开场白都算在里面。他想自己猜，连眼前看得见的线索也留在心里。'
-    turn.scene = [context.scene, references, focus, aside].filter(Boolean).join('\n')
+    const gap = context.stage && timeSince(lastExchange, timestamp)
+    turn.scene = [context.scene, references, gap, focus, aside].filter(Boolean).join('\n')
     const chatProvider = provider(context, turn.exchange, ambient)
     await runtime.ingest(input, {
       model: context.model, chatProvider, tools: chatProvider.tools,

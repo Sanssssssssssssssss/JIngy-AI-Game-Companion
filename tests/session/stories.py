@@ -45,6 +45,10 @@ def turns(stories, only):
         if selected and name not in selected:
             continue
         scene = {k: v for k, v in story.items() if k in video or k == 'game'}
+        if 'archive' in story:
+            if 'game' not in scene:
+                raise ValueError('Archive fixtures require a game')
+            scene['archive'] = story['archive']
         if not story['turns'] or (('game' in scene) == ('key' in scene)):
             raise ValueError(name)
         for n, item in enumerate(story['turns'], 1):
@@ -60,6 +64,7 @@ def turns(stories, only):
                     raise ValueError((name, n, 'video switch during game'))
                 scene.update({k: item[k] for k in item.keys() & video})
             command = {**scene, **{k: v for k, v in item.items() if k in inputs}}
+            scene.pop('archive', None)
             if 'danmaku' in command or 'quoteAt' in oracle:
                 check_window(command, oracle, name, n)
             yield name, n, command, goal, oracle
@@ -226,9 +231,13 @@ def compare(paths, steps, output):
         rows = a[k], b[k]
         if any(r['input'] != command or r['expect'] != goal for r in rows):
             raise ValueError('Different source material at ' + k)
-        left, right = [r.get('transcript') or r['spoken']
-                       for r in (rows[index]['delivered'] for index in key[story])]
-        output.write(encode(dict(id=k, input=command, expect=goal, L=left, R=right)) + '\n')
+        pair = {'id': k, 'input': command, 'expect': goal}
+        for side, index in zip('LR', key[story], strict=True):
+            delivery = rows[index]['delivered']
+            pair[side] = delivery.get('transcript') or delivery['spoken']
+            if delivery.get('routine'):
+                pair[side + '_routine'] = delivery['routine']['name']
+        output.write(encode(pair) + '\n')
     with Path(output.name + '.key').open('x', encoding='utf8') as answer:
         answer.write(encode(key) + '\n')
 

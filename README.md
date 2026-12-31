@@ -79,7 +79,7 @@ Android 端在掌机运行，默认用自己的 Command Code 密钥调用 DeepSe
 
 用 Codex 打开 JIngy 仓库，可以试着说「用 `$game-companion-scene` 给小鲸加一幕，玩家捡到最后一颗金币，她先愣一下再偷笑」。[项目索引](duo/project.json) 也列出了试玩、源码和 Skill 地址。
 
-在仓库根目录运行 `python scripts/preview.py --port 0`，用终端给出的网址预览。
+在仓库根目录运行 `python scripts/preview.py --port 0`，用终端给出的网址预览。网址后加 `?acts=1` 就能[试演 36 段小戏](docs/performance.md)，看看她怎么从愣住到捂嘴偷笑。
 
 有 Python 3.10+ 和 JDK 17+ 时，运行 `python scripts/check.py` 可以离线检查翻页、记忆和请求调度。运行 `python scripts/check_site.py` 核对页面和文档入口。完整的[陪玩基准](docs/benchmark.md)可以回放长测，检查接梗、漏答、攻略与[表情动作](docs/performance.md)。
 

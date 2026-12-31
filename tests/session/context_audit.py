@@ -137,7 +137,8 @@ def history_gaps(parts, prior, position):
                 answer = stage.get("line", "")
         except ValueError:
             pass
-        prompt = re.sub(r"^\[\d{4}-\d\d-\d\d \d\d:\d\d\] ", "", text)
+        # AIRI attaches wall time. Watch sessions also prefix the media time.
+        prompt = re.sub(r"^\[\d{4}-\d\d-\d\d \d\d:\d\d\] (?:【播放进度 \d{2,5}:[0-5]\d(?:\.\d{3})?】)?", "", text)
         history[stored(prompt)] += 1
         if isinstance(answer, str):
             pairs[stored(prompt), stored(answer)] += 1

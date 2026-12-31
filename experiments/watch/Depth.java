@@ -88,7 +88,7 @@ final class Depth {
         check("unknown only",read(clip(4,-1),RUN,"碰头").contains("未知泄漏")
             &&!read(clip(4,-1),RUN,"碰头").contains("剧院露台"));
         check("known only",!recall("泄漏").contains("未知泄漏")&&!recall("泄漏").contains("未来泄漏"));
-        check("ambient privacy",!WatchMemory.search(journal.recent(TITLE,RUN,Backlog.CAPACITY),now,"",true).contains(" 玩家 "));
+        check("ambient privacy",!WatchMemory.search(journal.recent(TITLE,RUN,Backlog.CAPACITY),now,"",true).contains("\"role\":\"user\""));
         // Preserve the original five full questions. These probes measure what happens
         // when a model passes a whole utterance verbatim instead of choosing search terms.
         int verbatim=0;

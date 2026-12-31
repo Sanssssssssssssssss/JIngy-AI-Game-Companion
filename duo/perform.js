@@ -134,7 +134,9 @@ window.stageAct=(()=>{
     takes.delete(frame);
     delete portrait.dataset.gesture;
   }
+  let actingOut=false;
   function cancel(hold=false){
+    actingOut=false;
     noticing=false;
     delete touch.dataset.dream;
     delete touch.dataset.focus;
@@ -352,7 +354,7 @@ window.stageAct=(()=>{
         acting.cancel(true);
         recentComic.unshift({i,at:performance.now()});
         recentComic.length=Math.min(2,recentComic.length);
-        later([1120,1280,1370,1330,1290,1160][i],hideGesture);
+        if(!still.hold)later([1120,1280,1370,1330,1290,1160][i],hideGesture);
         return;
       }
       later(still.name==="cozy"?(still.i===3?2440:1620):1360,hideGesture);
@@ -785,8 +787,45 @@ window.stageAct=(()=>{
     cancel();acting.cancel(true);standby();
     glanced=-Infinity;glanceKind="";
   }
+  // Silent reactions and post-voice hand poses share the same owner and
+  // cancellation queue as speech. Never start a second audio clock for them.
+  function mime(steps,level){
+    const skin=portrait.dataset.skin;
+    const drawings=steps.map(s=>s.cue>=12&&level>1?outfitStill("comic",s.cue-12):null);
+    actingOut=noticing=true;
+    function next(i){
+      if(document.hidden||document.querySelector("dialog[open]")||skin!==portrait.dataset.skin)
+        return leaveNotice();
+      hideGesture();
+      if(i===steps.length){
+        actingOut=noticing=false;
+        acting.cancel(true);standby();return;
+      }
+      const {pose,cue,duration}=steps[i],still=drawings[i];
+      const now=performance.now(),rested=now-lastAction[cue]>=18000;
+      if(rested&&still?.sheet.image)gesturePose(still.i,false,{...still,hold:true});
+      else acting.start("",pose);
+      const id=rested?cue:0;
+      const {transform}=performanceScore.motion(pose,id,level);
+      const a=move(touch,{transform},duration);
+      if(id&&a){a.id="cue-"+id;lastAction[0]=lastAction[id]=now}
+      later(duration+(portrait.dataset.gesture?290:65),()=>next(i+1));
+    }
+    next(0);
+  }
+  function react(routine,intensity=2,auto=false){
+    const steps=performanceScore.routine(routine);
+    if(!steps||take||actingOut||document.hidden||document.querySelector("dialog[open]")||
+       !["idle","rest","draft","miss","swap"].includes(beatName)||auto&&!available(true))return false;
+    cancel();
+    if(reduced.matches){
+      acting.start("",steps.at(-1).pose);acting.finish();
+    }else mime(steps,intensity);
+    return true;
+  }
   // The native side sends a small cue after rechecking the current frame.
   function glance(kind="read"){
+    if(actingOut)return;
     if(!available(kind!=="start")||!el("watch")?.hasAttribute("data-video")&&el("watch")?.getAttribute("aria-pressed")!=="true")return;
     const now=performance.now(),important=kind!=="read"&&kind!=="start";
     if(now-glanced<((important||glanceKind==="start")&&kind!==glanceKind?1700:18000))return;
@@ -1083,7 +1122,7 @@ window.stageAct=(()=>{
     let pose=-1;
     // A silent native buffer can still deliver an end callback. Do not
     // introduce a final expression or victory pose after an unheard line.
-    if(name==="rest"&&take?.live&&!take.voiced&&take.quiet!=null){
+    if(name==="rest"&&(m.interrupted||take?.live&&!take.voiced&&take.quiet!=null)){
       cancel();acting.cancel(true);
       beatName=name;entered=performance.now();standby();
       return;
@@ -1093,7 +1132,7 @@ window.stageAct=(()=>{
     // interruption or an automatic line must not renew this short hold.
     if(name==="rest"||m.auto)
       careUntil=landing?.final==="关心"&&!lingering&&listeningFace(question)==="关心"?performance.now()+4800:0;
-    if(name==="rest"&&still?.name!=="comic"&&landing?.level>1&&!landing.startled&&m.line&&!m.reading&&!m.used&&!m.via&&!reduced.matches&&portrait.dataset.skin==="base"){
+    if(name==="rest"&&!landing?.sequence&&still?.name!=="comic"&&landing?.level>1&&!landing.startled&&m.line&&!m.reading&&!m.used&&!m.via&&!reduced.matches&&portrait.dataset.skin==="base"){
       pose=ending(m.line,question,landing?.final||portrait.dataset.pose);
       if(take?.cue?.i===pose&&Number.isFinite(take.cue.end))pose=-1;
     }
@@ -1112,6 +1151,12 @@ window.stageAct=(()=>{
       careUntil=0;
     }
     if(reduced.matches||document.hidden){beatName=name;entered=performance.now();return}
+    if(landing?.sequence){
+      beatName=name;entered=performance.now();
+      if(landing.tail.length)mime(landing.tail,landing.level);
+      else {acting.start("",landing.final);acting.finish();standby()}
+      return;
+    }
     attend(name,m);
     if(pose!==-1)gesturePose(pose);
     else if(still)gesturePose(still.i,false,still);
@@ -1237,9 +1282,9 @@ window.stageAct=(()=>{
     events.push([t,()=>{
       if(portrait.hasAttribute("data-gesture"))return;
       const now=performance.now();
-      if((take.live&&!take.voiced)||portrait.dataset.pose!==pose||now-lastAction[0]<2400)id=0;
+      if((take.live&&!take.voiced)||portrait.dataset.pose!==pose||!take.sequence&&now-lastAction[0]<2400)id=0;
       else if(id&&now-lastAction[id]<18000)
-        id=measured[pose]?.find(n=>now-lastAction[n]>=18000)||0;
+        id=take.sequence?0:measured[pose]?.find(n=>now-lastAction[n]>=18000)||0;
       if(gestureOnly&&!id)return;
       const {duration,transform}=performanceScore.motion(pose,id,level);
       const a=move(touch,{transform},Math.min(duration,span));
@@ -1306,13 +1351,15 @@ window.stageAct=(()=>{
     const {line,used,live=false,reading}=m;
     const track=m.track||Array.from(line,c=>/[。？！…]/.test(c)?"000":/[，、]/.test(c)?"00":"11").join("");
     const score=plan(m);
-    const {head,final,level,cut,lead}=score;
+    const {head,final,level,cut,lead,sequence}=score;
     const at=speechTimes({...m,track});
     const shapes=live?"":audio.native&&m.live===false?silentShapes(track):mouthShapes(track);
-    const parts=performanceScore.phrases(score,at);
+    const {parts,tail}=sequence?performanceScore.choreograph(sequence,line,at):
+      {parts:performanceScore.phrases(score,at)};
+    if(level>1&&tail?.some(s=>s.cue>=12))outfitStill("comic",0);
     const onset=parts[0].t, turns=parts.slice(1).map(p=>p.t);
     const surprise=parts.find(p=>p.pose==="惊讶"), startled=!!surprise;
-    const canAct=level>1&&!reading&&!used&&!m.via;
+    const canAct=!sequence&&level>1&&!reading&&!used&&!m.via;
     const name=canAct&&!m.auto&&final!=="关心"&&sharedName(question,line);
     if(name?.id==="glimmer")name.at=cut;
     const specific=canAct&&!startled&&(name||detail(line,final,used,cut));
@@ -1338,8 +1385,8 @@ window.stageAct=(()=>{
         events.push([Math.max(0,t-faceLead),()=>acting.start(line,pose)]);
       if(reading||effect?.id==="whiteFlag"||cue&&!last)continue;
       const span=last?Math.max(340,at(line.length)-t):parts[i+1].t-t-110;
-      const id=(lead?i===0:last)?action:parts[i].cue||0;
-      const closing=i&&last&&id>=12&&comicStill(line,{...score,voice:pose},id,false);
+      const id=!sequence&&(lead?i===0:last)?action:parts[i].cue||0;
+      const closing=!sequence&&i&&last&&id>=12&&comicStill(line,{...score,voice:pose},id,false);
       inflect(events,pose,t,span,id,level,closing);
     }
     if(canAct&&score.gestures&&effect?.id!=="whiteFlag"){
@@ -1390,7 +1437,7 @@ window.stageAct=(()=>{
     const boundaries=estimated?clauseStarts(line).map(at):[];
     const earliest=turns.map(t=>(t+Math.max(0,...boundaries.filter(b=>b<t)))/2);
     take={level,at,events,shapes,next:0,cue,still,live,turns,final,startled,pickup:after,start:performance.now(),played:-1,waitVoice,onset,
-      estimated,earliest,blinks,nextTurn:0,track,cut,faceLead};
+      sequence,tail,estimated,earliest,blinks,nextTurn:0,track,cut,faceLead};
     if(waitVoice&&!/[123]/.test(track))take.quiet=take.start;
     if(reduced.matches)return;
     resetLids();
@@ -1452,7 +1499,7 @@ window.stageAct=(()=>{
     }
     // While synthesis is still streaming, leave room for the next breath
     // before revealing a turn. Continuous speech has a bounded fallback.
-    const turn=take.estimated?take.turns[take.nextTurn]:undefined;
+    const turn=take.estimated&&!take.sequence?take.turns[take.nextTurn]:undefined;
     if(turn!==undefined&&now>=turn-180){
       const remaining=turn+Math.min(800,turn*.7)-now;
       if(remaining>0){alarm=setTimeout(tick,Math.max(12,remaining));return}
@@ -1488,14 +1535,15 @@ window.stageAct=(()=>{
   for(const name of ["pause","waiting"])audio.addEventListener(name,freeze);
   for(const name of ["playing","ratechange"])audio.addEventListener(name,resume);
   reduced.addEventListener("change",()=>{
+    if(actingOut)acting.cancel(true);
     cancel();
     if(available())standby();
   });
   document.addEventListener("visibilitychange",()=>{
-    if(document.hidden){if(take)freeze();else cancel()}
+    if(document.hidden){if(take)freeze();else if(actingOut)leaveNotice();else cancel()}
     else if(take)resume();else if(available())standby();
   });
-  return {beat,play,plan,glance,leaveNotice,watch,mouth,align,markTurn,daydream,turnPage,get speaking(){return !!take},timeFor:offset=>take?take.at(offset)/1000:null};
+  return {beat,play,plan,react,glance,leaveNotice,watch,mouth,align,markTurn,daydream,turnPage,get speaking(){return !!take},timeFor:offset=>take?take.at(offset)/1000:null};
 })();
 
 function direct(beat,m={}){

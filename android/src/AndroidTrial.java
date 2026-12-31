@@ -127,6 +127,7 @@ final class AndroidTrial implements AutoCloseable {
     }
     boolean manualOnly(){return bridge.manualOnly();}
     boolean stopCommand(){return bridge.stopCommand();}
+    boolean wholeTurn(){return bridge.wholeTurn();}
     String takeCut(){return allowed.getAsBoolean()&&permitted(app)?bridge.takeCut():"";}
     public synchronized void close(){
         stopped=true;bridge.close();

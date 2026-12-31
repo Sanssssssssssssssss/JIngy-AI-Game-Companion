@@ -141,7 +141,8 @@ final class DesktopDialogue implements AutoCloseable {
                 if (active != request) throw new InterruptedIOException();
                 if ("安静".equals(turn.spoken)) {
                     discard();
-                    return new JSONObject().put("id", id).put("silent", true);
+                    return new JSONObject().put("id", id).put("silent", true)
+                            .put("routine", turn.performance.routine).put("intensity", turn.performance.intensity);
                 }
                 int split = turn.spoken.indexOf('|');
                 if (split < 1 || split == turn.spoken.length() - 1) throw new IOException("这一句没接上。");
@@ -152,7 +153,7 @@ final class DesktopDialogue implements AutoCloseable {
                         .put("mood", turn.spoken.substring(0, split)).put("line", turn.spoken.substring(split + 1))
                         .put("transcript", turn.transcript.equals(turn.spoken) ? null : turn.transcript.substring(split + 1))
                         .put("cue", performance.cue).put("intensity", performance.intensity)
-                        .put("beats", performance.beats);
+                        .put("beats", performance.beats).put("routine", performance.routine);
             }
         } catch (Exception failure) {
             synchronized (this) {

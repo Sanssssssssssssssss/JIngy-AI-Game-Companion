@@ -1,5 +1,8 @@
 package cn.xiaojing.duo;
 
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -31,6 +34,24 @@ final class WatchMemory {
     private boolean available(Backlog.Entry e){
         return e.seen.startsWith(prefix)?atPlayhead(e.seen):STAMP.matcher(e.seen).matches();
     }
+
+    // A player turn has two kinds of neighbours. Keep the adjacent frame,
+    // and look through intervening observations to the next exchange. Only
+    // player hits walk a gap, so we visit each gap at most once per direction.
+    private static int neighbours(List<Backlog.Entry> history,WatchMemory here,int[] score,int hit,int[] out){
+        Backlog.Entry center=history.get(hit);
+        int count=1;
+        for(int step=1;step>=-1;step-=2){
+            for(int i=hit+step;i>=0&&i<score.length&&score[i]>=0;i+=step){
+                Backlog.Entry e=history.get(i);
+                if(e.id!=center.id+(i-hit)||here!=null&&!e.seen.regionMatches(0,center.seen,0,here.prefix.length()))break;
+                if(i==hit+step||!e.question.isEmpty())out[count++]=i;
+                if(center.question.isEmpty()||!e.question.isEmpty())break;
+            }
+        }
+        return count;
+    }
+
     // No dictionary of names or intents. A full phrase outranks all partial
     // matches. Overlapping character pairs let natural questions find Chinese
     // evidence without requiring spaces or a language-specific tokenizer.
@@ -66,19 +87,21 @@ final class WatchMemory {
         if(!phrase.isEmpty())matches.sort((a,b)->Integer.compare(score[b],score[a]));
         String[] rows=new String[n];
         int room=12000;
-        int[] offsets=phrase.isEmpty()?new int[]{0}:new int[]{0,-1,1};
+        DateTimeFormatter clock=DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm",Locale.ROOT).withZone(ZoneId.systemDefault());
+        int[] window=new int[5];
         for(int hit:matches){
             if(room<32)break;
-            Backlog.Entry center=history.get(hit);
-            for(int offset:offsets){
-                int i=hit+offset;
-                if(i<0||i>=n||score[i]<0||rows[i]!=null)continue;
+            window[0]=hit;
+            int count=phrase.isEmpty()?1:neighbours(history,here,score,hit,window);
+            for(int j=0;j<count;j++){
+                int i=window[j];
+                if(rows[i]!=null)continue;
                 Backlog.Entry e=history.get(i);
-                if(e.id!=center.id+offset||here!=null&&!e.seen.regionMatches(0,center.seen,0,here.prefix.length()))continue;
                 String label=phrase.isEmpty()?"":score[i]==0?"【相邻】":score[i]>pairs.size()?"【命中】":"【近似】";
-                String line=label+e.time+" 上屏 "+e.seen+" 玩家 "+e.question+" 小鲸 "+e.answer+"\n";
+                String source=here!=null&&!e.seen.startsWith(here.prefix)?"【其他片段】":"";
+                String line=label+source+"["+clock.format(Instant.ofEpochMilli(e.time))+"] "+evidence(e)+"\n";
                 if(line.length()>room){
-                    if(offset==0)break;
+                    if(i==hit)break;
                     continue;
                 }
                 rows[i]=line;room-=line.length();
@@ -88,6 +111,22 @@ final class WatchMemory {
         for(String row:rows)if(row!=null)result.append(row);
         if(available==0)return "当前范围可读取的历史共 0 条，换关键词也没有更多记录。";
         return result.length()==0?"检索了 "+available+" 条记录，没找到匹配项。可用短词或空查询。":result.toString();
+    }
+
+    // Match AIRI history roles inside the tool result. A recalled line is
+    // evidence, never a fresh user instruction or a new assistant turn.
+    private static String evidence(Backlog.Entry e){
+        try{
+            org.json.JSONObject record=new org.json.JSONObject();
+            if(!e.seen.isEmpty())record.put("上屏",e.seen);
+            org.json.JSONArray messages=new org.json.JSONArray();
+            if(!e.question.isEmpty())messages.put(new org.json.JSONObject()
+                .put("role","user").put("content",e.question));
+            if(!e.answer.isEmpty())messages.put(new org.json.JSONObject()
+                .put("role","assistant").put("content",e.answer).put("mood",e.mood));
+            if(messages.length()>0)record.put("messages",messages);
+            return record.toString();
+        }catch(org.json.JSONException impossible){throw new AssertionError(impossible);}
     }
 
     boolean atPlayhead(String stamp){

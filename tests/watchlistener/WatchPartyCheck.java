@@ -335,10 +335,39 @@ public final class WatchPartyCheck {
         rows.add(new Backlog.Entry(501,new org.json.JSONArray().put(520).put("搪瓷杯").put("倾听").put("未来线索").put(future.stamp())));
         String question="一开头那个搪瓷杯到底在谁手上？";
         String result=WatchMemory.search(rows,now,question,false);
-        assert result.length()<=12000&&result.contains("【近似】20")&&result.contains("【相邻】21");
+        String[] lines=result.split("\n");
+        assert result.length()<=12000&&lines[0].startsWith("【近似】")&&lines[0].contains("老许");
+        assert lines[1].startsWith("【相邻】")&&lines[1].contains("阿静");
         assert result.contains("阿静")&&!result.contains("未来线索");
-        assert WatchMemory.search(rows,now,"搪瓷杯",false).contains("【命中】20");
+        assert WatchMemory.search(rows,now,"搪瓷杯",false).startsWith("【命中】");
         assert !WatchMemory.search(rows,now,question,true).contains("阿静");
+    }
+    private static void callback() throws Exception {
+        long first=java.time.LocalDateTime.of(2026,12,9,22,0).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli();
+        WatchMoment here=moment("ep510","修理铺",3010);
+        WatchMoment future=moment("ep510","修理铺",3011);
+        WatchMoment other=moment("ep511","修理铺",3010);
+        List<Backlog.Entry> rows=new java.util.ArrayList<>();
+        rows.add(new Backlog.Entry(1,new org.json.JSONArray().put(first).put("说好叫它糖罐！").put("得意").put("给你那只。").put(here.stamp())));
+        for(int i=2;i<34;i++)
+            rows.add(new Backlog.Entry(i,new org.json.JSONArray().put(first+i).put("").put("倾听").put(i==3?"来了。":"").put(here.stamp())));
+        rows.add(new Backlog.Entry(34,new org.json.JSONArray().put(first+30000).put("改啦，叫盐罐。").put("害羞").put("记反了。").put(here.stamp())));
+        rows.add(new Backlog.Entry(35,new org.json.JSONArray().put(first+31L*86400000).put("我们回来啦").put("开心").put("一月了。").put(here.stamp())));
+        for(WatchMoment clip:new WatchMoment[]{null,here}){
+            String found=WatchMemory.search(rows,clip,"糖罐",false);
+            assert found.contains("糖罐")&&found.indexOf("盐罐")>found.indexOf("糖罐"):found;
+            assert found.contains("2026-12-09 22:00")&&found.contains("害羞")&&!found.contains("一月了"):found;
+            String back=WatchMemory.search(rows,clip,"盐罐",false);
+            assert back.contains("糖罐")&&back.contains("2027-01-09"):back;
+            assert !WatchMemory.search(rows,clip,"",true).contains("罐");
+        }
+        // A removed row, a different episode or a one millisecond rewind
+        // breaks the chain even if the next player turn is visible by itself.
+        for(WatchMoment cut:new WatchMoment[]{other,future,null}){
+            if(cut==null)rows.remove(8);
+            else rows.set(8,new Backlog.Entry(9,new org.json.JSONArray().put(first+9).put("").put("倾听").put("").put(cut.stamp())));
+            assert !WatchMemory.search(rows,here,"糖罐",false).contains("盐罐");
+        }
     }
     private static void longRun(boolean series){
         Backlog journal=new Backlog(new File("."));
@@ -363,7 +392,8 @@ public final class WatchPartyCheck {
         String hit=recall(now,journal,run,"纸船");
         long cold=System.nanoTime()-start;
         assert hit.contains("漏斗")&&hit.indexOf("饭碗")>hit.indexOf("漏斗"):hit;
-        assert !hit.contains("其他")&&!hit.contains("游戏")&&!hit.contains("私人")&&!hit.contains("下雨");
+        assert hit.contains("【其他片段】")&&!hit.contains("其他存档")&&!hit.contains("其他分类"):hit;
+        assert !hit.contains("乌云")&&!hit.contains("南瓜")&&!hit.contains("游戏")&&!hit.contains("私人")&&!hit.contains("下雨"):hit;
         assert java.util.Arrays.stream(hit.split("\n")).anyMatch(row->row.startsWith("【相邻】")&&row.contains("门卫"));
         assert hit.contains("大鲸鱼")&&hit.contains("远航");
         assert recall(now,journal,run,"").contains("现在1031");
@@ -441,7 +471,7 @@ public final class WatchPartyCheck {
         peakAfterScan();
         if(!WatchPartyCheck.class.desiredAssertionStatus())throw new IllegalStateException("run with -ea");
         timing();silence();manual();calibration();sources();automatic();history();limits();
-        rewind();sameSecond();retrieval();longRun(true);longRun(false);
+        rewind();sameSecond();retrieval();callback();longRun(true);longRun(false);
         System.out.println("PASS episode/video search terms, private rows, run isolation, rewind, cancellation and erasure");
         System.out.println("PASS manual sync, automatic sessions, wall/media clocks, seek, stale answers and same-item playhead bounds");
     }

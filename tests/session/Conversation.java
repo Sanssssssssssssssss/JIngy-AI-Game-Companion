@@ -44,20 +44,44 @@ final class Conversation {
         try(SessionBridge bridge=new SessionBridge(Path.of(args[0]),args[1])){
             AiriSession session=bridge.airi;
             Conversation story=new Conversation();
-            PocketAgent agent=new PocketAgent(new ProviderCheck(),session);
+            ProviderCheck host=new ProviderCheck();
+            PocketAgent agent=new PocketAgent(host,session);
             for(String line;(line=input.readLine())!=null;){
                 JSONObject item=new JSONObject(line);
                 if(item.optBoolean("reset")){
                     session.finish(null);story=new Conversation();
-                    agent=new PocketAgent(new ProviderCheck(),session);
+                    host=new ProviderCheck();
+                    agent=new PocketAgent(host,session);
                     System.out.println("{\"reset\":true}");
                     continue;
                 }
                 SessionHost.now+=item.optLong("advance",8000);
+                if(item.has("archive")){
+                    seed(host,item.getString("game"),item.getJSONObject("archive"));
+                    agent=new PocketAgent(host,session);
+                }
                 ProviderCheck.sent.clear();
                 System.out.println(story.turn(agent,item));
             }
         }
+    }
+
+    // Seed a synthetic journal, never the prompt. Only real retrieval can
+    // bring an old exchange outside the recent window back into view.
+    private static void seed(ProviderCheck host,String game,JSONObject archive)throws Exception{
+        PlaySessions saves=new PlaySessions(host);
+        String run=saves.current(game);
+        JSONArray entries=archive.getJSONArray("rows");
+        for(int i=0;i<entries.length();i++){
+            JSONObject row=entries.getJSONObject(i);
+            saves.append(game,run,row.optString("question"),row.optString("mood","倾听"),
+                    row.optString("answer"),row.optString("seen"));
+        }
+        int gap=archive.optInt("gap");
+        if(gap<0||gap>1000)throw new IllegalArgumentException("Invalid archive gap");
+        for(int i=0;i<gap;i++)saves.append(game,run,"下一圈"+i,"倾听","跑完"+i,"");
+        host.ageJournal(game,run,entries.length()+gap,archive.getInt("days"));
+        saves.save(game,run,"{\"turns\":[]}");
     }
 
     // Replay the player lease before ranking. Do not pre-fill the winning
@@ -150,6 +174,6 @@ final class Conversation {
         return new JSONObject().put("spoken",answer.spoken).put("seen",answer.excerpt())
             .put("transcript",answer.spoken.equals(answer.transcript)?null:answer.transcript)
             .put("projection",net.projection).put("requests",ProviderCheck.sent.size())
-            .put("cue",show.cue).put("intensity",show.intensity).put("beats",show.beats);
+            .put("cue",show.cue).put("intensity",show.intensity).put("beats",show.beats).put("routine",show.routine);
     }
 }

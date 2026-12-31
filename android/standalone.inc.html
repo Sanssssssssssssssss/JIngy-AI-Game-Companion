@@ -439,8 +439,8 @@ body:has(#sheet[open]:not([data-returning]) #logbook:not([hidden])) :is(#stage >
   <div class="row" id="company">看屏时<button data-company="talk">一起聊</button><button data-company="react">只做表情</button><button data-company="local">等我问</button></div>
   <div class="row" id="endings">收音方式<button data-end="manual">手动结束</button><button data-end="auto">停顿留稿</button><button data-end="quick">说完即发</button></div>
   <div id="interruptOptions" hidden>
-   <div class="row" role="group" aria-label="对话模式">对话模式<button id="dailyMode" aria-pressed="true">日常</button><button id="headsetMode" aria-pressed="false" aria-describedby="interruptNote">耳机插话</button></div>
-   <small id="interruptNote">仅在小鲸说话时用麦克风，插话先放进输入框。本次有效，随时可关。</small>
+   <div class="row" role="group" aria-label="对话模式">对话模式<button id="dailyMode" aria-pressed="true">日常</button><button id="headsetMode" aria-pressed="false" aria-describedby="interruptNote">耳机插话</button><button id="followMode" aria-pressed="false" aria-describedby="interruptNote" hidden disabled>接着聊</button></div>
+   <small id="interruptNote">插话时先留稿。仅在小鲸说话时开麦，本次有效。</small>
   </div>
   <div class="row" id="sizes">对白字号<button data-size="book">标准</button><button data-size="large">大字</button><button data-size="huge">特大</button></div>
   <small id="network" role="status"></small>
@@ -629,27 +629,71 @@ function readyToSend(final){
      pressedAt||sendPress||touching.size||beforeMic||failedQuestion||retryAt||endMode()!=="quick")return false;
   if(words.value!==(preview||""))return false;
   const checked=letters(final);
-  return checked.length>=2&&checked.length<=48&&!needsReview(final)&&letters(candidate)===checked
-    &&!clippedDraft(letters(preview),checked)&&!echoesPlayback(checked);
+  return letters(candidate)===checked&&!clippedDraft(letters(preview),checked)
+    &&clearUtterance(final,checked,micSource?.played);
+}
+function clearUtterance(text,key,played){
+  return key.length>=2&&key.length<=48&&!needsReview(text)&&!echoesPlayback(key,played);
 }
 const touching=new Set();
 document.addEventListener("pointerdown",e=>{
   touching.add(e.pointerId);
   if(capturing)handsFree=false;
+  if(interruption)interruption.follow=false;
 },true);
 for(const type of ["pointerup","pointercancel"])document.addEventListener(type,e=>touching.delete(e.pointerId),true);
-window.addEventListener("blur",()=>{handsFree=false;touching.clear()});
+window.addEventListener("blur",()=>{
+  handsFree=false;touching.clear();
+  if(follow){setFollow(false);hint("页面失焦，耳机插话已改为留稿。")}
+});
 let preview="",candidate="",separated="",lateStart=false,alternate=null;
 const letters=text=>text.replace(/[^\p{L}\p{N}]/gu,"");
 const appendSpeech=(text,base=beforeMic)=>base+(base&&text&&!/\s$/.test(base)?" ":"")+text;
 
-// This permission lasts for this page only. Manual dictation keeps its own
-// endpoint, partials and quick-send setting. An interruption only edits text.
-let interruption=null,interruptChosen=false,interruptGranted=false;
+// Headset follow-up is separate from dictation. Never persist it or arm a
+// recording that was already under way when the user changed modes.
+let interruption=null,interruptChosen=false,interruptGranted=false,follow=null;
+function followSurface(){
+  if(document.hidden)return;
+  if(document.hasFocus())return "window";
+  // The Duo panel exists only while this activity owns lower-screen touch.
+  // Normal browsers and the phone never have a focusless opt-in surface.
+  try{if(window.LowerTouch?.panelVisible?.())return "panel"}catch{}
+}
+function setFollow(on){
+  const prior=follow;
+  const surface=on&&interruptGranted&&followSurface();
+  follow=surface?(prior?.surface===surface?prior:{surface}):null;
+  // Retire the native request as well as the JS timer. A brief refusal can
+  // still be waiting inside the transport before a 429 reaches this page.
+  if(prior&&prior!==follow&&prior.request===rid&&waiting)fail("这句先留在输入框里。",false);
+  if(interruption)interruption.follow=false;
+  el("followMode").disabled=el("followMode").hidden=!interruptGranted;
+  el("followMode").setAttribute("aria-pressed",!!follow);
+  el("headsetMode").textContent=interruptGranted?"耳机留稿":"耳机插话";
+  el("headsetMode").setAttribute("aria-pressed",interruptGranted&&!follow);
+  el("interruptNote").textContent=!interruptGranted?"插话时先留稿。仅在小鲸说话时开麦，本次有效。":
+    on&&!follow?"页面失焦，耳机插话已改为留稿。":
+    follow?"插话文字会自动发到云端。选「耳机留稿」就能关掉。":"选「接着聊」会把插话文字自动发到云端，仅本次有效。";
+}
+function mayFollow(turn){
+  return follow&&turn.follow===follow&&interruptGranted&&turn.game===current&&turn.screen===watching&&
+    turn.film?.item===film?.item&&turn.film?.generation===film?.generation&&!film?.between&&
+    !changingRun&&follow.surface===followSurface()&&!retryBlocked()&&!pendingQuote&&!failedQuestion&&!retryAt&&
+    !micOpening&&!pressedAt&&!pressed(mute);
+}
+function continueTurn(turn,text){
+  if(!turn.started||turn.held==null||turn.base||!mayFollow(turn)||!clearUtterance(text,letters(text),turn.played))return false;
+  // Use the same microphone ticket and approved frame as a spoken question.
+  micSource={id:rid,film:turn.film,later:"",played:turn.played};
+  spokenDraft={id:rid,text};
+  ask(text,false,false,false,null,turn.film,turn.follow);
+  return true;
+}
 function interruptionMode(on,message=""){
   interruptGranted=on;
   el("dailyMode").setAttribute("aria-pressed",!on);
-  el("headsetMode").setAttribute("aria-pressed",on);
+  setFollow(false);
   if(sheet.open&&!el("prefs").hidden)el("network").textContent=message;
   else if(message)hint(message);
 }
@@ -662,7 +706,8 @@ function chooseInterruption(on){
   catch{interruptChosen=false;interruptionMode(false,"暂时用不了耳机插话。")}
 }
 el("dailyMode").onclick=()=>chooseInterruption(false);
-el("headsetMode").onclick=()=>chooseInterruption(true);
+el("headsetMode").onclick=()=>interruptGranted?setFollow(false):chooseInterruption(true);
+el("followMode").onclick=()=>setFollow(true);
 window.addEventListener("pagehide",()=>chooseInterruption(false));
 function resumeInterruption(){
   const turn=interruption;
@@ -714,7 +759,8 @@ function handleInterruption(m){
   if(!interruptGranted||document.hidden)return;
   if(event==="listening"){
     if(!speaking||pressed(mute)||interruption)return;
-    interruption={base:words.value};
+    interruption={base:words.value,follow:!retryBlocked()&&!failedQuestion?follow:null,game:current,screen:watching,
+      film:film?{item:film.item,generation:film.generation}:null,played:letters(last?.line||"")};
     mic.dataset.interruption="";
     mic.setAttribute("aria-label","耳机插话中，点按手动说话");
     return;
@@ -722,7 +768,7 @@ function handleInterruption(m){
   const turn=interruption;
   if(!turn)return;
   if(event==="done"){stopInterruption();return}
-  if(m.type==="interruptionDraft"||event==="missed"){
+  if(m.type==="interruptionDraft"||m.type==="interruptionTurn"||event==="missed"){
     if(!turn.cut||turn.received||typeof m.text!=="string"||!m.text.trim())return;
     turn.received=true;
     if(turn.base!==words.value||restoredQuestion()||sendPress||document.activeElement===words||composingWord())return;
@@ -739,6 +785,7 @@ function handleInterruption(m){
     }
     const text=appendSpeech(m.text.trim(),turn.base);
     if(text.length>words.maxLength){hint("输入框快满了，放不下这句。");return}
+    if(m.type==="interruptionTurn"&&continueTurn(turn,text))return;
     fill(text);hint("放在输入框了，看看再发。");
     return;
   }
@@ -841,10 +888,9 @@ function disputedReading(key){
        context&&prior.key.replace(/[0-9]+/g,"#")===context)return prior.text;
   }
 }
-function echoesPlayback(key){
+function echoesPlayback(key,line){
   // A spoken fragment can be all the mic picked up, or lead into a new
   // question. Allow one misheard syllable on a longer matching fragment.
-  const line=micSource?.played;
   if(!line)return false;
   if(line.includes(key))return true;
   for(let i=0;i+4<=line.length;i++){
@@ -916,6 +962,8 @@ function activeRun(){
 }
 function safeEdit(s){
   if(typeof s!=="string"||!s.trim()||s.length>240)return "";
+  // Spoken numbers may be punctuated or written in Chinese by local ASR.
+  if(/[0-9零〇一幺二两三四五六七八九]{6}/.test(letters(s.normalize("NFKC"))))return "";
   return /密码|口令|[密秘]钥|手机|电话|住址|地址|身份证|邮箱|微信|账[号户]|验证码|银行卡|真名|我叫|token|bearer|password|api[-_]?key|(?:sk|rc)-|https?[:：]|@|\d{6}|[a-z0-9_/-]{20}/i.test(s.normalize("NFKC").replace(/[\s.]/g,""))?"":s;
 }
 function expireEdit(raw,delay){
@@ -1226,22 +1274,23 @@ function deferBusy(text){
   const count=()=>{
     if(!waiting||rid!==ticket.id)return;
     const rest=due-Date.now();
+    if(ticket.follow&&!mayFollow(ticket)){fail("这句先留在输入框里。",false);return}
     if(current!==ticket.game||ticket.screen!==watching||ticket.film?.item!==film?.item||retryBlocked()||
        (ticket.quick&&endMode()!=="quick")||rest < -1300){
       fail("刚才那句我没听清。");return;
     }
-    if(rest<=0){ask(original,true,false,false,null,ticket.film);return}
+    if(rest<=0){ask(original,true,false,false,null,ticket.film,ticket.follow);return}
     turnTimer=setTimeout(count,Math.min(rest,1000));
   };
   count();return true;
 }
-function ask(text,retry=false,reading=false,quick=false,quote=null,scene=film){
+function ask(text,retry=false,reading=false,quick=false,quote=null,scene=film,lease=null){
   if(!text)return;
   if(film?.between){returnFromVideo(true);scene=null}
   // Pass the microphone request and the question together. A regular cancel
   // would release its screen sample before the question reached Android.
   const from=rid;
-  const spoken=micSource?.id===rid&&!retry&&!reading&&!quote&&(watching||scene)&&bridge?.askSpoken&&
+  const spoken=micSource?.id===rid&&!retry&&!reading&&!quote&&(watching||scene||lease)&&bridge?.askSpoken&&
     (capturing&&!beforeMic&&(quick||text===preview.trim())||
      spokenDraft?.id===rid&&spokenDraft.text===text);
   const later=spoken&&micSource.later===letters(text);
@@ -1256,8 +1305,9 @@ function ask(text,retry=false,reading=false,quick=false,quote=null,scene=film){
   if(reading&&failedQuestion)saveRetry(failedQuestion,Math.max(0,(retryAt-Date.now())/1000),true);
   else saveRetry();
   startWait(text);saveEdit();
+  if(lease)lease.request=rid;
   if(!retry&&!reading&&!quote&&text.length<=48&&!needsReview(text))
-    retryTicket={id:rid,game:current,screen:watching,film:scene,quick,at:Date.now()};
+    retryTicket={id:rid,game:current,screen:watching,film:scene,quick,follow:lease,at:Date.now()};
   if(quote&&quote.game===current&&text.startsWith(quote.prefix)&&quote.run===activeRun()){
     try{bridge.quoteLine?.(current,quote.run,quote.id,quote.prefix)}catch{} // Older builds can still send the text.
   }
@@ -1292,7 +1342,13 @@ function confirmDelivery(audible=false){
   const receipt=pendingDelivery;
   if(!receipt||document.hidden||(!audible&&(sheet.open||closet.open)))return;
   pendingDelivery=null;
-  if(receipt.id!==rid||receipt.line!==last)return;
+  if(receipt.id!==rid)return;
+  if(receipt.reaction){
+    const {routine,intensity}=receipt.reaction;
+    stageAct.react(routine,intensity);
+    return;
+  }
+  if(receipt.line!==last)return;
   if(!audible&&receipt.covered)reader.rewind();
   if(bridge?.delivered)bridge.delivered(receipt.id,receipt.ticket,receipt.muted,audible);
   else bridge?.displayed?.(receipt.id,receipt.ticket);
@@ -1314,6 +1370,7 @@ window.whaleReceive=m=>{
     return;
   }
   if(m.type==="mediaChange"){
+    setFollow(false);
     stageAct.leaveNotice();
     sendPress=null;
     if(sheet.open&&!el("logbook").hidden){dialogueLog.leave();sheet.close()}
@@ -1335,7 +1392,7 @@ window.whaleReceive=m=>{
   if(m.type==="diagnostics"){turns.receive(m);return}
   // Mode acknowledgements belong to the page, even if a new request just
   // started. Playback and draft events are checked against rid in the handler.
-  if(m.type==="interruption"||m.type==="interruptionDraft"){handleInterruption(m);return}
+  if(m.type==="interruption"||m.type==="interruptionDraft"||m.type==="interruptionTurn"){handleInterruption(m);return}
   if(m.rid!=null&&m.rid!==rid)return;
   if(m.type==="paused"){stopInterruption(false);chooseInterruption(false)}
   if(interruption?.held!=null){
@@ -1391,13 +1448,25 @@ window.whaleReceive=m=>{
     case "quietMode":
       if(waiting){finish(false,{quiet:true});write(m.text,"聊两句");pendingText=retryText="";saveEdit()}
       break;
+    case "routine":
+      if(m.auto){
+        if(window.whaleDelivery()==="busy")return;
+        if(m.watchGeneration!=null&&(!film?.playing||m.watchGeneration!==film.generation))return;
+        stageAct.react(m.routine,m.intensity,true);
+      }else{
+        if(!waiting)return;
+        finish(false,{quiet:true});pendingText=retryText="";saveEdit();
+        pendingDelivery={id:rid,reaction:m};
+        confirmDelivery();
+      }
+      break;
     case "reply":
       if(!m.line||document.hidden||capturing||(!waiting&&window.whaleBusy()))return;
       if(m.watchGeneration!=null){
         if(waiting||!film?.playing||film.generation!==m.watchGeneration||!(m.ticket>lastWatchTicket))return;
         lastWatchTicket=m.ticket;
       }
-      play({line:m.line,mood:m.mood,action:m.cue,intensity:m.intensity,beats:m.beats,reading:!!m.reading,agent:true,
+      play({line:m.line,mood:m.mood,action:m.cue,intensity:m.intensity,beats:m.beats,routine:m.routine,reading:!!m.reading,agent:true,
           auto:!waiting,citation:study?.citation},
         m.watchGeneration!=null?m.ticket:0,waiting&&study?.line===m.line?m.progress:"");
       if(m.ticket){
@@ -1442,6 +1511,7 @@ window.whaleReceive=m=>{
     // Android pauses the activity while its microphone permission sheet is open.
     case "paused":
     case "resumed":
+      if(m.type==="paused"&&pendingDelivery?.reaction)pendingDelivery=null;
       if(m.type==="resumed"&&retryAt)refreshRetry();
       if(m.type==="resumed"&&sheet.open&&!el("consent").hidden)renderReader();
       if(micOpening&&(m.type==="resumed"||m.text==="permission"))break;
@@ -1466,6 +1536,7 @@ window.whaleReceive=m=>{
       break;
     case "watch":
       if(watching===!!m.on)break;
+      setFollow(false);
       watching=!!m.on;
       watch.setAttribute("aria-pressed",watching);
       stageAct.watch(watching);
@@ -2024,7 +2095,7 @@ function finishRunChange(error){
 function changeRun(op,id=""){
   if(changingRun)return;
   if(waiting||speaking||capturing||tryingVoice){runNote.textContent="等这句说完再换吧。";return}
-  interrupt();
+  setFollow(false);interrupt();
   el("records").inert=el("backVoice").disabled=el("fold").disabled=true;
   runNote.textContent="正在更新游玩记录…";
   changingRun={op,id,timer:setTimeout(()=>finishRunChange("没收到确认，请核对记录。"),8000)};
@@ -2455,6 +2526,7 @@ function returnFromVideo(fresh=false){
 function mediaState(state){
   if(film?.between)clearTimeout(film.timer);
   const changed=!film||film.between||current!==state.group||film.item!==state.item;
+  if(follow&&film?.generation!==state.generation)setFollow(false);
   if(!film&&state.duo)duoGame=current;
   if(changed||!state.playing)stageAct.leaveNotice();
   film=state;watch.dataset.video=state.playing?"playing":"paused";
@@ -2549,6 +2621,7 @@ function selectGame(name,fromRecords=false){
 function switchContext(name,media,{matched=false,reopen=false,returning=false,fresh=false}={}){
   suggestedGame="";sheet.close();
   if(name===current&&!media&&!reopen)return;
+  setFollow(false);
   // An automatic game or episode change has no tap to commit the outgoing IME.
   if(!returning||!film?.between)words.blur();
   try{parked(localStorage.getItem(editKey))}catch{}

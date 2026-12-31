@@ -1,13 +1,15 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "JIngy spoken turn",
-  "description": "Apply to audible responses only. Seen text and other evidence can accompany these fields.",
+  "title": "JIngy performance",
+  "description": "The agent sends a routine name or individual cues. An empty line has no audio.",
   "type": "object",
-  "required": ["line", "mood", "cue", "intensity"],
-  "$ref": "#/$defs/pose",
+  "required": ["line"],
+  "if": {"properties": {"line": {"minLength": 1}}},
+  "then": {"required": ["mood"], "$ref": "#/$defs/pose"},
   "properties": {
-    "line": {"type": "string", "minLength": 1},
-    "mood": {"$ref": "#/$defs/mood"},
+    "line": {"type": "string"},
+    "routine": {"type": "string", "minLength": 1, "maxLength": 12, "description": "Name from duo/routines.js. Takes precedence over cue and beats."},
+    "mood": {"anyOf": [{"$ref": "#/$defs/mood"}, {"const": "安静"}]},
     "cue": {"type": "integer", "minimum": 0, "maximum": 17},
     "intensity": {"type": "integer", "minimum": 1, "maximum": 3},
     "beats": {

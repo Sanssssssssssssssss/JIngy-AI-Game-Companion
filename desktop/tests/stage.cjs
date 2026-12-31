@@ -36,7 +36,7 @@ function fixture(){
     ask(id,question,image){
       calls.ask.push({id,question,image});
       return new Promise((resolve,reject)=>{
-        window.reply=(line="太好了！你总算把最后那个贝壳捡回来了。")=>resolve({id,ticket:id+"ok",line,mood:"开心",intensity:3,cue:1,beats:[]});
+        window.reply=(line="太好了！你总算把最后那个贝壳捡回来了。",extra={})=>resolve({id,ticket:id+"ok",line,mood:"开心",intensity:3,cue:1,beats:[],...extra});
         window.fail=()=>reject(Error("没接通，稍后试试。"));
       });
     },
@@ -199,6 +199,21 @@ async function check(browser){
   await p.emulateMedia({reducedMotion:"reduce"});
   await ask("慢一点");await p.evaluate(()=>reply("嗯，慢慢来。"));
   await step("rest");assert.ok(await p.evaluate(()=>!stageAct.speaking&&portrait.dataset.mouth==="0"));
+  await p.emulateMedia({reducedMotion:"no-preference"});
+  const shown=(await events()).shown.length;
+  await ask("只点个头就好。");
+  await click("historyOpen");
+  await p.evaluate(()=>reply("",{silent:true,routine:{name:"安静点头",steps:[8,1]}}));
+  await step("wait");
+  await key("Escape");
+  await p.waitForFunction(()=>el("touch").getAnimations().some(a=>a.id==="cue-8"));
+  assert.equal((await events()).shown.length,shown);
+  await ask("你刚刚在笑什么？");
+  await p.evaluate(()=>reply("等会儿，你刚才是不是故意的？",{routine:{name:"被我逮到",steps:[9,7,12,8]}}));
+  await step("speak");
+  await key("Escape");
+  await step("rest");
+  assert.ok(await p.evaluate(()=>!portrait.dataset.gesture&&!el("touch").getAnimations().some(a=>a.id==="cue-12")));
   await p.evaluate(()=>window.deferPick=false);await capture();
   await p.evaluate(()=>dispatchEvent(new PageTransitionEvent("pagehide")));
   assert.ok(await p.evaluate(()=>calls.closed&&tracks.every(t=>t.readyState==="ended")));

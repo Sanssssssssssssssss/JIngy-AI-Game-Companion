@@ -15,6 +15,18 @@ final class LowerTouch extends View {
     private final View target;
     private final Rect editor=new Rect();
     private boolean ready;
+    // With the controller locked to the game, our touch panel is visible
+    // without WebView keyboard focus. It is detached on activity pause.
+    private volatile boolean panelVisible;
+    @JavascriptInterface public boolean panelVisible(){return panelVisible;}
+    @Override protected void onWindowVisibilityChanged(int visibility){
+        super.onWindowVisibilityChanged(visibility);
+        panelVisible=visibility==VISIBLE&&isAttachedToWindow();
+    }
+    @Override protected void onDetachedFromWindow(){
+        panelVisible=false;
+        super.onDetachedFromWindow();
+    }
     // A real tap on the editable field reaches the system IME directly. Only the
     // app's other controls use the non-focusable panel. Coordinates are CSS -> px.
     @JavascriptInterface public void editArea(int left,int top,int right,int bottom){
@@ -64,6 +76,7 @@ final class LowerTouch extends View {
         catch(WindowManager.BadTokenException|SecurityException ignored){}
     }
     void detach(){
+        panelVisible=false;
         if(getParent()!=null)getContext().getSystemService(WindowManager.class).removeViewImmediate(this);
     }
     @Override public boolean dispatchTouchEvent(MotionEvent event){

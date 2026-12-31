@@ -20,7 +20,6 @@ final class Hardware extends Context {
     final Companion owner=new Companion();
     final Listen listener=new Listen();
     final PocketVoice voice=new PocketVoice();
-    final Track track=new Track();
     final BlockingQueue<short[]> reads=new LinkedBlockingQueue<>();
     final Semaphore ready=new Semaphore(0);
     volatile int opened,started,closed;
@@ -94,16 +93,18 @@ final class Companion {
     int currentVolume(){return volume;}
     void post(int turn,Runnable task){main.post(()->{if(current(turn)&&foreground)task.run();});}
     void interruption(String event){events.add(event);}
+    boolean wholeTurn;
+    void interruptionDraft(String words,boolean whole){wholeTurn=whole;drafts.add(words);}
     void send(String kind,String value){
         if(kind.equals("interruption"))events.add(value);
-        else if(kind.equals("interruptionDraft"))drafts.add(value);
         else throw new AssertionError("unexpected message "+kind);
     }
 }
 
 final class Listen {
-    final CountDownLatch loaded=new CountDownLatch(1);
-    final Vad vad=new Vad();
+    CountDownLatch loaded=new CountDownLatch(1);
+    Vad vad=new Vad();
+    void nextReply(){loaded=new CountDownLatch(1);vad=new Vad();}
     boolean unavailable;
     Vad detector(){loaded.countDown();return unavailable?null:vad;}
 }
@@ -128,8 +129,11 @@ final class Recorder implements AutoCloseable {
             return data.length;
         }catch(InterruptedException e){throw new IOException(e);}
     }
-    void stop(){stopped=true;hw.reads.offer(new short[0]);}
-    public void close(){hw.closed++;hw.ready.release();}
+    synchronized void stop(){
+        if(stopped)return;
+        stopped=true;hw.reads.offer(new short[0]);
+    }
+    public synchronized void close(){stopped=true;hw.closed++;hw.ready.release();}
 }
 
 final class PocketVoice {
