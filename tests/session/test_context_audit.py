@@ -1,10 +1,18 @@
 import json
 import unittest
 
-from context_audit import audit, inspect_turn
+from context_audit import audit, history_gaps, inspect_turn
 
 
 class ContextTest(unittest.TestCase):
+    def test_repeated_question_needs_distinct_replies_in_the_right_roles(self):
+        parts = [("history", "[2026-12-31 12:04] 还有呢？"), ("jingy", '{"line":"旧钥匙"}'),
+                 ("history", "下一个？"), ("jingy", "红砖"), ("scene", "柜子")]
+        prior = [("a", "还有呢？", "地图", 1), ("b", "还有呢？", "旧钥匙", 2),
+                 ("c", "下一个？", "柜子", 3), ("d", "呢？", "别的", 5)]
+        self.assertEqual(history_gaps(parts, prior, 4), {"missing_prior": ["a"], "missing_reply": ["c"]})
+        self.assertEqual(history_gaps(parts, prior[:2][::-1], 4)["missing_prior"], ["a"])
+
     def test_rewind_excludes_later_turns_and_a_summary_cannot_stand_in_for_a_message(self):
         def sample(n, pos, prompt):
             packet = {"messages": [{"role": "user", "content": prompt + "\n[Context]\n桥边"}]}

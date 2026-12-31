@@ -116,6 +116,44 @@ def inspect_turn(key, packets, question, required, forbidden=(), guide=False):
     return dict(id=key, state=state, anchors=required, calls=frames)
 
 
+def history_gaps(parts, prior, position):
+    """Match repeated prompts to the actual preceding exchanges, newest first."""
+    history = Counter()
+    pairs = Counter()
+    for i, (kind, text) in enumerate(parts):
+        if kind != "history":
+            continue
+        answer = parts[i + 1][1] if i + 1 < len(parts) and parts[i + 1][0] == "jingy" else ""
+        try:
+            stage = json.loads(answer)
+            if isinstance(stage, dict):
+                answer = stage.get("line", "")
+        except ValueError:
+            pass
+        prompt = re.sub(r"^\[\d{4}-\d\d-\d\d \d\d:\d\d\] ", "", text)
+        history[prompt.strip()] += 1
+        if isinstance(answer, str):
+            pairs[prompt.strip(), answer] += 1
+    missing, mismatched, unmatched = [], [], []
+    for key, prompt, reply, time in reversed(prior):
+        if position is not None and time is not None and time > position:
+            continue
+        prompt = prompt.strip()
+        if pairs[prompt, reply]:
+            pairs[prompt, reply] -= 1
+            history[prompt] -= 1
+        else:
+            unmatched.append((key, prompt, reply))
+    for key, prompt, reply in unmatched:
+        if not history[prompt]:
+            missing.append(key)
+            continue
+        if reply:
+            mismatched.append(key)
+        history[prompt] -= 1
+    return dict(missing_prior=missing[::-1], missing_reply=mismatched[::-1])
+
+
 def audit(rows, trace_dir=None):
     bank = bank_check.read_bank(Path(bank_check.__file__).parent / "bank") if trace_dir else None
     delivered = {}
@@ -131,7 +169,8 @@ def audit(rows, trace_dir=None):
             result = inspect_turn(key, packets, question, item["must" if turn == 1 else "then"], guide=True)
             result["answer_match"] = bank_check.judge(item, turn, row)["hit"]
             scope = row.get("scene") or row["id"]
-            success = row["status"] == "ok" and row.get("answer")
+            reply = row.get("answer")
+            success = row["status"] == "ok" and reply
         else:
             oracle = row.get("oracle", {})
             packets = [c["request"] for c in row["calls"]]
@@ -142,19 +181,15 @@ def audit(rows, trace_dir=None):
                 scope = (row["id"].rsplit("-", 1)[0], row["input"].get("key"))
                 position = row["input"].get("position")
             success = row.get("outcome") == "spoken"
+            reply = (row.get("delivered") or {}).get("spoken", "").split("|", 1)[-1]
         if scope and packets:
             # Check the original user messages only. The same words in a
             # summary, screenshot or quoted response do not prove continuity.
             parts, _ = sources(packets[0], question)
-            history = [v.rstrip() for k, v in parts if k == "history"]
             prior = delivered.setdefault(scope, [])
-            result["missing_prior"] = [
-                key for key, prompt, time in prior
-                if (position is None or time is None or time <= position)
-                and not any(v.endswith(prompt) for v in history)
-            ]
+            result.update(history_gaps(parts, prior, position))
             if success and question:
-                prior.append((result["id"], question, position))
+                prior.append((result["id"], question, reply, position))
         yield result
 
 
