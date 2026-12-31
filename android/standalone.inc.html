@@ -1142,6 +1142,7 @@ function progressMouth(shape){
     }
   }
 }
+let waitStarted=0;
 function guardReply(ms){
   const request=rid;
   clearTimeout(turnTimer);
@@ -1149,6 +1150,7 @@ function guardReply(ms){
 }
 function startWait(text){
   clearWait();
+  waitStarted=performance.now();
   waiting=true;
   pendingText=text;syncQuickReads();
   write(text||"……","取消");
@@ -1173,7 +1175,8 @@ function researchEvent(m){
     if(!turn.extended){
       turn.extended=true;
       awaitingLimit=false;
-      guardReply(180000);
+      // Native counts the tool deadline from the question, even after a slow first call.
+      guardReply(Math.max(0,181500-(performance.now()-waitStarted)));
     }
     if(m.type==="agentThinking")return;
     if(turn.started)return;
@@ -1368,7 +1371,7 @@ window.whaleReceive=m=>{
     case "waitLimit":
       // Accept one native deadline per submitted question. Leave room for the
       // terminal event, including permission to finish an uploaded frame.
-      if(awaitingLimit&&waiting&&m.rid===rid&&(m.text==="16000"||m.text==="36000"||film&&m.text==="12000")){
+      if(awaitingLimit&&waiting&&m.rid===rid&&(m.text==="16000"||m.text==="100000"||film&&m.text==="12000")){
         awaitingLimit=false;
         guardReply(Number(m.text)+1500);
       }

@@ -87,7 +87,7 @@ final class ReplyTransport {
     private final boolean resubmitted;
     private boolean scene;
     private int size;
-    static final int PLAYER_REPLY_MS=16_000,VIDEO_REPLY_MS=12_000,TEXT_REPLY_MS=36_000;
+    static final int PLAYER_REPLY_MS=16_000,VIDEO_REPLY_MS=12_000,TEXT_REPLY_MS=100_000;
     private boolean textOnly;
     // With no live frame the initial decision cannot go stale as the picture moves.
     void textOnly(){textOnly=true;}

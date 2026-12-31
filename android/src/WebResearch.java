@@ -422,7 +422,9 @@ public final class WebResearch {
             case "dns":return "域名解析失败";
             case "tls":return "安全连接失败";
             case "timeout":return "超时";
-            case "http":return http==202?"请求已接受，未取得内容":http==403?"拒绝访问":"未取得内容";
+            case "http":
+                if(http==429)return "该服务正在限流，未取得内容";
+                return http==202?"请求已接受，未取得内容":http==403?"拒绝访问":"未取得内容";
             case "pdf":return "PDF 不能提取正文";
             case "unsupported":return "格式不支持";
             case "blocked":return "只接受公开 HTTPS 地址";

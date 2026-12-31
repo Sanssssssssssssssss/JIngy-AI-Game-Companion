@@ -109,12 +109,12 @@ async function exercise(p){
     await send('waitLimit',{text:'16000'})
     await tick(2500)
     const id=await submit('帮我从头到尾复盘整局游戏。')
-    await send('waitLimit',{text:'36000'})
+    await send('waitLimit',{text:'100000'})
     await tick(17000)
     await send('error',{rid:old,text:'旧问题超时'})
     await send('waitLimit',{rid:old,text:'16000'})
     assert.equal((await read()).waiting,true)
-    await tick(18999)
+    await tick(75000-17000)
     assert.equal((await read()).waiting,true)
     const s=await reply(id)
     assert.equal(s.ack.length,0)
@@ -122,16 +122,16 @@ async function exercise(p){
   })
   await test('long-turn-cannot-lend-time-to-next-question',async()=>{
     const old=await submit('从开头复盘整局。')
-    await send('waitLimit',{text:'36000'})
+    await send('waitLimit',{text:'100000'})
     await tick(20000)
     const text='我刚才钓到了啥？'
     const id=await submit(text)
-    await send('waitLimit',{rid:old,text:'36000'})
-    await send('waitLimit',{rid:null,text:'36000'})
+    await send('waitLimit',{rid:old,text:'100000'})
+    await send('waitLimit',{rid:null,text:'100000'})
     await send('waitLimit',{text:'999999'})
     await send('waitLimit',{text:'16000'})
     await tick(15000)
-    await send('waitLimit',{text:'36000'})
+    await send('waitLimit',{text:'100000'})
     await tick(2499)
     assert.equal((await read()).waiting,true)
     await tick(1)
@@ -143,7 +143,7 @@ async function exercise(p){
   await test('recap-stops-immediately-on-manual-cut',async()=>{
     const text='帮我回顾整局。'
     const id=await submit(text)
-    await send('waitLimit',{text:'36000'})
+    await send('waitLimit',{text:'100000'})
     await tick(24000)
     await click('talk')
     const stopped=await read()
@@ -157,7 +157,7 @@ async function exercise(p){
     assert.equal(s.tickets.length+s.spoken.length,0)
     assert.equal(s.rid,stopped.rid)
   })
-  for(const [limit,ms] of [[null,16700],['36000',37500]])await test('disconnected-bridge-'+ms,async()=>{
+  for(const [limit,ms] of [[null,16700],['100000',101500]])await test('disconnected-bridge-'+ms,async()=>{
     const text='梳理一下这局剧情吧。'
     const id=await submit(text)
     if(limit)await send('waitLimit',{text:limit})
@@ -459,7 +459,7 @@ async function exercise(p){
     if(mode==='next')await submit('我自己找到了')
     if(mode==='expired'){
       await send('agentResearch')
-      await tick(161499)
+      await tick(181500-4200-18500-1)
       assert((await read()).waiting)
       await tick(1)
     }

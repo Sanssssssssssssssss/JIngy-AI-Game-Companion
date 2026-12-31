@@ -16,7 +16,7 @@ export const guidance = [
   '对话会自动记录。recall 可以翻旧事，remember 能记下朋友托付的约定，写入是否成功看回执。',
 ].join('\n')
 
-export const playerGuidance = '跟朋友说话，接得上比说得多有意思。他问的事讲清楚就好，问了几件就都照顾到。只想要提示时，给他留着谜底。需要时可以用 search 联网、read 读原文。工具附带的台词他也听得到。'
+export const playerGuidance = '跟朋友说话，接得上比说得多有意思。他问了几件事就都照顾到。只想要提示时，给他留着谜底。需要核实游戏机制时，直接用 search 查他眼前的选项和后果，拿到依据再细想。确认了一部分还要查，可以用 tell 先说他现在能做什么。'
 
 export const followUp = '省略的对象和进度可以从上文找，我上次也可能说错。追问哪一点就讲清那一点。想顺带提醒他时，看看原文里的条件究竟说的是谁、哪一步。'
 
@@ -49,10 +49,10 @@ export function watchGuidance(ambient: boolean) {
 const researchSkill = [
   '朋友在意的是他这个存档现在能做什么。版本、时点和前置条件会改变结论。攻略作者的准备和假设不一定是游戏的硬条件。',
   '网页摘录可能省掉条件，候选片段可能离题。表格里的 #数字 对应同号列。旧版和新版有时共用一个译名。可以继续查原文或找独立资料。',
-  '有把握的发现可以用 tell 或 progress 先跟他说。没把握的顺带细节可以省下，影响他决定的疑点就直说。',
+  '再查一页，会改变他眼下的选择吗？有分歧就对准缺的条件查。来源自己也没证实的说法，照实说没把握。旁支留给他追问。',
 ].join('\n')
 
-const researchFocus = '朋友还在玩。把他问的事和会改变做法的条件讲清就好。想多说一句，先看看原文说的是谁、哪一步，跟刚才那句对得上吗？'
+const researchFocus = '回看朋友的原话，从他已经走到的那一步往下讲。对照原文，看看中间有没有还得他亲自做的选择。'
 
 /** Only the native host accesses the network, captures and protected memory. */
 type Caption = { line: string, mood?: string }
@@ -117,7 +117,7 @@ function abilities(send: Exchange, progress: (caption: Caption) => Promise<strin
     define('observe', '只有丢失 [Context] 时能补回同一份画面资料，没有新帧。', {}),
     define('consider', '为复杂的计算或多步推理启用高推理预算。本轮已调用 search 或 read 时自动开启。', {}),
     define('quiet', '朋友明确要求安静时，暂停全部主动插话，直到他再次开口。换话题、结束游戏、撤回求助时照常陪聊。', { request: '朋友明确要求停止说话的原话' }, ['request']),
-    define('progress', '查资料还要继续时，先说一句已经确认的发现。可以和下一次 read 或 search 一起调用，排在它前面。日常聊天和可直接答完的问题用最终回答。', { line: '能让朋友先行动或排除误会的一句话', mood: '可选情绪' }, ['line']),
+    define('progress', '还要继续推敲时，先说一句已确认的发现。下一步要查网页，可以直接用 search 或 read 的 tell 一边说一边查。已经能答完就直接回朋友。', { line: '能让朋友先行动或排除误会的一句话', mood: '可选情绪' }, ['line']),
   ]
 }
 
@@ -212,9 +212,11 @@ function performance(text: string) {
   return { line: clean }
 }
 
+// The first decision may itself require reasoning before a tool can be called.
+const outputTokens = 8192
 const turnTokens = 65_536
 // Web steps are billed for the growing transcript on every call.
-const webTokens = 98_304
+const webTokens = 131_072
 // Keep the original AIRI transcript untouched. Compress only the model-facing
 // copy of earlier tool output when the remaining budget is small. Its first
 // lines identify the source, and the latest result gets first claim on space.
@@ -223,7 +225,7 @@ function reserve(request: { messages: Wire[] }, images: number, left: number) {
   const results = request.messages.filter(m => m.role === 'tool' && m.content)
   let size = estimate()
   // Trim only if a full answer no longer fits.
-  if (results.length && left < size + 8192) {
+  if (results.length && left < size + outputTokens) {
     const system = request.messages.find(m => m.role === 'system')
     if (system) system.content += '\n原文已超出本轮剩余用量，部分摘录可能缩短。再次调用工具后可能放不下下一次回答。'
     for (const row of results) {
@@ -232,7 +234,7 @@ function reserve(request: { messages: Wire[] }, images: number, left: number) {
       if (text.length <= keep) continue
       const head = Math.floor(keep * 0.65)
       row.content = text.slice(0, head) + '\n…中段已省略…\n' + text.slice(head - keep)
-      if (left >= estimate() + 8192) break
+      if (left >= estimate() + outputTokens) break
     }
     size = estimate()
     if (left <= size + 2048) {
@@ -249,7 +251,7 @@ function reserve(request: { messages: Wire[] }, images: number, left: number) {
   return Math.max(0, left - size)
 }
 
-export function provider(context: Context, exchange: Exchange, reflect = false) {
+export function provider(context: Context, exchange: Exchange, ambient: boolean) {
   const started = Date.now()
   let consumed = 0
   let research = false
@@ -280,7 +282,7 @@ export function provider(context: Context, exchange: Exchange, reflect = false) 
       if (system) {
         system.content += '\n' + researchSkill
         const seconds = Math.floor((Date.now() - started) / 1000)
-        system.content += last ? '刚说过一句，往下接。' : '朋友还没听到任何回答。'
+        system.content += last ? '已经跟他说过进展，接着讲新发现就好。' : '还要查的话，可以用下一次查询的 tell 先说有把握的那一点。'
         // A trusted reminder after the source, outside the tool result and
         // the persisted conversation. Leave every tool available to AIRI.
         const progressNote = `[本轮进度] 已等 ${seconds} 秒。累计已用 ${consumed} / ${limit} tokens，含每次重发的上下文。本次请求尚未计入。\n`
@@ -291,10 +293,10 @@ export function provider(context: Context, exchange: Exchange, reflect = false) 
     const allowance = reserve(request, context.images || 0, left)
     const packet = {
       ...request, model: context.model, stream: false,
-      max_tokens: Math.min(research ? 8192 : 2048, allowance),
-      // Give the model time to distinguish speakers and relate earlier
-      // evidence to the current question. Neither implies a specific intent.
-      reasoning_effort: research ? 'high' : context.quote || reflect ? 'low' : 'off',
+      max_tokens: Math.min(outputTokens, allowance),
+      // Player turns always reason, including questions with a live frame.
+      // The model's tool choice raises effort for the rest of this turn.
+      reasoning_effort: research ? 'high' : ambient ? 'off' : 'low',
     }
     const budget = { limit, consumed, input_estimate: Math.max(0, left - allowance), output_limit: packet.max_tokens }
     const reply = allowance ? await exchange({ op: 'model', packet, budget }) : null

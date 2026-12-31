@@ -48,6 +48,9 @@ public final class WebResearchCheck {
                 &&!blocked.contains("private")&&!blocked.contains("https://"),"blocked page reveals no address, observer failures isolated");
         String noCards=WebResearch.failureNote("EN","example.org",12,"no_cards",200);
         String filtered=WebResearch.failureNote("EN","example.org",12,"filtered",200);
+        String throttled=WebResearch.failureNote("EXA","example.org",12,"http",429);
+        check(throttled.contains("429")&&throttled.contains("限流")&&!throttled.contains("无可用结果"),
+                "service throttling does not imply an empty result set");
         check(!noCards.equals(filtered)&&filtered.contains("HTTP 200")&&filtered.contains("12 ms")
                 &&filtered.contains("example.org"),"empty markup and discarded results remain distinguishable");
         check(!WebResearch.failureNote("PAGE","",110,"timeout",0).contains("HTTP")

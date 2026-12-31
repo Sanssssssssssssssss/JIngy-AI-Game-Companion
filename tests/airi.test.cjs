@@ -221,6 +221,9 @@ test('AIRI follows native tool calls, shares verified progress, then speaks the 
   const { done, packet: initial } = await start(1000)
   assert.equal(initial.op, 'model')
   assert.equal(initial.packet.reasoning_effort, 'low')
+  // A real multi-branch question needed 6,486 generated tokens just to
+  // request its sources. The first step must have room before research starts.
+  assert.ok(initial.packet.max_tokens >= 6486)
   assert.ok(initial.packet.messages[0].content.includes('我是小鲸'))
   assert.match(initial.packet.messages.at(-1).content, /\[Context\]\n- system:airi-runtime-prompt: 上屏下起了雨。\n\n\[[^\]]+\] 上次去的地方？$/)
   const find = call('s1', 'search', { query: '纸船镇 西门' })
@@ -386,6 +389,7 @@ test('a closing research turn keeps a middle row when the complete answer fits',
   const read = await model(packet, { tool_calls: [call('a', 'read', { url: 'https://example.org/map' })] }, 81768)
   const table = 'https://example.org/map\n' + '水'.repeat(2300) + '河东门 | 三枚' + '水'.repeat(2300)
   const next = await resume(read, table)
+  assert.equal(next.packet.reasoning_effort, 'high')
   assert.equal(next.packet.max_tokens, 8192)
   assert.equal(next.packet.messages.find(m => m.role === 'tool').content, table)
   const result = await model(next, { content: '三枚。' })
@@ -412,7 +416,7 @@ test('a long research turn makes room for a final answer without losing tool pai
   const { done, packet } = await start(1200)
   const read = await model(packet, { tool_calls: [call('a', 'read', { url: 'https://example.org/a' })] })
   const first = await resume(read, 'https://example.org/a\n项目 | 价格\n' + '例'.repeat(4600) + '边注')
-  const latest = await model(first, { tool_calls: [call('b', 'read', { url: 'https://example.org/b' })] }, 90268)
+  const latest = await model(first, { tool_calls: [call('b', 'read', { url: 'https://example.org/b' })] }, first.budget.limit - 8036)
   const next = await resume(latest, 'https://example.org/b\n钥匙 | 5')
   const recent = next.packet.messages.filter(m => m.role === 'tool')
   assert.deepEqual(recent.map(m => m.tool_call_id), ['a', 'b'])
@@ -442,7 +446,7 @@ test('a search can speak before loading, without forwarding its caption to the s
   const next = await resume(search, '入口在二层。')
   assert.equal(next.packet.messages.at(-2).tool_call_id, 'a')
   assert.ok(next.packet.messages.some(m => m.tool_calls?.some(c => JSON.parse(c.function.arguments).check === check)))
-  assert.equal(next.budget.limit, 98304)
+  assert.equal(next.budget.limit, 131072)
   assert.ok(next.packet.messages.at(-1).content.includes(`${next.budget.consumed} / ${next.budget.limit}`))
   assert.equal(next.budget.output_limit, next.packet.max_tokens)
   assert.equal(next.packet.budget, undefined)
@@ -628,7 +632,9 @@ test('game and watch context precede the player even on the first turn', async t
   const { start, model } = driver(t, config)
   for (const [id, ambient, scope] of [[1551, false, 'film'], [1552, true, 'film'], [1553, false, 'game']]) {
     config.watching = scope === 'film'
+    config.images = 1
     const { packet, done } = await start(id, ambient, [], scope)
+    assert.equal(packet.packet.reasoning_effort, ambient ? 'off' : 'low')
     const last = packet.packet.messages.at(-1)
     assert.equal(last.role, 'user')
     const text = last.content

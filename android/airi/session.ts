@@ -242,8 +242,7 @@ async function begin(id: number, pairs: Pair[], input: string, ambient: boolean,
     // Close the block of untrusted excerpts before handing back to the
     // current question. A stale page should not be the last thing it sees.
     turn.scene = [context.scene, references, focus].filter(Boolean).join('\n')
-    const foregroundText = !ambient && !turn.watching && context.images === 0
-    const chatProvider = provider(context, turn.exchange, foregroundText || !!references)
+    const chatProvider = provider(context, turn.exchange, ambient)
     await runtime.ingest(input, {
       model: context.model, chatProvider, tools: chatProvider.tools,
       readHistory(rows) { turn.historyPairs = rows.filter(row => row.role === 'assistant').length },
