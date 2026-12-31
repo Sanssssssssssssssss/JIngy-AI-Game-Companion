@@ -1,0 +1,223 @@
+"""Replay named synthetic videos through stories.py. Live requests require --live."""
+import argparse
+from collections import Counter
+from contextlib import ExitStack
+from http.client import HTTPSConnection
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+import time
+import uuid
+
+from stories import compare, encode, has_image, here, turns
+
+
+MODEL = 'deepseek/deepseek-v4.1-flash'
+SMOKE = 'pf01,x19813,w18001,w18002,v25802'
+LONG_RUNS = {
+    'marathon': ('watch_bench_marathon.json', ['anime20', 'craft20']),
+    'play': ('play_bench_marathon.json', ['game20', 'chat20']),
+}
+# Select complete stories. Only the opening turn of the two matched groups is a control.
+GROUPS = [
+    ('cinema', 'recall', 'pf01 pf05 cd02'),
+    ('cinema', 'timeline', 'ch01'),
+    ('thread-transfer', 'attribution', 'x19802 x19806 x19811 x19818'),
+    ('thread-transfer', 'timeline', 'x19813 x19814'),
+    ('watch-edges', 'timeline', 'we01 we08 we10 we18'),
+    ('watch-edges', 'attribution', 'we05 we07 we12 we13'),
+    ('firstwatch', 'punchline', 'w18001 w18006 w18011'),
+    ('firstwatch', 'quiet', 'w18002 w18005 w18016'),
+    ('watch-shifts', 'punchline', 'n22801 n22805'),
+    ('watch-shifts', 'quiet', 'n22802 n22808'),
+    ('watch-reactions', 'motive', 'v25802 v25809 v25813 v25817'),
+    ('watch-why', 'motive', 'why01 why05 why13 why14'),
+]
+
+
+def selection(only, suite):
+    catalog = {}
+    for source, group, ids in GROUPS:
+        data = json.loads((here / (source + '.json')).read_text('utf8'))
+        for story in data:
+            key = story['id']
+            if key in ids.split():
+                catalog[key] = (group, story)
+    if len(catalog) != sum(len(ids.split()) for _, _, ids in GROUPS):
+        raise ValueError('Missing or duplicate benchmark story')
+    suites = {'full': list(catalog), 'smoke': SMOKE.split(',')}
+    for group, (path, names) in LONG_RUNS.items():
+        if only is None and suite != group:
+            continue
+        suites[group] = names
+        for story in json.loads((here / path).read_text('utf8')):
+            if len(story['turns']) != 20 or not all(t['question'].strip() for t in story['turns']):
+                raise ValueError('Expected 20 player questions in ' + story['id'])
+            catalog[story['id']] = (group, story)
+    ids = only.split(',') if only is not None else suites[suite]
+    if len(ids) != len(set(ids)) or set(ids) - catalog.keys():
+        raise ValueError('Select distinct complete stories from --list')
+    return {key: catalog[key][0] for key in ids}, [catalog[key][1] for key in ids]
+
+
+def complete(request, key, session, meter):
+    conn = HTTPSConnection('api.commandcode.ai', timeout=40)
+    try:
+        meter['attempts'] += 1
+        conn.request('POST', '/provider/v1/chat/completions', encode(request).encode('utf8'), {
+            'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json',
+            'CommandCode-Session-Id': session, 'x-cmd-zdr': '1',
+        })
+        result = conn.getresponse()
+        if result.status != 200:
+            meter['status'] = f'HTTP {result.status}'
+            meter['retry_after'] = result.getheader('Retry-After', '')[:80]
+            raise SystemExit('Stopped on ' + meter['status'] + ', no retries')
+        answer = json.load(result)
+    finally:
+        conn.close()
+    usage = answer.get('usage') or {}
+    counts = {k: usage[k] for k in ('prompt_tokens', 'completion_tokens', 'total_tokens')
+              if isinstance(usage.get(k), int)}
+    meter['usage'].update(counts)
+    if 'total_tokens' not in counts:
+        meter['unmetered'] += 1
+    return {'response': answer}, counts
+
+
+def outcome(delivery):
+    if 'notice' in delivery:
+        return 'notice'
+    if delivery.get('quiet'):
+        return 'paused'
+    if not delivery['spoken']:
+        return 'empty'
+    return 'silent' if delivery['spoken'] == '安静' else 'spoken'
+
+
+def replay(args, key, groups, stories, steps, output, meter, work):
+    # Keep the rubric in the parent. The child never needs old packet or routing assertions.
+    for story in stories:
+        for item in story['turns']:
+            item.pop('oracle', None)
+            item['expect'] = 'BENCH_RUBRIC_WITHHELD'
+    suite, trace = work / 'clips.json', work / 'trace.jsonl'
+    suite.write_text(encode(stories), encoding='utf8')
+    command = [sys.executable, '-B', str(here / 'stories.py'), '--stdio',
+               '--stories', str(suite), '--out', str(trace)]
+    with ExitStack() as stack:
+        errors = stack.enter_context((work / 'errors.log').open('w+', encoding='utf8', errors='replace'))
+        child = stack.enter_context(subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                                     stderr=errors, text=True, encoding='utf8'))
+        for story, n, scene, goal, oracle in steps:
+            if n == 1:
+                session = str(uuid.uuid4())
+            turn_id = f'{story}-{n}'
+            meter['pending'] = turn_id
+            receipts = []
+            while True:
+                line = child.stdout.readline()
+                if not line:
+                    errors.seek(0)
+                    raise RuntimeError('Conversation fixture stopped at ' + turn_id + '\n' + errors.read())
+                packet = json.loads(line)
+                if 'request' not in packet:
+                    break
+                request = packet['request']
+                body = encode(request)
+                if (request.get('model') != MODEL or len(receipts) >= 8
+                        or re.search(r'(?i)BENCH_RUBRIC_WITHHELD|https?://|[ce]:[/\\]|(?:sk-|rc-|user_)\w{16,}', body)
+                        or any(line and ms > scene['position'] and line in body
+                               for ms, line in scene.get('danmaku', []))):
+                    raise SystemExit('Unexpected packet at ' + turn_id)
+                if args.live:
+                    if meter['attempts'] >= args.max_calls:
+                        meter['status'] = 'call limit'
+                        raise SystemExit('Call limit reached before ' + turn_id)
+                    if meter['attempts']:
+                        time.sleep(args.pace)
+                    start = time.monotonic()
+                    step, usage = complete(request, key, session, meter)
+                    receipts.append(dict(ms=round((time.monotonic() - start) * 1000), usage=usage))
+                else:
+                    stub = {'mood': '倾听', 'line': '我在听呢。'}
+                    if 'frame' in scene and has_image(request):
+                        stub['seen'] = ' '.join(scene['frame'])[:32]
+                    step = {'reply': encode(stub)}
+                    receipts.append(dict(ms=0, usage={}))
+                child.stdin.write(encode(step) + '\n')
+                child.stdin.flush()
+
+            # stories.py flushes a sanitized record before announcing each delivery.
+            if not meter['completed']:
+                records = stack.enter_context(trace.open(encoding='utf8'))
+            row = json.loads(records.readline())
+            if packet['id'] != turn_id or row['id'] != turn_id or row['input'] != scene:
+                raise RuntimeError('Fixture trace out of order at ' + turn_id)
+            for call, timing in zip(row['calls'], receipts, strict=True):
+                call.update(timing)
+            state = outcome(row['delivered'])
+            row.update(group=groups[story], expect=goal, offline=not args.live, outcome=state,
+                       ms=sum(r['ms'] for r in receipts))
+            if groups[story] in LONG_RUNS:
+                row['oracle'] = oracle
+            output.write(encode(row) + '\n')
+            output.flush()
+            meter['completed'] += 1
+            meter['outcomes'][state] += 1
+            print(turn_id, state, row['delivered']['spoken'], flush=True)
+        if child.wait():
+            raise RuntimeError('Conversation fixture failed')
+        meter.update(status='complete', pending=None)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument('--list', action='store_true')
+    mode.add_argument('--offline', action='store_true')
+    mode.add_argument('--live', action='store_true')
+    mode.add_argument('--compare', nargs=2, type=Path, metavar=('A', 'B'))
+    parser.add_argument('--suite', choices=['smoke', 'full', *LONG_RUNS])
+    parser.add_argument('--only', help='Comma-separated IDs in playback order, overrides --suite')
+    parser.add_argument('--out', type=Path)
+    parser.add_argument('--max-calls', type=int, help='Default is twice the selected turn count')
+    parser.add_argument('--pace', type=float, default=0.5, help='Seconds between live requests')
+    args = parser.parse_args()
+    key = os.environ.pop('COMMAND_CODE_API_KEY', '').strip()
+    if args.live and not key:
+        parser.error('--live requires COMMAND_CODE_API_KEY')
+    groups, stories = selection(args.only, args.suite or ('full' if args.list else 'smoke'))
+    steps = list(turns(stories, None))
+    if args.list:
+        for story in stories:
+            print(story['id'], groups[story['id']], len(story['turns']), story.get('name') or story['game'])
+        print(len(stories), 'stories,', len(steps), 'turns')
+        return
+    if args.max_calls is None:
+        args.max_calls = 2 * len(steps)
+    if not args.out or args.max_calls < 1 or not args.pace >= 0:
+        parser.error('Supply --out, a positive call limit and a nonnegative pace')
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    with args.out.open('x', encoding='utf8', newline='\n') as output:
+        if args.compare:
+            compare(args.compare, steps, output)
+            return
+        meter = dict(model=MODEL, offline=not args.live, ids=list(groups), planned=len(steps),
+                     completed=0, attempts=0, unmetered=0, usage=Counter(), outcomes=Counter(), status='stopped')
+        with args.out.with_suffix('.meter.json').open('x', encoding='utf8') as log:
+            try:
+                with TemporaryDirectory(dir=args.out.parent) as folder:
+                    replay(args, key, groups, stories, steps, output, meter, Path(folder))
+            finally:
+                print(encode(meter), file=log)
+                print(encode(meter), file=sys.stderr)
+
+
+if __name__ == '__main__':
+    sys.stdout.reconfigure(encoding='utf8')
+    main()

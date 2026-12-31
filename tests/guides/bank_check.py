@@ -154,16 +154,26 @@ def read_results(path, rows):
     return results
 
 
+NUMBER = r"[\d零〇一二两三四五六七八九十百千万]"
+# A space may separate a number from a Chinese unit or prefix (5 处, 第 59).
+# Preserve spaces between digits, signs, Latin words and punctuation.
+TERM_BREAK = re.compile(rf"\s+|(?<={NUMBER})(?!{NUMBER})(?=[一-鿿])|(?<=[一-鿿])(?<!{NUMBER})(?={NUMBER})")
+
+
 def contains(answer, alternative):
-    # Preserve signs and punctuation. Reject 3米 inside 13米 or 1.3米.
+    # Reject 3米 inside 13米 or 1.3米, and 十 inside 十一 or 二十.
     term = normalized(alternative)
-    pattern = r"\s*".join(map(re.escape, term.split()))
-    if term[0].isdigit():
-        pattern = r"(?<!\d)(?<!\d\.)" + pattern
+    pattern = r"\s*".join(map(re.escape, TERM_BREAK.split(term)))
+    if re.match(NUMBER, term):
+        pattern = rf"(?<!{NUMBER})(?<!{NUMBER}[.点])" + pattern
     elif term[0].isascii() and term[0].isalpha():
         pattern = r"(?<![a-z])" + pattern
-    if term[-1].isdigit():
-        pattern += r"(?!\d|\.\d)"
+    if re.match(NUMBER, term[-1]):
+        # Price alternatives often use 两万五 or 三千五. Accept the complete
+        # unit as well without matching longer amounts such as 两万五千三百.
+        if re.fullmatch(rf"{NUMBER}+[万千][1-9一二两三四五六七八九]", term):
+            pattern += "千?" if term[-2] == "万" else "百?"
+        pattern += rf"(?!{NUMBER}|[.点]{NUMBER})"
     elif term[-1].isascii() and term[-1].isalpha():
         pattern += r"(?![a-z])"
     return bool(re.search(pattern, answer))

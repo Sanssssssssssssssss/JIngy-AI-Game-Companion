@@ -13,6 +13,38 @@ python -B tests/guides/bank_check.py --sample 32 --seed 20261229 --questions bui
 
 默认逐层轮流抽取题库、难度、问法、游戏和题材，各层随机排列，某一类抽完后继续抽其他类。可用 `--strata platform difficulty style topic` 改为优先平衡平台。省略 `--sample` 取全库。`--bank` 可指定单份 JSONL。对比不同系统时固定题库版本并复用同一份提问集。
 
+## PC 两轮实测
+
+[benchmark.py](benchmark.py) 在 JVM 调用 PocketAgent，Node 运行项目内的 AIRI。准备 JDK 17+、Node 和指向 org.json JAR 的 `JSON_JAR` 环境变量。先运行 `python -B tests/guides/benchmark.py --offline`，用合成对话核对工具调用、用量累计、追问上下文、换题隔离与模拟 429。
+
+`--live` 会产生费用。先在进程环境中设置 `COMMAND_CODE_API_KEY`。固定使用 Command Code 的 `deepseek/deepseek-v4.1-flash`，由模型选择是否搜索和读取公开网页。每组从桌面默认的「闲聊」开始，按已显示处理有效答复。这里测量文字会话，耗时不含窗口渲染和语音。
+
+```sh
+python -B tests/guides/bank_check.py --sample 4 --seed 20261229 --questions build/questions.jsonl
+python -B tests/guides/benchmark.py --live --manifest build/questions.jsonl --limit 4 --results build/results.jsonl
+python -B tests/guides/bank_check.py --manifest build/questions.jsonl --results build/results.jsonl --report build/score.json --blind build/blind.csv
+```
+
+独立两轮模式的 `--limit` 默认允许 1 组，超过上限会在请求前退出。一次回答可能调用模型多次。每次选用新的结果文件，逐轮写入。首问失败会跳过该组追问。评测关闭自动重试，遇到模型 HTTP 401、402、403 或 429 会立即停批并返回 2。可用原提问集对部分结果评分，未发送的轮次计入漏测。
+
+- `history_pairs` 是首个模型请求携带的历史对数。`tools` 按调用顺序记录，`urls` 只列出本轮成功读取的网页。网页与回答的关系需人工核对。
+- `progress` 记录中途说出的话和相对毫秒数，`answer` 只取最终台词。`ms` 计到完整答复或失败。
+- `model_calls` 记录模型调用次数，`requests` 记录完成上传的次数。`usage_by_call` 按已解析的响应列出服务端用量，`usage` 汇总已报告的字段。缺项表示用量未知。
+
+### 每款游戏连续 20 问
+
+`--marathon` 在每份题库中选题目最多的游戏，同数时取先出现的游戏。按难度、问法和题材分层抽 10 组，种子为 `20261229/题库名`，按题号顺序连续提问，换游戏才重置会话。当前是《缩小帽》《女神异闻录3 携带版》《黑暗之魂：重制版》《博德之门3》，共 40 组、80 轮。可以加 `--domain gba`、`psp`、`souls` 或 `bg3` 只测一款。
+
+```sh
+python -B tests/guides/benchmark.py --offline --marathon
+python -B tests/guides/benchmark.py --live --marathon --manifest build/long.jsonl --results build/long-results.jsonl --trace-dir build/long-inputs
+python -B tests/guides/bank_check.py --manifest build/long.jsonl --results build/long-results.jsonl --report build/long-score.json
+```
+
+长测会生成提问集，复用时校验题面和顺序。默认上限为所选场景的组数。`scene_turn` 标明原定轮次，`scene` 和 `game` 供复核。用 `ok`、`failed`、`missing` 确认实际完成量。离线模式用固定答复检查上下文连续性，攻略质量需看实测。
+
+实测可选 `--trace-dir`，指定一个新的本地私有目录。`题号.轮次.调用序号.json` 保存每次实际上传的请求正文，包含可见历史、当前问题、工具和返回的网页片段，移除私有推理字段并过滤凭据。核查失误时，先对照该轮最后一次请求的 `messages` 和结果文件的 `answer`，再往前看搜索词和阅读内容。请勿提交原始记录。
+
 ## 外部作答
 
 提问集只有 `id`、`q`、`follow`。编号只供记录。每组新开对话，首轮只发 `q`，收到回答后在原对话只发 `follow`。评测端保管题库、检索词、参考网址和评分报告。避免把整行、编号、后续问题或答案提示送入模型和检索器。

@@ -1,5 +1,7 @@
 # 会话验证
 
+[固定长对话](watch_bench.md)覆盖陪看、游戏和日常聊天，[攻略评测](../guides/benchmark.md)覆盖四类游戏。每个场景连续问 20 次。用 [context_audit.py](context_audit.py) 复核实际发给模型的内容。
+
 需要 JDK 17+、Python 3.10+、Node 和 `JSON_JAR` 指向的 org.json JAR。浏览器检查需要 Playwright Chromium，必要时设置 `PW` 和 `NODE`。在仓库根目录运行，输出指向新的本地文件夹。
 
 ```sh

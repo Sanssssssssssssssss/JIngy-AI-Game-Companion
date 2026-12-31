@@ -2,6 +2,8 @@
 
 [题库](bank/)包含 1,120 组游戏问题，每组有首问和追问。[评分与盲评说明](benchmark.md)提供抽样、导出、判分和复核命令。答案、后续问题和参考网址留在评测端。
 
+[PC 两轮实测](benchmark.md#pc-两轮实测)使用 PocketAgent 和 AIRI，记录每轮答复、工具、网页、耗时与用量。可先用 `python -B tests/guides/benchmark.py --offline` 检查会话隔离和限流停机。加 `--marathon` 运行[每款游戏连续 20 问](benchmark.md#每款游戏连续-20-问)。
+
 ## 工具检查
 
 在仓库根目录使用 Python 3 和 JDK 17 或更新版本。默认检查全库字段、重复问句和参考网址格式，并在 JVM 运行 [WebResearch 的离线检查](../webresearch/README.md)。

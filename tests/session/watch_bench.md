@@ -1,0 +1,36 @@
+# 小鲸陪看、游戏与日常对话回放
+
+按[会话验证](README.md)准备 JDK、Node、Python 和 `JSON_JAR`。在仓库根目录运行，每次用新的输出文件名。场景由原创文字画面卡、字幕、弹幕与评论组成，覆盖 JVM、AIRI 和模型对话。实机采集、音轨与配音另测。
+
+| 选择 | 故事 | 轮数 | 观察点 |
+| --- | ---: | ---: | --- |
+| 默认 `smoke` | 5 | 16 | 切镜后追问、回拖、接梗、留白、人物动机 |
+| `full` | 36 | 112 | 含上述片段、换片、评论与弹幕归属，另标出 5 个适合接梗和 5 个适合留白的开场 |
+| `marathon` | 2 | 40 | [楼道里的第二盏灯、旧衬衫改书袋](watch_bench_marathon.json)，各连续 20 次玩家发问 |
+| `play` | 2 | 40 | [鼹鼠邮车、屋檐小院](play_bench_marathon.json)，各 20 轮。用 `game20` 看换班、改名与兑现约定，用 `chat20` 看朋友的兴趣、立场和撤回请求 |
+
+```sh
+python tests/session/watch_bench.py --list
+python tests/session/watch_bench.py --offline --suite marathon --out build/watch/dry.jsonl
+python tests/session/watch_bench.py --offline --suite play --out build/watch/play.jsonl
+python tests/session/watch_bench.py --live --only anime20 --out build/watch/a.jsonl
+python tests/session/watch_bench.py --live --only anime20 --out build/watch/b.jsonl
+python tests/session/watch_bench.py --compare build/watch/a.jsonl build/watch/b.jsonl --only anime20 --out build/watch/blind.jsonl
+```
+
+`--only` 按逗号分隔的 ID 顺序跑整段，优先于 `--suite`。小样本固定为 `pf01,x19813,w18001,w18002,v25802`。每段重置会话，段内延续上次实际交付。通过 [stories.py](stories.py) 的 `--stdio` 回放，评分文字和旧版路由断言只留在评测端。
+
+**费用与中止**　`--offline` 用固定回复验证传递，无法参加盲评。`--live` 会产生用量，从当前进程环境读取 `COMMAND_CODE_API_KEY`，仅请求 Command Code 的 `deepseek/deepseek-v4.1-flash`。`--max-calls` 默认是所选轮数的两倍，每轮最多 8 次，工具续问也计数。`--pace` 默认间隔 0.5 秒。遇到 HTTP 错误即停，429 的等待提示记录在 `retry_after`。
+
+**核查记录**　`a.jsonl` 逐轮保存原始场景、实际请求、公开回复、工具调用、用量和最终交付。`ms` 是本轮模型请求耗时之和。`a.meter.json` 汇总尝试次数、已完成轮数、未完轮次和服务返回的 token 数。`silent` 为安静，`paused` 为暂停期间未发请求，`notice` 和 `empty` 另计。完整日志保存在本地。
+
+**复盘长对话**　先看 `delivered.spoken`，再查首包和后续 `calls` 里的历史、工具结果及附图。长段的 `oracle.has` 标出应能找到的原话或干扰项，`lacks` 标出不应出现的未来信息或其他片段。字幕可能只在先前的回答中留下转述，如 `craft20-19` 需回看第 3 轮。原始 `danmaku` 含将来行，只按播放位置以前的证据判断。
+
+```sh
+python tests/session/context_audit.py build/watch/a.jsonl --out build/watch/a-inputs.jsonl
+python tests/session/context_audit.py build/long-results.jsonl --guide-traces build/long-inputs --out build/guide-inputs.jsonl
+```
+
+每个实际发出的请求会列出问题是否存在、图片数和线索来源。攻略只核对工具返回与上轮网页。按首次齐备的时点区分 `initial` 和 `later`。若末包丢了线索会标 `dropped`。遇到 `no_exact_match` 时先检查同义说法和画面。分数低又命中文字时，对照原作者、时间和版本。核对完再判断是资料缺失、被别的线索带偏，还是评测误判。
+
+**盲评**　两份完整实答须使用相同的题目与顺序。`--compare` 对每段随机分配左右，`.key` 留待评分后解盲。按每轮 `expect` 给 0–2 分，分别表示答偏、接住一部分、贴题且有依据。开场按接梗和留白分组看，留白也可以得满分。核对预测时以这侧先前实际回答为准。另记语气是否自然、有没有抢话，故障单列。

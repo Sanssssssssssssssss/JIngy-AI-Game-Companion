@@ -17,6 +17,8 @@ final class ReplyTransport {
         void answered(String response);
         void memory(int count,int pairs,String context);
         void written();
+        // Test-only opt-in. Tool continuations can include private reasoning on the wire.
+        default void uploaded(byte[] request) {}
     }
     Probe probe;
     private boolean recorded;
@@ -261,7 +263,7 @@ final class ReplyTransport {
             check(valid);
             phase="等回复";
             if(uploaded!=null)uploaded.run();
-            if(probe!=null)probe.written();
+            if(probe!=null){probe.written();probe.uploaded(bytes);}
             status=c.getResponseCode();
             headers=elapsed();
             check(valid);

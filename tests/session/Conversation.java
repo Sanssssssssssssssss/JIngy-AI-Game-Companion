@@ -118,10 +118,10 @@ final class Conversation {
             byte[] earlier=image!=null&&item.optJSONArray("previous")!=null&&!net.atOpening&&!item.optBoolean("seek")
                     ?WatchVision.card(item.getJSONArray("previous")):null;
             answer=agent.reply(title,question,image,earlier,null,null,aside,net,()->true,clip);
-        }catch(PocketAgent.Notice failure){
+        }catch(PocketAgent.Notice | java.net.SocketTimeoutException failure){
             // A failed turn is a benchmark result. Don't replay a late
             // answer as if it had been delivered or lose the next question.
-            return new JSONObject().put("notice",failure.getMessage()).put("spoken","")
+            return new JSONObject().put("notice",failure instanceof PocketAgent.Notice?failure.getMessage():"timeout").put("spoken","")
                 .put("projection",net.projection).put("requests",ProviderCheck.sent.size());
         }
         if(answer!=PocketAgent.SKIP){
