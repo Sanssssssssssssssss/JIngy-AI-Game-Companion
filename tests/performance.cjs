@@ -348,6 +348,22 @@ group('conversation',[
   {line:'我又想了一遍，最开始两条岔路是相通的，旧车站就在坡下。',mood:'思考',want:'chat-1',skin:'sakura',latePhrase:2650},
   {line:'先看最左边的颜色，再沿着水里最亮的那一行倒影找，最后一个是蓝色。',mood:'讲解',want:'chat-2',skin:'fox',latePhrase:3380}
 ])
+// The same long breath can accompany her own words, finish a quote, or
+// belong to a line she's reading. A supporting motion must yield to the
+// speaker, the next expression and the user's motion setting.
+const asideLine='车里的人都把窗户打开了，车站那只猫还在睡。'
+const phraseTrack='1'.repeat(25)+'0000'+'1'.repeat(25)
+group('phrasing',[
+  {line:'他说「下一站我就回家」，我有点舍不得他走。',mood:'关心',cue:5,skin:'base',phraseAt:2320,want:'chat-4'},
+  {line:'真会挑，'+asideLine,mood:'吐槽',cue:9,beats:[{at:4,mood:'惊讶'}],skin:'sakura',
+    track:'111110000'+phraseTrack,stream:true,align:true,phraseAt:3040,want:'startle'},
+  {skin:'echo',auto:true,phraseAt:2320},
+  {skin:'fox',line:'「'+asideLine+'」',avoid:'chat-2'},
+  {skin:'base',reading:true},
+  {skin:'sakura',intensity:1},
+  {skin:'echo',reduce:true},
+  {skin:'fox',beats:[{at:asideLine.indexOf('车站'),mood:'思考'}],want:'思考'}
+].map(c=>({line:asideLine,mood:'讲解',cue:3,track:phraseTrack,ms:3600,...c})))
 // An unsolicited remark and a reply share the same second-clause timing.
 // A quiet or dry line should never acquire a triumphant wink.
 group('aside',[
@@ -458,7 +474,7 @@ async function drive(c){
     const box=node.getBoundingClientRect()
     return box.width>1&&box.height>1&&box.right>0&&box.bottom>0&&box.left<innerWidth&&box.top<el('talk').getBoundingClientRect().top
   }
-  let state='',maxGap=0,last=0,voice,caption,capture,charm,scrolled=false
+  let state='',maxGap=0,last=0,voice,caption,capture,charm,phrase,scrolled=false
   const start=performance.now()
   function sample(){
     const ms=now(),props=inventory.filter(visible).map(n=>n.id)
@@ -482,10 +498,18 @@ async function drive(c){
       if((kind==='conversation'||kind==='aside')&&ms-voice<(c.latePhrase||500))errors.push('changed before intended clause')
       cues.push(variant)
     }
-    const action=el('touch').getAnimations().find(a=>a.id.startsWith('cue-'))
+    const motions=el('touch').getAnimations()
+    const action=motions.find(a=>a.id.startsWith('cue-'))
     if(action){
       if(voice==null||stage.dataset.beat!=='speak')errors.push('action outside speech')
       if(visible(portrait)&&getComputedStyle(el('touch')).transform!=='none')cues.push(action.id)
+    }
+    const support=motions.find(a=>a.id.startsWith('phrase-'))
+    if(support&&visible(portrait)&&getComputedStyle(el('touch')).transform!=='none'){
+      if(voice==null||stage.dataset.beat!=='speak'||action||c.reduce||c.reading||c.intensity===1||
+          phrase&&phrase!==support)errors.push('unexpected phrase motion')
+      phrase=support
+      cues.push(support.id)
     }
     if(props.includes('charm'))charm=el('charm').dataset.atlas+' '+el('charm').style.backgroundPosition
     if(voice!=null&&c.avoidDuringSpeech&&props.includes(c.avoidDuringSpeech))errors.push('duplicated wait cue')
@@ -654,6 +678,11 @@ async function drive(c){
     semantic.push('model '+c.mood+', review for '+c.review)
   }
   if(c.reveal&&c.action&&Math.abs(seen['cue-'+c.action]-voice-c.reveal)>230)errors.push('action off beat')
+  if(kind==='phrasing'){
+    if(c.phraseAt?(!phrase||Math.abs(seen[phrase.id]-voice-c.phraseAt)>180):phrase)errors.push('lost phrase timing')
+    if(c.phraseAt&&seen['cue-'+c.cue]==null)errors.push('lost primary action')
+    if(c.want==='chat-4'&&seen[c.want]<voice+c.phraseAt-100)errors.push('acted during quote')
+  }
   for(const b of bursts){
     if(b.from+230>=c.ms)continue
     if(b.acted==null||Math.abs(b.acted-b.from)>230)errors.push('mistimed face '+b.face)

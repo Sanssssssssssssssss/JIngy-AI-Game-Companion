@@ -489,12 +489,15 @@ window.stageAct=(()=>{
   // boundary, leaving any explicit acting beats and short replies alone.
   function converse(events,turns,score,line,at,aside){
     const {head,final,cut,mid,quiet}=score;
-    if(mid||quiet||line!==unquoted(line)||spokenLength(line)<5)return;
+    const own=unquoted(line);
+    if(mid||quiet||spokenLength(own)<5)return;
     const end=at(line.length),start=at(0);
     // A long first pause may leave half a story to tell. Keep looking for
     // a later phrase that the drawing can carry through to the last word.
-    const split=cut?undefined:clauseStarts(line).map(at)
+    // A speaking cel holds to the end. Wait until the last quote is over.
+    const split=cut?undefined:clauseStarts(own).filter(i=>own.slice(i)===line.slice(i)).map(at)
       .find(t=>t-start>=620&&end-t>=650&&end-t<=2950);
+    if(!split&&own!==line)return;
     const pose=split?final:head;
     // An unprompted observation can underline its second phrase. Don't ask
     // for the player's attention with a listening pose during a short aside.
@@ -1246,6 +1249,38 @@ window.stageAct=(()=>{
       }
     }]);
   }
+  // Give one long held expression a second, smaller movement. Use the
+  // breath furthest from the directed turns, never a new alignment point.
+  const supporting={倾听:[1,8],思考:[2,9],讲解:[8,3],吐槽:[9,4],关心:[8,5],开心:[6,10],惊讶:[9,11]};
+  function phraseMotion(events,parts,line,at,action,estimated){
+    const end=at(line.length);
+    const rest=1700;
+    if(!estimated&&end-parts[0].t<2*rest)return;
+    const own=unquoted(line);
+    let room=estimated?1:rest,beat;
+    for(const offset of clauseStarts(own)){
+      if(!/^\s*[\p{L}\p{Nd}]/u.test(line.slice(offset)))continue;
+      const t=at(offset),i=parts.findLastIndex(p=>p.t<=t);
+      const span=Math.min(t-parts[i].t,(parts[i+1]?.t??end)-t);
+      if(span>=room){room=span;beat={t,offset,pose:parts[i].pose}}
+    }
+    if(!beat)return;
+    const {t,offset,pose}=beat;
+    events.push([t,()=>{
+      // Late PCM calibration may bring the next face much closer. Yield
+      // to the main motion and skip a missed breath rather than catch up.
+      const mark=take.at(offset);
+      if(take.live&&!take.voiced||portrait.dataset.pose!==pose||portrait.dataset.gesture||
+          bodyMotion?.playState==="running"||take.played>mark+180)return;
+      if(mark-take.onset<rest||take.at(line.length)-mark<rest||
+          take.cut&&take.turns.some(t=>Math.abs(mark-t)<rest)||take.turn&&Math.abs(mark-take.turn[1])<rest)return;
+      const id=supporting[pose].find(n=>n!==action);
+      const {duration,transform}=performanceScore.motion(pose,id,1);
+      if((take.events[take.next]?.[0]??take.at(line.length))-take.played<duration+100)return;
+      const a=move(touch,{transform},duration);
+      if(a)a.id="phrase-"+id;
+    }]);
+  }
   // The silent reader generates two clock samples per character. Shape each
   // breath group separately; never substitute this rhythm for measured PCM.
   function silentShapes(track){
@@ -1318,6 +1353,8 @@ window.stageAct=(()=>{
     // One visual accent per line. A cut-in gets the stage to itself, even
     // when a slow WebView catches up with multiple cues on the same tick.
     if(effect&&(!cue||at(effect.at)>cue.end+250))accentAt(effect);
+    if(canAct&&!cue&&(action||cut)&&!score.restrained&&effect?.id!=="whiteFlag")
+      phraseMotion(events,parts,line,at,action,live&&m.estimated);
     const after=canAct&&!action&&!startled&&!cut&&!cue&&!effect&&/.{2}[，,。！？…!?；;]+.{2}/u.test(line)
       ?(final==="倾听"?460:880):0;
     const blinks=live&&m.estimated?[]:blinkWindows(events,track,m.marks);
