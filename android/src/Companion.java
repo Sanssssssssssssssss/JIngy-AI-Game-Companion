@@ -134,6 +134,10 @@ public final class Companion {
         atMic=party.on()?SpeechScene.video(filmFrames,party.opening(now),filmVersion(),now,run)
             :SpeechScene.game(cadence.opening(pages,now),Recorder.revision(host),now,cadence,game,run);
         if(atMic!=null)main.postDelayed(releaseMicScene,Math.max(0,atMic.expiresAt()-SystemClock.elapsedRealtime()));
+        // Reuse the player's existing passive channel. Never wait for PixelCopy
+        // before opening the mic, and never replace a frame after a new turn.
+        if(atMic!=null&&party.linked()&&watching&&!sampling&&filmVersion()>=0&&atMic.wantsSample())
+            sampleFilm(party.current,filmVersion(),now,atMic);
     }
     private void clearFrames(){
         dropMicScene();
@@ -1015,6 +1019,7 @@ public final class Companion {
             party.notifyPage();schedule(100);
         }else refreshVideo(false);
         syncSharing();
+        if(atMic!=null&&party.community()&&filmVersion()>=0)atMic.notice(party.current);
         if(!first&&resume!=null&&party.community()&&link.active()){
             WatchMoment current=party.current;
             filmFrames.ready(arrived,filmVersion());
@@ -1269,6 +1274,9 @@ public final class Companion {
         return WatchFrames.timely(clip,sample,requested,frame.captured)?sample:null;
     }
     private void sampleFilm(WatchMoment clip,long version,long requested){
+        sampleFilm(clip,version,requested,null);
+    }
+    private void sampleFilm(WatchMoment clip,long version,long requested,SpeechScene opening){
         int id=turn;
         java.util.function.LongFunction<WatchMoment> clock=party.frameClock(clip);
         WatchFrames cache=filmFrames;
@@ -1293,6 +1301,8 @@ public final class Companion {
                 WatchMoment sample=observed(frame,clip,requested,clock);
                 if(sample!=null)cache.retain(frame.jpeg,key,version,
                         frame.position<0?Math.min(requested,frame.captured):frame.captured,sample);
+                if(opening!=null&&atMic==opening&&sample!=null)
+                    atMic=opening.withSample(cache,sample,version,frame.captured);
             });
         });
     }
@@ -1309,11 +1319,12 @@ public final class Companion {
         WatchMoment live=party.current;
         boolean picture=version>=0;
         PageHistory.Page anchored=picture&&voice!=null?voice.page:null;
-        final WatchMoment clip=anchored!=null&&voice.video!=null?voice.video:
-            voice!=null&&voice.audience!=null?voice.audience:live;
+        // Capture against the current player clock even if ASR took seconds.
+        // The question keeps the original audience and its own timestamp.
+        final WatchMoment clip=anchored!=null&&voice.video!=null?voice.video:live;
+        final WatchMoment opening=voice==null?null:voice.audience;
         PageHistory history=cache.snapshot();
         java.util.function.LongFunction<WatchMoment> clock=party.frameClock(clip);
-        WatchMoment prior=picture?cache.context(clip,version,anchored==null?start:anchored.at):clip;
         if(aside){
             releaseRow("切到旁观");row=log.begin("旁观","视频");row.question(clip.title,"");
         }else party.clock.player(start);
@@ -1330,7 +1341,7 @@ public final class Companion {
         changes.clear();
         event.attachVideo(net);event.mark("组织上下文");
         if(anchored!=null)event.source("开口画面");
-        else if(voice!=null&&clip==voice.audience)event.source("开口弹幕");
+        else if(opening!=null)event.source("开口弹幕");
         deadline=aside?5300:ReplyTransport.PLAYER_REPLY_MS;
         main.removeCallbacks(watchdog);main.postDelayed(watchdog,deadline);
         if(!aside)send("waitLimit",Integer.toString(deadline));
@@ -1340,14 +1351,21 @@ public final class Companion {
                 PageHistory.Page shared=capture&&party.linked()?cache.justSampled(clip,version,start):null;
                 GameProjection.Frame shot=capture&&shared==null?filmShot(version,false,clip,start,id):null;
                 long now=SystemClock.elapsedRealtime();
-                WatchMoment observed=observed(shot,clip,start,clock);
+                WatchMoment observed=shared==null?observed(shot,clip,start,clock):clock.apply(shared.position);
                 boolean missed=picture&&anchored==null&&(observed==null||!WatchFrames.timely(clip,party.current,start,now));
                 int[] key=anchored!=null?anchored.key:shared!=null&&!missed?shared.key:shot!=null&&shot.version==version
                     &&!missed&&now>=shot.captured&&now-shot.captured<1800?signature(shot.jpeg):null;
                 byte[] jpg=anchored!=null?anchored.image:shared!=null&&!missed?shared.image:WatchFrames.usable(key)?shot.jpeg:null;
-                WatchMoment moment=jpg!=null&&anchored==null&&observed!=null?observed:clip;
-                WatchMoment context=moment==clip?prior:moment.withNotes(prior.notes);
+                long sampledAt=anchored!=null?anchored.at:shared!=null?shared.at:shot==null?now:shot.captured;
+                WatchMoment moment=opening!=null?opening:jpg!=null&&observed!=null?observed:clip;
+                WatchMoment context=picture?cache.context(moment,version,Math.min(sampledAt,start)):moment;
                 WatchMoment evidence=(party.community()?cache.recentAudience(context,start):context).inViewing(cache.openedAt);
+                WatchMoment imageClock=anchored!=null?clip:observed;
+                PageHistory.Page prior=jpg==null?null:cache.comparison(history,key,version,sampledAt,imageClock);
+                if(jpg!=null&&imageClock!=null){
+                    net.imagePosition=imageClock.position;
+                    if(prior!=null)net.previousPosition=prior.position;
+                }
                 boolean crowd=party.community();
                 // Selection is recorded before upload. A missing picture and a
                 // picture rejected as stale need different follow-up tests.
@@ -1356,7 +1374,6 @@ public final class Companion {
                     missed?TurnLog.FrameChoice.LATE:shared!=null?TurnLog.FrameChoice.CACHE:
                     shot==null?TurnLog.FrameChoice.NO_COPY:key==null?TurnLog.FrameChoice.STALE:
                     jpg==null?TurnLog.FrameChoice.UNUSABLE:TurnLog.FrameChoice.LIVE;
-                long sampledAt=anchored!=null?anchored.at:shared!=null?shared.at:shot==null?now:shot.captured;
                 event.selection(moment.position,"AIRI",
                     aside?(net.prime?"opening":slot.endsWith("!")?"burst":"watch"):mic!=null?"voice":"text",
                     crowd?moment.pulse:0,!evidence.reactions.isEmpty(),
@@ -1373,8 +1390,7 @@ public final class Companion {
                     party.clock.probe(SystemClock.elapsedRealtime(),slot);
                     if(jpg!=null&&cache==filmFrames)cache.offer(key);
                 });
-                byte[] previous=jpg==null?null:WatchFrames.previous(history,query,key,version,
-                    anchored!=null?anchored.at:shared!=null?shared.at:shot.captured);
+                byte[] previous=prior==null?null:prior.image;
                 PocketAgent.Turn value=mind.reply(clip.title,query,jpg,previous,null,null,aside,net,
                     ()->current(id)&&party.matches(clip,aside)&&(!aside||autoAllowed&&(!party.linked()||link.fresh()))
                         &&(jpg==null&&evidence.notes.isEmpty()||filmVersion()==version&&GameReader.stillVisible(version)),evidence);
@@ -1387,7 +1403,7 @@ public final class Companion {
                     }
                     if(aside&&cache==filmFrames){
                         if(party.community())cache.noticed(moment,start);
-                        if(jpg!=null)cache.remember(moment,value.excerpt(),version,start);
+                        if(jpg!=null)cache.remember(imageClock,value.excerpt(),version,sampledAt);
                     }
                     event.seen(moment.stamp());timing(net,"视频");
                     String line=value.spoken;
@@ -1400,7 +1416,7 @@ public final class Companion {
                         // A manually inspected detail is useful on the next cut too.
                         // The observation can span the two shots up to this point.
                         if(!aside&&jpg!=null&&cache==filmFrames&&filmVersion()==version)
-                            cache.remember(moment,value.excerpt(),version,start);
+                            cache.remember(imageClock,value.excerpt(),version,sampledAt);
                         if(aside)party.clock.take(SystemClock.elapsedRealtime(),slot);
                         mind.heardWhileWatching(moment,aside?null:query,value.transcript,value.performance,event::savedWhileWatching);
                     },false,value.performance,aside?moment:null,start,jpg!=null||!evidence.notes.isEmpty()?version:-1);

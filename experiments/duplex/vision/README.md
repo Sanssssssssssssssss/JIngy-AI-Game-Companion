@@ -1,4 +1,21 @@
-# 游戏开口画面与字幕采样
+# 开口画面与字幕采样
+
+## BiliDuo 切镜后追问
+
+**7200 个模拟提问时点里，附带相隔至少 6.5 秒的对照图从 2381 次降至 0 次。** 播放进度和实际采样时间都相隔不超过 3.2 秒的 1252 组全部保留。代价是放弃了中间 2841 组较远的对照图，部分长镜头中的动作可能因此少了参照。
+
+[WatchFrames](../../../android/src/WatchFrames.java) 按视频、播放片段和两张图各自的进度配对。3.2 秒覆盖动态采样间隔 2350 毫秒和一次 850 毫秒的轮询。暂停后仍能对照同段的早一帧，拖动后重新取样。复用 500 毫秒内的截图时沿用该图的播放进度。[观众引用与画面笔记](../../../tests/watchlistener/WatchFramesCheck.java) 按毫秒对应，避免把同一秒后来的画面补到先前念过的弹幕上。
+
+[PairReplay](PairReplay.java) 每档模拟 180 秒，从播放位置 1 秒开始，每 6.7 秒整幅切镜。每 100 毫秒查看一次同一份被动缓存。表中远图指实际或播放间隔至少 6.5 秒。旧版对照与 `75c0163` 的 JVM 回放一致。只统计可能附图的次数，未测真人提问、网络费用或回答准确率。
+
+| 倍速 | 被动读取 | 原对照图 | 其中远图 | 当前对照图 |
+| --- | ---: | ---: | ---: | ---: |
+| 0.5 | 50 | 1200 | 712 | 124 |
+| 1 | 61 | 1743 | 395 | 503 |
+| 1.5 | 71 | 1762 | 521 | 372 |
+| 2 | 71 | 1769 | 753 | 253 |
+
+## 游戏翻页时开口
 
 **Duo 模拟翻页后开口，385 次中错用上一页从 218 次降到 82 次。** 另有 136 次放弃了开口图，玩家提问时可在转写后按原流程取当前画面。回放只评开口帧，后取的画面可能又变了。
 
@@ -25,6 +42,7 @@ $jar = "$env:ANDROID_HOME/platforms/android-35/android.jar"
 $files = "WatchClock PageCadence PageHistory WatchFrames WatchMoment WatchMemory TextPrivacy AgentStore PlaySessions Backlog SceneMemory BiliFeed WatchPulse Performance SpeechScene".Split(" ") | ForEach-Object { "android/src/$_.java" }
 $lab = (Get-ChildItem experiments/duplex/vision/*.java).FullName
 javac --release 17 -encoding UTF-8 -cp $jar -d $out $files $lab
+if ($LASTEXITCODE -eq 0) { java -ea -cp "$out;$jar" cn.xiaojing.duo.PairReplay }
 if ($LASTEXITCODE -eq 0) { java -ea -cp "$out;$jar" cn.xiaojing.duo.OpeningReplay }
 if ($LASTEXITCODE -eq 0) { java -cp "$out;$jar" cn.xiaojing.duo.VisionReplay }
 ```

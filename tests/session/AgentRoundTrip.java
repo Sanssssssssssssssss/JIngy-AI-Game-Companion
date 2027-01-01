@@ -341,6 +341,19 @@ final class AgentRoundTrip {
                 assert WatchMemory.quotation(after.withReactions("19950ms 弹幕 \"起飞了\"\n20000ms 弹幕 \"好险\""),said)
                     .getString("小鲸复述").equals("好险");
             }
+            var openVideo=new WatchMoment(false,"窗边","window",42000,true,1,"镜子动了","树影");
+            var afterSpeech=net();
+            afterSpeech.origin="玩家语音";
+            afterSpeech.mic=new ReplyTransport.Mic(2,3,false,5,17);
+            afterSpeech.previousPosition=43120;afterSpeech.imagePosition=44980;
+            ProviderCheck.replies.add(ProviderCheck.answer("我再瞧一眼。"));
+            a.reply(openVideo.title,"刚才什么动了？",new byte[]{4,5,6},new byte[]{1,2,3},null,null,
+                    false,afterSpeech,()->true,openVideo);
+            String prompt=msgs();
+            assert prompt.contains("开口后补拍")&&prompt.contains("附图播放毫秒")&&prompt.contains("开口播放毫秒");
+            assert prompt.contains("42000")&&prompt.contains("[43120,44980]")&&prompt.contains("镜子动了");
+            assert prompt.contains("AQID")&&prompt.indexOf("BAUG")>prompt.indexOf("AQID");
+            a.cancel();
             var film=new WatchMoment(true,"树梢","part1",48000,true,1,"那是旧钥匙","信封开了");
             ProviderCheck.replies.add(call("remember","line","盒子里有块徽章"));
             ProviderCheck.replies.add(call("progress","line","有一扇门。"));

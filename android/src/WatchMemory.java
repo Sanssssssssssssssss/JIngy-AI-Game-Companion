@@ -175,7 +175,7 @@ final class WatchMemory {
                 org.json.JSONObject quote=new org.json.JSONObject().put("当时提问",pair.getString(1))
                     .put("台词",said).put("观众原文",item)
                     .put("小鲸复述",item.endsWith(exact)?said:first);
-                String clock=mark.group(1)+":"+mark.group(2)+" ";
+                String clock=mark.group(1)+":"+mark.group(2)+(mark.group(3)==null?"":"."+mark.group(3))+" ";
                 for(String note:clip.notes.split("\n"))
                     if(note.startsWith(clock))quote.put("当时画面",note);
                 nearest=quote;

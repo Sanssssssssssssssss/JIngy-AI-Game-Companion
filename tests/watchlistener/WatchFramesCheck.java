@@ -150,6 +150,55 @@ public final class WatchFramesCheck {
         frames.delivered(read,null,2456,false);
         assert WatchMemory.quotation(frames.recentAudience(next,2500),history)==null;
     }
+    private static void fastCut()throws Exception{
+        WatchFrames f=new WatchFrames();
+        f.ready(100,7);
+        WatchMoment first=new WatchMoment(true,"花房","west",40125,true,1,"就这把伞","");
+        WatchMoment second=scene("west",40850);
+        f.delivered(first,"念这条",125);
+        f.remember(first,"岸上有人撑伞",7,125);
+        f.remember(second,"船舱里有行李",7,850);
+        org.json.JSONArray history=new org.json.JSONArray().put(new org.json.JSONArray()
+                .put(1).put("念这条").put("「就这把伞」").put(first.stamp()));
+        WatchMoment next=f.recentAudience(f.context(scene("west",40950),7,950),950);
+        assert next.notes.contains("00:40.850")&&next.notes.contains("船舱");
+        String atReading=WatchMemory.quotation(next,history).getString("当时画面");
+        assert atReading.contains("00:40.125")&&atReading.contains("撑伞")&&!atReading.contains("船舱"):atReading;
+        assert !f.context(scene("west",40600),7,1000).notes.contains("船舱");
+        // A later seek can land in the same second of the same part.
+        WatchMoment seek=new WatchMoment(true,"花房","west",40950,true,2,"","");
+        assert f.context(seek,7,1300).notes.isEmpty();
+        System.out.println("PASS two cuts in one second, precise quote attribution, rewind and seek");
+    }
+    private static void comparisons(){
+        WatchFrames f=new WatchFrames();
+        byte[] first={1},second={2};
+        f.ready(1000,7);
+        f.retain(first,key(250),7,1000,scene("west",20000));
+        PageHistory h=f.snapshot();
+        int[] current=key(700);
+        assert f.comparison(h,current,7,8000,scene("west",27000))==null; // seven seconds back
+        assert f.comparison(h,current,7,4500,scene("west",21750))==null; // half speed
+        assert f.comparison(h,current,7,3000,scene("west",24000))==null; // double speed
+        assert f.comparison(h,current,7,1100,scene("west",22100))==null; // jump within a generation
+        assert f.comparison(h,current,7,1700,scene("west",20000))==null; // frozen playhead
+        assert f.comparison(h,current,7,1700,scene("west",19999))==null;
+        assert f.comparison(h,current,7,1700,scene("east",20700))==null;
+        assert f.comparison(h,current,7,1700,scene("west",-1))==null;
+        assert f.comparison(h,current,7,1700,new WatchMoment(true,"花房","west",20700,true,2,"",""))==null;
+        assert f.comparison(h,current,7,1700,new WatchMoment(false,"花房","west",20700,true,1,"",""))==null;
+        // Recognizing the question later must not change its two playheads.
+        f.retain(second,current,7,3500,scene("west",22500));
+        SpeechScene mic=SpeechScene.video(f,scene("west",22600),7,3600,"run");
+        assert mic.page.image==second&&mic.page.position==mic.video.position;
+        assert mic.relevant("刚才呢",9900);
+        PageHistory.Page earlier=f.comparison(f.snapshot(),mic.page.key,7,mic.page.at,mic.video);
+        assert earlier.image==first&&earlier.position==20000;
+        f.retain(first,key(400),7,6000);
+        assert f.snapshot().latestBefore(7,6000,0).position==-1;
+        assert f.comparison(f.snapshot(),current,7,6100,scene("west",25100))==null;
+        System.out.println("PASS comparison playheads, speed, part, segment, voice and missing timestamps");
+    }
     private static void pausedPost(){
         WatchFrames cache=new WatchFrames();
         WatchMoment a=post("west",1234,false,"这是谁的座位");
@@ -178,7 +227,8 @@ public final class WatchFramesCheck {
         f.remember(scene("west",38500),"桌子上有信",7,950);
         f.retain(a,key(300),7,1000,start);
         WatchMoment near=scene("west",40500);
-        assert f.justSampled(near,7,1500).image==a;
+        PageHistory.Page shared=f.justSampled(near,7,1500);
+        assert shared.image==a&&shared.position==start.position&&shared.position!=near.position;
         assert f.justSampled(near,7,1501)==null;
         assert f.justSampled(scene("other",40500),7,1400)==null;
         assert f.justSampled(scene("west",39800),7,1400)==null;
@@ -301,6 +351,8 @@ public final class WatchFramesCheck {
     }
     public static void main(String[] args)throws Exception {
         commentAttribution();
+        fastCut();
+        comparisons();
         delayedCapture();
         spoken();
         opening();
@@ -313,19 +365,20 @@ public final class WatchFramesCheck {
         assert !WatchFrames.usable(key(0))&&!WatchFrames.usable(key(1020));
         frames.started(0);
         assert !frames.ready(2499,7);
-        frames.retain(a,key(300),7,100);
-        frames.retain(b,key(450),7,3000);
-        frames.retain(c,key(451),7,6100);
+        frames.retain(a,key(300),7,100,scene("west",10100));
+        frames.retain(b,key(450),7,3000,scene("west",13000));
+        frames.retain(c,key(451),7,6100,scene("west",16100));
         PageHistory h=frames.snapshot();
-        assert WatchFrames.previous(h,"刚才那人去哪了",key(451),7,6300)==a;
-        assert WatchFrames.previous(h,"她为什么走了",key(740),7,6400)==c;
-        assert WatchFrames.previous(h,"",key(740),7,6400)==c;
-        assert WatchFrames.previous(h,"他在干嘛",key(451),7,6300)==a; // within the same 12 s frame window
-        assert WatchFrames.previous(h,"她在干嘛",key(740),7,6050)==null; // future sample
-        assert WatchFrames.previous(h,"哪些字是红色",key(740),7,6400)==c;
-        assert WatchFrames.previous(h,"前一句说什么",key(0),7,6400)==null;
-        assert WatchFrames.previous(h,"她原来在这吗",key(740),8,6400)==null;
-        assert WatchFrames.previous(h,"之前呢",key(740),7,18200)==null;
+        WatchMoment live=scene("west",16400);
+        // The latest two samples look alike. Never reach through them to
+        // attach an unrelated shot over six seconds back.
+        assert frames.comparison(h,key(451),7,6300,live)==null;
+        PageHistory.Page pair=frames.comparison(h,key(740),7,6400,live);
+        assert pair.image==c&&pair.at==6100&&pair.position==16100;
+        assert frames.comparison(h,key(740),7,6050,live)==null; // future sample
+        assert frames.comparison(h,key(0),7,6400,live)==null;
+        assert frames.comparison(h,key(740),8,6400,live)==null;
+        assert frames.comparison(h,key(740),7,18200,live)==null;
         WatchFrames sequence=new WatchFrames();
         sequence.ready(0,7);
         sequence.retain(a,key(300),7,500);
@@ -336,17 +389,17 @@ public final class WatchFramesCheck {
         assert sequence.snapshot()==PageHistory.EMPTY;
         assert frames.offer(key(300))&&!frames.offer(key(310));
         assert frames.ready(6500,8)&&frames.offer(key(300));
-        assert WatchFrames.previous(frames.snapshot(),"刚才呢",key(740),7,6600)==null;
+        assert frames.comparison(h,key(740),7,6600,live)==null;
         WatchFrames digits=new WatchFrames();
         digits.ready(3000,1);
         int[] still=key(420),first=still.clone(),next=still.clone();
-        digits.retain(a,first,1,3100);
+        digits.retain(a,first,1,3100,scene("west",3100));
         next[3*80+8]=690;next[24*80+37]=720;next[40*80+12]=640;
-        assert WatchFrames.previous(digits.snapshot(),"刚才呢",next,1,4200)==null;
+        assert digits.comparison(digits.snapshot(),next,1,4200,scene("west",4200))==null;
         next=still.clone();
         for(int i:new int[]{0,1,80,160})next[33*80+24+i]=660;
-        digits.retain(b,next,1,5200);
-        assert WatchFrames.previous(digits.snapshot(),"之前是多少",next,1,5500)==a;
+        digits.retain(b,next,1,5200,scene("west",5200));
+        assert digits.comparison(digits.snapshot(),next,1,5500,scene("west",5500)).image==a;
         WatchFrames fresh=new WatchFrames();
         int idle=0;
         for(long t=0;t<60000;t+=850){

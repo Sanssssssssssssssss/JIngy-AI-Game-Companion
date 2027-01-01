@@ -12,15 +12,17 @@ final class PageHistory {
         final byte[] image;
         final int[] key;
         final long version,at,captionAt;
+        final long position; // Video playhead in ms. Game pages and untimed samples use -1.
         final String window,lastSentence,speaker;
         final int[] captionKey;
         final Mark mark;
-        Page(byte[] image,int[] key,long version,long at,String window,String text,String speaker,Mark mark,long captionAt){
+        Page(byte[] image,int[] key,long version,long at,String window,long position,String text,String speaker,Mark mark,long captionAt){
             this.image=image;this.key=key;this.version=version;this.at=at;this.window=window;lastSentence=text;
+            this.position=position;
             this.speaker=speaker;this.mark=mark;captionKey=text==null?null:mark.origin;this.captionAt=captionAt;
         }
         boolean valid(long v,long now){return version==v && now>=at && now-at<TTL;}
-        Page withText(String text,String name){return new Page(image,key,version,at,window,text,name,mark,at);}
+        Page withText(String text,String name){return new Page(image,key,version,at,window,position,text,name,mark,at);}
         // A passive refresh may keep a page visible but cannot renew its OCR for a new answer.
         boolean freshCaption(long now){
             return lastSentence!=null && !lastSentence.isEmpty() && now>=captionAt && now-captionAt<TTL;
@@ -65,12 +67,9 @@ final class PageHistory {
         return retain(image,key,version,now,"");
     }
     PageHistory retain(byte[] image,int[] key,long version,long now,String window){
-        return retain(image,key,version,now,window==null?"":window,PageHistory::changed);
+        return retain(image,key,version,now,window==null?"":window,-1,PageHistory::changed);
     }
-    PageHistory retain(byte[] image,int[] key,long version,long now,java.util.function.BiPredicate<int[],int[]> different){
-        return retain(image,key,version,now,"",different);
-    }
-    private PageHistory retain(byte[] image,int[] key,long version,long now,String window,java.util.function.BiPredicate<int[],int[]> different){
+    PageHistory retain(byte[] image,int[] key,long version,long now,String window,long position,java.util.function.BiPredicate<int[],int[]> different){
         // Both capture workers report the time of acquisition, not the callback time.
         if(latest!=null && now<latest.at)return this;
         if(image==null || key==null || version<0)return EMPTY;
@@ -78,7 +77,7 @@ final class PageHistory {
         boolean same=latest!=null && latest.valid(version,now) && window.equals(latest.window);
         Page prev=same?previous(key,version,now,different):null;
         boolean keep=same && prev!=latest && sameLine(key,latest.mark.origin);
-        return new PageHistory(new Page(image,key,version,now,window,keep?latest.lastSentence:null,
+        return new PageHistory(new Page(image,key,version,now,window,position,keep?latest.lastSentence:null,
                 keep?latest.speaker:"",keep?latest.mark:new Mark(key),keep?latest.captionAt:0),prev);
     }
     String cached(int[] key,long version,long now){

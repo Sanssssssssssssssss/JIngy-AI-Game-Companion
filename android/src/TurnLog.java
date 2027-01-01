@@ -321,6 +321,10 @@ final class TurnLog {
                     }
                     if((choice==FrameChoice.LIVE||choice==FrameChoice.CACHE||choice==FrameChoice.MIC)
                             &&age>=0&&age<=120000)data.put("frameAgeMs",age);
+                    if(net!=null&&net.imagePosition>=0){
+                        data.put("imagePositionMs",net.imagePosition);
+                        if(net.previousPosition>=0)data.put("previousPositionMs",net.previousPosition);
+                    }
                     if(!dm.isEmpty())data.put("bullet",new JSONArray().put(dmAt).put(dm));
                     if(!support.isEmpty())data.put("support",new JSONArray().put(supportAt).put(support));
                     if(!post.isEmpty())data.put("comment",new JSONArray().put(postAt).put(post));

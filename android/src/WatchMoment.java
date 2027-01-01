@@ -84,13 +84,14 @@ final class WatchMoment {
         return reactions.equals(earlier)&&priorQuotes.equals(sources)?this:new WatchMoment(this,notes,earlier,sources,deliveredFrom);
     }
     String playhead(){
-        long sec=Math.max(0,position/1000);
-        return position<0?"?":String.format(Locale.ROOT,"%02d:%02d",sec/60,sec%60);
+        if(position<0)return "?";
+        // Notes and delivered lines must point to the same shot, even when
+        // the player cuts twice during one second on the displayed clock.
+        long sec=position/1000;
+        return position%1000==0?String.format(Locale.ROOT,"%02d:%02d",sec/60,sec%60)
+                :String.format(Locale.ROOT,"%02d:%02d.%03d",sec/60,sec%60,position%1000);
     }
     String stamp(){
-        // The displayed clock is whole seconds. Preserve the finer position
-        // in the journal so a rewind within that second hides the later turn.
-        String fraction=position>0&&position%1000!=0?String.format(Locale.ROOT,".%03d",position%1000):"";
-        return key+"·"+playhead()+fraction+" ·"+(name.isEmpty()?"未命名":name);
+        return key+"·"+playhead()+" ·"+(name.isEmpty()?"未命名":name);
     }
 }

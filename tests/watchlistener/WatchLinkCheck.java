@@ -155,6 +155,36 @@ public final class WatchLinkCheck {
             assert !new JSONObject(p.status()).getBoolean("pulse")&&feed.at(BV,2,10999).bullet.isEmpty();
         }
     }
+    private static void frameClocks(){
+        try(WatchParty p=new WatchParty(new MainActivity(),new BiliFeed((path,until)->""))){
+            p.link(player(77,1,30000,true,1),237,41,true,false);
+            p.sample();
+            WatchFrames cache=new WatchFrames();
+            cache.ready(SystemClock.now,5);
+            int[] first=new int[80*48],second=new int[80*48];
+            for(int i=0;i<first.length;i++){
+                first[i]=i%3==0?150:300;
+                second[i]=first[i]+300;
+            }
+            WatchMoment at=p.current;
+            cache.retain(new byte[]{1},first,5,SystemClock.now,at);
+            SystemClock.now+=380;
+            p.sample();
+            PageHistory.Page shared=cache.justSampled(p.current,5,SystemClock.now);
+            assert shared.position==30000&&p.frameClock(p.current).apply(shared.position).position==at.position;
+            assert p.current.position==30380;
+            SystemClock.now+=400;
+            p.link(player(77,1,30780,false,1),237,41,true,false);
+            assert !p.sample()&&p.current.segment==at.segment&&p.current.generation!=at.generation;
+            PageHistory before=cache.snapshot();
+            assert cache.comparison(before,second,5,SystemClock.now,p.current).position==at.position;
+            // Scrubbing backwards within the same part leaves the frame earlier
+            // than the new playhead. Time order alone would admit it.
+            p.link(player(77,1,30400,false,1),237,41,true,false);
+            assert p.sample()&&p.current.segment!=at.segment;
+            assert cache.comparison(before,second,5,SystemClock.now,p.current)==null;
+        }
+    }
     private static void followUps()throws Exception{
         try(WatchParty p=new WatchParty(new MainActivity(),new BiliFeed((path,until)->""))){
             WatchFrames cache=new WatchFrames();
@@ -211,7 +241,7 @@ public final class WatchLinkCheck {
         }
     }
     public static void main(String[] args)throws Exception{
-        snapshot();clockAndHistory();discussion();followUps();late();
+        snapshot();clockAndHistory();discussion();frameClocks();followUps();late();
         System.out.println("PASS linked playback IDs, clock, cues, CID history, timed discussion and consent withdrawal");
     }
 }

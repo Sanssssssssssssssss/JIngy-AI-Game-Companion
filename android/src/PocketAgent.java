@@ -527,7 +527,20 @@ public final class PocketAgent {
             if(net.mic!=null&&net.mic.overlap!=null)data.put("插话时机",net.mic.overlap);
             if(net.readPage!=null)data.put("来源","玩家点按朗读").put("画面",
                 net.readPage==ReplyTransport.ReadPage.PREVIOUS?"上一页截图":"本页截图");
-            if(clip!=null)data.put("一起看",video(clip,pairs));
+            if(clip!=null){
+                JSONObject watching=video(clip,pairs);
+                if(frame!=null&&net.imagePosition>=0){
+                    JSONArray positions=new JSONArray();
+                    if(previous!=null)positions.put(net.previousPosition);
+                    positions.put(net.imagePosition);
+                    watching.put("附图播放毫秒（按发送顺序）",positions);
+                    if(net.mic!=null&&clip.position>=0){
+                        watching.put("开口播放毫秒",clip.position);
+                        if(net.imagePosition>clip.position+500)data.put("画面","开口后补拍，可能已经切镜");
+                    }
+                }
+                data.put("一起看",watching);
+            }
             if(review!=null)data.put("前页",review);
             if(caption!=null)data.put("字幕",caption);
             if(!ambient)data.put("笔记",book.read(title));

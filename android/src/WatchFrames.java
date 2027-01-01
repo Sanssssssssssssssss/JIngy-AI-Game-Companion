@@ -10,18 +10,20 @@ final class WatchFrames {
     // journal uses wall time, unlike the monotonic ages of the images.
     final long openedAt=System.currentTimeMillis();
     private static final long LIFE=12000, OPENING_MS=1600;
+    // Allow a changing scene's 2350 ms sampling interval plus one 850 ms poll.
+    private static final long SAMPLE_MS=2350, PAIR_MS=SAMPLE_MS+850;
     // The current screen share owns these short observations, including quiet turns.
     // There is no archive, extra request, or synthetic assistant message.
     private static final long NOTE_LIFE=240000;
     private static final class Note {
-        final String key,title,stamp,text;
+        final String stream,stamp,text;
         final long at,position;
         Note(WatchMoment clip,String text,long now){
-            this.key=clip.key;this.title=clip.title;this.stamp=clip.playhead();this.position=clip.position;
+            stream=source(clip);stamp=clip.playhead();position=clip.position;
             this.text=text;this.at=now;
         }
-        boolean before(WatchMoment clip,long now){
-            return key.equals(clip.key)&&title.equals(clip.title)&&position<clip.position&&at<=now;
+        boolean before(String current,long ms,long now){
+            return stream.equals(current)&&position<ms&&at<=now;
         }
     }
     private final java.util.ArrayDeque<Note> notes=new java.util.ArrayDeque<>();
@@ -50,7 +52,7 @@ final class WatchFrames {
             return;
         }
         Note prior=notes.peekLast();
-        if(prior!=null&&prior.text.equals(text)&&(gap==null||gap.position<=prior.position))return;
+        if(prior!=null&&prior.text.equals(text)&&prior.stream.equals(source(clip))&&(gap==null||gap.position<=prior.position))return;
         if(notes.size()==3)notes.removeFirst();
         notes.addLast(new Note(clip,text,now));
     }
@@ -58,13 +60,14 @@ final class WatchFrames {
         if(version<0||version!=window||clip.position<0)return clip;
         expireNotes(now);
         StringBuilder prior=new StringBuilder();
+        String stream=source(clip);
         long last=-1;
         for(Note note:notes){
-            if(!note.before(clip,now))continue;
+            if(!note.before(stream,clip.position,now))continue;
             prior.append("\n").append(note.stamp).append(' ').append(org.json.JSONObject.quote(note.text));
             last=note.position;
         }
-        if(last>=0&&gap!=null&&gap.before(clip,now)&&gap.position>last)
+        if(last>=0&&gap!=null&&gap.before(stream,clip.position,now)&&gap.position>last)
             prior.append("\n").append(gap.stamp).append(" 这一帧没有可用的画面笔记");
         return clip.withNotes(prior.toString());
     }
@@ -203,11 +206,17 @@ final class WatchFrames {
         if(window!=version)return;
         quiet=PageHistory.sameLine(key,last)?quiet+1:0;
         last=key;latest=now;
-        due=now+(quiet>=2?4900:2350);
-        pages=pages.retain(jpeg,key,version,now,WatchFrames::different);
+        due=now+(quiet>=2?4900:SAMPLE_MS);
         // Notes are selected separately at the sampled playhead. Never borrow
         // a later comment, subtitle or note from the live player.
         sampled=sample!=null&&sample.notes.isEmpty()?sample:null;
+        pages=pages.retain(jpeg,key,version,now,sampled==null?"":source(sampled),
+                sampled==null?-1:sampled.position,WatchFrames::different);
+    }
+    // Pause/resume changes generation. A seek starts a separate segment even
+    // when the reader and episode ID stay the same.
+    private static String source(WatchMoment clip){
+        return clip.title+"/"+clip.key+"/"+clip.segment;
     }
     synchronized WatchMoment atOpening(WatchMoment live,long version,long now){
         return openingFrame(live,version,now)==null?null:sampled;
@@ -280,11 +289,14 @@ final class WatchFrames {
         }
         return false;
     }
-    static byte[] previous(PageHistory saved,String question,int[] current,long version,long now){
-        if(saved==null||!usable(current))return null;
-        // A voice turn may finish on a later shot. The reference time is
-        // the frame at mic down, never the eventual transcription.
-        PageHistory.Page first=saved.previous(current,version,now,WatchFrames::different);
-        return first!=null&&first.at<now&&now-first.at<LIFE?first.image:null;
+    synchronized PageHistory.Page comparison(PageHistory saved,int[] current,long version,long sampledAt,WatchMoment moment){
+        if(saved==null||version<0||version!=window||moment==null||moment.position<0||!usable(current))return null;
+        // The voice reference is the image at mic down. Decoding may finish much
+        // later. Bound both clocks: fast playback stretches the gap between
+        // pictures, while a pause can leave old pixels at the same position.
+        PageHistory.Page first=saved.forWindow(source(moment)).previous(current,version,sampledAt,WatchFrames::different);
+        if(first==null||first.position<0)return null;
+        long age=sampledAt-first.at,advance=moment.position-first.position;
+        return age>0&&age<=PAIR_MS&&advance>0&&advance<=Math.min(PAIR_MS,2*age+500)?first:null;
     }
 }

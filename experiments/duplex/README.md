@@ -18,6 +18,8 @@ RP Duo 在偏好设置里选「耳机插话」，小鲸说话时才打开收音�
 
 [OpenSkydive 的实时语音说明](https://github.com/ThinkFlowLab/openSkydive/blob/main/docs/live-voice.md)介绍了连续传入 20 毫秒音频、本地检测语音、播放时允许插话，以及打断时丢弃旧音频的做法。这里用小鲸已有的 Silero 模型与合成音频验证本地链路。[Silero 的参考实现](https://github.com/snakers4/silero-vad/blob/master/src/silero_vad/utils_vad.py)说明了 16 kHz 输入的窗口与上下文。
 
+[双路混声对照](RESULTS.md#上屏和小鲸同时播放)用同一批合成对白测量延迟漂移、误停和插话识别。需要两条数字参考音轨。
+
 [四组音频回放](REPLAY.md)可以逐段对照扬声器声音、麦克风输入和打断时机。
 
 ## 复现

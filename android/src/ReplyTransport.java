@@ -54,6 +54,7 @@ final class ReplyTransport {
         }
     }
     Mic mic;
+    long previousPosition=-1,imagePosition=-1;
     enum ReadPage { CURRENT, PREVIOUS }
     ReadPage readPage;
     void event(String type,String text,String mood){
