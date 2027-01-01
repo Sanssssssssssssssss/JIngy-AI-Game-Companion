@@ -47,7 +47,19 @@ final class TrialPermit {
         private long deadline;
         private boolean probing;
         private PcmBridge.Action action=PcmBridge.Action.HOLD;
-        Playback(Output output,LongSupplier now){this.output=output;this.now=now;}
+        private final float[] quiet;
+        private int divisor=1;
+        Playback(Output output,LongSupplier now){this(output,now,0);}
+        Playback(Output output,LongSupplier now,int duckFrames){
+            this.output=output;this.now=now;
+            quiet=duckFrames>0?new float[duckFrames]:null;
+        }
+        @Override public boolean duck(int divisor){
+            if(quiet==null)return false;
+            this.divisor=divisor;
+            return true;
+        }
+        boolean ducked(){return divisor!=1;}
         int queued(){return written;}
         int heard(){
             return Math.min(written,base+Math.max(0,output.head()-silence));
@@ -98,7 +110,15 @@ final class TrialPermit {
                 }
                 action=poll.get();
                 if(action==PcmBridge.Action.PLAY&&verified()&&written<available){
-                    int n=output.write(samples,written,Math.min(block,available-written));
+                    int count=Math.min(block,available-written),n;
+                    if(ducked()){
+                        // One level per 20 ms PCM chunk. The queue is capped
+                        // at four chunks, inside OpenSkydive's duck horizon.
+                        // Keep the published voice unchanged for lip sync.
+                        count=Math.min(quiet.length,count);
+                        for(int i=0;i<count;i++)quiet[i]=samples[written+i]/divisor;
+                        n=output.write(quiet,0,count);
+                    }else n=output.write(samples,written,count);
                     if(n<0)throw new IllegalStateException();
                     written+=n;
                 }

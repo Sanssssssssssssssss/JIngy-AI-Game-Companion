@@ -191,7 +191,7 @@ public final class PocketAgent {
         ReplyTransport old = active;
         active = null;
         if(old!=null)old.cancel();
-        if(browsing!=null)browsing.cancel();
+        if(browsing!=null){browsing.cancel();browsing=null;}
     }
 
     static String publicMessage(Exception e){
@@ -582,12 +582,14 @@ public final class PocketAgent {
                         boolean reading="read".equals(name);
                         String source=args.optString("source",reading?"page":"EXA");
                         String url=args.optString("url"),find=args.optString("find");
-                        String page;
-                        if("EXA".equalsIgnoreCase(source))
-                            page=ExaSearch.call(web,reading,reading?url:words,reading?find:args.optString("objective"));
-                        else if("WIKI".equals(source)||"CHAPTERS".equals(source))
-                            page=GameWiki.call(web,reading,source,reading?url:words,find);
-                        else page=reading?web.read(url,find):web.search(words,source);
+                        String page=web.runTool(()->{
+                            if("EXA".equalsIgnoreCase(source))
+                                return ExaSearch.call(web,reading,reading?url:words,reading?find:args.optString("objective"));
+                            if("WIKI".equals(source)||"CHAPTERS".equals(source))
+                                return GameWiki.call(web,reading,source,reading?url:words,find);
+                            return reading?web.read(url,find):web.search(words,source);
+                        });
+                        net.check(live);
                         if(net.probe!=null)net.probe.webResult(step.optString("callId"),name,page);
                         if(reading&&page.startsWith("https://"))net.event("agentSource",page.split("\n",2)[0],"");
                         return page;
@@ -595,6 +597,7 @@ public final class PocketAgent {
                     case "observe":return sceneText;
                     case "recall":return recall(title,run,clip,words,ambient,live);
                     case "remember":
+                        java.util.concurrent.CountDownLatch stored=new java.util.concurrent.CountDownLatch(1);
                         synchronized(this){
                             net.check(live);
                             if(clip==null&&!ambient)return note(title,line);
@@ -602,10 +605,10 @@ public final class PocketAgent {
                             String mark=WatchMemory.note(clip,ambient,line);
                             if(line.isEmpty()||PlaySessions.safe(mark,100).isEmpty()||mark.length()>100)
                                 return "没写下，请用更短的非隐私摘要。";
-                            java.util.concurrent.CountDownLatch stored=new java.util.concurrent.CountDownLatch(1);
                             sessions.append(title,run,"","倾听","",mark,Performance.AUTO,stored::countDown);
-                            return stored.await(1,java.util.concurrent.TimeUnit.SECONDS)?"已记在本局。":"这次没有写入。";
                         }
+                        // The UI also takes this monitor to retire the turn.
+                        return stored.await(1,java.util.concurrent.TimeUnit.SECONDS)?"已记在本局。":"这次没有写入。";
                     case "quiet":net.event("quiet","","");return "暂停主动发言，等朋友开口。";
                     case "progress":
                         if(ambient){remarks.add(line);return "随本轮发言一起呈现。";}
@@ -635,8 +638,10 @@ public final class PocketAgent {
             if(line.isEmpty())return new Turn(SILENT,seen,"",act);
             return new Turn(mood+"|"+line,seen,result.optString("speaker"),act,mood+"|"+transcript);
         }catch(Exception ex){
-            if(!live.getAsBoolean())return SKIP;
-            session.finish(null);
+            synchronized(this){
+                if(!live.getAsBoolean())return SKIP;
+                session.finish(null);
+            }
             throw ex;
         }finally{
             synchronized(this){if(active==net){active=null;browsing=null;}}

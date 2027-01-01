@@ -8,6 +8,9 @@ import java.util.function.Consumer;
 public final class BridgeCheck {
     static final class Track implements PcmBridge.Player {
         int cursor,holds,resumes,flushes;
+        int divisor=1;
+        boolean overlap;
+        public boolean duck(int gain){if(overlap)divisor=gain;return overlap;}
         boolean paused;
         public void pause(){assert !paused;paused=true;holds++;}
         public void resume(){assert paused&&flushes==0;paused=false;resumes++;}
@@ -221,6 +224,31 @@ public final class BridgeCheck {
         assert r.track.holds==1&&r.submissions==1&&r.track.resumes==0;
         return r;
     }
+    private static void liveTiming(){
+        Run live=new Run(PcmBridge.Policy.EARLY_ACK),ordinary=new Run(PcmBridge.Policy.EARLY_ACK);
+        live.track.overlap=true;
+        for(Run r:new Run[]{live,ordinary}){
+            r.feed(960,false);r.feed(1280,true);r.feed(560,false);
+        }
+        assert live.submissions==1&&ordinary.submissions==0;
+        ordinary.feed(160,false);
+        assert ordinary.submissions==1&&Arrays.equals(live.lastAudio,ordinary.lastAudio);
+        live.feed(680,false); // A slow verdict still fits the original wall-clock deadline.
+        live.pending.accept("暂停");
+        assert live.bridge.poll()==PcmBridge.Action.CUT;
+        for(String first:new String[]{"好","报"}){
+            // A short "好" can be mistranscribed. Leave enough time for the question either way.
+            Run r=new Run(PcmBridge.Policy.EARLY_ACK);
+            r.track.overlap=true;
+            r.feed(960,false);r.feed(320,true);r.feed(320,false);
+            r.pending.accept(first);r.feed(240,false);
+            assert r.track.divisor>1&&r.submissions==1;
+            r.feed(1280,true);r.feed(560,false);
+            assert r.submissions==2&&r.track.resumes==0;
+            r.pending.accept("好，我想问下刚才那只猫呢");
+            assert r.bridge.poll()==PcmBridge.Action.CUT&&r.bridge.wholeTurn();
+        }
+    }
     private static void earlyAck(){
         Run stopped=probe();
         stopped.bridge.inputEnded();
@@ -420,7 +448,7 @@ public final class BridgeCheck {
     }
     public static void main(String[] args)throws Exception{
         if(!BridgeCheck.class.desiredAssertionStatus())throw new AssertionError("enable assertions");
-        otherMedia();stream();commands();review();conversation();earlyAck();slowDecoder();longSpeech();revokeDuringDetection();
+        otherMedia();stream();commands();review();conversation();earlyAck();liveTiming();slowDecoder();longSpeech();revokeDuringDetection();
         System.out.println("PASS permissions, partial reads, ring wrap, hold, review, confirm, early ACK, bounded ASR retry, cut, resume, timeout, expiry and stale ASR");
     }
 }

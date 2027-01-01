@@ -44,7 +44,7 @@ def cases(pack, args):
                  ("turns", (37, 94, 144), (.65, 1.), OTHER_TURNS))
     holdout = (("controls", (36, 88), (.7, 1.05), FINAL_KEEP),
                ("turns", (36, 88), (.7, 1.05), FINAL_TURNS))
-    if args.early:
+    if args.early or args.live:
         tests = tuple((kind, (14, 78, 135), (.8, 1.08), phrases) for kind, phrases in (
             ("ack", ("嗯", "嗯嗯", "好", "好的", "对呀", "行啊", "哦")),
             ("controls", ("不用停，我还在听呢", "别停", "我没说让你停", "你接着说吧")),
@@ -121,10 +121,16 @@ def replay(java, rec, sample, policy, cache):
         java.stdin.flush()
         clips.append(dict(text=text, samples=n, ms=round(delay, 2)))
     hold, cut, resumes, resume, span = struct.unpack(">iiii?", java.stdout.read(17))
+    gain = {}
+    if policy == "LIVE":
+        duck, ack, restored = struct.unpack(">iii", java.stdout.read(12))
+        if duck >= 0 and cut < 0 and restored < 0:
+            raise RuntimeError("Trial ended while ducking")
+        gain = dict(duck=duck, ack=ack, restored=restored)
     if hold >= 0 and cut < 0 and resumes == 0:
         raise RuntimeError("Trial ended in an unresolved pause")
     return dict(group=group, policy=policy, speaker=speaker, speed=speed, word=word, command=word in STOP or group == "turns",
-                onset=onset, hold=hold, cut=cut, resumed=resumes, resume=resume, spanCut=span, clips=clips)
+                onset=onset, hold=hold, cut=cut, resumed=resumes, resume=resume, spanCut=span, clips=clips, **gain)
 
 
 def summary(rows):
@@ -136,13 +142,18 @@ def summary(rows):
     starts = [r["hold"] - r["onset"] for r in rows if r["hold"] >= 0 and r["onset"] is not None]
     def stats(a):
         return np.round(np.percentile(a, [50, 95]), 1).tolist() if a else []
+    duck = {}
+    if rows and "duck" in rows[0]:
+        audible = [r for r in rows if r["onset"] is not None and r["duck"] >= 0]
+        duck = dict(ducked=len(audible), duckLagMs=stats([r["duck"]-r["onset"] for r in audible]),
+                    restoreMs=stats([r["restored"]-r["duck"] for r in audible if r["restored"] >= 0]))
     return dict(n=len(rows), commands=len(positive), cuts=sum(r["cut"] >= 0 for r in positive),
                 controls=len(negative), falseCuts=sum(r["cut"] >= 0 for r in negative),
                 spanCuts=sum(r["spanCut"] for r in rows), controlPauseMs=stats(holds),
                 controlHolds=sum(r["hold"] >= 0 for r in negative), controlResumes=len(holds),
                 silent=sum(r["onset"] is None for r in rows), noHold=sum(r["hold"] < 0 for r in rows),
                 clips=len(calls), slow=sum(round(ms) >= 400 for ms in calls),
-                decodeMs=stats(calls), holdLagMs=stats(starts), cutLagMs=stats(lags))
+                decodeMs=stats(calls), holdLagMs=stats(starts), cutLagMs=stats(lags), **duck)
 
 
 def main():
@@ -156,6 +167,7 @@ def main():
     mode.add_argument("--holdout", action="store_true", help="Challenge plus fresh forms and negated requests")
     mode.add_argument("--conversation", action="store_true", help="Compare short interjections, requests and negative controls")
     mode.add_argument("--early", action="store_true", help="Pair early acknowledgements with CONVERSE on synthetic input")
+    mode.add_argument("--live", action="store_true", help="Pair wired overlap and EARLY_ACK on identical PCM")
     args = parser.parse_args()
     if args.report.exists():
         parser.error("Choose a fresh report path")
@@ -181,11 +193,22 @@ def main():
                 policies = ("CONFIRM", "CONVERSE")
             if args.early:
                 policies = ("CONVERSE", "EARLY_ACK")
+            if args.live:
+                policies = ("EARLY_ACK", "LIVE")
             for sample in cases(pack, args):
                 cache = {}
                 batch = [replay(java, rec, sample, policy, cache) for policy in policies]
-                if any(r["hold"] != batch[0]["hold"] or (not args.early and r["clips"] != batch[0]["clips"]) for r in batch):
+                starts = [r.get("duck", r["hold"]) for r in batch]
+                if len(set(starts)) != 1 or (not (args.early or args.live) and any(r["clips"] != batch[0]["clips"] for r in batch)):
                     raise AssertionError("Paired inputs diverged")
+                if args.live:
+                    before, after = batch
+                    # Endpoints can now move. Reject any lost command, new false cut or slower cut
+                    # on a shared decode, and retain both sets of clips for review.
+                    if (before["cut"] >= 0) == before["command"] and (after["cut"] >= 0) != after["command"]:
+                        raise AssertionError(f"Regressed live verdict for {before['word']}")
+                    if before["command"] and before["cut"] >= 0 and before["clips"] == after["clips"] and after["cut"] > before["cut"]:
+                        raise AssertionError(f"Slower paired cut for {before['word']}")
                 rows.extend(batch)
             java.stdin.write(struct.pack(">i", 0))
             java.stdin.flush()
@@ -194,7 +217,7 @@ def main():
     result = dict(version=so.__version__, loadMs=load_ms)
     if len(policies) > 1:
         result["policies"] = {p: summary([r for r in rows if r["policy"] == p]) for p in policies}
-        if args.early:
+        if args.early or args.live:
             result["ack"] = {p: summary([r for r in rows if r["policy"] == p and r["group"] == "ack"])
                              for p in policies}
         if args.holdout:

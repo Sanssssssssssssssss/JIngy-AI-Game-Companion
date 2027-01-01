@@ -13,6 +13,11 @@ final class Speech {
     void warm(int tone) {}
     void setVolume(int level) {}
     void setInterruption(boolean chosen) {}
+    boolean hasLiveHeadset() { return false; }
+    boolean liveChatAllowed() { return false; }
+    void setLiveChat(boolean on) {}
+    void stopInput() {}
+    void listen(int id, boolean auto, boolean quick, Companion.ChatInput input) { listen(id,auto,quick); }
     void hold(boolean held) {}
     void finish() {}
     void stop() {}

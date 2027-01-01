@@ -36,7 +36,8 @@ final class Hardware extends Context {
         int head,heard=FIRST,threshold,plays,flushes,writes,partial,blocked;
         int published=FIRST;
         boolean playing;
-        Track(){java.util.Arrays.fill(pcm,.25f);}
+        int next=FIRST,divisor=1;
+        Track(){for(int i=0;i<pcm.length;i++)pcm[i]=.25f+i/400000f;}
         @Override public int getBufferSizeInFrames(){return RATE;}
         @Override public int setStartThresholdInFrames(int n){threshold=n;return n;}
         @Override public boolean setPreferredDevice(AudioDeviceInfo d){sink=d;return true;}
@@ -44,12 +45,17 @@ final class Hardware extends Context {
         @Override public synchronized int getPlaybackHeadPosition(){return head;}
         @Override public synchronized int write(float[] data,int off,int count,int mode){
             check(mode==WRITE_NON_BLOCKING,"blocking output");
-            if(data==pcm){
-                check(playing&&head>0&&sink!=null,"voice before route probe");
-                check(off>=FIRST&&off+count<=published,"read past published synthesis");
+            if(playing){
+                check(head>0&&sink!=null,"voice before route probe");
+                check(next+count<=published,"read past published synthesis");
                 if(++writes%5==0){blocked++;return 0;}
                 if(count>227){partial++;count=227;}
-                for(int i=0;i<count;i++)fifo.add(off+i);
+                divisor=data==pcm?1:Math.round(pcm[next]/data[off]);
+                check(divisor==1||divisor==8||divisor==64,"invalid gain");
+                for(int i=0;i<count;i++){
+                    check(data[off+i]==pcm[next]/divisor,"source offset changed");
+                    fifo.add(next++);
+                }
             }else{
                 check(!playing&&fifo.isEmpty(),"stale queue on restart");
                 for(int i=0;i<count;i++){
@@ -67,7 +73,7 @@ final class Hardware extends Context {
         @Override public synchronized void pause(){playing=false;}
         @Override public synchronized void flush(){
             check(!playing,"flush while playing");
-            flushes++;fifo.clear();head=0;
+            flushes++;fifo.clear();head=0;next=heard;
         }
         synchronized void drain(int requested){
             while(playing&&requested-->0&&!fifo.isEmpty()){

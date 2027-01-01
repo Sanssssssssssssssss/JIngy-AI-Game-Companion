@@ -76,6 +76,9 @@ final class Speech {
         if(track!=null)try{track.setVolume(percent/100f);}catch(IllegalStateException ignored){}
     }
     void setInterruption(boolean chosen){interruption.choose(chosen);}
+    boolean hasLiveHeadset(){return interruption.hasLiveHeadset();}
+    void setLiveChat(boolean on){interruption.setLiveChat(on);}
+    boolean liveChatAllowed(){return interruption.liveChatAllowed();}
     void finish(){listener.finish();}
     private final ExecutorService player=Executors.newSingleThreadExecutor();
     private final android.content.res.AssetManager assets;
@@ -171,7 +174,7 @@ final class Speech {
         Utterance line=new Utterance(curve,24000*seconds);
         // Pair the smaller first block with a shorter player prebuffer. At
         // 48 tokens the first block alone is slightly under a second.
-        line.quickAside=canStart!=null&&speaker==104&&expressive&&text.length()<27;
+        line.quickAside=(canStart!=null||owner.inCall())&&speaker==104&&expressive&&text.length()<27;
         line.reply=id>=0;
         line.timing=owner.speechRow(id);
         if(line.timing!=null)line.timing.synthesis();
@@ -221,6 +224,7 @@ final class Speech {
             }
             if(!owner.current(id))return;
             if(line.failed||line.frames<320)throw new IllegalStateException();
+            if(id>=0&&!owner.beforePlayback(id,listener.heard())){line.failed=true;return;}
             // The playback head starts at zero. Translate it back to the same
             // PCM indices used by the director, even after the last block lands.
             int first=line.start(line.frames);
@@ -268,7 +272,9 @@ final class Speech {
                     track.play();playing=true;
                 }
                 int pos=duplex==null?first+track.getPlaybackHeadPosition():duplex.heard();
-                if(line.done&&pos>=line.available()-10)break;
+                // A short interjection may straddle the last audible frame.
+                // Finish its verdict before handing the mic to the next turn.
+                if(line.done&&pos>=line.available()-10&&(duplex==null||!duplex.deciding()))break;
                 if(pos==first){
                     if(SystemClock.elapsedRealtime()-line.requested>8000)throw new IllegalStateException();
                     if(line.done&&written>=line.available()&&android.os.Build.VERSION.SDK_INT<31){
@@ -385,9 +391,21 @@ final class Speech {
         }catch(PocketVoice.AsrFailure ignored){}
     }
     void listen(int id,boolean auto,boolean quick){
-        TurnLog.Row timing=owner.speechRow(id);
+        listen(id,auto,quick,null);
+    }
+    void stopInput(){
+        listener.stop();
+        live.cancel();
+    }
+    void listen(int id,boolean auto,boolean quick,Companion.ChatInput input){
+        TurnLog.Row timing=input==null?owner.speechRow(id):null;
+        BooleanSupplier valid=()->owner.current(id)&&(input==null||input.valid());
+        java.util.function.Consumer<Runnable> post=action->owner.post(id,()->{
+            if(valid.getAsBoolean())action.run();
+        });
+        java.util.function.BiConsumer<String,String> send=input==null?owner::send:input::emit;
         capture.execute(()->{
-            if(!owner.current(id))return;
+            if(!valid.getAsBoolean())return;
             boolean restored=false;
             try{
                 Listen.SoftReply soft=new Listen.SoftReply();
@@ -397,74 +415,86 @@ final class Speech {
                     if(listener.heard()){
                         if(timing!=null)timing.partial();
                         int first=listener.firstSoundMs();
-                        owner.post(id,()->{
-                            owner.firstSound(readyAt.get(),first);
-                            owner.send("partial",part);
+                        post.accept(()->{
+                            if(input!=null)input.onset();
+                            else owner.firstSound(readyAt.get(),first);
+                            send.accept("partial",part);
                         });
                     }
                     else soft.update(part);
                 });
-                if(!owner.current(id))return;
+                if(!valid.getAsBoolean())return;
                 // Mute and capture in parallel. Timestamp before opening so device
                 // startup latency can only make the overlap check more cautious.
                 long opened=SystemClock.elapsedRealtime();
-                float[] audio=listener.record(()->owner.current(id),auto,
-                    level->owner.post(id,()->owner.send("level",Integer.toString(level))),live::add,
-                    ()->{readyAt.set(SystemClock.elapsedRealtime());owner.post(id,()->owner.send("listening",""));},()->held,soft,correction::start,
+                float[] audio=listener.record(valid,auto,
+                    level->{
+                        if(input!=null&&!listener.heard())return;
+                        post.accept(()->{
+                            if(input!=null)input.onset();
+                            send.accept("level",Integer.toString(level));
+                        });
+                    },live::add,
+                    ()->{readyAt.set(SystemClock.elapsedRealtime());post.accept(()->send.accept("listening",""));},()->held,soft,correction::start,
                     quick?pcm->owner.fastMic(opened,listener.firstSoundMs())&&correction.agrees(pcm):null,
-                    quick?()->owner.fastMic(opened,listener.firstSoundMs())?live.preview():null:null);
+                    quick?()->owner.fastMic(opened,listener.firstSoundMs())?live.preview():null:null,input!=null);
                 int onset=listener.firstSoundMs();
+                if(!valid.getAsBoolean())return;
                 if(timing!=null)timing.recorded(readyAt.get(),onset,listener.lastVoiceMs());
-                owner.post(id,()->owner.firstSound(readyAt.get(),onset));
-                int overlap=owner.recorded(id,opened,onset,listener.earlyOnly());
+                if(input==null)post.accept(()->owner.firstSound(readyAt.get(),onset));
+                else if(audio.length>0)post.accept(input::onset);
+                int overlap=owner.recorded(id,opened,onset,listener.earlyOnly(),input);
                 restored=true;
-                if(!owner.current(id))return;
+                if(!valid.getAsBoolean())return;
                 long start=SystemClock.elapsedRealtime();
-                owner.post(id,()->owner.send("recognizing",""));
+                if(input==null||audio.length>0)post.accept(()->send.accept("recognizing",""));
                 live.endInput();
-                if(!owner.current(id))return;
+                if(!valid.getAsBoolean())return;
                 try{
                     if(audio.length==0){
                         // A quick manual stop can precede the first partial. Flush once.
                         String words=soft.available()?Listen.SoftReply.candidate(live.finish(240)):"";
                         if(!soft.available())live.cancel();
-                        if(!owner.current(id))return;
+                        if(!valid.getAsBoolean())return;
                         float[] clip=soft.clip(words);
                         String checked=clip.length==0?"":voice.recognize(clip);
                         boolean matched=!words.isEmpty()&&words.equals(Listen.SoftReply.candidate(checked));
-                        owner.post(id,()->{
-                            owner.speechMetric(matched?"asr_soft":"asr_NO_AUDIO",start);
-                            if(matched)owner.send("preview",checked);
-                            else owner.send("quiet","没听到说话声。");
+                        post.accept(()->{
+                            if(input==null)owner.speechMetric(matched?"asr_soft":"asr_NO_AUDIO",start);
+                            if(matched)send.accept("preview",checked);
+                            else send.accept("quiet","没听到说话声。");
                         });
                         return;
                     }
                     String finalText=correction.finish(audio);
                     // Zipformer flushes the last syllables in parallel with SenseVoice.
                     // The last on-screen partial often predates that flush.
-                    LiveDraft.Reading candidate=live.finishReading(45);
+                    // A speculative correction can already be done while the
+                    // stream is still flushing. Wait for the same final vote
+                    // as a soft reply in a call, without delaying a ready one.
+                    LiveDraft.Reading candidate=live.finishReading(input==null?45:240);
                     alternative(id,audio,overlap,finalText);
-                    owner.post(id,()->{
-                        owner.speechMetric("asr",start);
-                        if(!candidate.complete)owner.send("reviewMic","");
-                        if(!candidate.text.isEmpty())owner.send("candidate",candidate.text);
-                        owner.send("draft",finalText);
+                    post.accept(()->{
+                        if(input==null||!input.ahead)owner.speechMetric("asr",start);
+                        if(!candidate.complete||input!=null&&listener.lastVoiceMs()>=29500)send.accept("reviewMic","");
+                        if(!candidate.text.isEmpty())send.accept("candidate",candidate.text);
+                        send.accept("draft",finalText);
                     });
                 }catch(PocketVoice.AsrFailure e){
                     boolean heard=audio.length>0 && listener.heard();
                     String draft=heard?live.finish():"";
                     if(!heard)live.cancel();
-                    owner.post(id,()->{
-                        owner.speechMetric("asr_"+e.reason,start);
-                        if(!heard)owner.send("quiet","没听到说话声。");
-                        else owner.send("preview",draft);
+                    post.accept(()->{
+                        if(input==null||!input.ahead)owner.speechMetric("asr_"+e.reason,start);
+                        if(!heard)send.accept("quiet","没听到说话声。");
+                        else send.accept("preview",draft);
                     });
                 }
             }catch(Exception|LinkageError e){
                 live.cancel();
-                owner.post(id,()->owner.send("error","话筒中断了，听到的字留在输入框里。"));
+                post.accept(()->send.accept("error","话筒中断了，听到的字留在输入框里。"));
             }finally{
-                if(!restored)owner.recorded(id,0,-1,false);
+                if(!restored&&valid.getAsBoolean())owner.recorded(id,0,-1,false,input);
             }
         });
     }

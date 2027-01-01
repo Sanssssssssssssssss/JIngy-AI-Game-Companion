@@ -144,12 +144,13 @@ public final class Listen {
     float[] record(BooleanSupplier active, boolean auto, IntConsumer meter,
                    Consumer<float[]> samples, Runnable ready, BooleanSupplier held, SoftReply soft,
                    Consumer<float[]> checkPause, Predicate<float[]> agrees) throws Exception {
-        return record(active,auto,meter,samples,ready,held,soft,checkPause,agrees,null);
+        return record(active,auto,meter,samples,ready,held,soft,checkPause,agrees,null,false);
     }
 
     float[] record(BooleanSupplier active, boolean auto, IntConsumer meter,
                    Consumer<float[]> samples, Runnable ready, BooleanSupplier held, SoftReply soft,
-                   Consumer<float[]> checkPause, Predicate<float[]> agrees, Supplier<String> preview) throws Exception {
+                   Consumer<float[]> checkPause, Predicate<float[]> agrees, Supplier<String> preview,
+                   boolean call) throws Exception {
         Capture c = new Capture();
         synchronized (this) {
             if (current != null) throw new IllegalStateException("话筒还在使用中。");
@@ -172,14 +173,30 @@ public final class Listen {
             ready.run();
             long deadline = System.nanoTime() + LIMIT * 1_000_000_000L;
             vad = detector();
-            Gate gate = new Gate(auto, meter, vad);
-            int sent = 0;
+            Gate gate = new Gate(auto, meter, vad,call);
+            int sent = 0, idleSamples = 0;
             short[] frame = new short[FRAME];
             while (!c.finished && active.getAsBoolean() && System.nanoTime() < deadline) {
                 int n = mic.read(frame);
                 if (n == 0 && !c.finished) { Thread.sleep(10); continue; }
                 if (n <= 0 || c.cancelled || !active.getAsBoolean()) break;
                 boolean done = gate.add(frame, n);
+                // OpenSkydive's detector keeps pre-roll until a speech edge.
+                // Slide the existing buffer instead of reopening AudioRecord
+                // or sending hours of silence to the streaming recognizer.
+                if(call && gate.onset < 0){
+                    gate.retainLead();
+                    if((idleSamples+=n)>=RATE*15){
+                        idleSamples=0;
+                        deadline=System.nanoTime()+LIMIT*1_000_000_000L;
+                        ready.run();
+                    }
+                    continue;
+                }
+                if(call && !speechDetected){
+                    sent=gate.leadStart();
+                    deadline=System.nanoTime()+LIMIT*1_000_000_000L;
+                }
                 if (firstSoundMs < 0 && gate.firstSound >= 0)
                     firstSoundMs = gate.firstSound * 1000 / RATE;
                 if (gate.onset >= 0 && !speechDetected) markSpeech(c);
@@ -244,7 +261,7 @@ public final class Listen {
         private int processed, firstSound = -1;
         private float envelope;
         private double meterPower, pausePower;
-        private final VoicePause pause=new VoicePause();
+        private final VoicePause pause;
         private int graceUntil;
         private int meterSamples;
         private int count, onset = -1, last, votes;
@@ -254,10 +271,11 @@ public final class Listen {
         private double floor;
 
         Gate(boolean auto, IntConsumer meter) {
-            this(auto, meter, null);
+            this(auto, meter, null, false);
         }
 
-        Gate(boolean auto, IntConsumer meter, Vad vad) {
+        Gate(boolean auto, IntConsumer meter, Vad vad, boolean call) {
+            this.pause = new VoicePause(call);
             this.vad = vad;
             this.auto = auto;
             this.meter = meter;
@@ -342,7 +360,7 @@ public final class Listen {
         // Start correction during that gap, at most twice for an utterance with pauses.
         void checkPause(Consumer<float[]> start) {
             if (!auto || onset < 0 || last == checkedUntil || checks >= 2 ||
-                    count - last < 32 * FRAME || last - onset > RATE * 12) return;
+                    count - last < pause.checkAfter || last - onset > RATE * 12) return;
             checkedUntil = last;
             checks++;
             checked = clip();
@@ -377,13 +395,29 @@ public final class Listen {
             return last == checkedUntil ? checked : clip();
         }
 
-        private float[] clip() {
+        void retainLead(){
+            if(count<2*RATE)return;
+            // Drop one second in whole 512-sample Silero windows, leaving
+            // the unprocessed edge, DC filter and VAD history intact.
+            int drop=RATE/window.length*window.length;
+            count-=drop;
+            System.arraycopy(data,drop,data,0,count);
+            if(vad!=null)processed-=drop;
+            firstSound=Math.max(-1,firstSound-drop);
+        }
+
+        int leadStart(){
             int from = Math.max(0, onset - (vad == null ? 18 : 34) * FRAME);
             // A short first word and a pause can precede the first positive
             // Silero window. Recover the audible lead only near the beginning,
             // never seconds of unrelated room noise from later in a recording.
             if(vad!=null&&firstSound>=0&&onset<=RATE*3/2)
                 from=Math.min(from,Math.max(0,firstSound-6*FRAME));
+            return from;
+        }
+
+        private float[] clip() {
+            int from=leadStart();
             // Keep a quiet trailing word for the more accurate second pass. These frames
             // are already in the buffer, so this does not delay the microphone endpoint.
             int end = Math.min(count, last + 20 * FRAME);

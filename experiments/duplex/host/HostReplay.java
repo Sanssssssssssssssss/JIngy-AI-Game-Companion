@@ -35,8 +35,13 @@ public final class HostReplay implements AutoCloseable {
         owner.volume=percent;
         if(percent==0)host.stop(); // Speech.setVolume
     }
-    private void bind()throws Exception{
-        host.choose(true);
+    private void bind()throws Exception{bind(false);}
+    private void bind(boolean live)throws Exception{
+        if(live){
+            check(host.hasLiveHeadset()&&!host.liveChatAllowed(),"live mic before consent");
+            host.setLiveChat(true);
+            check(host.liveChatAllowed(),"live mic not granted");
+        }else host.choose(true);
         reply=await(player.submit(()->host.bind(owner.id,track,RATE,FIRST)));
         check(reply!=null&&hw.listener.loaded.await(1,TimeUnit.SECONDS),"route or detector unavailable");
         track.published=FIRST+739;
@@ -50,8 +55,9 @@ public final class HostReplay implements AutoCloseable {
             cutting=player.submit(reply::cut);
         }
     }
-    private void start()throws Exception{
-        bind();
+    private void start()throws Exception{start(false);}
+    private void start(boolean live)throws Exception{
+        bind(live);
         track.drain(1);tick();
         check(track.writes==1&&reply.heard()==FIRST&&hw.opened==0,"queued voice counted as audible");
         track.drain(RATE/20-1);tick();
@@ -209,6 +215,57 @@ public final class HostReplay implements AutoCloseable {
         drain();end();events("on","listening","held","resumed","done");
         check(owner.heardMs==400000/RATE,"held position included queued samples or the silent route probe");
         check(submitted==before+1&&hw.voice.submissions.isEmpty()&&owner.drafts.isEmpty(),"ack became draft");
+    }
+    private void overlap()throws Exception{
+        start(true);
+        track.published=track.pcm.length;
+        // Nonblocking writes can block or accept only part of the frame.
+        // The advancing playhead must still correspond to the original line.
+        for(int i=0;i<12;i++){track.drain(173);input(320,true);}
+        check(track.divisor==64&&reply.deciding()&&!reply.waiting(),"onset gain");
+        events("on","listening","duck");
+        feed(360,false);
+        answer("嗯。");
+        for(int i=0;i<8;i++){track.drain(173);input(320,false);}
+        check(track.divisor==8&&reply.deciding()&&track.flushes==0,"ack gain");
+    }
+    private void liveAck(boolean more)throws Exception{
+        float[] pristine=track.pcm.clone();
+        overlap();
+        if(more){
+            feed(1260,true);
+            check(!reply.deciding()&&reply.waiting()&&!track.playing,"slow question did not pause");
+            feed(820,false);answer("嗯，我想问刚才谁在说话？");
+            tick();completeCut();
+            events("on","listening","duck","held","cut","done");
+            check(owner.wholeTurn&&owner.drafts.size()==1,"continued question lost");
+        }else{
+            feed(460,false);
+            check(!reply.waiting()&&!reply.deciding(),"ack stuck");
+            drain();
+            check(track.plays==1&&track.flushes==0&&track.divisor==1,"ack skipped audio");
+            end();events("on","listening","duck","unduck","done");
+        }
+        check(Arrays.equals(pristine,track.pcm),"duck modified the original reply");
+    }
+    private void liveTail(boolean stop)throws Exception{
+        start(true);
+        feed(220,true);drain();
+        check(reply.deciding()&&reply.heard()==track.published,"dropped overlap at tail");
+        String words=stop?"停。":"这是谁？";
+        feed(360,false);answer(words);feed(440,false);
+        check(reply.deciding(),"unconfirmed cut");
+        answer(words);tick();completeCut();
+        events("on","listening","duck","held","cut","done");
+        check(stop?owner.drafts.isEmpty():owner.drafts.equals(Collections.singletonList(words)),"tail verdict");
+    }
+    private void liveRevoke(boolean unplug)throws Exception{
+        overlap();
+        if(unplug){hw.media.remove(hw.wired);Handler.drain();}
+        else host.setLiveChat(false);
+        tick();completeCut();Handler.drain();
+        check(!host.liveChatAllowed()&&owner.drafts.isEmpty()&&!owner.events.contains("unduck"),
+                "live speech returned after revocation");
     }
     private void continuation()throws Exception{
         int at=onset(240);
@@ -411,6 +468,12 @@ public final class HostReplay implements AutoCloseable {
         tests.put("capture-busy",HostReplay::occupied);
         tests.put("resume-route-change",HostReplay::changeOnResume);
         tests.put("short-ack",HostReplay::shortAck);
+        tests.put("live-backchannel",h->h.liveAck(false));
+        tests.put("live-ack-then-question",h->h.liveAck(true));
+        tests.put("live-tail-question",h->h.liveTail(false));
+        tests.put("live-tail-stop",h->h.liveTail(true));
+        tests.put("live-switch-off",h->h.liveRevoke(false));
+        tests.put("live-unplug",h->h.liveRevoke(true));
         tests.put("negated-stop",HostReplay::continuation);
         tests.put("resume-during-decode",h->h.pauseMidQuestion(false));
         tests.put("fresh-after-expiry",h->h.pauseMidQuestion(true));

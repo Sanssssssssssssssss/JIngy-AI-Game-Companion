@@ -17,7 +17,12 @@ import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.Callable;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.SynchronousQueue;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -49,6 +54,15 @@ public final class WebResearch {
     private static final Pattern ABSTRACT=Pattern.compile("(?is)<span class=\"[^\"]*summary-text_[^\"]*\">(.*?)</span>");
     private final Set<HttpURLConnection> active=Collections.newSetFromMap(new ConcurrentHashMap<>());
     private volatile boolean cancelled;
+    // AIRI serializes tool effects per turn. A socket can outlive cancellation;
+    // allow two abandoned reads and one live request, never queue old lookups.
+    private static final ThreadPoolExecutor IO=new ThreadPoolExecutor(0,3,10,TimeUnit.SECONDS,
+        new SynchronousQueue<>(),r->{
+            Thread t=new Thread(r,"whale-web");
+            t.setDaemon(true);
+            return t;
+        });
+    private volatile FutureTask<String> pending;
 
     /** One receipt per attempted engine or page. No queries, paths or exception messages. */
     interface Trace {
@@ -97,8 +111,26 @@ public final class WebResearch {
         }
     }
 
-    public void cancel(){
+    String runTool(Callable<String> action)throws Exception{
+        FutureTask<String> task=new FutureTask<>(action);
+        pending=task;
+        try{
+            if(stopped())throw new java.io.InterruptedIOException();
+            IO.execute(task);
+            return task.get();
+        }catch(RejectedExecutionException busy){
+            return "请求未发出，之前的连接还在关闭。";
+        }finally{
+            pending=null;
+            task.cancel(true);
+        }
+    }
+
+    public synchronized void cancel(){
+        if(cancelled)return;
         cancelled=true;
+        FutureTask<String> task=pending;
+        if(task!=null)task.cancel(true);
         if(active.isEmpty())return;
         Thread close=new Thread(()->{for(HttpURLConnection c:active)c.disconnect();},"web-cancel");
         close.setDaemon(true);

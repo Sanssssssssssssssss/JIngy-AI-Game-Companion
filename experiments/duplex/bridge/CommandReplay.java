@@ -37,8 +37,11 @@ public final class CommandReplay implements PcmBridge.Decoder {
             pending.accept(words);pending=null;words=null;
         }
     }
-    private void play(short[] pcm,OrtEnvironment env,OrtSession model,PcmBridge.Policy policy)throws IOException{
+    private void play(short[] pcm,OrtEnvironment env,OrtSession model,String mode)throws IOException{
         BridgeCheck.Track player=new BridgeCheck.Track();
+        player.overlap="LIVE".equals(mode);
+        PcmBridge.Policy policy=player.overlap?PcmBridge.Policy.EARLY_ACK:PcmBridge.Policy.valueOf(mode);
+        int duck=-1,ack=-1,restored=-1;
         int hold=-1,cut=-1,resume=-1;
         boolean beforeDecode=false;
         short[] frame=new short[320];
@@ -55,6 +58,9 @@ public final class CommandReplay implements PcmBridge.Decoder {
                     tick();
                 }
                 bridge.poll();
+                if(duck<0&&player.divisor==64)duck=now;
+                if(ack<0&&player.divisor==8)ack=now;
+                if(duck>=0&&restored<0&&player.divisor==1&&!player.paused)restored=now;
                 if(hold<0&&player.holds>0)hold=now;
                 if(resume<0&&player.resumes>0)resume=now;
                 if(cut<0&&player.flushes>0){
@@ -67,7 +73,9 @@ public final class CommandReplay implements PcmBridge.Decoder {
         // A tardy answer must be safe even if the playback trial has ended.
         if(pending!=null){now=due;tick();}
         OUT.writeInt(0);OUT.writeInt(hold);OUT.writeInt(cut);OUT.writeInt(player.resumes);
-        OUT.writeInt(resume);OUT.writeBoolean(beforeDecode);OUT.flush();
+        OUT.writeInt(resume);OUT.writeBoolean(beforeDecode);
+        if(player.overlap){OUT.writeInt(duck);OUT.writeInt(ack);OUT.writeInt(restored);}
+        OUT.flush();
     }
     public static void main(String[] args)throws Exception{
         try(OrtEnvironment env=OrtEnvironment.getEnvironment();
@@ -77,7 +85,7 @@ public final class CommandReplay implements PcmBridge.Decoder {
                 int n;
                 while((n=IN.readInt())!=0){
                     if(n<0||n>16000*8||n%320!=0)throw new IOException("bad fixture");
-                    PcmBridge.Policy policy=PcmBridge.Policy.valueOf(IN.readUTF());
+                    String policy=IN.readUTF();
                     byte[] bytes=new byte[n*2];IN.readFully(bytes);
                     short[] pcm=new short[n];
                     ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(pcm);

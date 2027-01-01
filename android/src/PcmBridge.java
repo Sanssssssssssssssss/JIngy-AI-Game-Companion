@@ -9,6 +9,9 @@ import java.util.function.LongSupplier;
 final class PcmBridge implements AutoCloseable {
     static final int FRAME=320, RATE=16000;
     private static final int ROLL=RATE*960/1000, MAX=12*RATE, END=RATE*704/1000;
+    // OpenSkydive e5a5ddf speech_detect._Blocks and voice_overlap.ACK_UNDER_S.
+    // Round 500 ms up to a Silero window. Short interjections get a longer continuation gap.
+    private static final int LIVE_END=RATE*512/1000, ACK_END=RATE*640/1000, ACK_UNDER=RATE*600/1000;
     // A final local decode can take longer once the old reply is already gone.
     private static final int CUT_DECODE_MS=2000;
     interface Detector {
@@ -32,6 +35,7 @@ final class PcmBridge implements AutoCloseable {
         void pause();
         void resume();
         void flush();
+        default boolean duck(int divisor){return false;}
     }
 
     // isMusicActive includes our own track. On RP Duo it can remain true
@@ -142,7 +146,7 @@ final class PcmBridge implements AutoCloseable {
     private long retryAt;
     private String draft;
     private Object probe;
-    private boolean acknowledged,probed;
+    private boolean acknowledged,probed,overlap;
     private volatile boolean stopCommand,wholeTurn;
     boolean stopCommand(){return stopCommand;}
     boolean wholeTurn(){return wholeTurn;}
@@ -219,24 +223,28 @@ final class PcmBridge implements AutoCloseable {
         if(music!=null&&processed-onset>=RATE/2&&(paused==null||!paused.clear)){
             divert();return;
         }
-        if(processed-last<END&&processed-onset<MAX){
+        int end=END;
+        if(overlap&&probe==null&&action==Action.HOLD)
+            end=acknowledged||last-onset<ACK_UNDER?ACK_END:LIVE_END;
+        if(processed-last<end&&processed-onset<MAX){
             if(policy==Policy.EARLY_ACK&&!speech&&last-onset<RATE
                     &&(music==null||paused!=null&&paused.clear))earlyAck();
             return;
         }
         boolean longer=action==Action.CUT;
-        boolean complete=processed-last>=END; // The 12 s safety cutoff can leave a fragment.
+        boolean complete=processed-last>=end; // The 12 s safety cutoff can leave a fragment.
         boolean review=policy.review&&last-onset>=RATE;
         int start=Math.max(consumed,onset-ROLL);
         if(longer)ended=true;
         if(acknowledged){
-            // Only overlap the ASR latency. A shorter gap can split “好……我想问”.
             consume(processed);
             action=Action.PLAY;
             return;
         }
         // Only the complete endpoint may authorize CUT or a draft.
-        float[] audio=new float[processed-start];
+        // Keep the ASR window and absolute deadline. Replace the remaining silence with padding.
+        int padding=complete?END-(processed-last):0;
+        float[] audio=new float[processed-start+padding];
         for(int i=start;i<processed;i++)audio[i-start]=history[i%history.length]/32768f;
         if(policy==Policy.EARLY_ACK&&!longer)heldEnd=processed;
         else consume(processed);
@@ -246,7 +254,7 @@ final class PcmBridge implements AutoCloseable {
         // Once the old voice has been flushed there is no benefit to giving
         // a long local decode the short interruption verdict deadline.
         if(longer&&(policy==Policy.CONFIRM||policy==Policy.EARLY_ACK))waitMs=CUT_DECODE_MS;
-        deadline=millis.getAsLong()+waitMs;
+        deadline=millis.getAsLong()+waitMs+padding*1000/RATE;
         submitFinal(audio,text->access.callback(token,()->finish(ticket,text,longer,review,complete)));
     }
     private void consume(int through){
@@ -388,7 +396,21 @@ final class PcmBridge implements AutoCloseable {
             serviceFinal(true);
             if(action==Action.PLAY&&applied==Action.HOLD){paused=null;track.resume();applied=Action.PLAY;}
         });
-        Action state=action;
+        Action state;
+        synchronized(access){
+            state=action;
+            // OpenSkydive e5a5ddf, voice_overlap.py: ACK_UNDER_S and
+            // Overlap.playback. Keep the clock moving at -36 dB until
+            // words arrive, then -18 dB for a provisional acknowledgement.
+            // Only a wired stream that keeps verifying its active route
+            // can do this. Other players use the existing physical pause.
+            if(state==Action.HOLD&&applied==Action.PLAY&&policy==Policy.EARLY_ACK&&music==null
+                    &&onset>=0&&last-onset<ACK_UNDER&&track.duck(acknowledged?8:64)){
+                overlap=true;
+                return Action.PLAY;
+            }
+            track.duck(1);
+        }
         if(state!=Action.PLAY&&state!=applied){
             if(applied!=Action.HOLD)track.pause();
             if(state==Action.CUT)track.flush();

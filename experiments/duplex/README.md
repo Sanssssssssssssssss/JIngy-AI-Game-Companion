@@ -1,4 +1,17 @@
-# 小鲸的离线双工实验
+# 小鲸的双工语音
+
+在[语音版的实时聊天入口](../../docs/android.md#实时聊天)切换。两种模式共用 AIRI 会话、记忆、工具和演出。实时模式复用现有的本机 VAD、流式听写、离线复核及播放通道，发送文字给模型。
+
+有线插话移植了 [OpenSkydive 的 Overlap.playback 与 ACK_UNDER_S](https://github.com/ThinkFlowLab/openSkydive/blob/e5a5ddf33499aec9885e6b051786c23e87346106/bridge/openskydive_bridge/voice_overlap.py)。检测到人声时先把后续 PCM 降到 1/64，短附和期间回到 1/8，600 ms 窗口后交给原来的打断判定。系统媒体音量不变。Android 不运行上游 Python 服务。
+
+### 调整通话
+
+- [Listen](../../android/src/Listen.java) 采用上游[起声前保留一小段录音](https://github.com/ThinkFlowLab/openSkydive/blob/e5a5ddf33499aec9885e6b051786c23e87346106/bridge/openskydive_bridge/speech_detect.py)的办法。安静时只跑本地语音检测，复用同一个录音对象和缓冲区。起声后才给流式识别送入包含开头的语音。
+- [VoicePause](../../android/src/VoicePause.java) 在两路识别一致时采用上游 500 ms 的停顿参数。复核结果提前到达时直接使用。出现续音、犹豫或听写分歧时保留原来的等待和留稿行为。
+- [播放器](../../android/src/Speech.java) 合成首段时继续收音。发声前如果对方先开口，就让对方讲完。耳机下的压音与恢复由 [PcmBridge](../../android/src/PcmBridge.java) 管理。[对照实验](bridge/README.md)将首次压音和完整停播分开计时。
+- 已授权的看屏在后台刷新本地缓存，当前问题仍使用开口当时的快照。AIRI 决定何时调用搜索与阅读，取消旧问题会释放等待中的会话线程。工具结果按原来的轮次交付。
+
+`node tests/watchlistener/livechat.cjs` 用两种下屏尺寸回放静默、连续说话、合成期间补充、回执迟到及挂断。这里的原生桥由脚本模拟，实际收音和耳机路由仍需在设备上验证。`python tests/session/run.py --jvm` 覆盖连续两次打断工具后立即提问、切换存档与旧请求迟到。
 
 ## 直接跑 OpenSkydive
 

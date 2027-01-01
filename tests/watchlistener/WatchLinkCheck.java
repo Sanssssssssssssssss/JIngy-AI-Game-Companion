@@ -185,6 +185,34 @@ public final class WatchLinkCheck {
             assert cache.comparison(before,second,5,SystemClock.now,p.current)==null;
         }
     }
+    // The previous question and the next microphone opening have different
+    // clocks. Refreshing the local frame cache must not retime the first one.
+    private static void movingConversation(){
+        BiliFeed feed=new BiliFeed((path,until)->{throw new AssertionError("Public data is off");});
+        try(WatchParty p=new WatchParty(new MainActivity(),feed)){
+            WatchFrames frames=new WatchFrames();
+            p.link(player(77,1,12000,true,1),237,41,true,false);
+            SpeechScene first=null;
+            int samples=0;
+            for(int tick=0;tick<=12;tick++){
+                if(tick>0)SystemClock.now+=WatchClock.POLL;
+                p.sample();
+                if(!frames.ready(SystemClock.now,5))continue;
+                frames.started(SystemClock.now);
+                int[] key=new int[80*48];
+                for(int i=0;i<key.length;i++)key[i]=(i+i/80)%2==0?100+tick*12:690;
+                frames.retain(new byte[]{(byte)++samples},key,5,SystemClock.now,p.current);
+                if(first==null)first=SpeechScene.video(frames,p.opening(SystemClock.now),5,SystemClock.now,"visit");
+            }
+            SpeechScene next=SpeechScene.video(frames,p.opening(SystemClock.now),5,SystemClock.now,"visit");
+            assert samples>2&&first.page.image[0]==1&&first.audience.position==12000;
+            assert next.page.image[0]==samples&&next.page.position==next.audience.position;
+            assert next.audience.position==12000+12*WatchClock.POLL;
+            p.link(player(77,1,82000,true,1),237,41,true,false);
+            assert p.sample()&&!p.matches(next.audience,false);
+            assert frames.openingFrame(p.current,5,SystemClock.now)==null;
+        }
+    }
     private static void followUps()throws Exception{
         try(WatchParty p=new WatchParty(new MainActivity(),new BiliFeed((path,until)->""))){
             WatchFrames cache=new WatchFrames();
@@ -241,7 +269,7 @@ public final class WatchLinkCheck {
         }
     }
     public static void main(String[] args)throws Exception{
-        snapshot();clockAndHistory();discussion();frameClocks();followUps();late();
-        System.out.println("PASS linked playback IDs, clock, cues, CID history, timed discussion and consent withdrawal");
+        snapshot();clockAndHistory();discussion();frameClocks();movingConversation();followUps();late();
+        System.out.println("PASS linked playback IDs, clock, cues, CID history, live mic snapshots, timed discussion and consent withdrawal");
     }
 }

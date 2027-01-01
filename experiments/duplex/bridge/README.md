@@ -75,6 +75,28 @@ Android 的 [AudioTrack.getRoutedDevice()](https://developer.android.com/referen
 
 插拔事件只能证明设备是否连接。发生其他路由变化、监听失效或输出不确定时也应结束试用，恢复播放后重新核对实际输出。[独立耳机实验](../android-lab/LabSession.java)已接入系统回调，硬件拔插仍需验证。
 
+## 有线实时聊天
+
+实时模式沿用 EARLY_ACK 的本地识别，播放端移植 [OpenSkydive 的短附和窗口与压音](https://github.com/ThinkFlowLab/openSkydive/blob/e5a5ddf33499aec9885e6b051786c23e87346106/bridge/openskydive_bridge/voice_overlap.py#L11-L25)及 [Overlap.playback 的两档增益](https://github.com/ThinkFlowLab/openSkydive/blob/e5a5ddf33499aec9885e6b051786c23e87346106/bridge/openskydive_bridge/voice_overlap.py#L75-L94)。起声时，新写入的声音先降到 1/64，初步识别到附和后改为 1/8，确认后恢复。单块 20 毫秒，最多排队四块。口型和字幕照常跟随播放头。发声跨度达到 600 毫秒后再暂停。短命令也可以直接切断。关闭实时聊天或拔下耳机会撤销本轮录音。
+
+桌面 Silero 和 SenseVoice 在同一批 108 条合成语音上对比。42 条短附和中，暂停从 36 次降到 3 次。66 条希望续播的样本均未误切，42 条停止指令和追问都切断。6 条单字没有达到能量参考起点，另有 2 条有起点却未触发。余下 100 条从起声到下发压音的中位数是 80 毫秒，P95 是 161 毫秒。短附和从压音到恢复原音的中位数是 1170 毫秒，期间的台词仍可能听不清。实际切断的中位数仍是 2110 毫秒。这里按虚拟播放时钟计时，未计入耳机缓冲。切断成功也不能证明听写正确。
+
+### 实时模式的静音等待
+
+参考 OpenSkydive [按停顿收句和保留续句窗口](https://github.com/ThinkFlowLab/openSkydive/blob/e5a5ddf33499aec9885e6b051786c23e87346106/bridge/openskydive_bridge/speech_detect.py#L81-L145)。有线实时压音成功后，500 毫秒对齐到 Silero 的 512 毫秒。不到 600 毫秒的短声或已识别的附和多等到 640 毫秒，初判仍在执行时保留 704 毫秒。提前交给识别器的片段补等长静音，沿用原来的超时截止点。
+
+重新合成同一组 108 条并固定波形。另测 24 条“好 / 好的”停顿 260、380、500、560 毫秒后追问的合成语音。两版的 185 次识别输入逐字节一致，共享本地转写和耗时。下表仅比较本轮配对回放，时间为虚拟时钟中位数。
+
+| 项目 | 原有实时模式 | 调整后 |
+| --- | ---: | ---: |
+| 起声到切断 | 2300 ms | 2130 ms |
+| 压音到恢复 | 1330 ms | 1260 ms |
+| 短附和压音到恢复 | 1210 ms | 1140 ms |
+| 正确打断 / 误切 | 42/42 · 0/66 | 42/42 · 0/66 |
+| 停顿后接住追问 | 23/24 | 24/24 |
+
+9 条缺少起声参考，另有 1 条有起声但未触发。压音到恢复只统计有起声参考且确实压音和恢复的样本。上轮 2110 毫秒与本轮使用不同合成波形及解码耗时。真人耳机延迟仍需实测。
+
 ## 离线复现
 
 在仓库根目录运行。基础测试只需要 JDK 17 或更高版本。可选 Android 检查使用本地 SDK 和[语音包](../../../docs/android.md)，将实验适配器同应用源码一起编译并用 D8 生成最低 API 28 的临时 DEX。桌面 Silero 需要 `ORT_JAR`、`SPEECH` 以及含标准 44 字节 WAV 头的合成 `r*-104.wav`。可用 `ORT_JAVA` 指定与本机 ONNX Runtime 兼容的 Java 程序。
@@ -94,4 +116,5 @@ python -B experiments/duplex/bridge/recognize.py /path/to/pack/speech challenge.
 python -B experiments/duplex/bridge/recognize.py /path/to/pack/speech holdout.json --holdout
 python -B experiments/duplex/bridge/recognize.py /path/to/pack/speech conversation.json --conversation
 python -B experiments/duplex/bridge/recognize.py /path/to/pack/speech early.json --early
+python -B experiments/duplex/bridge/recognize.py /path/to/pack/speech live.json --live
 ```

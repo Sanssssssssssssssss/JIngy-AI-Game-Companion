@@ -3,11 +3,20 @@ package cn.xiaojing.duo;
 /** AIRI-style speech and silence windows in native 16 kHz samples. The fast
  * endpoint is opt-in and requires agreement from both offline recognizers. */
 final class VoicePause {
+    // OpenSkydive SpeechDetector uses 500 ms. Only an agreed final
+    // reading may take that endpoint. Listen.clip needs 400 ms of tail.
+    final int checkAfter;
+    private final int endAfter;
+    VoicePause(){this(false);}
+    VoicePause(boolean call){
+        checkAfter=(call?400:640)*16;
+        endAfter=(call?500:704)*16;
+    }
     private int voiced, lastBurst;
     void voice(int samples){voiced+=samples;}
     void burst(int position){lastBurst=position;}
     boolean ready(int count,int last){
-        return voiced>=160*16 && count-last>=704*16 && count-lastBurst>=200*16;
+        return voiced>=160*16 && count-last>=endAfter && count-lastBurst>=200*16;
     }
 
     // Return the start of a second reading, never a destructive trim.

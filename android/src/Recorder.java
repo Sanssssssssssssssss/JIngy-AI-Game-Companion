@@ -61,6 +61,7 @@ final class Recorder implements AutoCloseable {
         private final Set<Integer> present=new HashSet<>(),route=new HashSet<>();
         private AudioManager audio;
         private boolean running,review;
+        private Runnable onRouteLoss;
         final boolean mute;
 
         MicGuard(Context context,boolean linked,boolean quick){
@@ -84,9 +85,11 @@ final class Recorder implements AutoCloseable {
             }catch(RuntimeException unavailable){requireReview();}
             mute=linked&&speaker;
         }
+        void onRouteLoss(Runnable stop){onRouteLoss=stop;}
         private void requireReview(){
             review=true;
             close();
+            if(onRouteLoss!=null)onRouteLoss.run();
         }
         @Override public void onAudioDevicesAdded(AudioDeviceInfo[] devices){
             if(!running)return;

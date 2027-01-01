@@ -260,6 +260,10 @@ public final class Companion {
             &&atMic.resemblesPlayback(text,SystemClock.elapsedRealtime());
     }
     void send(String type,String text){
+        if("interruption".equals(type)&&liveCall&&("off".equals(text)||"wired".equals(text)||"denied".equals(text))){
+            liveCall=false;stopLiveInput();
+            if(ducking){ducking=false;dropMicScene();}
+        }
         if(("draft".equals(type)||"candidate".equals(type)||"preview".equals(type))
                 &&playbackEcho(text))send("reviewMic","");
         if("error".equals(type)||"pageChanged".equals(type))endAck();
@@ -386,6 +390,8 @@ public final class Companion {
         trace=null;
     }
     private void abort(){
+        ducking=false;
+        stopLiveInput();
         dropMicScene();
         endLate("late_cancelled");
         acknowledgement=0;progressLine="";promoted=false;
@@ -486,16 +492,124 @@ public final class Companion {
         main.post(()->{if(!chosen||host.active())speech.setInterruption(chosen);});
     }
     boolean foreground(){return host.foreground();}
-    void resetInterruption(){speech.setInterruption(false);}
+    void resetInterruption(){
+        if(liveCall)leaveCall();
+        else speech.setInterruption(false);
+    }
+    private boolean liveCall,wiredCall,ducking;
+    private volatile ChatInput liveInput;
+    private boolean micPermission(){
+        return host.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)==android.content.pm.PackageManager.PERMISSION_GRANTED;
+    }
+    private boolean loudMedia(){
+        return Recorder.speakers(host)&&(Recorder.mediaPlaying(host)||party.linked()&&party.current!=null&&party.current.playing);
+    }
+    private void leaveCall(){
+        liveCall=false;
+        if(ducking){ducking=false;dropMicScene();}
+        stopLiveInput();
+        speech.setLiveChat(false);
+    }
+    @JavascriptInterface public void setLiveChat(boolean on){
+        main.post(()->{
+            if(!on){leaveCall();return;}
+            if(!host.foreground()||!host.active()||!micPermission()){send("interruption","denied");return;}
+            wiredCall=speech.hasLiveHeadset();
+            if(!wiredCall&&loudMedia()){send("interruption","blocked");return;}
+            liveCall=true;
+            if(wiredCall)speech.setLiveChat(true);
+            else send("interruption","speaker");
+        });
+    }
+    // Input may overlap an outstanding model request. A new reply can retire
+    // this recording without cancelling its own playback or changing the turn.
+    final class ChatInput {
+        final boolean ahead;
+        private boolean heard;
+        ChatInput(boolean ahead){this.ahead=ahead;}
+        boolean valid(){return liveInput==this;}
+        void onset(){
+            if(heard||!valid())return;
+            heard=true;
+            markMicScene();
+            if(!ahead)row=log.begin("语音","实时聊天",client);
+            emit("liveOnset","");
+        }
+        void emit(String type,String text){
+            if(!valid())return;
+            if(("draft".equals(type)||"preview".equals(type))&&!callAllowed())return;
+            if(ahead||!heard&&"quiet".equals(type)){
+                if(("draft".equals(type)||"candidate".equals(type))&&playbackEcho(text))emit("reviewMic","");
+                // An empty supplemental turn can release a deferred reply.
+                // Its old onset must not veto playback of that same reply.
+                if(ahead&&("quiet".equals(type)||"error".equals(type)||
+                        (("draft".equals(type)||"preview".equals(type))&&text.trim().isEmpty())))stopLiveInput();
+                host.js("window.whaleReceive?.({rid:"+client+",type:"+JSONObject.quote(type)+",text:"+JSONObject.quote(text)+",ahead:"+ahead+"})");
+            }else send(type,text);
+        }
+    }
+    private boolean callAllowed(){
+        if(!liveCall)return false;
+        if(!host.foreground()||!host.active()||!micPermission()||
+                (wiredCall?!speech.liveChatAllowed():loudMedia()||speech.hasLiveHeadset())){
+            send("interruption",wiredCall?"wired":"blocked");
+            leaveCall();
+            return false;
+        }
+        return true;
+    }
+    private void stopLiveInput(){
+        if(liveInput==null)return;
+        liveInput=null;
+        speech.stopInput();
+        endListening();
+    }
+    boolean inCall(){return liveCall;}
+    // Invoked by the audio player, never the UI thread. Keep the existing
+    // microphone while synthesis runs. A player who started speaking first
+    // owns this turn, even when the last syllable is still being decoded.
+    boolean beforePlayback(int id,boolean heard) throws Exception {
+        ChatInput input=liveInput;
+        if(input==null||!input.ahead)return current(id);
+        FutureTask<Boolean> transfer=new FutureTask<>(()->{
+            if(!current(id)||!host.active())return false;
+            if(!input.valid())return true;
+            if(heard)input.onset();
+            if(input.heard){send("end","");return false;}
+            stopLiveInput();
+            return true;
+        });
+        main.post(transfer);
+        return transfer.get(1,TimeUnit.SECONDS);
+    }
+    @JavascriptInterface public void liveMic(){main.post(()->openLiveInput(false));}
+    @JavascriptInterface public void listenAhead(){main.post(()->openLiveInput(true));}
+    private void openLiveInput(boolean ahead){
+        if(liveInput!=null||!callAllowed()||ahead!=answering||ahead&&(!manual||acknowledgement!=0))return;
+        // Never mute the upper screen indefinitely. When media is audible
+        // use the isolated headset path or return to push-to-talk.
+        micGuard=new Recorder.MicGuard(host,false,true);
+        if(micGuard.review()){endListening();send("interruption","route");leaveCall();return;}
+        ChatInput input=liveInput=new ChatInput(ahead);
+        micGuard.onRouteLoss(()->main.post(()->{
+            if(input.valid()){send("interruption","route");leaveCall();}
+        }));
+        onsetChecked=false;
+        speech.hold(false);
+        speech.listen(turn,true,true,input);
+    }
     void interruptionDraft(String words,boolean whole){
         boolean sameClip=!party.on()||atMic!=null&&atMic.audience!=null&&party.matches(atMic.audience,false);
         send(whole&&sameClip&&!playbackEcho(words)?"interruptionTurn":"interruptionDraft",words);
     }
     void interruption(String event,int heardMs){
+        if("duck".equals(event)){ducking=true;markMicScene();return;}
+        if("unduck".equals(event)){ducking=false;dropMicScene();return;}
         // Reference the approved frame at the start of speech. A new question
         // can consume it via askSpoken after the player has already sent done.
         if("held".equals(event)){
-            markMicScene();
+            if(!ducking)markMicScene();
+            ducking=false;
             host.js("window.whaleReceive?.({rid:"+client+",type:'interruption',text:'held',heardMs:"+heardMs+"})");
             return;
         }
@@ -543,14 +657,17 @@ public final class Companion {
     }
     @JavascriptInterface public void speakTurn(String line,String mood,int request,int level,int cut,String tail){
         main.post(()->{
-            if(host.active()&&request==client&&line!=null&&line.length()<=240)
+            if(host.active()&&request==client&&line!=null&&line.length()<=240){
+                if(liveInput!=null&&!liveInput.ahead)stopLiveInput();
                 speech.say(turn,line,mood,level,cut,tail);
+            }
         });
     }
     @JavascriptInterface public void speakWatch(String line,String mood,int request,int level,int cut,String tail,int ticket){
         main.post(()->{
             if(!host.active()||request!=client||ticket!=receipt||watchVoice==null||line==null||line.length()>240)return;
             BooleanSupplier valid=watchVoice;watchVoice=null;
+            stopLiveInput();
             int id=turn;
             speech.say(id,line,mood,level,cut,tail,()->{
                 if(valid.getAsBoolean())return true;
@@ -599,17 +716,22 @@ public final class Companion {
             if(atMic!=null)main.postDelayed(releaseMicScene,Math.max(0,atMic.expiresAt()-SystemClock.elapsedRealtime()));
         }
     }
-    int recorded(int id,long opened,int firstMs,boolean earlyOnly){
+    int recorded(int id,long opened,int firstMs,boolean earlyOnly,ChatInput input){
         int overlap=DuoLink.overlapMs(micPart,opened);
         boolean uncertain=!DuoLink.clearStart(overlap,firstMs);
         post(id,()->{
-            if(!onsetChecked)firstSound(opened,firstMs);
+            if(input!=null&&!input.valid())return;
+            if(input==null&&!onsetChecked)firstSound(opened,firstMs);
             boolean review=micGuard==null||micGuard.finish();
             micGuard=null;
             boolean tail=micPart!=null&&earlyOnly;
             boolean confirmed=micPart==null||link.stopListening();
             micPart=null;
-            if(review||uncertain||!confirmed||tail)send("reviewMic",tail?"tail":"");
+            if(input!=null&&review){send("interruption","route");leaveCall();return;}
+            if(review||uncertain||!confirmed||tail){
+                if(input!=null)input.emit("reviewMic",tail?"tail":"");
+                else send("reviewMic",tail?"tail":"");
+            }
         });
         return uncertain&&firstMs>=0&&overlap>0?overlap:0;
     }
@@ -1231,20 +1353,24 @@ public final class Companion {
         long version=filmVersion();
         long requested=SystemClock.elapsedRealtime();
         boolean sample=filmFrames.ready(requested,version)&&!sampling;
-        if(answering||waitingForPlayer||current==null)return;
+        if(current==null||(!liveCall&&(answering||waitingForPlayer)))return;
         final boolean collect=sample&&current.playing&&current.position>=0;
-        if(!collect&&(!autoAllowed||party.cue(version>=0).isEmpty()))return;
+        if(!collect&&(liveCall||!autoAllowed||party.cue(version>=0).isEmpty()))return;
         considerVideo(current,version,requested,collect,0);
     }
     private void considerVideo(WatchMoment current,long version,long requested,boolean collect,long scheduled){
         int id=turn;
         host.sampleMode(false,automatic->{
-            if(!current(id)||!party.matches(current,true)||answering||waitingForPlayer)return;
+            if(!current(id)||!party.matches(current,true))return;
+            // Only refresh the local cache after the player's request has
+            // been written. Its frozen frame and playhead belong to that turn.
+            boolean busy=answering||waitingForPlayer;
+            if(busy&&!(liveCall&&collect&&(!answering||manual&&trace!=null&&trace.sent>=0)))return;
             // A later player update or the ordinary timer supersedes the early check.
             boolean early=scheduled>0;
             if(early&&(scheduled!=watchDue||SystemClock.elapsedRealtime()>=scheduled||current!=party.current
                     ||!party.linked()||!party.community()||sampling||version!=filmVersion()))return;
-            String slot=automatic&&autoAllowed&&mind.retryIn(true)==0&&(!party.linked()||link.fresh())
+            String slot=!busy&&!liveCall&&automatic&&autoAllowed&&mind.retryIn(true)==0&&(!party.linked()||link.fresh())
                 ?party.cue(watching&&filmVersion()>=0):"";
             if(early&&!slot.endsWith("!"))return;
             if(party.glance(slot))send("glance","notice");
@@ -1492,7 +1618,7 @@ public final class Companion {
     }
     // Give the initial manual shot priority. Upload latency must not stall the reader.
     private boolean canSample(boolean duo){
-        return watching && !sampling && (!answering || duo && !awaitingFrame);
+        return watching && !sampling && (!answering || (duo||liveCall&&manual)&&!awaitingFrame);
     }
     // Match only metadata from the allowed foreground window against known games.
     // Never submit a frame from a positively identified different title to this session.
@@ -1600,10 +1726,10 @@ public final class Companion {
         watching=false;clearFrames();
         host.js("window.whaleReceive?.({type:'watch',on:false})");
     }
-    void stop(){pendingPost=null;speech.setInterruption(false);endShare();abort();waitingForPlayer=false;guideSource=null;}
+    void stop(){pendingPost=null;resetInterruption();endShare();abort();waitingForPlayer=false;guideSource=null;}
     void pause(boolean requestingMic){
         pendingPost=null;
-        speech.setInterruption(false);
+        resetInterruption();
         dropMicScene();
         turn++;answering=false;
         endListening();link.pause();

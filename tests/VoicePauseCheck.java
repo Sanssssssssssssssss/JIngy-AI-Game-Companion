@@ -10,6 +10,15 @@ public final class VoicePauseCheck {
         pause.voice(3*window);
         assert !pause.ready(last+320*16,last);
         assert pause.ready(last+704*16,last);
+        // An agreed phone turn can end early. Fresh sound in the gap
+        // still wins, even before the VAD has confirmed another syllable.
+        VoicePause call=new VoicePause(true);
+        call.voice(6*window);
+        assert call.ready(last+520*16,last)&&!pause.ready(last+520*16,last);
+        call.burst(last+480*16);
+        assert !call.ready(last+520*16,last);
+        assert !call.ready(last+704*16,last+416*16);
+        assert call.ready(last+1100*16,last+416*16);
         // A new sound can precede the next confirmed speech window.
         pause.burst(last+680*16);
         assert !pause.ready(last+704*16,last);

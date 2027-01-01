@@ -23,6 +23,7 @@ final class Interruption extends AudioDeviceCallback implements AutoCloseable {
     private final AndroidTrial.LocalAsr decoder;
     private final Handler main=new Handler(Looper.getMainLooper());
     private volatile AudioDeviceInfo sink;
+    private volatile boolean liveChat;
     private volatile long generation;
     // A system route change may keep the previous headset connected.
     private final Runnable checkRoute=new Runnable(){
@@ -69,20 +70,39 @@ final class Interruption extends AudioDeviceCallback implements AutoCloseable {
     }
     private void revoke(String why){
         sink=null;
+        liveChat=false;
         main.removeCallbacks(checkRoute);
         stop();
         try{media.unregisterAudioDeviceCallback(this);}catch(RuntimeException ignored){}
         owner.send("interruption",why);
     }
     void choose(boolean on){
+        choose(on,false);
+    }
+    boolean hasLiveHeadset(){return current()!=null;}
+    boolean liveChatAllowed(){
+        AudioDeviceInfo d=sink;
+        if(!liveChat||d==null||!permitted()||!owner.foreground())return false;
+        AudioDeviceInfo now=current();
+        return now!=null&&now.getId()==d.getId()&&liveChat&&d==sink;
+    }
+    void setLiveChat(boolean on){
+        if(!on&&sink==null){owner.send("interruption","off");return;}
+        choose(on,true);
+    }
+    private void choose(boolean on,boolean live){
         if(!on){if(sink!=null)revoke("off");return;}
-        if(sink!=null){owner.send("interruption","on");return;}
+        if(sink!=null){
+            if(liveChat!=live){stop();liveChat=live;}
+            if(live&&!liveChatAllowed()){revoke(permitted()?"wired":"denied");return;}
+            owner.send("interruption","on");return;
+        }
         if(!permitted()){owner.send("interruption","denied");return;}
         AudioDeviceInfo d=current();
         if(d==null){owner.send("interruption","wired");return;}
         try{media.registerAudioDeviceCallback(this,main);}
         catch(RuntimeException unavailable){owner.send("interruption","wired");return;}
-        sink=d;main.postDelayed(checkRoute,750);
+        liveChat=live;sink=d;main.postDelayed(checkRoute,750);
         owner.send("interruption","on");
     }
     void stop(){
@@ -106,6 +126,7 @@ final class Interruption extends AudioDeviceCallback implements AutoCloseable {
 
     final class Reply implements TrialPermit.Output,AutoCloseable {
         private final AudioDeviceInfo selected;
+        private final boolean overlap=liveChat;
         private final long lease=generation;
         private final int id,block,rate;
         private int origin;
@@ -121,10 +142,10 @@ final class Interruption extends AudioDeviceCallback implements AutoCloseable {
 
         Reply(AudioDeviceInfo d,int id,AudioTrack track,int rate){
             selected=d;this.id=id;this.track=track;this.rate=rate;
-            block=Math.max(1,rate/32);
+            block=Math.max(1,rate/(overlap?50:32));
             silence=new float[Math.min(rate/20,track.getBufferSizeInFrames())];
             permit=new TrialPermit(d.getId(),true,()->lease==generation&&selected==sink&&owner.foreground()&&owner.current(id)&&permitted());
-            playback=permit.new Playback(this,SystemClock::elapsedRealtime);
+            playback=permit.new Playback(this,SystemClock::elapsedRealtime,overlap?block:0);
         }
         public int startSilence(){
             if(write(silence,0,silence.length)!=silence.length)return 0;
@@ -176,8 +197,10 @@ final class Interruption extends AudioDeviceCallback implements AutoCloseable {
             capture.execute(()->{
                 try{
                     if(!permit.allowed())return;
+                    // When ducking, the track remains routed and verified on
+                    // each write. A paused-track media probe cannot run then.
                     AndroidTrial input=AndroidTrial.open(app,true,permit::allowed,listen,decoder,track,playback,
-                        PcmBridge.Policy.EARLY_ACK,()->!connected(),this::ready);
+                        PcmBridge.Policy.EARLY_ACK,overlap?null:()->!connected(),this::ready);
                     if(input==null)return;
                     trial=input;
                     input.capture(()->{listening=true;event("listening");});
@@ -195,16 +218,25 @@ final class Interruption extends AudioDeviceCallback implements AutoCloseable {
         int queued(){return playback.queued();}
         int heard(){return playback.heard();}
         boolean waiting(){return held||playback.probing();}
+        boolean deciding(){return playback.ducked();}
         boolean advance(float[] samples,int available){
             long now=SystemClock.elapsedRealtime();
             boolean connected=now<nextCheck||connected();
+            boolean ducked=playback.ducked();
             if(now>=nextCheck)nextCheck=now+80;
             if(!playback.step(connected,this::poll,samples,Math.min(available,playback.heard()+block*4),block)){
                 if(active==this)lost();
                 return false;
             }
-            if(playback.action()==PcmBridge.Action.CUT)return false;
+            if(playback.action()==PcmBridge.Action.CUT){
+                // A short command can go straight from ducking to a cut.
+                // Freeze the mouth at the actual stop, not at the onset.
+                if(overlap&&!held&&listening){held=true;event("held");}
+                return false;
+            }
             boolean pause=playback.action()==PcmBridge.Action.HOLD;
+            if(!ducked&&playback.ducked())event("duck");
+            if(ducked&&!playback.ducked()&&!pause)event("unduck");
             if(!held&&pause){held=true;event("held");}
             if(held&&!pause&&!playback.probing()&&playback.audible()){held=false;event("resumed");}
             AndroidTrial t=trial;
