@@ -1,5 +1,26 @@
 # 小鲸的离线双工实验
 
+## 直接跑 OpenSkydive
+
+[对照脚本](openskydive_replay.py)从 [OpenSkydive 固定版本](https://github.com/ThinkFlowLab/openSkydive/tree/e5a5ddf33499aec9885e6b051786c23e87346106/bridge/openskydive_bridge)直接导入 `speech_detect`、`voice_overlap` 和 `voice_decide`。用 [commands.py](commands.py) 的报告和[合成通话](REPLAY.md)的输出目录复现。使用上游支持的 Python 环境，安装 NumPy、sherpa-onnx 和 onnxruntime。
+
+```sh
+PYTHONPATH=/path/to/openSkydive/bridge OPENSKYDIVE_VAD_MODEL=/path/to/sense/silero_vad_16k_op15.onnx \
+  python experiments/duplex/openskydive_replay.py commands.json replay > compare.json
+```
+
+四组各 48 秒，按原始 20 毫秒帧送入检测器。只读取连续收音获准的区段，切换时重建检测器。耳机、外放和带参考的上屏混声每组检测到 8 次起声。耳机组 Floor 和 Confirm 首次报告距标记起点 40～60 毫秒，Silero 为 140～240 毫秒。没有上屏参考的那组未进入连续收音。起声时间不含识别和播放延迟。
+
+对 75 条有声样本中两种识别器均有结果的 72 条分别调用上游 `possible_ack`，传入原报告的有效声段长度作为时长估计。下表统计被视为可能附和的条数，斜线前为叫停指令（越少越好），后为希望续播的话（越多越好）。
+
+| 短声阈值 | 参考原文 | SenseVoice | 流式听写 |
+| --- | --- | --- | --- |
+| 600 毫秒（上游默认） | 7 / 30 | 13 / 32 | 8 / 14 |
+| 500 毫秒 | 5 / 26 | 11 / 26 | 7 / 10 |
+| 400 毫秒 | 1 / 23 | 7 / 23 | 3 / 8 |
+
+每列分母分别是 30 条叫停和 42 条续播。只计候选，不代表实际恢复播放。两组的 `accounts_for` 均未标出过短听写。本批是短句，验证不了长句只听到开头的情形。缩短阈值会同时漏掉更多续播，本轮保留掌机原配置。
+
 ## 小鲸说到一半，玩家插话
 
 RP Duo 在偏好设置里选「耳机插话」，小鲸说话时才打开收音。默认留稿。选「接着聊」会把本次明确的插话作为下一句语音提问。失焦或断开耳机会撤销自动发送。
