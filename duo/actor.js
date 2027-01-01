@@ -100,6 +100,48 @@ function actorSheet(skin){
   }
   return actorSheets[key];
 }
+// Register the incoming drawing at the previous gaze, then let it settle.
+// Move the whole cel including the live lips. Never overlay a second face.
+const gaze=new WeakMap();
+let handoff,settling;
+function clearHandoff(){
+  handoff=null;
+  settling?.animation.cancel();
+  settling=null;
+}
+function handoffCel(node){
+  if(handoff||!window.stageAct||document.hidden||reduced.matches||portrait.hasAttribute("data-manual"))return;
+  if(node===portrait&&portrait.hasAttribute("data-gesture"))return;
+  const old=node.querySelector("canvas.cel");
+  const origin=gaze.get(node);
+  if(!origin||old?.dataset.owner!==portrait.dataset.skin)return;
+  const from=origin.slice();
+  if(settling?.node===node){
+    const progress=settling.animation.effect.getComputedTiming().progress??1;
+    from[0]+=settling.x*(1-progress);
+    from[1]+=settling.y*(1-progress);
+  }
+  clearHandoff();
+  handoff=from;
+  // The same beat can retire a gesture, update the underlying portrait
+  // and start another drawing. Settle only the one that reached the screen.
+  queueMicrotask(()=>{
+    if(handoff!==from)return;
+    handoff=null;
+    const node=portrait.dataset.gesture?document.getElementById("gesture"):portrait;
+    const to=gaze.get(node);
+    if(!to||document.hidden||reduced.matches||node.dataset.loading!=null)return;
+    const dx=from[0]-to[0],dy=from[1]-to[1],dist=Math.hypot(dx,dy);
+    if(dist<2)return;
+    const gain=Math.min(1,18/dist),x=dx*gain,y=dy*gain;
+    const fit=node.style.transform;
+    const animation=node.animate({transform:[
+      `translate(${x/5.12}%,${y/5.12}%) ${fit}`,`translate(0%,0%) ${fit}`
+    ]},{duration:165,easing:"cubic-bezier(.28,.12,.29,1)"});
+    settling={node,animation,x,y};
+    animation.onfinish=()=>{if(settling?.animation===animation)settling=null};
+  });
+}
 function paintCel(node,{image,src},n){
   const canvas=node.querySelector("canvas.cel")||document.createElement("canvas");
   if(!canvas.parentNode){
@@ -115,9 +157,11 @@ function paintCel(node,{image,src},n){
     return null;
   }
   if(node.style.backgroundImage)node.style.backgroundImage="";
+  if(node===portrait)handoffCel(node);
   ctx.clearRect(0,0,512,512);
   ctx.drawImage(image,n%3*512,Math.floor(n/3)*512,512,512,0,0,512,512);
   canvas.dataset.sheet=src.split("/").pop();
+  canvas.dataset.owner=portrait.dataset.skin;
   if(!canvas.parentNode)node.prepend(canvas);
   return ctx;
 }
@@ -246,8 +290,20 @@ const poseFit={
     comic:[[0.98,7,-1],[0.905,37,23],[0.935,29,7],[0.978,7,4],[0.916,34,4],[0.933,29,17]]
   }
 };
+// Eye centres on the 512px drawings, including closed-eye reactions.
+const chatEyes=[[273,177],[262,171],[261,174],[263,179],[260,182],[254,177]];
+const comicEyes=[[273,181],[255,158],[246,183],[270,178],[258,200],[246,162]];
 function registerCel(node,skin,sheet,i){
   const fit=poseFit[skin]?.[sheet]?.[i];
+  const [scale,left,top]=fit||[1,0,0];
+  const pose=i==="gasp"?0:i;
+  const eyes=sheet==="chat"?chatEyes[i]:sheet==="comic"?comicEyes[i]:
+    sheet==="portrait"?(i==="gasp"&&skin==="base"?gestureEyes[2]:eyeLines[pose]||[249,174]):
+    !sheet?gestureEyes[i]||[250,195]:null;
+  if(eyes){
+    const [dx,dy]=sheet==="portrait"?faceOffsets[skin][pose]:[0,0];
+    gaze.set(node,[left+(eyes[0]+dx)*scale,top+(eyes[1]+dy)*scale]);
+  }else gaze.delete(node);
   if(!fit){
     node.style.transformOrigin="";
     node.style.transform="";
@@ -268,11 +324,11 @@ function conversationPose(still) {
   if(!anchor||!sheet.image||portrait.dataset.skin!==skin||portrait.hasAttribute("data-gesture"))return false;
   resetLids();
   takes.delete(portrait);
+  paintCel(portrait,sheet,i);
   registerCel(portrait,skin,"chat",i);
   portrait.dataset.variant="chat-"+i;
   delete portrait.dataset.loading;
   setFace(facial(skin,i,false,anchor));
-  paintCel(portrait,sheet,i);
   return true;
 }
 // The pointing cel has its own eyelids. Other outfits reuse the resting
@@ -288,6 +344,7 @@ function showPose(skin,tag,refresh=false) {
   delete portrait.dataset.variant;
   resetLids();
   if(portrait.dataset.skin!==skin){
+    clearHandoff();
     delete portrait.dataset.gesture;
     const sticker=document.querySelector('#charm[data-atlas="moods"]');
     if(sticker)sticker.hidden=true;
@@ -361,7 +418,9 @@ function blinkOnce(node,elapsed){
 }
 setTimeout(blink,2600);
 document.addEventListener("visibilitychange",resetLids);
+document.addEventListener("visibilitychange",clearHandoff);
 reduced.addEventListener("change",()=>{
+  clearHandoff();
   resetLids();
   if(portrait.dataset.variant)showPose(portrait.dataset.skin,portrait.dataset.pose);
   else if(!reduced.matches&&portrait.dataset.skin&&!takes.get(portrait)?.ready)

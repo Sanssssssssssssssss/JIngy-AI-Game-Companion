@@ -19,42 +19,11 @@
   const frame=()=>new Promise(requestAnimationFrame);
   const send=(type,args={})=>whaleReceive({type,rid,...args});
   const note=(list,t,value)=>{if(list.at(-1)?.[1]!==value)list.push([t,value])};
-  // Drive the shipping interruption handlers. The stub observes the outgoing
-  // mic ticket locally, including the point frozen before the delayed result.
-  async function overlap(){
-    interrupt();fill("");
-    const probe={sent:0},question="你刚才说哪边？";
-    const signal=(text,args={})=>send("interruption",{text,...args});
-    Pocket.askSpoken=(from,next,title,q,item,generation,later,offset,length)=>{
-      probe.sent++;
-      probe.fromSameTurn=Replay.handoff(from,next);
-      probe.nextTurn=next===rid;
-      probe.sameText=q===question;
-      probe.later=!!later;
-      probe.offset=offset;probe.length=length;
-    };
-    el("headsetMode").click();signal("on");el("followMode").click();
-    probe.focused=document.hasFocus();
-    probe.armed=!!follow;
-    play({line:"海风真凉快，我们在岸边歇一会儿吧。",mood:"关心"});
-    const result={rid,text:question};
-    send("pcm",{track:"11223300".repeat(9)});signal("listening");
-    await wait(450);
-    signal("held",{heardMs:320});
-    await wait(160);
-    signal("resumed");
-    probe.resumed=speaking&&!audio.paused;
-    await wait(1400);
-    signal("held",{heardMs:1600});
-    probe.heldMs=Math.round(audio.currentTime*1000);
-    probe.allowed=!!interruption&&!!mayFollow(interruption);
-    signal("cut");
-    await wait(260);
-    send("interruptionTurn",result);
-    send("interruptionTurn",result);
-    probe.noTail=!speaking&&!stageAct.speaking&&portrait.dataset.mouth==="0";
-    probe.draft=words.value===question;
-    interrupt();return probe;
+  const dialogue=headsetReplay(send,wait);
+  const replayLog={asks:0,receipts:0};
+  if(cases[0]?.group==="repeat"){
+    Pocket.ask=()=>replayLog.asks++;
+    Pocket.delivered=()=>replayLog.receipts++;
   }
   // A load event does not wait for createImageBitmap. Ask on the first
   // interactive frame and observe the initial drawing without deferring speech.
@@ -74,8 +43,12 @@
     sample();
   }
   async function run(c){
-    interrupt();fill("");
-    mute.setAttribute("aria-pressed","false");
+    const {id,group,skin,routine}=c;
+    const repeat=group==="repeat",again=repeat&&c.replay;
+    if(!again){
+      interrupt();fill("");
+      mute.setAttribute("aria-pressed","false");
+    }
     if(c.skin!==outfit){
       openCloset();
       el("looks").querySelector('[data-skin="'+c.skin+'"]').click();
@@ -83,23 +56,29 @@
     }
     // Replay the same named scene twice in separate watch sessions so its
     // cooldown cannot hide the first beat of the interrupted line.
-    if(c.cut){send("watch",{on:false});send("watch",{on:true})}
-    if(!c.auto)ask("你说。");
+    if(c.cut&&!again){send("watch",{on:false});send("watch",{on:true})}
+    if(!again&&!c.auto)ask("你说。");
     if(c.group==="cold"){
       if(!waiting)throw Error("setup");
       stats.startup.askMs=Math.round(performance.now());
     }
-    await wait(490);
-    const {id,group,skin,routine}=c;
+    if(!again)await wait(490);
     const speech=Pocket.speechRequests,caption=el("caption").textContent;
     if(c.line){
-      send("reply",{line:c.line,mood:c.mood,beats:c.beats||[],intensity:c.intensity||2,cue:c.cue||0,routine});
-      if(!speaking||last.auto!==!!c.auto)throw Error("setup");
+      if(again){
+        const button=el("choice");
+        if(!button.offsetWidth||button.textContent!=="再听听")throw Error("replay button");
+        button.click();
+      }else send("reply",{line:c.line,mood:c.mood,beats:c.beats||[],intensity:c.intensity||2,cue:c.cue||0,
+                          routine,ticket:repeat?72:0});
+      if(!speaking||last.auto!==!!c.auto||last.line!==c.line)throw Error("setup");
     }else send("routine",{routine,auto:c.auto});
     if(portrait.dataset.skin!==skin)throw Error("setup");
     const row={id,group,skin,auto:!!c.auto,
       drop:0,edgeLate:0,state:[],mouth:[],eyelids:[],frames:0,empty:0,pending:0,stalls:[]};
     if(routine)Object.assign(row,{cues:[],hands:[],resumed:false});
+    const props=repeat&&document.querySelectorAll("#touch .decal,#charm");
+    if(repeat)row.props=[];
     let active=true,prev=0,edge=0,aligned=false;
     if(c.line){
       Object.assign(row,{level:last.score.level,action:last.score.action});
@@ -115,6 +94,10 @@
       const paint=style.visibility==="visible"&&+style.opacity>.95&&!body.gesture;
       if(c.line&&row.actual==null)note(row.eyelids,ms,paint&&ink?.ready?ink.step:-1);
       note(row.state,ms,body.gesture||body.variant||body.pose);
+      if(repeat){
+        const visible=[...props].filter(p=>!p.hidden&&+getComputedStyle(p).opacity>.25);
+        note(row.props,ms,visible.map(p=>p.id).join("+"));
+      }
       if(routine){
         const touch=el("touch"),hand=el("gesture");
         const cue=touch.getAnimations().find(a=>a.id.startsWith("cue-"));
@@ -150,9 +133,9 @@
     }
     row.actual=clock();
     if(c.cut){
-      const old=rid;
-      el("talk").click();
-      row.cancelled=rid!==old&&!speaking&&portrait.dataset.mouth==="0";
+      const old=Replay.currentRequest();
+      el("choice").click();
+      row.cancelled=Replay.currentRequest()!==old&&!speaking&&portrait.dataset.mouth==="0";
       send("mouth",{rid:old,shape:"3"});
       await wait(c.duration-row.actual);
       send("end",{rid:old});
@@ -165,6 +148,7 @@
     }
     active=false;
     await frame();
+    if(repeat)Object.assign(row,replayLog,{sameCaption:el("caption").textContent===c.line});
     row.closed=portrait.dataset.mouth==="0"&&!stageAct.speaking;
     return row;
   }
@@ -176,16 +160,20 @@
     if(cases[0]?.group==="cold")firstPaint();
     else send("watch",{on:true});
     for(const c of cases){
-      stats.rows.push(await run(c));
+      // Start one new session after the portrait tests. The same named
+      // motion otherwise remains on cooldown during the second interruption.
+      if(c.group==="duplex"&&stats.rows.length&&stats.rows.at(-1).group!=="duplex"){
+        send("watch",{on:false});send("watch",{on:true});
+      }
+      stats.rows.push(await (c.group==="duplex"?dialogue(c):run(c)));
       save();
       if(c.group==="cold")send("watch",{on:true});
     }
-    if(cases[0]?.group==="cold")stats.overlap=await overlap();
     stats.status="done";
   }catch(e){
     stats.status="failed";
     stats.failure=e.name;
-    if(["save","setup","reduced motion"].includes(e.message))stats.reason=e.message;
+    if(["save","setup","replay button","reduced motion"].includes(e.message))stats.reason=e.message;
   }
   save();
 })();

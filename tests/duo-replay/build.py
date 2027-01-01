@@ -20,7 +20,7 @@ def stage(dest, cases):
     # Only the Android stage. Keep its third-party notices alongside the code.
     for unused in ("persona.txt", "index.html", "preview.js", "preview.css"):
         (dest / unused).unlink()
-    for name in ("init.js", "replay.js"):
+    for name in ("init.js", "duplex.js", "replay.js"):
         shutil.copyfile(HERE / name, dest / name)
     # An external script avoids interpreting fixture text as HTML or object literals.
     data = json.dumps(json.loads(cases.read_text("utf-8-sig")), ensure_ascii=False,
@@ -32,7 +32,7 @@ def stage(dest, cases):
     if html.count(head) != 1 or html.count("</html>") != 1:
         raise ValueError("Unrecognized stage page")
     html = html.replace(head, head + '<script src="init.js"></script>')
-    page.write_text(html.replace("</html>", '<script src="cases.js"></script>'
+    page.write_text(html.replace("</html>", '<script src="cases.js"></script><script src="duplex.js"></script>'
                                 '<script src="replay.js"></script></html>'), "utf-8")
 
 

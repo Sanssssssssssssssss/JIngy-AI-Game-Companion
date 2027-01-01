@@ -39,6 +39,7 @@ public final class StageReplay extends Activity {
         // Mirror Companion.cancel and the native request checks in askTurn.
         private int client=-1;
         @JavascriptInterface public void cancel(int id){client=id;}
+        @JavascriptInterface public int currentRequest(){return client;}
         @JavascriptInterface public boolean handoff(int from,int next){
             if(from<0||from!=client||next!=from+1)return false;
             client=next;

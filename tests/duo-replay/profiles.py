@@ -69,6 +69,41 @@ def routines():
     ]
 
 
+def repeat_line():
+    first = dict(routines()[0], group="repeat")
+    return [first, dict(first, id="listen-again", replay=True),
+            dict(first, id="stop-replay", replay=True, cut=620, observe=250),
+            dict(first, id="after-stop", replay=True)]
+
+
+def duplex():
+    # An absent question means the previous interruption owns this reply.
+    scene = dict(name="被我逮到", steps=[9, 7, 12, 8])
+    ask = "风往哪边吹？"
+    review = "那是灯塔还是船？"
+    return [dict(group="duplex", **row) for row in [
+        dict(id="resume-cut", ask="这里能坐吗？", line="海风真凉快，我们在岸边歇一会儿吧。",
+             text="你刚才说哪边？", heard=1600, resume=True, send=True),
+        dict(id="chain", line="……你刚才是不是故意的？", routine=scene,
+             text=ask, heard=800, send=True),
+        dict(id="revoke", line="风从灯塔那边吹过来。", text=review, heard=880, send=True, draft=review),
+        dict(id="review", ask=review, line="灯光照在那条白船上。", text="岸边有纸床", heard=850,
+             draft="岸边有纸床"),
+        dict(id="missed", replay=True, line="灯光照在那条白船上。", heard=800, draft="岸边有纸床"),
+        dict(id="to-video", ask="岸边有纸船吗？", line="有一只，快漂到桥下了。",
+             text="桥下面还有什么？", heard=900),
+        dict(id="video", ask="谁在折纸船？", line="坐在台阶上的那个小孩。", generation=3,
+             text="他递给谁了？", heard=1000, send=True),
+        dict(id="seek", line="雨衣口袋里还露着一角。", generation=3, text="那是封信吗？", heard=830),
+        dict(id="after-seek", ask="刚才是谁接过去的？", line="是个拿着黄伞的人。", generation=4,
+             text="伞上画了什么？", heard=1100, send=True),
+        dict(id="to-game", line="有一圈小小的蓝色星星。", generation=4, text="哪一颗最亮？", heard=800),
+        dict(id="withdraw", ask="再往前走一点？", line="我们已经走到木桥边了。", text="别发这句话",
+             heard=960, draft="别发这句话"),
+        dict(id="finish", ask="只听一会儿海风吧。", line="好，陪你坐会儿。", resume=True),
+    ]]
+
+
 def measured(folders):
     rows = []
     for name, folder in zip(("lines", "turns"), folders):
@@ -96,13 +131,22 @@ def measured(folders):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--voice", type=Path, nargs=2, metavar=("LINES", "TURNS"))
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--voice", type=Path, nargs=2, metavar=("LINES", "TURNS"))
+    mode.add_argument("--duplex", action="store_true", help="Only the continuous headset conversation")
+    mode.add_argument("--repeat-line", action="store_true", help="Replay one delivered line from its button")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    cases = asides()
-    cases.insert(0, dict(cases[-2], id="first-question", group="cold", auto=False, delay=0))
-    if args.voice:
-        cases.extend(measured(args.voice))
-    cases.extend(routines())
+    cases = []
+    if args.repeat_line:
+        cases = repeat_line()
+    elif not args.duplex:
+        cases = asides()
+        cases.insert(0, dict(cases[-2], id="first-question", group="cold", auto=False, delay=0))
+        if args.voice:
+            cases.extend(measured(args.voice))
+        cases.extend(routines())
+    if not args.repeat_line:
+        cases.extend(duplex())
     args.output.write_text(json.dumps(cases, ensure_ascii=False), "utf8")
     print(len(cases), "silent cases")

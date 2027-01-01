@@ -585,6 +585,11 @@ function captionsOnly(line){return pressed(mute)||line?.length>240}
 function replayLabel(){return !last?"聊两句":captionsOnly(last.line)?"再看一遍":"再听听"}
 function animateLine(voiceTrack){
   if(!speaking||!audio.paused||interruption?.held!=null)return;
+  if(!captionsOnly(last.line)&&last.reprise){
+    const key="cadence:"+last.voice;
+    if(voiceTrack)last.reprise.set(key,voiceTrack);
+    else voiceTrack=last.reprise.get(key);
+  }
   const track=voiceTrack||Array.from(last.line,c=>/[。？！…]/.test(c)?"000":/[，、]/.test(c)?"00":"11").join("");
   voiceClock(track);
   audio.paused=false;
@@ -1142,7 +1147,9 @@ function cancelQueuedVoice(){
 function play(m,watchTicket=0,progress=""){
   const mouth=portrait.dataset.mouth,partial=study;
   clearWait();retryText=pendingText="";
-  m={...m,score:stageAct.plan(m)};
+  // A reprise lives only as long as the replay button's last line. Never
+  // retain an audio buffer, a native ticket, or a clock from a previous play.
+  m={...m,score:stageAct.plan(m),reprise:m===last&&m.reprise||new Map(),voice:bridge?.currentVoice?.()};
   last=m;
   if(!m.auto){editRun=undefined;saveEdit()}
   waiting=false;resetMic();
@@ -1170,7 +1177,7 @@ function play(m,watchTicket=0,progress=""){
     el("choice").textContent="先别说";
     deadline=setTimeout(()=>{bridge?.cancel(++rid);finish()},voiceTimeout);
     const score=m.score;
-    const cut=!reduced.matches&&score.cut?performanceScore.voiceCut(score,m.line,bridge?.currentVoice?.()):0;
+    const cut=!reduced.matches&&score.cut?performanceScore.voiceCut(score,m.line,m.voice):0;
     if(watchTicket){
       queuedVoice=watchTicket;
       bridge.speakWatch(m.line,cut?score.head:score.voice,rid,reduced.matches?2:score.level,cut,cut?score.final:"",watchTicket);
@@ -1514,6 +1521,7 @@ window.whaleReceive=m=>{
       if(!speaking||pressed(mute)||audio.paused)break;
       const match=/^(\d{1,5})\|([01]{1,1000})$/.exec(m.text);
       if(match&&stageAct.align(last.line,match[2],+match[1])){
+        last.reprise?.set("cadence:"+last.voice,match[2]);
         voiceClock(match[2],+match[1]);
         audio.dispatchEvent(new Event("timeupdate"));
       }

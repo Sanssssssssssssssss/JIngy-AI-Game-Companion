@@ -376,7 +376,10 @@ group('followupWait',[
   {question:'它叫得那么逗，我刚才还在笑呢，突然心里有点酸。',want:'chat-4 hug',avoid:'joy',reset:true},
   {question:'笑归笑，我这杯柠檬水怎么突然有点酸了。',avoid:'hug',reset:true},
   {question:'刚才提到的渡口叫什么？',hold:'chat-1',delay:2040,quiet:330,reset:true},
-  {question:'我想跟你说件事。',hold:'chat-0',delay:2760,quiet:250,reset:true}
+  {question:'我想跟你说件事。',hold:'chat-0',delay:2760,quiet:250,reset:true},
+  {question:'她怎么知道那封信是假的？',delay:9800,reset:true,waitFor:['chat-1','思考','blink','chat-1']},
+  {question:'刚才那个人在干嘛？',delay:5900,reset:true,waitFor:['chat-1','思考','blink']},
+  {question:'我有点难过，可以陪我一会儿吗？',delay:5700,reset:true,waitFor:['chat-4','关心'],avoid:'思考'}
 ].map(c=>({delay:1130,...c,line:'嗯。',mood:'倾听',skin:'fox',sequence:'same-seat',ms:350})))
 group('conversation',[
   {line:'我猜是他，窗子好像开了。',mood:'思考',want:'chat-1',skin:'fox'},
@@ -657,6 +660,13 @@ async function drive(c){
     }
     if(!c.auto)ask(c.question||'你觉得呢？')
     if(c.delay)await observe(c.delay)
+    // Read only visible cels during the wait. A hidden expression, or the
+    // right animation on the subsequent reply, cannot satisfy this check.
+    if(c.waitFor){
+      let i=0
+      for(const [,state] of log)if(state.split(' ').includes(c.waitFor[i]))i++
+      if(i!==c.waitFor.length)errors.push('waiting for '+c.waitFor[i])
+    }
     if(c.via){packet('agentResearch');await observe(1970)}
     if(c.routine&&!c.line){
       packet('routine',{routine:c.routine,auto:c.auto,intensity:c.intensity})

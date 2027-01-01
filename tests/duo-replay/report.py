@@ -39,13 +39,65 @@ def inspect(row):
     return spans, errors
 
 
+def conversation(c, row):
+    errors = list(row["errors"])
+    changes_source = c["id"] in {"to-video", "to-game", "seek"}
+    expected = dict(manual=int("ask" in c), sent=int(bool(c.get("send"))),
+                    draft=bool(c.get("draft")), waiting=bool(c.get("send") and not c.get("draft")),
+                    advanced=int(bool(c.get("send"))) + int(changes_source or c["id"] == "revoke"),
+                    voiced=True, heldMs=c.get("heard", 320))
+    if c.get("resume"):
+        expected["resumed"] = True
+    if c.get("routine"):
+        expected["started"] = True
+    errors.extend(k for k, v in expected.items() if row.get(k) != v)
+    if not row["frames"]:
+        errors.append("missing frames")
+    if c.get("send"):
+        if row.get("length") != len(c["line"]) or not 0 < row.get("offset", -1) < len(c["line"]):
+            errors.append("invalid cut position")
+        if c["id"] == "resume-cut" and not 3 <= row.get("offset", -1) <= 5:
+            errors.append("delayed cut moved")
+    return errors
+
+
+def compare_repeat(first, row, errors):
+    if row["asks"] != 1 or row["receipts"] != 1 or not row["sameCaption"]:
+        errors.append("replay changed the dialogue")
+    # Compare rendered transitions, independent of natural blinks. Allow
+    # two 80 ms speech ticks of scheduling variation on the device.
+    drift = []
+    if "cancelled" not in row:
+        for field in ("state", "cues", "hands", "props"):
+            before, after = first[field], row[field]
+            if [v for _, v in before] != [v for _, v in after]:
+                errors.append(f"changed {field} sequence")
+            else:
+                drift.extend(abs(a-b) for (a, _), (b, _) in zip(before, after))
+        if max(drift, default=0) > 160:
+            errors.append("late or early replay motion")
+    return dict(asks=row["asks"], receipts=row["receipts"], faces=row["state"],
+                motions=row["cues"], props=row["props"], maxDriftMs=max(drift, default=None))
+
+
 def score(cases, result):
     rows = result["rows"]
     if result["status"] != "done" or not cases or result["expected"] != len(rows) or len(rows) != len(cases):
         raise ValueError("Missing or unfinished rows")
     hits, blinks, counts, failures, slack, poses = Counter(), Counter(), Counter(), [], [], Counter()
     routines = {}
+    repeats = {}
+    dialogue = []
     for c, row in zip(cases, rows):
+        if c["group"] == "duplex":
+            if (row["group"], row["id"]) != ("duplex", c["id"]):
+                raise ValueError("Unexpected dialogue order")
+            counts["duplex"] += 1
+            dialogue.append(row)
+            errors = conversation(c, row)
+            if errors:
+                failures.append(dict(id=row["id"], group="duplex", reasons=errors))
+            continue
         if any(c[key] != row[key] for key in ("id", "group", "skin")):
             raise ValueError("Unexpected fixture order")
         spans, errors = inspect(row)
@@ -67,9 +119,11 @@ def score(cases, result):
                                        rested=row["rested"], speechRequests=row["requests"])
             if row["requests"] != int(bool(c["line"])) or row["resumed"] or not row["rested"]:
                 errors.append("unexpected speech or unfinished routine")
-            if key == "cut":
-                if not row["cancelled"] or hands or visible != steps[:1]:
+            if c.get("cut"):
+                if not row["cancelled"] or hands:
                     errors.append("manual interruption failed")
+                if visible != steps[:1]:
+                    errors.append("unexpected motion before interruption")
             else:
                 if visible != steps:
                     errors.append("missing or reordered motion")
@@ -82,6 +136,8 @@ def score(cases, result):
                 elif ([cue for t, cue in row["cues"] if t < row["actual"]] != steps[:2]
                       or any(t < row["actual"] for t, _ in hands)):
                     errors.append("incorrect handoff after speech")
+        if key == "repeat":
+            repeats[row["id"]] = compare_repeat(rows[0], row, errors)
         if key == "aside":
             poses.update(variants)
         if errors:
@@ -95,7 +151,7 @@ def score(cases, result):
     if counts["natural"] and not blinks["natural"]:
         failures.append(dict(group="natural", reasons=["no visible blinks"]))
     probe = result.get("overlap", {})
-    if counts["cold"]:
+    if counts["cold"] and not dialogue:
         expected = dict(sent=1, fromSameTurn=True, nextTurn=True, sameText=True, later=False,
                         armed=True, resumed=True, noTail=True, heldMs=1600, length=17)
         errors = [k for k, v in expected.items() if probe.get(k) != v]
@@ -103,11 +159,23 @@ def score(cases, result):
             errors.append("offset")
         if errors:
             failures.append(dict(group="overlap", reasons=errors))
-    return dict(viewport=[result["width"], result["height"]], startup=result.get("startup"),
-                cases=counts, withBlink=hits, overlap=probe,
-                blinks=blinks, minSlackMs=min(slack, default=None), poses=poses, routines=routines,
-                frames=sum(r["frames"] for r in rows), worstFrameMs=max(r["drop"] for r in rows),
-                worstMouthDelayMs=max(r["edgeLate"] for r in rows), failures=failures)
+    duplex = dict(ms=sum(r["elapsed"] for r in dialogue), sent=sum(r["sent"] for r in dialogue),
+                  resumed=sum(bool(r.get("resumed")) for r in dialogue),
+                  drafts=sum(r["draft"] for r in dialogue),
+                  cuts={r["id"]: [r.get("offset"), r.get("length")] for r in dialogue if r["sent"]})
+    summary = dict(viewport=[result["width"], result["height"]], cases=counts,
+                   frames=sum(r["frames"] for r in rows), worstFrameMs=max(r["drop"] for r in rows))
+    if dialogue:
+        summary["duplex"] = duplex
+    if repeats:
+        summary["repeat"] = repeats
+    if len(dialogue) + len(repeats) < len(rows):
+        summary.update(startup=result.get("startup"), withBlink=hits, blinks=blinks,
+                       minSlackMs=min(slack, default=None), poses=poses, routines=routines,
+                       worstMouthDelayMs=max(r["edgeLate"] for r in rows if "edgeLate" in r))
+    if probe:
+        summary["overlap"] = probe
+    return dict(summary, failures=failures)
 
 
 if __name__ == "__main__":

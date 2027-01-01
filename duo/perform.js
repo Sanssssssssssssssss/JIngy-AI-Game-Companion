@@ -131,6 +131,7 @@ window.stageAct=(()=>{
     },face==="开心"?650:face==="思考"?490:310);
   },true);
   function hideGesture(){
+    if(portrait.dataset.gesture)handoffCel(frame);
     takes.delete(frame);
     delete portrait.dataset.gesture;
   }
@@ -333,6 +334,7 @@ window.stageAct=(()=>{
        !sheet.image)return;
     const key=still?still.name+"-"+i:String(i);
     if(portrait.dataset.gesture!==key){
+      handoffCel(portrait.dataset.gesture?frame:portrait);
       registerCel(frame,portrait.dataset.skin,still?.name,i);
       takes.delete(frame);
       if(still)paintCel(frame,sheet,i);
@@ -352,8 +354,10 @@ window.stageAct=(()=>{
         // Clear the old hold behind the new cel. Otherwise the previous
         // speaking face flashes back between the hand pose and listening.
         acting.cancel(true);
-        recentComic.unshift({i,at:performance.now()});
-        recentComic.length=Math.min(2,recentComic.length);
+        choose(still.reprise,"comic:"+i,()=>{
+          recentComic.unshift({i,at:performance.now()});
+          recentComic.length=Math.min(2,recentComic.length);
+        });
         if(!still.hold)later([1120,1280,1370,1330,1290,1160][i],hideGesture);
         return;
       }
@@ -489,7 +493,7 @@ window.stageAct=(()=>{
   }
   // A hand or gaze can change within the same mood. Use a real phrase
   // boundary, leaving any explicit acting beats and short replies alone.
-  function converse(events,turns,score,line,at,aside){
+  function converse(events,turns,score,line,at,aside,reprise){
     const {head,final,cut,mid,quiet}=score;
     const own=unquoted(line);
     if(mid||quiet||spokenLength(own)<5)return;
@@ -515,16 +519,15 @@ window.stageAct=(()=>{
     // A long clause followed by a new question can outlast the normal
     // hand-pose cooldown. Give the most recent spoken drawing another beat.
     const rest=spokenCel===idx?12000:7200;
-    if(!split&&performance.now()-lastChat[idx]<rest)return;
+    if(!split&&!choose(reprise,"lead",()=>performance.now()-lastChat[idx]>=rest))return;
     const still=outfitStill("chat",idx);
     if(!still)return;
     if(split)turns.push(split);
     events.push([t,()=>{
       // A measured cadence can move a late phrase past the cooldown.
-      if(performance.now()-lastChat[idx]<rest)return;
+      if(!choose(reprise,"hand",()=>performance.now()-lastChat[idx]>=rest))return;
       if((!take.live||take.voiced)&&portrait.dataset.pose===pose&&conversationPose(still)){
-        seenChat(idx);
-        spokenCel=idx;
+        choose(reprise,"spoken",()=>{seenChat(idx);spokenCel=idx});
       }
     }]);
   }
@@ -695,22 +698,41 @@ window.stageAct=(()=>{
     if(/夸|喜欢|可爱|好看/.test(tail)&&!/[不没别].{0,2}(夸|喜欢|可爱|好看)/.test(tail))return cue("cheeks");
     return null;
   }
-  function accent(effect,duration){
+  function accent(effect,duration,reprise){
     // Keep gallery replays exact. In conversation, let the facial expression
     // carry a repeated joke, even with another effect in between.
     if(window.Pocket&&effect.id!=="nest"&&effect.id!=="tea"){
       const key=effect.item?effect.item.slice(1).join("-"):effect.id;
       const now=performance.now();
-      if(waitAccent===key||glanceAccent===key&&now-glanced<4800)return;
-      if(recentAccents.some(a=>a.key===key&&now-a.at<45000))return;
-      if(recentAccents.length===2)recentAccents.shift();
-      recentAccents.push({key,at:now});
+      if(!choose(reprise,"accent:"+key,()=>{
+        if(waitAccent===key||glanceAccent===key&&now-glanced<4800)return false;
+        if(recentAccents.some(a=>a.key===key&&now-a.at<45000))return false;
+        if(recentAccents.length===2)recentAccents.shift();
+        recentAccents.push({key,at:now});
+        return true;
+      }))return;
     }
     if(effect.item)return charm(effect.item,duration);
     pop(effect.id,0,duration,effect.direction);
   }
   function plan(m){
     return m.score||performanceScore.plan(m,m.auto?"":question,!m.auto&&lingering,reduced.matches);
+  }
+  // Only memoize the direction of this line. A new play always schedules
+  // fresh events against its own audio and resolves the current costume.
+  function choose(reprise,key,decide){
+    if(!reprise)return decide();
+    if(!reprise.has(key))reprise.set(key,decide());
+    return reprise.get(key);
+  }
+  function repriseStill(reprise,key,decide){
+    if(!reprise)return decide();
+    const ref=choose(reprise,key,()=>{
+      const s=decide();
+      return s&&[s.name,s.i];
+    });
+    const still=ref&&outfitStill(...ref);
+    return still&&{...still,reprise};
   }
   // Turn toward the upper screen under a blink. The original full cels carry
   // the eyelashes in every outfit. No independent eye patches or idle polling.
@@ -789,7 +811,7 @@ window.stageAct=(()=>{
   }
   // Silent reactions and post-voice hand poses share the same owner and
   // cancellation queue as speech. Never start a second audio clock for them.
-  function mime(steps,level){
+  function mime(steps,level,reprise){
     const skin=portrait.dataset.skin;
     const drawings=steps.map(s=>s.cue>=12&&level>1?outfitStill("comic",s.cue-12):null);
     actingOut=noticing=true;
@@ -802,13 +824,13 @@ window.stageAct=(()=>{
         acting.cancel(true);standby();return;
       }
       const {pose,cue,duration}=steps[i],still=drawings[i];
-      const now=performance.now(),rested=now-lastAction[cue]>=18000;
-      if(rested&&still?.sheet.image)gesturePose(still.i,false,{...still,hold:true});
+      const now=performance.now(),rested=choose(reprise,"tail:"+i,()=>now-lastAction[cue]>=18000);
+      if(rested&&still?.sheet.image)gesturePose(still.i,false,{...still,hold:true,reprise});
       else acting.start("",pose);
       const id=rested?cue:0;
       const {transform}=performanceScore.motion(pose,id,level);
       const a=move(touch,{transform},duration);
-      if(id&&a){a.id="cue-"+id;lastAction[0]=lastAction[id]=now}
+      if(id&&a)markMotion(a,id,now,reprise,"tail:"+i);
       later(duration+(portrait.dataset.gesture?290:65),()=>next(i+1));
     }
     next(0);
@@ -935,8 +957,8 @@ window.stageAct=(()=>{
       move(thought.querySelector(".miniEyes"),{opacity:[0,0]},94,55);
       move(thought.querySelector(".miniLids"),{opacity:[1,1]},94,55);
     }
-    // One anchor for the whole wait. A short turn gets the nod immediately.
-    // If a reply takes longer, express the thought without changing portraits.
+    // A short turn gets just the acknowledgement. Keep a feeling that
+    // already has its own face through a longer wait.
     if(guide&&m.resume){
       touch.dataset.focus="read";
     }else if(guide||(correction&&!caring&&!happy)){
@@ -969,6 +991,8 @@ window.stageAct=(()=>{
     else if(pointing)touch.dataset.dream="peek";
     else if(!contact&&(pondering||!recent))touch.dataset.dream="think";
     const study=guide||read||correction||recall;
+    const reflect=!caring&&!happy&&!contact&&!surprise&&!sharing&&!tease&&!handoff&&
+      (guide||chat&&!pointing);
     if(!study&&!caring&&!happy&&watching)lookUp();
     else if(surprise)move(touch,{transform:performanceScore.motion("惊讶").transform},560);
     else if(happy)move(touch,{translate:["0","0 -1.45%","0 .2%","0"]},580);
@@ -986,17 +1010,33 @@ window.stageAct=(()=>{
       // On a cold atlas the base pose is the only one that will be seen.
       if(i>=0)listeningCel(i,330,active,true);
     }
+    if(guide&&reflect&&!m.resume)listeningCel(1,480,active,true);
     // Keep listening through a conversational pause. A question, search
     // or screen inspection has a reason to change the underlying face.
     if(!caring&&!happy&&!contact&&!surprise)later(study?410:710,()=>{
       if(!active())return;
-      if(study)acting.start("","讲解");
+      if(study)acting.start("",reflect?"思考":"讲解");
       else if((tease||sharing)&&chat)acting.start("","吐槽");
       else if(pondering)acting.start("","思考");
     });
+    if(reflect){
+      // A hand on her chin is a whole cel. Once she has considered the
+      // question, uncover the pencil pose so its generated eyelids can move.
+      const turn=study||pondering||watching?2210:3120;
+      later(turn,()=>{
+        if(!active())return;
+        if(portrait.dataset.pose!=="思考")acting.start("","思考");
+        if(portrait.dataset.gesture?.startsWith("chat-"))hideGesture();
+        const cue=performanceScore.motion("思考",watching?11:2);
+        move(touch,{transform:cue.transform},cue.duration*1.38);
+        // Let the new eyelid strip settle and leave room for an opening
+        // glance. The shared blink clock continues to cover a quick reply.
+        later(Math.max(460,3280-turn),()=>{if(active())blinkTogether()});
+      });
+    }
     later(2250,()=>{
       if(!active())return;
-      blinkTogether();
+      if(!reflect)blinkTogether();
       touch.dataset.slow="";
       if(guide)pageAt=performance.now();
       // Give the cloud back to the little swimmer on a long, ordinary wait.
@@ -1008,6 +1048,14 @@ window.stageAct=(()=>{
     });
     later(4760,()=>{
       if(!active())return;
+      if(reflect){
+        if(watching)lookUp();
+        else{
+          if(!touch.dataset.focus||touch.dataset.focus==="drift")touch.dataset.dream=study?"note":"peek";
+          move(touch,{transform:["none","translate(.36%,.88%) rotate(1.36deg)","none"]},1530);
+        }
+        return;
+      }
       if(portrait.dataset.gesture?.startsWith("chat-")){
         hideGesture();
         blinkTogether();
@@ -1022,7 +1070,10 @@ window.stageAct=(()=>{
         touch.dataset.dream="think";
       }
       blinkTogether();
-      if(watching&&!caring&&!happy&&!study)lookUp();
+      // The opening hand pose needs its full rest. Look back at the
+      // player after checking the screen, or rest the chin once more.
+      if(reflect)listeningCel(watching?0:1,1250,active);
+      if(watching&&!caring&&!happy&&!study&&!reflect)lookUp();
       else move(touch,{translate:["0","0 .89%","0"]},1560);
     });
     // The ordinary idle blink is suspended while the thought cloud is up.
@@ -1123,7 +1174,7 @@ window.stageAct=(()=>{
     // A silent native buffer can still deliver an end callback. Do not
     // introduce a final expression or victory pose after an unheard line.
     if(name==="rest"&&(m.interrupted||take?.live&&!take.voiced&&take.quiet!=null)){
-      cancel();acting.cancel(true);
+      cancel();acting.cancel(true);clearHandoff();
       beatName=name;entered=performance.now();standby();
       return;
     }
@@ -1133,13 +1184,14 @@ window.stageAct=(()=>{
     if(name==="rest"||m.auto)
       careUntil=landing?.final==="关心"&&!lingering&&listeningFace(question)==="关心"?performance.now()+4800:0;
     if(name==="rest"&&!landing?.sequence&&still?.name!=="comic"&&landing?.level>1&&!landing.startled&&m.line&&!m.reading&&!m.used&&!m.via&&!reduced.matches&&portrait.dataset.skin==="base"){
-      pose=ending(m.line,question,landing?.final||portrait.dataset.pose);
+      pose=choose(landing.reprise,"ending",()=>ending(m.line,question,landing.final||portrait.dataset.pose));
       if(take?.cue?.i===pose&&Number.isFinite(take.cue.end))pose=-1;
     }
     // Carry the wait drawing through native synthesis. Dropping it when
     // text arrives exposes a stale thinking face before the first sound.
     const hold=name==="speak"&&m.live&&!m.reading&&portrait.dataset.gesture?.startsWith("chat-");
     cancel(hold||pose!==-1&&portrait.dataset.gesture===String(pose));
+    if(name==="idle"||m.interrupted)clearHandoff();
     if(name==="wait"||name==="guide"){
       endThought();
       touch.setAttribute("aria-busy","true");
@@ -1153,7 +1205,7 @@ window.stageAct=(()=>{
     if(reduced.matches||document.hidden){beatName=name;entered=performance.now();return}
     if(landing?.sequence){
       beatName=name;entered=performance.now();
-      if(landing.tail.length)mime(landing.tail,landing.level);
+      if(landing.tail.length)mime(landing.tail,landing.level,landing.reprise);
       else {acting.start("",landing.final);acting.finish();standby()}
       return;
     }
@@ -1277,21 +1329,28 @@ window.stageAct=(()=>{
   // become a celebration. Keep each cue's real cooldown, including shared
   // moves already used in another mood.
   const measured={思考:[2,9,11],讲解:[3,8,11],关心:[5,8]};
-  function inflect(events,pose,t,span,id,level,closing,gestureOnly=false){
+  function markMotion(a,id,now,reprise,key){
+    a.id="cue-"+id;
+    choose(reprise,"shown:"+key,()=>{lastAction[0]=lastAction[id]=now});
+  }
+  function inflect(events,pose,t,span,id,level,closing,key,gestureOnly=false){
     if(span<290)return;
     events.push([t,()=>{
       if(portrait.hasAttribute("data-gesture"))return;
       const now=performance.now();
-      if((take.live&&!take.voiced)||portrait.dataset.pose!==pose||!take.sequence&&now-lastAction[0]<2400)id=0;
-      else if(id&&now-lastAction[id]<18000)
-        id=take.sequence?0:measured[pose]?.find(n=>now-lastAction[n]>=18000)||0;
+      if((take.live&&!take.voiced)||portrait.dataset.pose!==pose)id=0;
+      else id=choose(take.reprise,key,()=>{
+        if(!take.sequence&&now-lastAction[0]<2400)return 0;
+        if(id&&now-lastAction[id]<18000)
+          return take.sequence?0:measured[pose]?.find(n=>now-lastAction[n]>=18000)||0;
+        return id;
+      });
       if(gestureOnly&&!id)return;
       const {duration,transform}=performanceScore.motion(pose,id,level);
       const a=move(touch,{transform},Math.min(duration,span));
       if(id&&a){
-        a.id="cue-"+id;
         // Only a motion the player actually saw consumes its cooldown.
-        lastAction[0]=lastAction[id]=now;
+        markMotion(a,id,now,take.reprise,key);
         // A skipped or interrupted punchline never earns a closing drawing.
         if(closing)take.still=closing;
       }
@@ -1348,7 +1407,7 @@ window.stageAct=(()=>{
     return rested.sort((a,b)=>lastAction[a]-lastAction[b])[0]||0;
   }
   function play(m){
-    const {line,used,live=false,reading}=m;
+    const {line,used,live=false,reading,reprise}=m;
     const track=m.track||Array.from(line,c=>/[。？！…]/.test(c)?"000":/[，、]/.test(c)?"00":"11").join("");
     const score=plan(m);
     const {head,final,level,cut,lead,sequence}=score;
@@ -1360,12 +1419,12 @@ window.stageAct=(()=>{
     const onset=parts[0].t, turns=parts.slice(1).map(p=>p.t);
     const surprise=parts.find(p=>p.pose==="惊讶"), startled=!!surprise;
     const canAct=!sequence&&level>1&&!reading&&!used&&!m.via;
-    const name=canAct&&!m.auto&&final!=="关心"&&sharedName(question,line);
+    const name=canAct&&!m.auto&&final!=="关心"&&choose(reprise,"name",()=>sharedName(question,line));
     if(name?.id==="glimmer")name.at=cut;
     const specific=canAct&&!startled&&(name||detail(line,final,used,cut));
     let action=canAct&&specific?.id!=="whiteFlag"?score.action:0;
     const playful=action&&score.voice==="吐槽"&&final==="吐槽"&&!score.restrained&&!score.hinted;
-    if(playful&&!m.agent&&action<=12)action=playfulMotion(action,performance.now()+at(cut));
+    if(playful&&!m.agent&&action<=12)action=choose(reprise,"playful",()=>playfulMotion(action,performance.now()+at(cut)));
     // One mark on the punchline. Leave a short aside to the face alone.
     const comic=playful&&action&&cut&&({
       4:"glimmer",9:"doubleTake",10:"snicker",12:"snicker",13:"glimmer",14:"bead",16:"doubleTake"
@@ -1376,7 +1435,7 @@ window.stageAct=(()=>{
     // instead of replaying that word as an independent full-frame gesture.
     const cue=canAct&&!score.hinted&&!score.mid&&!action&&!startled&&portrait.dataset.skin==="base"?interjection(line,final,at):null;
     const events=[],waitVoice=live&&audio.native,faceLead=score.hinted?0:85;
-    if(startled&&canAct)events.push([surprise.t,()=>accent({id:"startle"})]);
+    if(startled&&canAct)events.push([surprise.t,()=>accent({id:"startle"},undefined,reprise)]);
     if(portrait.dataset.gesture?.startsWith("chat-"))events.push([0,hideGesture]);
     if(waitVoice&&portrait.dataset.pose!==head)events.push([0,()=>acting.start(line,head)]);
     for(const [i,{pose,t}] of parts.entries()){
@@ -1386,18 +1445,18 @@ window.stageAct=(()=>{
       if(reading||effect?.id==="whiteFlag"||cue&&!last)continue;
       const span=last?Math.max(340,at(line.length)-t):parts[i+1].t-t-110;
       const id=!sequence&&(lead?i===0:last)?action:parts[i].cue||0;
-      const closing=!sequence&&i&&last&&id>=12&&comicStill(line,{...score,voice:pose},id,false);
-      inflect(events,pose,t,span,id,level,closing);
+      const closing=!sequence&&i&&last&&id>=12&&repriseStill(reprise,"last:"+i,()=>comicStill(line,{...score,voice:pose},id,false));
+      inflect(events,pose,t,span,id,level,closing,"phrase:"+i);
     }
     if(canAct&&score.gestures&&effect?.id!=="whiteFlag"){
       for(const {at:offset,pose,cue:id} of score.gestures){
         const t=at(offset),end=parts.find(p=>p.t>=t)?.t??at(line.length);
-        const closing=id>=12&&offset>cut&&comicStill(line,{...score,voice:pose},id,false);
-        inflect(events,pose,t,end-t-110,id,level,closing,true);
+        const closing=id>=12&&offset>cut&&repriseStill(reprise,"close:"+offset,()=>comicStill(line,{...score,voice:pose},id,false));
+        inflect(events,pose,t,end-t-110,id,level,closing,"gesture:"+offset,true);
       }
     }
     if(canAct&&!cue&&!startled&&!reduced.matches)
-      converse(events,turns,score,line,at,m.auto);
+      converse(events,turns,score,line,at,m.auto,reprise);
     if(cue){
       events.push([cue.start,()=>gesturePose(cue.i,true)]);
       if(Number.isFinite(cue.end))events.push([cue.end,hideGesture]);
@@ -1407,7 +1466,7 @@ window.stageAct=(()=>{
       // The decal fades in over the first 16%. Cross half opacity on the word.
       const duration=prop.item?1600:prop.id==="tea"?1960:1320;
       const start=Math.max(0,at(prop.at)-duration*.08-16);
-      events.push([start,()=>accent(prop,duration)]);
+      events.push([start,()=>accent(prop,duration,reprise)]);
     }
     // One visual accent per line. A cut-in gets the stage to itself, even
     // when a slow WebView catches up with multiple cues on the same tick.
@@ -1430,13 +1489,13 @@ window.stageAct=(()=>{
       }]);
     }
     events.sort((a,b)=>a[0]-b[0]);
-    const still=canAct&&!startled&&(
+    const still=canAct&&!startled&&repriseStill(reprise,"still",()=>
       !cue&&comicStill(line,score,score.hinted?0:action,specific?.id==="whiteFlag")||prepareStill(line,final)
     );
     const estimated=live&&m.estimated;
     const boundaries=estimated?clauseStarts(line).map(at):[];
     const earliest=turns.map(t=>(t+Math.max(0,...boundaries.filter(b=>b<t)))/2);
-    take={level,at,events,shapes,next:0,cue,still,live,turns,final,startled,pickup:after,start:performance.now(),played:-1,waitVoice,onset,
+    take={level,at,events,shapes,next:0,cue,still,live,turns,final,startled,reprise,pickup:after,start:performance.now(),played:-1,waitVoice,onset,
       sequence,tail,estimated,earliest,blinks,nextTurn:0,track,cut,faceLead};
     if(waitVoice&&!/[123]/.test(track))take.quiet=take.start;
     if(reduced.matches)return;
